@@ -426,3 +426,49 @@ is built leaves this file in the commit that builds it.
         an interdiff after a conflict read as the patch's whole new diff;
         hunks numbered as `git diff -U3` writes a patch an earlier
         operation made).
+
+12. **A review lists the comments of a patch its change leaves out as
+    closing** (2026-11-09: "The only way for a patch to leave the stack is
+    through a review. So the review should list them as "closing". The user
+    can then delay the review to address the comments if needed."; built as
+    e7bfb83, then taken off dev on 2026-11-10: "Park it in the backlog with
+    our findings"). The commit is kept on branch `slow`.
+    - **Why we want it:** a comment belongs to its patch's change id, and
+      the editor shows only the comments of the patches the stack holds
+      (`Db::stack_notes`). A patch a change leaves out (a `remove`, or a
+      squash that folds it away) takes its open comments out of sight,
+      silently, with nothing to list them afterwards; `ask::follow_lines`
+      only moves line comments whose line another patch has.
+    - **What was built:** in the review of any work whose change leaves a
+      patch out, a section of its own listing each open comment on such a
+      patch, `✗ closing patch N TITLE · FILE: LINE · words`, `✓ open` once
+      the operation that leaves the patch out is rejected; closing the
+      review closed them only where that operation was accepted, patch by
+      patch; nothing to mark; `stacked landed` printed a `closing` line for
+      each. Comments the agent was asked about kept their own keep/close
+      mark, and one kept on a patch that leaves moved to the stack's own
+      comments.
+    - **Why it was taken off:** too slow to use. Sampled with macOS
+      `sample` on the user's 33-patch stack, holding an arrow key in a
+      review, in the terminal and in stacked web alike: 97% of the time in
+      `App::key` was in `held::leaving`, 96% in `view::note_keys` under it
+      (through `ask::follow_keys`): every line of every patch hashed
+      (`diff::line_key`, sha1) to work out which comments `follow_lines`
+      would move, on every key and every redraw, through `review_lines`,
+      which the review's hints, menus and drawing (`review_hint`,
+      `open_hint`, `delete_hint`, `deleting`, `review_key`, `review_op`,
+      `review_patch`, `review_on_diff`, `message_lines_here`, `inter_keys`,
+      `draw`) each called again.
+    - **What we could do next:**
+      - Return at once when no patch the change leaves out has an open
+        comment, the usual case: nothing hashed.
+      - Otherwise work it out once per run and database change
+        (`Db::changes`, the only cache key), not per key, and only for the
+        comments that could be listed, matched against the new stack's
+        patches.
+      - Measure before merging: hold an arrow key in a review of a large
+        stack under `sample`, as above.
+      - Also left from the build: a comment closed this way could not be
+        reopened (`--show closed` and Filter comments… list only the
+        comments of the patches the stack holds); Undo and History's
+        restore still leave patches out with no review.
