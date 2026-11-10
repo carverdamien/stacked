@@ -28,7 +28,15 @@ choice, `[x] tmp/file  [ ] pwd  [ ] .stacked/NAME/user`, kept for the stack:
   it to its patch; your checkout is not touched. The first one checks out
   every file; the next ones only what differs. The agents' worktrees are
   beside it (below); one made before they were, `.stacked/NAME` itself, is
-  moved to `.stacked/NAME/user` the first time it is needed.
+  moved to `.stacked/NAME/user` the first time it is needed. For as long
+  as the edit holds it, from before the editor opens until the edit lands
+  or is dropped, git's own lock of it says so: `stacked: run edit-by-hand,
+  stack NAME, pid P started T`, P the stacked that edits (Asking the agent,
+  the stack's worktrees). While git reports it locked by anyone else, an
+  edit there is refused, saying why, the editor never opened
+  (`…/.stacked/NAME/user is locked (git worktree lock): mine; nothing
+  changed`); a stale lock of stacked's, its process gone, is given up
+  first.
 
 In a checkout, what the edit changes there is the patch's new version: the
 files git tracks, and the files new since the edit started (files git

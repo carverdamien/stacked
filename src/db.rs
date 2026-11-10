@@ -202,6 +202,17 @@ struct Checkpoint {
     /// wrote, as such a stacked wrote none of them.
     #[serde(default)]
     submitted: Vec<(String, usize)>,
+    /// The rev of the latest record of what git's lock of each worktree
+    /// kept for you is (`Record::GitWorktreeLockedCache`), by its path. None
+    /// in a checkpoint a stacked of before wrote, as such a stacked wrote
+    /// none of them.
+    #[serde(default)]
+    git_worktree_locked_cache: Vec<(String, usize)>,
+    /// The run that last held each of the stack's own worktrees an ask
+    /// worked in, by its path (`Db::last_held_by`). None in a checkpoint a
+    /// stacked of before wrote, which then reads as none held.
+    #[serde(default)]
+    held_by: Vec<(String, String)>,
     collapsed: Vec<(String, String)>,
     reviews: Vec<(String, usize)>,
     marks: Vec<(String, Vec<usize>)>,
@@ -401,6 +412,24 @@ pub enum Record {
     /// following a review: each move replaces it. A database a stacked of
     /// before wrote has none.
     Moved { stack: String, checkout: String, commit: String },
+    /// A cache of git's lock of the worktree at `worktree`, one of a
+    /// stack's own, kept for you as the agent of run `run` left it: locked
+    /// by stacked with the reason `stacked: kept for you, review of RUN,
+    /// stack NAME` (`locked`), or no longer (`locked` false). git is the
+    /// truth: the record only says which run a kept worktree is for, so that
+    /// the comments it locks are drawn with no git call, and it is mended
+    /// from what git reports (`ask::mend_kept`). Written only for worktrees
+    /// kept for you. The latest record of a worktree is what stands. A
+    /// database a stacked of before wrote has none.
+    #[serde(rename = "git_worktree_locked_cache")]
+    GitWorktreeLockedCache {
+        #[serde(default)]
+        worktree: String,
+        #[serde(default)]
+        run: String,
+        #[serde(default)]
+        locked: bool,
+    },
     /// Lines of a patch marked read, in the reading mode; or a mark taken
     /// back.
     Read(Mark),
@@ -1210,6 +1239,12 @@ pub struct Db {
     /// (stack name, checkout) to the index of its latest record of where
     /// stacked left HEAD.
     moved: BTreeMap<(String, String), usize>,
+    /// A worktree's path to the index of its latest record of git's lock,
+    /// kept for you or no longer (`Record::GitWorktreeLockedCache`).
+    git_worktree_locked_cache: BTreeMap<String, usize>,
+    /// A worktree's path, one an ask worked in, to the run that last held
+    /// it: the latest run written started with it as its worktree.
+    held_by: BTreeMap<String, String>,
     /// A revision's link to the index of its latest record that has its
     /// state on Phabricator; and of its latest that has its comments.
     revisions: BTreeMap<String, usize>,
@@ -1642,6 +1677,14 @@ impl Db {
             }
             self.moved.insert((stack, checkout), i);
         }
+        for (worktree, rev) in cp.git_worktree_locked_cache {
+            let i = ix(rev)?;
+            if !matches!(&self.records[i], Record::GitWorktreeLockedCache { worktree: w, .. } if *w == worktree) {
+                return None;
+            }
+            self.git_worktree_locked_cache.insert(worktree, i);
+        }
+        self.held_by = cp.held_by.into_iter().collect();
         // What stands of each revision read from Phabricator, read with it;
         // its raw diffs, read with it only for the latest each state names.
         for (link, rev) in cp.revisions {
@@ -1750,7 +1793,7 @@ impl Db {
         }
         same!(len, lines, torn, torn_slot, tail, saved, version, fixed, changes, warnings, last_cp);
         same!(patches, latest, heads, stacks, on, notes, note_first, last_queued, note_lines);
-        same!(views, choices, moved, collapsed, reviews, marks, runs, run_order);
+        same!(views, choices, moved, git_worktree_locked_cache, held_by, collapsed, reviews, marks, runs, run_order);
         same!(revisions, revision_comments, raw_diffs, fetched, repositories, submitted);
         if self.records.len() != whole.records.len() {
             return Some(format!("{} records, read whole {}", self.records.len(), whole.records.len()));
@@ -1815,6 +1858,8 @@ impl Db {
             views: HashMap::new(),
             choices: BTreeMap::new(),
             moved: BTreeMap::new(),
+            git_worktree_locked_cache: BTreeMap::new(),
+            held_by: BTreeMap::new(),
             revisions: BTreeMap::new(),
             revision_comments: BTreeMap::new(),
             raw_diffs: BTreeMap::new(),
@@ -2086,6 +2131,13 @@ impl Db {
                 if self.runs.insert(r.id.clone(), at).is_none() {
                     self.run_order.push(r.id.clone());
                 }
+                // Started with a worktree: the one that holds it now, as
+                // takes go one at a time. A look at its ask, nothing read.
+                if r.state == RunState::Started
+                    && let Some(w) = r.ask.as_ref().and_then(|a| a.get("worktree")).and_then(serde_json::Value::as_str)
+                {
+                    self.held_by.insert(w.to_string(), r.id.clone());
+                }
             }
             Record::Event { run, .. } => {
                 self.events.entry(run.clone()).or_default().push(at);
@@ -2098,6 +2150,9 @@ impl Db {
             }
             Record::Moved { stack, checkout, .. } => {
                 self.moved.insert((stack.clone(), checkout.clone()), at);
+            }
+            Record::GitWorktreeLockedCache { worktree, .. } => {
+                self.git_worktree_locked_cache.insert(worktree.clone(), at);
             }
             Record::Revision(r) => {
                 if r.state.is_some() {
@@ -2451,6 +2506,14 @@ impl Db {
                 need.extend(self.events.get(&r.id).into_iter().flatten().copied());
             }
         }
+        // Each worktree kept for you, or no longer, and the run it is kept
+        // as: its comments stay locked.
+        for &at in self.git_worktree_locked_cache.values() {
+            need.insert(at);
+            if let Record::GitWorktreeLockedCache { run, locked: true, .. } = &self.records[at] {
+                runs.insert(run.clone());
+            }
+        }
         // The comments open, the runs their sending names, and the latest
         // version of their patch.
         for &at in self.notes.values() {
@@ -2554,6 +2617,8 @@ impl Db {
             views: sorted(self.views.iter().map(|(s, i)| (s.clone(), i + 1)).collect()),
             choices: self.choices.iter().map(|((s, o), i)| (s.clone(), o.clone(), i + 1)).collect(),
             moved: self.moved.iter().map(|((s, c), i)| (s.clone(), c.clone(), i + 1)).collect(),
+            git_worktree_locked_cache: self.git_worktree_locked_cache.iter().map(|(w, i)| (w.clone(), i + 1)).collect(),
+            held_by: self.held_by.iter().map(|(w, r)| (w.clone(), r.clone())).collect(),
             revisions: self.revisions.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
             revision_comments: self.revision_comments.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
             raw_diffs: self.raw_diffs.iter().map(|((l, d), i)| (l.clone(), *d, i + 1)).collect(),
@@ -3258,6 +3323,44 @@ impl Db {
             })?;
         }
         Ok(())
+    }
+
+    /// The worktrees kept for you, as the cache of git's locks has them
+    /// (`Record::GitWorktreeLockedCache`), each by its path, with the run
+    /// whose agent left it as it is. In memory: a look at each worktree
+    /// ever kept, never at git.
+    pub fn git_worktree_locked_cache(&self) -> Vec<(&str, &str)> {
+        self.locked_cache().collect()
+    }
+
+    fn locked_cache(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.git_worktree_locked_cache.values().filter_map(|&at| match self.at(at) {
+            Record::GitWorktreeLockedCache { worktree, run, locked: true } => Some((worktree.as_str(), run.as_str())),
+            _ => None,
+        })
+    }
+
+    /// The worktree kept for you as run `run` left it, if the cache of
+    /// git's locks has one: in memory, as the editor draws.
+    pub fn git_worktree_locked_cache_of(&self, run: &str) -> Option<&str> {
+        self.locked_cache().find(|(_, r)| *r == run).map(|(w, _)| w)
+    }
+
+    /// The cache of git's lock of the worktree at `worktree` written: kept
+    /// for you as run `run` left it; or, with `locked` false, no longer.
+    pub fn set_git_worktree_locked_cache(&mut self, worktree: &str, run: &str, locked: bool) -> Result<()> {
+        self.push(Record::GitWorktreeLockedCache {
+            worktree: worktree.into(),
+            run: run.into(),
+            locked,
+        })?;
+        Ok(())
+    }
+
+    /// The run that last held the worktree at `worktree`, one an ask worked
+    /// in: the latest started with it. In memory.
+    pub fn last_held_by(&self, worktree: &str) -> Option<&str> {
+        self.held_by.get(worktree).map(String::as_str)
     }
 
     /// What stands of the state on Phabricator of the revision at `link`, as
@@ -4305,6 +4408,52 @@ mod tests {
         // Written as a record of its own.
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#"{"t":"moved","stack":"s","checkout":"/checkout","commit":"b2"}"#), "{text}");
+    }
+
+    #[test]
+    fn a_worktree_kept_for_you_is_cached_until_no_longer_and_read_from_a_checkpoint_with_its_run_and_who_last_held_each() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("db.jsonl");
+        history(&path);
+        let run = |id: &str| Run {
+            id: id.into(),
+            what: "test".into(),
+            stack: "s".into(),
+            state: RunState::Done,
+            ..Default::default()
+        };
+        Db::edit(&path, |db| {
+            db.add_run(run("r1"))?;
+            db.add_run(run("r2"))?;
+            db.set_git_worktree_locked_cache("/wt/build", "r1", true)?;
+            db.set_git_worktree_locked_cache("/wt/build-2", "r2", true)?;
+            db.set_git_worktree_locked_cache("/wt/build-2", "r2", false)?;
+            // The run that last held a worktree: the latest started with it,
+            // whatever is written of an earlier one after.
+            let asked = |w: &str| Some(serde_json::json!({"worktree": w}));
+            db.add_run(Run { state: RunState::Started, ask: asked("/wt/build"), ..run("r3") })?;
+            db.add_run(Run { ask: asked("/wt/build"), ..run("r3") })?;
+            db.add_run(Run { state: RunState::Started, ask: asked("/wt/build"), ..run("r4") })?;
+            db.add_run(Run { ask: asked("/wt/build"), ..run("r3") })
+        })
+        .unwrap();
+        assert_eq!(Db::load(&path).unwrap().last_held_by("/wt/build"), Some("r4"));
+        let db = Db::load(&path).unwrap();
+        assert_eq!(db.git_worktree_locked_cache(), [("/wt/build", "r1")]);
+        assert_eq!((db.git_worktree_locked_cache_of("r1"), db.git_worktree_locked_cache_of("r2")), (Some("/wt/build"), None));
+        // Read from a checkpoint: the same, the record and its run read with
+        // it, though the run is done with.
+        checkpoint(&path);
+        let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()).unwrap();
+        let db = Db::load(&path).unwrap();
+        assert!(db.cp.is_some(), "read from its checkpoint");
+        assert_eq!(db.differs(&whole), None);
+        assert_eq!(db.git_worktree_locked_cache(), [("/wt/build", "r1")]);
+        assert_eq!((db.last_held_by("/wt/build"), db.last_held_by("/wt/build-2")), (Some("r4"), None));
+        assert!(db.run("r1").is_some());
+        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#"{"t":"git_worktree_locked_cache","worktree":"/wt/build","run":"r1","locked":true}"#), "{text}");
     }
 
     #[test]

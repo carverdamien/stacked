@@ -255,7 +255,20 @@ the stack (on its top, each patch a commit with the patch's message, its
 `Differential Revision:` trailer too, no commit above), and nothing is
 uncommitted in the checkout. `sync` is
 picked unless you picked otherwise in this review, and the pick is not
-kept for the stack. A reply that goes with a change of the stack
+kept for the stack. The work of an ask, of any kind, has
+`Keep its workspace for you` there too, after them (and in the menu Esc
+opens once you wrote in the review): the worktree the ask worked in kept
+for you as its agent left it, to look at by hand, git's lock of it
+changed to `stacked: kept for you, review of RUN, stack NAME`, no ask
+taking it and stacked neither moving nor removing it, the comments it was
+about locked until you unlock it (Asking the agent, the stack's
+worktrees). The status
+line says where it is, once kept, away from the screen; grayed, as when
+another ask took that worktree since, `?` says why, and keeping refuses,
+saying why, a worktree that is gone or that someone else locked. Kept, the menu has in its place `Show
+where its workspace is kept…` and `Unlock the workspace`, as the
+comment's menu has; the asking comments then stay open as the review
+closes, `close` grayed in their row. A reply that goes with a change of the stack
 opens that review, on the reply, from its comment (Enter, or `Review the
 agent's work…` in its menu).
 

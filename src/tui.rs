@@ -1617,6 +1617,14 @@ pub enum Action {
     OpenStream,
     AskStop(String),
     Stop(String),
+    /// The worktree run `0` worked in kept for you, as its agent left it,
+    /// from its review (`ask::keep`).
+    KeepWorkspace(String),
+    /// The worktree kept for you as run `0` left it given back to the
+    /// agents, its comments unlocked (`ask::unlock`).
+    UnlockWorkspace(String),
+    /// Where the worktree kept for you as run `0` left it is, said whole.
+    ShowKept(String),
     GoToOpened,
     /// The comment the cursor is on and those its answer opened closed,
     /// once asked: comment (change, id), as it was asked about.
@@ -1953,6 +1961,13 @@ fn about(action: &Action) -> String {
         Action::Toggle(..) => "put this comment in the batch, to be sent with it, or take it out".into(),
         Action::OpenStream => "read what the agent is writing".into(),
         Action::AskStop(_) | Action::Stop(_) => "stop the agent: the ask lands as failed".into(),
+        Action::KeepWorkspace(_) => {
+            "keep the workspace this ask worked in for you, as its agent left it, to look at by hand: no ask takes it, stacked neither moves nor removes it, and the comments it was about stay locked, even once the review closes, until you unlock it from the comment's menu".into()
+        }
+        Action::UnlockWorkspace(_) => {
+            "unlock the workspace kept for you: the agents may take it again, the next ask of its kind moving it as it moves any, and the comments it was about are unlocked".into()
+        }
+        Action::ShowKept(_) => "see where the workspace kept for you is, its path whole".into(),
         Action::GoToOpened => "go to the comments its answer opened".into(),
         Action::AskCloseOpened | Action::CloseOpened(..) => "close it and the comments its answer opened".into(),
         Action::GoToOrigin => "go to where it was before it moved to the stack".into(),
@@ -2839,10 +2854,21 @@ enum Done {
     /// for close `0` of a review: none when it applies; else why not, or why
     /// it could not be checked.
     Closing(usize, std::result::Result<Option<String>, String>),
+    /// A workspace kept for you, or unlocked (`ask::keep`, `ask::unlock`):
+    /// what was done, said, or why it was not; whether from the review of
+    /// run `0`'s work.
+    Workspace(String, String),
+    /// The workspaces kept for you that git no longer reports kept, mended
+    /// (`ask::mend_kept`): each said, or what went wrong.
+    Mended(std::result::Result<Vec<String>, String>),
 }
 
 /// What the bar says while an agent is being stopped, its ask landed then.
 const STOPPING: &str = "stopping the agent";
+
+/// What the bar says while git's lock of a workspace is changed, to keep
+/// it for you or unlock it.
+const LOCKING: &str = "changing the lock of the workspace";
 
 /// The stack's pull from Phabricator under way, its run and where it is,
 /// as last read (`App::pull_under_way`): for how many changes the database
@@ -2912,6 +2938,10 @@ struct Background {
     /// operations accepted leave, by its count; and how many were asked.
     closing: Option<(usize, reviewing::ToClose)>,
     closes: usize,
+    /// The workspaces kept for you are being looked at against git's locks
+    /// (`check_kept`); and when they were last.
+    mending: bool,
+    mended: Option<Instant>,
 }
 
 impl Background {
@@ -2938,6 +2968,8 @@ impl Background {
             following: false,
             closing: None,
             closes: 0,
+            mending: false,
+            mended: None,
         }
     }
 }
@@ -3666,6 +3698,30 @@ impl App {
             }
             // What landed read first, so that what is said of the stop is
             // the last word; then what waited behind it goes.
+            Done::Workspace(run, said) => {
+                if let Some(k) = self.bg.doing.iter().position(|d| *d == LOCKING) {
+                    self.bg.doing.remove(k);
+                }
+                self.status = said;
+                self.reload();
+                // Back to the review's menu, which now unlocks it, or keeps
+                // it again, unless something else was opened meanwhile.
+                if self.screen == Screen::Review && self.mode == Mode::Normal && self.reviewing.as_ref().is_some_and(|rv| rv.run == run) {
+                    self.mode = Mode::Menu(self.review_dialog());
+                }
+            }
+            Done::Mended(said) => {
+                self.bg.mending = false;
+                self.bg.mended = Some(Instant::now());
+                match said {
+                    Ok(said) if said.is_empty() => {}
+                    Ok(said) => {
+                        self.status = said.join("; ");
+                        self.reload();
+                    }
+                    Err(e) => self.status = e,
+                }
+            }
             Done::Stopped(id, said) => {
                 if let Some(k) = self.bg.doing.iter().position(|d| *d == STOPPING) {
                     self.bg.doing.remove(k);
@@ -3877,6 +3933,7 @@ impl App {
             || self.following()
             || self.reading_statuses()
             || self.bg.reaching.is_some()
+            || self.bg.mending
         {
             match self.bg.rx.recv_timeout(Duration::from_secs(60)) {
                 Ok(d) => self.done(d),
@@ -4079,7 +4136,9 @@ impl App {
             if self.show != Show::Closed && self.db.collapsed(&n.change, &n.id) {
                 deco.collapsed.insert(n.id.clone());
             }
-            if let Some((_, run)) = busy.get(&(n.change.clone(), n.id.clone())) {
+            if let Some((_, run)) = busy.get(&(n.change.clone(), n.id.clone()))
+                && self.db.git_worktree_locked_cache_of(run).is_none()
+            {
                 let lines = match &self.mode {
                     Mode::Stream { change, id, up } if *change == n.change && *id == n.id => {
                         let all = ask::tail(&self.db, run, usize::MAX);
@@ -5095,6 +5154,14 @@ impl App {
                 }
                 _ => "drop the waiting lint job: nothing is linted, and nothing changes in the stack".into(),
             },
+            // A workspace that cannot be kept: why.
+            Action::KeepWorkspace(run) => match ask::keepable(&self.db, run) {
+                Ok(w) => format!("{}. It is {w}", about(action)),
+                Err(why) => format!("{}. It cannot be kept now: {why}", about(action)),
+            },
+            Action::UnlockWorkspace(run) | Action::ShowKept(run) if self.db.git_worktree_locked_cache_of(run).is_some() => {
+                format!("{}. It is {}", about(action), self.db.git_worktree_locked_cache_of(run).unwrap_or_default())
+            }
             // A lint job's stream: the linter's, not the agent's.
             Action::Transcript(run) if self.db.run(run).is_some_and(crate::held::linted) => "read what the linter writes, all of which its run keeps".into(),
             // A comment's ask waiting its turn: of its kind; a round sent
@@ -5162,8 +5229,30 @@ impl App {
             self.reload();
         }
         self.check_head();
+        self.check_kept();
         #[cfg(feature = "moz-phab")]
         self.check_line();
+    }
+
+    /// The workspaces kept for you that git no longer reports kept,
+    /// unlocked or removed by hand: mended away from the screen
+    /// (`ask::mend_kept`), each said once in the status line. Looked at
+    /// every two seconds or so while one is kept, git asked then on another
+    /// thread; here, a look at the cache in memory alone, and none at git.
+    fn check_kept(&mut self) {
+        if self.bg.mending || self.read_only().is_some() || self.db.git_worktree_locked_cache().is_empty() {
+            return;
+        }
+        if self.bg.mended.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        #[cfg(feature = "demo")]
+        if crate::memory::is_file(&self.path) {
+            return;
+        }
+        self.bg.mending = true;
+        let path = self.path.clone();
+        self.spawn(move || Done::Mended(ask::mend_kept(&path, None).map_err(|e| e.0)));
     }
 
     /// Reads what was appended: what an edit just wrote, or another
@@ -6559,7 +6648,12 @@ impl App {
                     }
                     let busy = self.busy();
                     let held = self.held_replies().get(&(n.change.clone(), n.id.clone())).cloned();
-                    return Some(if busy.contains_key(&(n.change.clone(), n.id.clone())) {
+                    // Its workspace kept for you: where it is, unless its
+                    // work waits for your review.
+                    let kept = busy.get(&(n.change.clone(), n.id.clone())).map(|(_, run)| run.clone()).filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
+                    return Some(if let Some(run) = kept.clone().filter(|_| held.is_none()) {
+                        Action::ShowKept(run)
+                    } else if busy.contains_key(&(n.change.clone(), n.id.clone())) && kept.is_none() {
                         Action::OpenStream
                     } else if let Some((run, k)) = held {
                         // Its reply waiting for review: taken at once, when
@@ -6662,6 +6756,9 @@ impl App {
         }
         let key = (c.change.clone(), c.id.clone());
         if let Some((_, run)) = self.busy().get(&key) {
+            if let Some(w) = self.db.git_worktree_locked_cache_of(run) {
+                return Some(Err(format!("this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to close it")));
+            }
             return Some(Ok(Action::AskStop(run.clone())));
         }
         if let Some((run, k)) = self.held_replies().get(&key) {
@@ -8327,10 +8424,15 @@ impl App {
         }
         let busy = self.busy();
         let with = busy.get(&(c.change.clone(), c.id.clone()));
+        // Its workspace kept for you: locked as while the agent works on it,
+        // but no agent works on it.
+        let kept = with.map(|(_, run)| run.clone()).filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
+        let open = with.is_none();
+        let with = with.filter(|_| kept.is_none());
         // Its reply from the agent waiting for review: nothing is written on
         // it before.
         let held = self.held_replies().get(&(c.change.clone(), c.id.clone())).cloned();
-        let open = with.is_none() && held.is_none();
+        let open = open && held.is_none();
         // Collapsed: expanded first, as enter does.
         let collapsed = self.db.collapsed(&c.change, &c.id);
         if collapsed {
@@ -8370,6 +8472,9 @@ impl App {
             items.push(Item::new(format!("Rewind the conversation from {what}"), Action::Rewind(*i)).when(open).with(choices));
         }
         items.push(Item::line());
+        if let Some(run) = &kept {
+            items.extend(self.kept_items(run));
+        }
         match with {
             // Its try push under way: what mach writes, the page its login
             // waits on, the push once made; and the way to stop it.
@@ -8417,6 +8522,8 @@ impl App {
             }
             // Waiting its turn: taken back, once asked, the comment open.
             None if c.queued.is_some() => items.push(Item::new("Take it back from the agent's queue…", Action::AskUnsend(c.change.clone(), c.id.clone()))),
+            // Locked, its workspace kept for you: not asked again.
+            None if kept.is_some() => {}
             // The ask dialog, now or later: on the history, to answer only.
             None => {
                 let label = if c.about.is_some() { "Ask agent, answer only…" } else { "Ask agent…" };
@@ -8449,6 +8556,16 @@ impl App {
         }
         items.push(Item::new("History of this comment…", Action::NoteHistory));
         items.push(Item::new("Close this comment…", Action::AskCloseComment).when(open));
+    }
+
+    /// The items of the workspace kept for you as run `run` left it, the
+    /// comment's and the review's: where it is, and the way to unlock it.
+    pub(super) fn kept_items(&self, run: &str) -> Vec<Item> {
+        let w = self.read_only().is_none();
+        vec![
+            Item::new("Show where its workspace is kept…", Action::ShowKept(run.to_string())),
+            Item::new("Unlock the workspace", Action::UnlockWorkspace(run.to_string())).when(w),
+        ]
     }
 
     /// What `action` does, done (`act`), as what is being done (`again`):
@@ -8934,6 +9051,38 @@ impl App {
                 self.status = "stopping the agent: its ask lands as failed".into();
                 self.stop(id, true);
             }
+            // git's lock changed away from the screen, under the launch lock
+            // and the database's.
+            Action::KeepWorkspace(run) => {
+                self.status = "keeping its workspace for you…".into();
+                self.bg.doing.push(LOCKING);
+                let path = self.path.clone();
+                self.spawn(move || {
+                    let said = ask::keep(&path, &run).unwrap_or_else(|e| format!("the workspace is not kept: {}", e.0));
+                    Done::Workspace(run, said)
+                });
+            }
+            Action::UnlockWorkspace(run) => {
+                self.status = "unlocking the workspace…".into();
+                self.bg.doing.push(LOCKING);
+                let path = self.path.clone();
+                self.spawn(move || {
+                    let said = ask::unlock(&path, &run).unwrap_or_else(|e| format!("the workspace is not unlocked: {}", e.0));
+                    Done::Workspace(run, said)
+                });
+            }
+            Action::ShowKept(run) => match self.db.git_worktree_locked_cache_of(&run).map(str::to_string) {
+                Some(w) => {
+                    let items = self.kept_items(&run).into_iter().skip(1).chain([Item::new("Keep it locked", Action::Cancel)]).collect();
+                    let note = format!(
+                        "The workspace is kept for you in {w}, as the agent left it. No ask takes it, and stacked neither moves nor removes it. Its comments stay locked until you unlock it."
+                    );
+                    let mut m = Menu::new("the workspace kept for you", items, None);
+                    m.note = Some(note);
+                    self.mode = Mode::Menu(m);
+                }
+                None => self.status = "its workspace is not kept for you any more".into(),
+            },
             Action::GoToOpened => {
                 if let Some(c) = self.picked()
                     && let Some(o) = self.db.opened_from(&name, &c.change, &c.id).first().map(|o| (o.change.clone(), o.id.clone()))
@@ -9990,6 +10139,9 @@ impl App {
     fn locked(&self, change: &str, id: &str) -> Option<String> {
         let key = (change.to_string(), id.to_string());
         if let Some((_, run)) = self.busy().get(&key) {
+            if let Some(w) = self.db.git_worktree_locked_cache_of(run) {
+                return Some(format!("this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to write on it"));
+            }
             if let Some(stop) = self.push_stop_said(run) {
                 return Some(format!("this comment's try push is under way: {stop} first, from the comment's menu, to write on it"));
             }
@@ -11490,7 +11642,9 @@ impl App {
     /// failed (✗), moved (↑), answered (✓), else not.
     pub(super) fn note_mark(&self, n: &Note, busy: &Busy, held: &Held) -> &'static str {
         let key = (n.change.clone(), n.id.clone());
-        if busy.contains_key(&key) {
+        if busy.get(&key).is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_some()) {
+            "■"
+        } else if busy.contains_key(&key) {
             "●"
         } else if n.queued.as_ref().is_some_and(|q| q.batched()) {
             "◇"
@@ -12991,7 +13145,10 @@ impl App {
             _ => HashMap::new(),
         };
         let all: Vec<Note> = notes.iter().filter_map(|(_, id)| self.db.note(&change, id).cloned().or_else(|| closed.get(id).cloned())).collect();
-        let with = all.iter().filter(|n| busy.contains_key(&(n.change.clone(), n.id.clone()))).count();
+        let with = all
+            .iter()
+            .filter(|n| busy.get(&(n.change.clone(), n.id.clone())).is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_none()))
+            .count();
         let to_read = all.iter().filter(|n| self.shows(Show::ToRead, n, &busy, false)).count();
         let to_review = all.iter().filter(|n| self.shows(Show::ToReview, n, &busy, false)).count();
         let total = self.subject_notes().len();
@@ -13671,7 +13828,17 @@ pub fn where_on(db: &Db, name: &str, n: &Note) -> String {
 /// max with claude-opus-5-5)`.
 pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
     let mut parts = Vec::new();
-    if let Some((way, run)) = busy.get(&(n.change.clone(), n.id.clone())) {
+    // Its workspace kept for you: where, first; then where its work stands.
+    let kept = busy.get(&(n.change.clone(), n.id.clone())).and_then(|(_, run)| db.git_worktree_locked_cache_of(run));
+    if let Some(w) = kept {
+        parts.push(format!("its workspace is kept for you in {w}"));
+        if let Some((run, k)) = crate::held::reply_waiting(db, &n.change, &n.id) {
+            let said = db.run(&run).and_then(|r| r.held.as_ref()).and_then(|h| h.replies.get(k)).map_or("the agent's reply".into(), |rp| rp.said());
+            parts.push(format!("{said} waits for your review"));
+        } else if last_role(&n.text) == Some(Role::Agent) && n.moved.is_none() {
+            parts.push(crate::history::replied_said(&n.text));
+        }
+    } else if let Some((way, run)) = busy.get(&(n.change.clone(), n.id.clone())) {
         // A patch's comment, asked of the whole stack.
         let whole = way.changes() && !n.on_stack() && ask::run_scope(db, run) == Some(Scope::Stack);
         let how = if whole { crate::db::WHOLE } else { way.said() };

@@ -61,7 +61,11 @@ The lint job runs in a process of its own (`stacked lint-job RUN`), in a
 session of its own, at a low priority (`nice`), the linter's stdin closed,
 so that nothing it runs has a terminal to ask anything on; and in a
 worktree of the stack's own, `.stacked/NAME/lint` (under `agent.worktrees`
-when that is set), kept for the next job, never in your checkout. It goes
+when that is set), kept for the next job, never in your checkout: the
+first git does not report as locked (`lint-2`… otherwise), locked with
+git, `stacked: run RUN, stack NAME, pid P started T`, P the job's process,
+from when it is made ready until the job lands, fails or is stopped
+(Asking the agent, the stack's worktrees). It goes
 patch by patch, from the bottom: the worktree holds the stack up to the
 patch, with the fixes kept so far, and the linter is run as `COMMAND
 FILE…` on the patch's files that are there. What it changes is folded into

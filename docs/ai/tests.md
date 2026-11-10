@@ -111,7 +111,15 @@ or to what reads it, as `STACKED_TEST_CHECKPOINTS=1 cargo test`. The tests
 in `db.rs` show where stacked left HEAD kept per stack and checkout, each
 move replacing it and the same again writing nothing, read from a
 checkpoint as when read whole, and a checkpoint of before, with no index
-of them, read all the same, as one with none; what is read of Phabricator
+of them, read all the same, as one with none; the cache of git's lock of
+a worktree kept for you standing until it is no longer, the last record of
+a worktree what stands, read from a checkpoint as when read whole, the run
+it is kept as read with it though that run is done with, and the run that
+last held each worktree, the latest started with it; in `worktree_lock.rs`
+the lock's reasons read back as written (a job's, one kept for you, any
+other's, a pid reused stale), times written as ISO 8601 and read back,
+`git worktree list --porcelain` read, and a process's start time read, one
+gone having none; what is read of Phabricator
 stored only where it differs from what is stored, each part of a revision
 on its own, its state, its comments, a raw diff once for each id, a fetch
 always, what stands each part's latest, a revision's PHID named, read from
@@ -301,7 +309,11 @@ for the operations of the change from the stack as it is, each marked on
 its own), failures kept to look at, comments staying on their line
 across versions, a patch edited by hand (as mail and as code, at a line,
 refused and taken up again; in this checkout, refused while Move HEAD
-would not move HEAD, and taken once stacked has put HEAD on the stack),
+would not move HEAD, and taken once stacked has put HEAD on the stack; in
+`.stacked/s/user`, locked with git `stacked: run edit-by-hand, stack s,
+pid P started T` while the editor runs and unlocked once the edit landed,
+refused with why while locked by hand, the editor never opened, and taken
+once that lock is a stale one of stacked's),
 `stacked head` listing the patches whose message differs from its
 commit's, with moz-phab what each side names when they differ by the
 Differential Revision, then why `--to` would be refused, the flags that
@@ -920,7 +932,28 @@ history says; the stack's header wrapping every message that has some, as
 one edit; offered but not to be chosen, the menu saying why, on a
 read-only stack and while an edit by hand waits for review), searching (what is in sight first, the patches then the
 files they touch, the history), the agents' worktrees made ahead as the
-stack's checkout says, the banner of the agent's work (Esc to it and
+stack's checkout says, a build and test's workspace kept for you from
+its review (the next build taking `build-2`, its comment locked after the
+review closes too, its first line saying where, Enter saying the path
+whole, its menu unlocking it, the next build then taking `build` again and
+the comment asked again once replied to, the first run's workspace no
+longer to keep once taken since, Keep refusing so under the launch lock
+and writing nothing, git's lock of it the kept one once kept, a lock of
+its own job's left replaced, none once unlocked; a kept workspace unlocked
+by hand with `git worktree unlock` unlocking its comments on the editor's
+refresh, said once, and one removed by hand (`git worktree remove --force
+--force`) unlocked by itself, said once; drawing the review, its menu with
+Keep, `?` on it, and the comments with a kept one, and moving over them,
+running no git, as `git::runs_on_this_thread` counts), git's own lock of
+the worktrees: an ask's taken worktree locked `stacked: run RUN, stack s,
+pid P started T` by its wrapper, P the run's pid, T that process's start,
+unlocked once it lands; a take passing over a worktree locked by hand (the
+next build taking `build-2`, the lock left), taking one whose stacked lock
+names a process gone (one the test started and waited for), said in its
+stream, or this process's pid with another start time, never touching one
+locked with no reason; the removal of the worktrees made ahead leaving one
+kept for you and one locked by hand, removing one whose lock is stale, and
+precreate not making again a locked one whose folder is gone, the banner of the agent's work (Esc to it and
 back, open a line for each, Enter on each; the comments pulled waiting in
 it as the agent's work does, their review rejecting none of them (no
 Delete, no item, nothing to reject as it closes), a reply to a comment you closed
@@ -2008,7 +2041,9 @@ was, the stack free again and the edit that waited for it going, and a
 job waiting its turn dropped the same way, asked first, by Delete on its
 line of the banner and from the banner's menu, where it is next to `Read
 what the linter writes`, and the stack's, the edit asked after it going
-then while another stack's linter still runs.
+then while another stack's linter still runs; and the job's lint
+worktree locked with git while it lints, `stacked: run RUN, stack s, pid
+P started T`, P the job's process, given up once it is over.
 `tests/cli.rs` sets the linter up: in the checkout's own settings alone,
 kept out of git's sight, never in the settings' file, which is passed over
 and said if it sets one; printed with where it comes from; turned off,

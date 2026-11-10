@@ -1382,7 +1382,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     // while the agent works on it.
                     match db.note(&p.change, &key) {
                         Some(n) if ask::with_agent(&db).contains_key(&(n.change.clone(), n.id.clone())) => {
-                            return err(format!("the agent is working on the comment on {on}: wait for it to land"));
+                            let busy = ask::with_agent(&db);
+                            let run = busy.get(&(n.change.clone(), n.id.clone())).map(|(_, r)| r.clone()).unwrap_or_default();
+                            return match db.git_worktree_locked_cache_of(&run) {
+                                Some(_) => err(format!("the comment on {on} is locked: {}", ask::locked_said(&db, &run))),
+                                None => err(format!("the agent is working on the comment on {on}: wait for it to land")),
+                            };
                         }
                         Some(n) if stacked::held::reply_waiting(&db, &n.change, &n.id).is_some() => {
                             return err(format!("the agent's reply to the comment on {on} waits for your review: review it first"));
@@ -1444,8 +1449,8 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 let short = short_id(&n.change, &n.id);
                 // Not while the agent works on it: its reply is to what it
                 // was asked.
-                if ask::with_agent(db).contains_key(&(n.change.clone(), n.id.clone())) {
-                    return err("the agent is working on it: wait for it to land");
+                if let Some((_, run)) = ask::with_agent(db).get(&(n.change.clone(), n.id.clone())) {
+                    return err(ask::locked_said(db, run));
                 }
                 if stacked::held::reply_waiting(db, &n.change, &n.id).is_some() {
                     return err("the agent's reply to it waits for your review: review it first");
@@ -1867,6 +1872,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             for r in db.runs() {
                 if name.as_ref().is_none_or(|n| *n == r.stack) {
                     print_run(r);
+                    // Its workspace kept for you: where, on a line of its own.
+                    if let Some(w) = db.git_worktree_locked_cache_of(&r.id) {
+                        println!("\tits workspace is kept for you in {w}");
+                    }
                 }
             }
         }

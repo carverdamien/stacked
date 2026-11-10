@@ -31,6 +31,7 @@ pub fn git_env(
     stdin: Option<&str>,
     env: &[(&str, &Path)],
 ) -> Result<String> {
+    counted();
     let mut child = Command::new("git")
         .args(args)
         .current_dir(dir)
@@ -65,6 +66,23 @@ pub fn git_env(
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+thread_local! {
+    /// How many times this thread ran git (`git_env`).
+    static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has run git, through `git_env`: what the
+/// tests read to see that drawing the screen and handling a key run none.
+pub fn runs_on_this_thread() -> usize {
+    RUNS.with(std::cell::Cell::get)
+}
+
+/// One more run of git on this thread, counted: whatever runs git spawns
+/// it after this.
+pub(crate) fn counted() {
+    RUNS.with(|n| n.set(n.get() + 1));
 }
 
 pub fn toplevel(dir: &Path) -> Result<String> {

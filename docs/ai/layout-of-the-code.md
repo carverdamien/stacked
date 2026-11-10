@@ -35,6 +35,9 @@
   conflicts marked where they disagree, as a pull makes one (`rebased`).
 - `git.rs`: what stacked asks of git: mail from a range, the stack's
   worktrees and the agents', a checkout to edit a patch in.
+- `worktree_lock.rs`: git's own lock of the stack's worktrees (`git
+  worktree lock`): the reasons stacked writes, read back, `git worktree
+  list --porcelain` read, a stale lock told by its process's start time.
 - `ask.rs`, `claude.rs`: asking the agent about comments, from the queue to
   landing, and the folders of the agent's rebase plans; claude's command
   line, its stream and its replies.

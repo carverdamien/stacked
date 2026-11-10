@@ -40,6 +40,28 @@
 //! `.stacked/NAME/build`: kept for the next build to build on, what a build
 //! made there left as it is.
 //!
+//! git's own worktree lock is the lock of every worktree of the stack's
+//! own (`worktree_lock`): taken for an ask, it is locked `stacked: run RUN,
+//! stack NAME, pid P started T`, by the process that starts it, then by
+//! its wrapper once spawned (`start`), and unlocked once it lands, fails,
+//! is stopped or found dead (`release_run`); one dropped keeps its lock
+//! until its agent is gone, when the next take finds it stale. A take
+//! passes over every worktree git reports as locked, whoever locked it,
+//! giving up a stale lock of stacked's first (`take_slot`).
+//!
+//! The review of what an ask brought back may keep the worktree it worked
+//! in for you (`keep`), as its agent left it, to look at by hand: locked
+//! `stacked: kept for you, review of RUN, stack NAME`, which no process
+//! holds, and a record cached in the database
+//! (`Record::GitWorktreeLockedCache`), git being the truth, so that the
+//! comments it locks are drawn with no git call. While it is kept, no ask
+//! takes it (the next of its kind takes the next worktree, `build-2`),
+//! stacked neither moves nor removes it, and the comments the ask was
+//! about stay locked as while an agent works on them (`with_agent`), until
+//! you unlock it (`unlock`); or until git no longer reports it kept,
+//! unlocked or removed by hand, seen on the editor's refresh or as a
+//! worktree is taken (`mend_kept`).
+//!
 //! An ask that a stacked of before started in the user's checkout, as it
 //! could then, is read as it was written, and lands, or is found dead, as
 //! any other: the checkout is left as the agent left it, never removed nor
@@ -85,6 +107,7 @@ use crate::db::{
 use crate::git;
 use crate::held::Held;
 use crate::lint::Linter;
+use crate::worktree_lock::Listed;
 use crate::mbox::{Draft, format_mbox, parse_mbox};
 use crate::ops::{Written, base_of, plan_checked};
 use crate::thread::{Role, agent_open, append_agent, fenced, last_reply_way, last_role, thread_turns};
@@ -680,13 +703,21 @@ fn asks_going<'a>(db: &'a Db, name: &str) -> Vec<(&'a Run, Light)> {
 }
 
 /// The comments the agent is working on, to how it was sent them and the
-/// run.
+/// run; and, locked as they are, those whose ask's worktree is kept for you
+/// (`Db::git_worktree_locked_cache`). In memory, no git asked.
 pub fn with_agent(db: &Db) -> HashMap<(String, String), (Way, String)> {
     let mut out = HashMap::new();
     for r in db.live_runs().into_iter().filter(|r| busy(r)) {
         if let Some(i) = light(r) {
             for n in &i.notes {
                 out.insert((n.change.clone(), n.id.clone()), (i.way, r.id.clone()));
+            }
+        }
+    }
+    for (_, run) in db.git_worktree_locked_cache() {
+        if let Some(i) = db.run(run).and_then(light) {
+            for n in &i.notes {
+                out.entry((n.change.clone(), n.id.clone())).or_insert((i.way, run.to_string()));
             }
         }
     }
@@ -1528,8 +1559,11 @@ fn enqueue(
         let Some(n) = db.note(change, id).cloned() else {
             return err("no such comment");
         };
-        if busy.contains_key(&(change.clone(), id.clone())) {
-            return err("the agent is already working on it");
+        if let Some((_, run)) = busy.get(&(change.clone(), id.clone())) {
+            return match db.git_worktree_locked_cache_of(run) {
+                Some(_) => err(locked_said(db, run)),
+                None => err("the agent is already working on it"),
+            };
         }
         let broken = crate::refs::broken_in(&n);
         if !broken.is_empty() {
@@ -2263,7 +2297,10 @@ fn fail_start(db_path: &Path, id: &str, why: &str) -> Result<()> {
             ..r
         })?;
         Ok(())
-    })
+    })?;
+    // The lock of its worktree, if it was taken, given up.
+    release_run(db_path, id);
+    Ok(())
 }
 
 fn mark_failed(db: &mut Db, i: &Info, why: &str) -> Result<()> {
@@ -3275,23 +3312,44 @@ pub(crate) fn slot(dir: &Path, kind: &str, k: usize) -> PathBuf {
     dir.join(if k == 1 { kind.to_string() } else { format!("{kind}-{k}") })
 }
 
-/// The first of `kind`'s worktrees in `dir` that no other running ask is
-/// in and that holds nothing an agent left unfinished, taken for run `id`:
-/// written as its worktree in the database, so that no other takes it. One
-/// not there yet is made by `git::ready`.
-fn take_slot(db_path: &Path, id: &str, dir: &Path, kind: &str) -> Result<PathBuf> {
+/// What git reports of the worktrees of the repository of checkout `repo`
+/// (`worktree_lock::list`), read once for a take, under the launch lock;
+/// the worktrees kept for you that it no longer reports kept mended first
+/// (`mend_kept`), each said to `say`.
+pub(crate) fn for_take(db_path: &Path, repo: &Path, say: &dyn Fn(String)) -> Result<Listed> {
+    let listed = crate::worktree_lock::list(repo)?;
+    for said in mend_kept(db_path, Some((repo, &listed)))? {
+        say(said);
+    }
+    Ok(listed)
+}
+
+/// The first of `kind`'s worktrees in `dir` that git does not report as
+/// locked, whoever locked it (a stale lock of stacked's given up, said to
+/// `say`), that no other running ask is in, and that holds nothing an agent
+/// left unfinished, taken for run `id`: written as its worktree in the
+/// database, so that no other takes it. `repo`, the stack's checkout, whose
+/// repository's worktrees git lists once (`for_take`). One not there yet
+/// is made by `git::ready`, then locked by the caller.
+fn take_slot(db_path: &Path, id: &str, repo: &Path, dir: &Path, kind: &str, say: &dyn Fn(String)) -> Result<PathBuf> {
     // What an agent left unfinished stays as it is, to look at; what a
     // build made, untracked, is the next build's to build on.
     let left = |at: &Path| if kind == BUILD { git::unfinished_tracked(at) } else { git::unfinished(at) };
+    let listed = for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
         let at = slot(dir, kind, k);
         k += 1;
+        // Locked, by a job, for you, or by anyone: passed over.
+        if !crate::worktree_lock::free(&listed, repo, &at, say) {
+            continue;
+        }
         if at.join(".git").exists() && left(&at).unwrap_or(true) && !scrub_dropped(db_path, &at) {
             continue;
         }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
+            // An ask a stacked of before started holds no lock of git's.
             let busy = db
                 .live_runs()
                 .iter()
@@ -3313,6 +3371,230 @@ fn take_slot(db_path: &Path, id: &str, dir: &Path, kind: &str) -> Result<PathBuf
         if taken {
             return Ok(at);
         }
+    }
+}
+
+/// Where an ask worked, read from its run without the rest, as it is read
+/// as the review's menu is drawn.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct WorkedIn {
+    /// Its kind: an ask's run has one.
+    #[allow(dead_code)]
+    pub way: Way,
+    #[serde(default)]
+    pub worktree: Option<String>,
+    #[serde(default)]
+    pub kept: bool,
+    #[serde(default)]
+    pub repo: String,
+    #[cfg_attr(not(feature = "try-push"), allow(dead_code))]
+    #[serde(default)]
+    pub listing: Option<String>,
+}
+
+/// Where ask `r` worked, if it is an ask.
+pub(crate) fn worked_in(r: &Run) -> Option<WorkedIn> {
+    WorkedIn::deserialize(r.ask.as_ref()?).ok()
+}
+
+/// The worktree run `id` worked in, which you may keep as its agent left
+/// it (`keep`): one of the stack's own, its agent done there, which no
+/// other ask has held since. Else why it cannot be kept, said. In memory:
+/// a look at the run and at who last held the worktree, as the review's
+/// menu is drawn; whether it is still there, and how git has it locked,
+/// `keep` sees.
+pub fn keepable(db: &Db, id: &str) -> std::result::Result<String, String> {
+    let r = db.run(id).ok_or_else(|| format!("there is no run {id}"))?;
+    let i = worked_in(r).ok_or_else(|| "this work is not an ask's: it worked in no workspace of the stack's own".to_string())?;
+    if let Some(w) = db.git_worktree_locked_cache_of(id) {
+        return Err(format!("its workspace is kept for you already, in {w}"));
+    }
+    let Some(w) = i.worktree.filter(|_| i.kept) else {
+        return Err("the ask worked in no workspace of the stack's own".into());
+    };
+    if r.state == RunState::Started {
+        return Err("its agent still works there".into());
+    }
+    // Held since by another ask, asked after it: moved, or rebuilt.
+    if let Some(other) = db.last_held_by(&w).filter(|o| *o != id) {
+        return Err(format!("its workspace, {w}, was taken since by another ask ({other}), which may have moved or rebuilt it"));
+    }
+    Ok(w)
+}
+
+/// Keeps for you the worktree run `id` worked in, as its agent left it
+/// (`keepable`): git's lock of it is `stacked: kept for you, review of
+/// RUN, stack NAME` from now on, so that no ask takes it, stacked neither
+/// moves nor removes it, and the comments the ask was about stay locked,
+/// until you unlock it; the cache of that lock written. Under the launch
+/// lock, then the database's, as an ask's start takes its worktree under
+/// the launch lock: whether one took it since the run landed, whether it
+/// is still there, and how git has it locked, found under both, refused
+/// then with why. A lock of its own job's left, or a stale one, is given
+/// up first; any other refuses. What was done, said.
+pub fn keep(db_path: &Path, id: &str) -> Result<String> {
+    use crate::worktree_lock::Lock;
+    let _launching = launch_lock(db_path)?;
+    Db::edit(db_path, |db| {
+        let w = keepable(db, id).map_err(Error)?;
+        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+        let repo = worked_in(&r).map(|i| PathBuf::from(i.repo)).unwrap_or_default();
+        let at = Path::new(&w);
+        if !at.join(".git").exists() {
+            return err(format!("its workspace, {w}, is no longer there"));
+        }
+        let listed = crate::worktree_lock::list(at)?;
+        match listed.lock(at) {
+            None => {}
+            Some(Lock::Job { run, .. }) if run == id => crate::worktree_lock::unlock(&repo, at)?,
+            Some(l) if l.stale() => crate::worktree_lock::unlock(&repo, at)?,
+            Some(l) => return err(crate::worktree_lock::held_said(at, &l)),
+        }
+        crate::worktree_lock::lock(&repo, at, &crate::worktree_lock::kept_reason(id, &r.stack))?;
+        if let Err(e) = db.set_git_worktree_locked_cache(&w, id, true) {
+            let _ = crate::worktree_lock::unlock(&repo, at);
+            return Err(e);
+        }
+        Ok(format!("its workspace is kept for you in {w}: no ask takes it, and its comments stay locked until you unlock it"))
+    })
+}
+
+/// Gives back to the agents the worktree kept for you as run `id` left it:
+/// git's lock of it as kept for you given up (`git worktree unlock`), and
+/// its cache written, so that the next ask of its kind may take it, moving
+/// it as it moves any, and the comments the ask was about are unlocked. A
+/// lock of anyone else's is left as it is. Under the launch lock, then the
+/// database's. What was done, said.
+pub fn unlock(db_path: &Path, id: &str) -> Result<String> {
+    use crate::worktree_lock::Lock;
+    let _launching = launch_lock(db_path)?;
+    Db::edit(db_path, |db| {
+        let Some(w) = db.git_worktree_locked_cache_of(id).map(str::to_string) else {
+            return err("its workspace is not kept for you");
+        };
+        let repo = db.run(id).and_then(worked_in).map(|i| PathBuf::from(i.repo)).unwrap_or_default();
+        let at = Path::new(&w);
+        let dir = if at.join(".git").exists() { at } else { repo.as_path() };
+        if let Ok(listed) = crate::worktree_lock::list(dir)
+            && matches!(listed.lock(at), Some(Lock::Kept { run, .. }) if run == id)
+        {
+            crate::worktree_lock::unlock(&repo, at)?;
+        }
+        db.set_git_worktree_locked_cache(&w, id, false)?;
+        Ok(format!("the workspace {w} is unlocked: the next ask of its kind may take it, and its comments are unlocked"))
+    })
+}
+
+/// The worktrees kept for you, as the cache of git's locks has them, that
+/// git no longer reports locked as kept for their run: removed (`git
+/// worktree remove -f -f`, or their folder gone, its lock then given up
+/// for git to prune it), unlocked by hand (`git worktree unlock`), or
+/// locked again for something else. Each is written no longer kept, its
+/// comments unlocked, and said once. `listed`, what git reports of the
+/// repository of a checkout, as a take read it: only the worktrees kept of
+/// that checkout's runs are looked at; else git is asked here, once for
+/// each checkout the runs kept are of. Under the launch lock, then the
+/// database's; nothing done, nor git asked, while none is kept. Away from
+/// the screen: on the editor's refresh, in the background, and as a
+/// worktree is taken.
+pub fn mend_kept(db_path: &Path, listed: Option<(&Path, &Listed)>) -> Result<Vec<String>> {
+    use crate::worktree_lock::Lock;
+    if Db::load(db_path)?.git_worktree_locked_cache().is_empty() {
+        return Ok(vec![]);
+    }
+    let _launching = launch_lock(db_path)?;
+    let db = Db::load(db_path)?;
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let only = listed.map(|(repo, l)| (canonical(repo), l));
+    let mut lists: HashMap<PathBuf, Option<Listed>> = HashMap::new();
+    // Each kept that git no longer has kept: its worktree, run, checkout,
+    // and why, with whether its lock is to give up (its folder gone).
+    let mut mend: Vec<(String, String, PathBuf, &str, bool)> = Vec::new();
+    for (w, run) in db.git_worktree_locked_cache() {
+        let repo = PathBuf::from(db.run(run).and_then(worked_in).map(|i| i.repo).unwrap_or_default());
+        let l = match &only {
+            Some((r, l)) if canonical(&repo) == *r => *l,
+            Some(_) => continue,
+            None => match lists.entry(canonical(&repo)).or_insert_with(|| crate::worktree_lock::list(&repo).ok()) {
+                Some(l) => &*l,
+                None => continue,
+            },
+        };
+        let at = Path::new(w);
+        let (why, unlock) = match l.lock(at) {
+            Some(Lock::Kept { run: r, .. }) if r == run => match at.exists() {
+                true => continue,
+                false => (GONE, true),
+            },
+            None if !l.has(at) => (GONE, false),
+            None => (UNLOCKED_BY_HAND, false),
+            Some(_) => (LOCKED_AGAIN, false),
+        };
+        mend.push((w.to_string(), run.to_string(), repo, why, unlock));
+    }
+    drop(db);
+    if mend.is_empty() {
+        return Ok(vec![]);
+    }
+    for (w, _, repo, _, unlock) in &mend {
+        if *unlock {
+            let _ = crate::worktree_lock::unlock(repo, Path::new(w));
+        }
+    }
+    Db::edit(db_path, |db| {
+        let mut said = Vec::new();
+        for (w, run, _, why, _) in &mend {
+            if db.git_worktree_locked_cache_of(run) == Some(w.as_str()) {
+                db.set_git_worktree_locked_cache(w, run, false)?;
+                said.push(format!("the workspace kept for you in {w} {why}"));
+            }
+        }
+        Ok(said)
+    })
+}
+
+/// What mending a worktree kept for you says of it (`mend_kept`), after
+/// `the workspace kept for you in PATH`.
+const GONE: &str = "is gone: it is unlocked, and so are its comments";
+const UNLOCKED_BY_HAND: &str = "was unlocked outside stacked: stacked no longer keeps it, and its comments are unlocked";
+const LOCKED_AGAIN: &str = "was locked again outside stacked, for something else: stacked no longer keeps it, and its comments are unlocked";
+
+/// The locks of git's that run `id` holds on the stack's own worktrees
+/// given up, now that it is over: an ask's worktree, and the worktree for
+/// pushes a try push's selection lists the tasks in; a lint job's; a try
+/// push's. Only a lock in stacked's job form naming the run
+/// (`worktree_lock::release`). Under the launch lock; never under the
+/// database's.
+pub(crate) fn release_run(db_path: &Path, id: &str) {
+    let Ok(_launching) = launch_lock(db_path) else { return };
+    let Ok(db) = Db::load(db_path) else { return };
+    let Some(r) = db.run(id) else { return };
+    let mut trees: Vec<(PathBuf, String)> = Vec::new();
+    if let Some(i) = worked_in(r) {
+        let repo = PathBuf::from(&i.repo);
+        trees.extend(i.worktree.filter(|_| i.kept).map(|w| (repo.clone(), w)));
+        trees.extend(i.listing.map(|w| (repo.clone(), w)));
+    }
+    if let Some(w) = r.lint.as_ref().and_then(|j| j.worktree.clone()) {
+        trees.push((PathBuf::from(&w), w));
+    }
+    #[cfg(feature = "try-push")]
+    if let Some(w) = r.push.as_ref().and_then(|p| p.worktree.clone()) {
+        trees.push((PathBuf::from(&w), w));
+    }
+    drop(db);
+    for (repo, w) in trees {
+        crate::worktree_lock::release(&repo, Path::new(&w), id);
+    }
+}
+
+/// Why comment (change, id), locked (`with_agent`) by run `run`, cannot
+/// be asked about or written on now, said: its workspace kept for you, or
+/// the agent working on it.
+pub fn locked_said(db: &Db, run: &str) -> String {
+    match db.git_worktree_locked_cache_of(run) {
+        Some(w) => format!("its workspace is kept for you in {w}: unlock the workspace first, from the comment's menu"),
+        None => "the agent is working on it: wait for it to land".into(),
     }
 }
 
@@ -3355,9 +3637,12 @@ pub fn precreate(db_path: &Path, name: &str, kinds: &[&str], under: Option<&Path
     let dir = agents_dir(&repo, name, under)?;
     let patches: Vec<&Patch> = s.patches.iter().map(|p| db.patch(p)).collect();
     let mbox = format_mbox(&patches);
+    // One git lists as locked, whoever locked it, is not made again: its
+    // folder gone, git would refuse to.
+    let listed = crate::worktree_lock::list(&repo)?;
     for kind in kinds {
         let at = slot(&dir, kind, 1);
-        if !at.join(".git").exists() {
+        if !at.join(".git").exists() && listed.locked(&at).is_none() {
             git::ready(&repo, &at, &base, &mbox, patches.len(), &|_| {})?;
         }
     }
@@ -3369,8 +3654,11 @@ pub fn precreate(db_path: &Path, name: &str, kinds: &[&str], under: Option<&Path
 pub type Ahead = (PathBuf, PathBuf, Vec<&'static str>);
 
 /// The worktrees made ahead, `made`, removed, away from the caller, which
-/// need not wait: but those an ask is working in, and, as git refuses to
-/// remove them, those with anything uncommitted. Under the launch lock:
+/// need not wait: but those an ask is working in, those git reports as
+/// locked (a job's, one kept for you, anyone's), and, as git refuses to
+/// remove them, those with anything uncommitted. A stale lock of a job of
+/// stacked's (`worktree_lock::Lock::stale`) is given up first, and its
+/// worktree removed. Under the launch lock:
 /// what is free is read under it, and the shell that removes them is
 /// handed it (`LaunchLock::hand_to`), which it holds until it is done,
 /// however soon the caller goes on, or exits.
@@ -3386,6 +3674,8 @@ pub fn forget(db_path: &Path, made: &[Ahead]) {
         })
         .unwrap_or_default();
     for (repo, dir, kinds) in made {
+        // Read once: what git cannot say is not removed.
+        let Ok(listed) = crate::worktree_lock::list(repo) else { continue };
         let mut gone: Vec<PathBuf> = Vec::new();
         for kind in kinds {
             for k in 1.. {
@@ -3393,8 +3683,13 @@ pub fn forget(db_path: &Path, made: &[Ahead]) {
                 if !at.join(".git").exists() {
                     break;
                 }
-                if !busy.contains(&*at.to_string_lossy()) {
-                    gone.push(at);
+                if busy.contains(&*at.to_string_lossy()) {
+                    continue;
+                }
+                match listed.lock(&at) {
+                    None => gone.push(at),
+                    Some(l) if l.stale() && crate::worktree_lock::unlock(repo, &at).is_ok() => gone.push(at),
+                    Some(_) => {}
                 }
             }
         }
@@ -3664,9 +3959,11 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
         Way::Bug => ANSWERING,
     };
     let dir = agents_dir(&repo, &s.name, agent.worktrees.as_deref())?;
-    let cwd = take_slot(db_path, id, &dir, kind)?;
+    let cwd = take_slot(db_path, id, &repo, &dir, kind, &|text| say_in(db_path, id, &text))?;
     held_at_start(id);
     git::ready(&repo, &cwd, &base, &mbox, upto, &step)?;
+    // Locked as taken, by this process until its agent's wrapper holds it.
+    crate::worktree_lock::hold(&repo, &cwd, id, &s.name, std::process::id())?;
     i.worktree = Some(cwd.to_string_lossy().into_owned());
     i.kept = true;
     if i.way.changes() {
@@ -3810,20 +4107,31 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     // Kept, to wait for once it has exited (`reap`), before its pid is
     // written for anyone to ask after.
     started().push(child);
-    let stopped = Db::edit(db_path, |db| {
+    let (stopped, going) = Db::edit(db_path, |db| {
         // Stopped as it started, by a stop that could not know its pid: its
         // agent is stopped here. Else, unless it already landed (claude may
         // be that quick), its pid is written, on its run as it is by then:
         // its wrapper may have written it meanwhile, a try push's selection
         // the worktree it lists the tasks mach can push in.
         let stopped = db.events(id).iter().any(|e| e.get("type").and_then(Value::as_str) == Some(STOP));
-        if !stopped && let Some(r) = db.run(id).filter(|r| r.state == RunState::Started).cloned() {
+        let going = db.run(id).filter(|r| r.state == RunState::Started).cloned();
+        if !stopped && let Some(r) = going.clone() {
             db.add_run(Run { pid: Some(pid), ..r })?;
         }
-        Ok(stopped)
+        Ok((stopped, going.is_some()))
     })?;
     if stopped {
         signal(pid, libc::SIGKILL);
+    }
+    // The worktree's lock handed to the wrapper, the process group's leader
+    // that holds the ask from now on, still under the launch lock, which
+    // its landing waits for. Over already: given up.
+    if going && !stopped {
+        if let Err(e) = crate::worktree_lock::hand_over(&repo, &cwd, id, &s.name, pid) {
+            step(format!("the worktree's lock could not be handed to the agent's process: {}", e.0));
+        }
+    } else if !going {
+        release_run(db_path, id);
     }
     Ok(())
 }
@@ -4244,6 +4552,8 @@ fn file_landed(db_path: &Path, id: &str, exit: Option<&str>, worked: Option<Opti
         }
         Ok(run)
     })?;
+    // Its worktree's lock given up, whoever lands it, its agent done there.
+    release_run(db_path, id);
     if let Some(i) = after {
         drop_scratch(&i);
     }
@@ -4891,6 +5201,17 @@ const ALLOWED: &str = "allowed";
 /// mach can push, then what came of it (`list_tasks`).
 const LISTING: &str = "listing";
 
+/// The type of the events that say, in plain words, what stacked did of
+/// its own as it took a run's worktree: a stale lock of git's given up, a
+/// workspace kept for you that git no longer has kept (`say_in`).
+const SAID: &str = "said";
+
+/// `text`, stacked's own words, said in run `id`'s stream (`SAID`).
+pub(crate) fn say_in(db_path: &Path, id: &str, text: &str) {
+    let event = serde_json::json!({"type": SAID, "text": text});
+    let _ = Db::append(db_path, &[Record::Event { run: id.into(), event }]);
+}
+
 /// What run `id` is doing as it starts, while its agent has written
 /// nothing yet, as the one line its comment shows: the command it runs
 /// (`starting: git am …`); for a try push's selection, what stacked says
@@ -4900,7 +5221,7 @@ pub fn starting(db: &Db, id: &str) -> Option<String> {
     let text = str_of(last.get("text"));
     match last.get("type").and_then(Value::as_str) {
         Some(STARTING) => Some(format!("starting: {text}")),
-        Some(LISTING) => Some(text),
+        Some(LISTING | SAID) => Some(text),
         _ => None,
     }
 }
@@ -4933,7 +5254,7 @@ pub fn tail(db: &Db, id: &str, n: usize) -> Vec<String> {
         let lines = match v.get("type").and_then(Value::as_str) {
             Some("text") => vec![str_of(v.get("text"))],
             Some(STARTING) => vec![format!("$ {}", str_of(v.get("text")))],
-            Some(LISTING) => vec![str_of(v.get("text"))],
+            Some(LISTING | SAID) => vec![str_of(v.get("text"))],
             Some(ALLOWED) => vec![format!("✓ {ALLOWED_SAID}: {}", str_of(v.get("text")))],
             Some(STOP) => vec![format!("■ {STOPPED_SAID}")],
             Some("exit") => vec![format!("exit {}", str_of(v.get("code")))],

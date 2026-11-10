@@ -685,7 +685,8 @@ pub fn launch(db_path: &Path, id: &str) -> Result<()> {
 /// Ends try push `id`, which `launch` could not start, with why.
 pub fn not_started(db_path: &Path, id: &str, why: &str) {
     let said = format!("The try push was not made: {why}. Nothing was pushed.");
-    let _ = end(db_path, id, RunState::Failed, why, &|_| said.clone());
+    // On the screen's thread: no worktree was taken, nor any lock.
+    let _ = ended(db_path, id, RunState::Failed, why, &|_| said.clone());
 }
 
 /// Why a try push was not made: for its run's summary, short, and for the
@@ -735,10 +736,13 @@ pub fn push(db_path: &Path, id: &str) -> Result<()> {
     let scratch = Scratch::new(db_path, id);
     let pushed = pushing(db_path, &r, &scratch);
     drop(scratch);
-    match pushed {
+    let done = match pushed {
         Ok(()) => pushed_to_try(db_path, id),
         Err(f) => end(db_path, id, RunState::Failed, &f.why, &|_| f.said.clone()),
-    }
+    };
+    // Pushed or not, its worktree's lock given up: mach is done there.
+    crate::ask::release_run(db_path, id);
+    done
 }
 
 /// The work of `push`, up to mach saying it pushed: why it was not made,
@@ -842,11 +846,14 @@ fn prepared(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, s
     let at = {
         let _launching = crate::ask::launch_lock(db_path)?;
         let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref())?;
-        let at = take_worktree(db_path, id, &dir)?;
+        let at = take_worktree(db_path, id, &repo, &dir, &|text| crate::ask::say_in(db_path, id, &text))?;
         if at.join(".git").exists() {
             let _ = crate::git::scrub(&at);
         }
         crate::git::ready(&repo, &at, &base, &mbox, n, step)?;
+        // Locked as taken, by this process, which pushes from it, or lists
+        // the tasks mach can push there.
+        crate::worktree_lock::hold(&repo, &at, id, &s.name, std::process::id())?;
         at
     };
     // The commits mach would push: the stack's patches, and nothing else.
@@ -1011,7 +1018,12 @@ pub fn list(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, i
     let scratch = Scratch::new(db_path, id);
     let listed = listing(db_path, id, db, s, n, &scratch, into);
     drop(scratch);
-    let _ = let_go(db_path, id);
+    // Given back, and its lock given up: the agent does not work there.
+    if let Ok(Some(at)) = let_go(db_path, id)
+        && let Ok(_launching) = crate::ask::launch_lock(db_path)
+    {
+        crate::worktree_lock::release(Path::new(&at), Path::new(&at), id);
+    }
     listed.map_err(|f| f.why)
 }
 
@@ -1056,15 +1068,15 @@ fn listed_labels(config: &Value) -> Vec<String> {
 }
 
 /// The worktree for pushes that try push ask `id` held while stacked listed
-/// the tasks mach can push there (`list`), given back.
-fn let_go(db_path: &Path, id: &str) -> Result<()> {
+/// the tasks mach can push there (`list`), given back: which it was.
+fn let_go(db_path: &Path, id: &str) -> Result<Option<String>> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).cloned() else { return Ok(()) };
-        let Some(mut i) = crate::ask::info(&r).filter(|i| i.listing.is_some()) else { return Ok(()) };
-        i.listing = None;
+        let Some(r) = db.run(id).cloned() else { return Ok(None) };
+        let Some(mut i) = crate::ask::info(&r).filter(|i| i.listing.is_some()) else { return Ok(None) };
+        let at = i.listing.take();
         let ask = serde_json::to_value(&i).map_err(|e| Error(e.to_string()))?;
         db.add_run(Run { ask: Some(ask), ..r })?;
-        Ok(())
+        Ok(at)
     })
 }
 
@@ -1574,6 +1586,14 @@ fn not_pushed_said(why: &str, page: Option<&str>, first: usize) -> String {
 /// on the comment that asked, if it is open, given that comment: the
 /// comment unlocks. Nothing, if it is over already.
 fn end(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&Note) -> String) -> Result<()> {
+    ended(db_path, id, state, why, said)?;
+    // Its worktree's lock given up, if it holds one still.
+    crate::ask::release_run(db_path, id);
+    Ok(())
+}
+
+/// What `end` writes, under the lock.
+fn ended(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&Note) -> String) -> Result<()> {
     Db::edit(db_path, |db| {
         let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
         let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else { return Ok(()) };
@@ -1628,14 +1648,22 @@ fn say(db_path: &Path, id: &str, text: &str) {
 
 /// The first free worktree of `dir` for pushes (`try`, `try-2`…), taken
 /// for run `id`, a try push, or a try push ask whose list of the tasks mach
-/// can push is made there (`list`): none other being pushed from it, nor
-/// another list made in it (`holds`). Written in its run (`held`), so that
-/// no other push nor list takes it meanwhile.
-fn take_worktree(db_path: &Path, id: &str, dir: &Path) -> Result<PathBuf> {
+/// can push is made there (`list`): none git reports as locked, whoever
+/// locked it (a stale lock of stacked's given up, said to `say`), none
+/// other being pushed from it, nor another list made in it (`holds`).
+/// Written in its run (`held`), so that no other push nor list takes it
+/// meanwhile; locked by the caller once it is made. `repo`, the stack's
+/// checkout, whose repository's worktrees git lists once
+/// (`ask::for_take`).
+fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
+    let listed = crate::ask::for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
         let at = crate::ask::slot(dir, TRY, k);
         k += 1;
+        if !crate::worktree_lock::free(&listed, repo, &at, say) {
+            continue;
+        }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
             let busy = db.live_runs().iter().any(|r| r.id != id && holds(r).as_deref() == Some(path.as_str()));

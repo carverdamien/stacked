@@ -1024,3 +1024,25 @@ fn a_waiting_lint_job_is_dropped_once_asked_by_delete_on_its_line_or_from_the_st
     eventually(|| (t().state != RunState::Started).then_some(()), || "t's linter never landed".into());
     assert_eq!(t().state, RunState::Done, "{}", t().summary);
 }
+
+#[test]
+fn a_lint_job_locks_its_worktree_with_git_while_it_lints_and_gives_the_lock_up_once_over() {
+    let (one, two) = two_fixes();
+    let (_tmp, db, src) = setup(&[&[("a.txt", &one)], &[("a.txt", &two)]], false, Some(&["./lint.sh"]));
+    let mut app = open(&db);
+    let held = hold(&db);
+    lint(&mut app, "Lint the stack (./lint.sh)");
+    // Linting: its worktree locked for the job, by the process linting.
+    let r = wait_lint(&mut app, &db, |r| r.pid.is_some() && r.lint.as_deref().is_some_and(|j| j.at == 1));
+    let at = src.canonicalize().unwrap().join(".stacked/s/lint");
+    let lock = || stacked::worktree_lock::list(&src).unwrap().locked(&at).map(String::from);
+    let reason = lock().expect("locked while it lints");
+    let pid = r.pid.unwrap();
+    let stacked::worktree_lock::Lock::Job { run, stack, pid: p, started } = stacked::worktree_lock::parse(&reason) else { panic!("{reason}") };
+    assert_eq!((run.as_str(), stack.as_str(), p), (r.id.as_str(), "s", pid), "{reason}");
+    assert!(stacked::worktree_lock::alive_as(pid, &started), "{reason}");
+    // Over: unlocked.
+    drop(held);
+    linted(&mut app, &db);
+    assert_eq!(lock(), None);
+}

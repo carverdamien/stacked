@@ -4811,6 +4811,55 @@ fn a_later_patch_that_no_longer_applies_is_resolved_by_hand() {
 }
 
 #[test]
+fn an_edit_by_hand_in_the_stack_s_worktree_locks_it_with_git_while_it_holds_it_and_waits_for_no_lock_of_another_s() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    // An editor named vim: it writes what git reports of the worktrees, then
+    // edits line 2 of the file as `sed` says.
+    let bin = e.root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let seen = e.root.join("seen");
+    let vim = bin.join("vim");
+    let script = |sed: &str| {
+        std::fs::write(&vim, format!("#!/bin/sh\ngit worktree list --porcelain > {}\nfile=\"$2\"\n{}\n", seen.display(), sed_i(sed, "$file"))).unwrap();
+        Command::new("chmod").arg("+x").arg(&vim).status().unwrap();
+    };
+    let edit = || stacked_in(&e.src, &e.db, &["edit", "s", "--accept", "1", "--path", "a.txt", "--line", "2", "--in", "worktree"], "", &[("EDITOR", &vim)]);
+    let user = e.src.join(".stacked/s/user");
+    let lock = || stacked::worktree_lock::list(&e.src).unwrap().locked(&user).map(String::from);
+    // Locked for the edit, by the stacked that edits, while the editor runs;
+    // unlocked once the edit landed.
+    script("s/^2$/deux/");
+    let (fine, _, err) = edit();
+    assert!(fine && err.contains("edited a.txt in Bug 1 - change two"), "{err}");
+    let listed = stacked::worktree_lock::parse_list(&std::fs::read_to_string(&seen).unwrap());
+    let reason = listed.locked(&user).map(String::from).expect("locked while the editor ran");
+    let stacked::worktree_lock::Lock::Job { run, stack, .. } = stacked::worktree_lock::parse(&reason) else { panic!("{reason}") };
+    assert_eq!((run.as_str(), stack.as_str()), ("edit-by-hand", "s"), "{reason}");
+    assert_eq!(lock(), None);
+    // Locked by anyone else: refused, with why, the editor never opened.
+    git(&e.src, &["worktree", "lock", "--reason", "mine", user.to_str().unwrap()]);
+    std::fs::remove_file(&seen).unwrap();
+    script("s/^deux$/zwei/");
+    let (fine, _, err) = edit();
+    assert!(!fine && err.contains("/.stacked/s/user is locked (git worktree lock): mine; nothing changed"), "{err}");
+    assert!(!seen.exists(), "the editor ran");
+    assert_eq!(lock().as_deref(), Some("mine"));
+    // A lock of stacked's whose process is gone: given up, and the edit
+    // goes.
+    git(&e.src, &["worktree", "unlock", user.to_str().unwrap()]);
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    let stale = format!("stacked: run edit-by-hand, stack s, pid {pid} started {}", stacked::worktree_lock::iso(stacked::db::now()));
+    git(&e.src, &["worktree", "lock", "--reason", &stale, user.to_str().unwrap()]);
+    let (fine, _, err) = edit();
+    assert!(fine && err.contains("edited a.txt in Bug 1 - change two"), "{err}");
+    assert!(seen.exists());
+    assert_eq!(lock(), None);
+}
+
+#[test]
 fn a_file_is_edited_in_the_stack_s_worktree_or_in_this_checkout() {
     let e = env();
     e.ok(&["import", "s", "base"]);

@@ -143,11 +143,14 @@ try-push RUN`, which the editor starts), from a worktree of the stack's
 own, `.stacked/NAME/try` (`try-2`… while another push is made from it, or
 an ask's list of the tasks mach can push is made in it; under
 `agent.worktrees` when that is set): the stack's patches as commits on its
-base, up to the comment's. Each takes the first that none holds, under
-the launch lock, and holds it in its run: a push from then until mach
-says it pushed, an ask while mach lists there (the ask's `listing`); so
-that neither is made ready, its files changed, while the other's mach
-reads them, and neither waits for the other. The commits mach would push
+base, up to the comment's. Each takes the first that none holds and
+that git does not report as locked, under the launch lock, and holds it
+in its run: a push from then until mach says it pushed, an ask while mach
+lists there (the ask's `listing`); so that neither is made ready, its
+files changed, while the other's mach reads them, and neither waits for
+the other. It is locked with git as long as it is held, `stacked: run
+RUN, stack NAME, pid P started T`, P the process that pushes, or that
+lists the tasks (Asking the agent, the stack's worktrees). The commits mach would push
 are checked there to be those patches alone. Then `./mach try fuzzy
 --no-push` runs, the tasks in one query, each its own exact term, fzf's OR
 between them (`-q

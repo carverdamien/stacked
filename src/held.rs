@@ -1934,10 +1934,12 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
         }
     }
     // Done with, the comments that asked are closed: a closed comment does
-    // not follow the lines of the change.
+    // not follow the lines of the change. Not while the ask's workspace is
+    // kept for you: they stay open, locked, until you unlock it.
     let mut closed = 0;
+    let kept = db.git_worktree_locked_cache_of(id).is_some();
     for (k, (c, i)) in asking_of(&r).into_iter().enumerate() {
-        if !asking && marks.get(&asking_key(k)) != Some(&true) {
+        if kept || (!asking && marks.get(&asking_key(k)) != Some(&true)) {
             continue;
         }
         if let Some(n) = db.note(&c, &i).cloned() {

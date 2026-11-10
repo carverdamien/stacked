@@ -501,10 +501,48 @@ stack has worktrees of its own, `.stacked/NAME/agent` for changes,
 `.stacked/NAME/answer-only-agent` for answers and for the selection of a
 try push's tasks, and `.stacked/NAME/build` for builds and tests, beside
 yours (`.stacked/NAME/user`), out of git's sight. An ask takes the first
-that no running ask is in and that holds nothing uncommitted, moves it to
-what it is asked about, and leaves it there when it lands, for the next
-ask to take: only what differs is written. One busy, the next ask takes
-`agent-2`, `agent-3`. One an agent left work unfinished in is left as it
+that git does not report as locked, that no running ask is in and that
+holds nothing uncommitted, moves it to what it is asked about, and leaves
+it there when it lands, for the next ask to take: only what differs is
+written. One busy, the next ask takes `agent-2`, `agent-3`.
+
+git's own worktree lock (`git worktree lock`) is the lock of each of these
+worktrees, so that git, and you, see which are taken (`git worktree list`
+says `locked`). Whenever stacked takes one of the stack's own worktrees for
+a job, it locks it `stacked: run RUN, stack NAME, pid P started T`: P the
+process that holds the job, T when that process started, as the system says
+(ISO 8601 to the second, in UTC, `2026-11-10T11:40:17Z`; on Linux from
+`/proc/P/stat`'s start time and the boot time, on macOS from
+`proc_pidinfo`). Every ask locks the worktree it takes, whatever its kind
+(an answer, a change, an experiment, a build and test, a try push's
+selection, a bug's draft): first by the process that starts it, then, once
+its wrapper is spawned, by the wrapper, the leader of its process group,
+whose pid the run stores, still under the launch lock (below). A lint job
+locks its worktree by the process that lints, a try push its own by the
+process that pushes, and the worktree for pushes a try push's selection
+lists the tasks in by the process that lists them; an edit by hand in
+`.stacked/NAME/user` locks it `stacked: run edit-by-hand, stack NAME, pid
+P started T` by the stacked that edits, for as long as the edit holds it,
+until it lands or is dropped (Editing a patch by hand). The lock is given
+up (`git worktree unlock`) when the job lands, fails, is stopped or is
+found dead; unless the workspace is then kept for you (below). An ask
+dropped, its guess wrong, keeps its lock until its agent is gone, when the
+next take finds it stale. `Move HEAD` works in your own checkout, the main
+worktree, which git cannot lock: no lock there.
+
+Taking a worktree, stacked reads `git worktree list --porcelain` once,
+under the launch lock, and passes over every worktree git reports as
+locked, whoever locked it: one you locked by hand (`git worktree lock`)
+too, so that the next ask takes `agent-2`. A lock in stacked's job form
+whose process is gone, or whose pid is now another process's (its start
+time is not T, to within a second), is stale: stacked unlocks it and takes
+the worktree, saying so in the stream of the job that took it (`the
+worktree /…/.stacked/NAME/build was locked for run r9 of stack NAME, whose
+process 4242 is gone: stacked unlocked it`). stacked never unlocks a lock
+in no form of its own, nor one kept for you but when you unlock it. A
+worktree of before, with no lock, reads as unlocked; a running ask a
+stacked of before started holds none, and is passed over as the database
+has it. One an agent left work unfinished in is left as it
 is, for you to look at; the ask says so when it fails (`it is left in
 …/.stacked/NAME/agent`), and the next takes another. Looking at a
 checkout, to tell whether it holds anything uncommitted, stacked's git
@@ -520,9 +558,12 @@ each `ondemand` or `precreate`:
   ask needs it, and kept until you remove it (`git worktree remove
   .stacked/NAME/agent`).
 - `precreate`: the same, made when the editor opens the stack, and each
-  stack it switches to, away from the screen, so that no ask waits for it;
-  removed when the editor exits, away from it too, but those an agent is
-  working in or left anything uncommitted in.
+  stack it switches to, away from the screen, so that no ask waits for it
+  (not one git reports as locked, whose folder is gone); removed when the
+  editor exits, away from it too, but those an agent is working in or left
+  anything uncommitted in, and those git reports as locked: one kept for
+  you, one you locked, a job's. A stale lock of a job of stacked's is given
+  up first, and its worktree removed.
 
 A stacked of before also took `pwd`, your checkout itself. No ask works
 there now: a settings' file that still says `pwd` is read as `ondemand`,
@@ -539,6 +580,66 @@ time and kept until you remove it (`git worktree remove --force
 to build on: only changes to the files git tracks, which a build should not
 leave, keep it from the next build, which then takes `build-2`.
 
+The review of what an ask brought back, whatever its kind, can keep the
+worktree it worked in for you, as its agent left it, to look at by hand:
+`Keep its workspace for you`, in the review's menu (What the agent
+brings back waits for your review). It is offered while that
+worktree is still there and no other ask has taken it since the ask
+landed; grayed otherwise, `?` on it saying why (`its workspace, …, was
+taken since by another ask (r12), which may have moved or rebuilt it`).
+Whether it may be is read in memory, as the menu is drawn: the run, and
+the run that last held the worktree, as the database has it; that the
+worktree is still there, and how git has it locked, keeping checks, away
+from the screen. Keeping changes git's lock of the worktree to `stacked:
+kept for you, review of RUN, stack NAME` (a lock of its own job's left, or
+a stale one, unlocked first; one of anyone else's refuses, saying whose):
+no process holds it, so it is never stale. Kept, no ask takes it: the
+taking passes over it as over any locked worktree, and the next ask of its
+kind takes the next worktree (`build-2`). stacked neither moves, cleans
+nor removes it, `precreate`'s removal on exit included; it stays as the
+agent left it, what a build made in it too. The comments the ask was about stay locked while it is
+kept, even once the review closes, which then never closes them: not
+asked again, not written on nor closed, as while the agent works on them.
+Each says so on its first line, after its mark `■`: `its workspace is
+kept for you in /…/.stacked/NAME/build`; Enter on it, unless its work
+waits for your review, opens a menu saying the path whole, as `Show where
+its workspace is kept…` in its menu does. Its menu, and the review's while
+the review is open, have `Unlock the workspace`: it runs `git worktree
+unlock`, the worktree goes back to the agents, the next ask of its kind may
+take it and moves it as it moves any, and the comments are unlocked; the
+status line says so (`the workspace /…/build is unlocked: the next ask of
+its kind may take it, and its comments are unlocked`). Keeping and
+unlocking are done away from the screen, the status line saying so
+meanwhile.
+
+git is the truth of what is kept. The database holds only a cache of it, a
+record written for each worktree kept for you, and when it no longer is
+(`git_worktree_locked_cache`, One file, only appended to): it says which
+run a kept worktree is for, so that its comments are drawn locked with no
+git call, and it holds across restarts and for every process: `stacked
+send` refuses its comments (`its workspace is kept for you in …: unlock
+the workspace first, from the comment's menu`), and `stacked runs` says it
+under the ask's line (`its workspace is kept for you in …`). A job's
+worktree needs no such record: its run is in the database. The cache is
+mended from what git reports: on the editor's refresh, every two seconds
+or so while a worktree is kept, away from the screen, and before a
+worktree is taken, stacked reads `git worktree list --porcelain` once; a
+kept worktree git no longer reports as locked with its kept reason is
+written no longer kept, and its comments unlock, the status line saying so
+once: unlocked by hand (`the workspace kept for you in /…/build was
+unlocked outside stacked: stacked no longer keeps it, and its comments are
+unlocked`), locked again for something else (`… was locked again outside
+stacked, for something else: …`), or removed (`git worktree remove --force
+--force`, as git refuses to remove a locked worktree otherwise; or its
+folder gone, whose lock stacked then gives up, for git to prune it: `the
+workspace kept for you in /…/build is gone: it is unlocked, and so are its
+comments`). A take mends it too, saying so in its stream. Keeping and
+unlocking hold the launch lock, then the database's, as everything else
+stacked does to its own worktrees: whether an ask took the worktree since
+the work landed, and git's lock, are checked under both, and keeping is
+then refused, saying why, so that an ask starting at the same instant
+never takes a worktree being kept.
+
 `agent.worktrees` puts the agents' worktrees elsewhere than `.stacked/`: in
 that folder, under one of each repository's own.
 
@@ -553,7 +654,9 @@ does any of it. Everything else stacked does to its own worktrees holds the
 lock too: filing what an ask did in its worktree, landing an ask whose
 agent is gone, making the worktrees ahead and removing them, making a lint
 job's worktree and a try push's ready, making `.stacked/NAME/user` the
-first time you edit there. The lock is never held while an agent works, and
+first time you edit there, and taking and giving up git's lock of each
+(the lock of an edit by hand's taken under it, then given up under it once
+the edit is over, never held while your editor runs). The lock is never held while an agent works, and
 it is apart from the database's lock, so that the agents at work write their
 streams meanwhile. It is taken before the database's lock, never under it.
 The kernel gives it back however the process holding it ends. A landing

@@ -122,6 +122,22 @@ bytes long, padded with spaces.
   moved it. The last one of a stack and checkout is what stands. A file a
   stacked of before wrote has none, and reads as if stacked had left HEAD
   nowhere.
+- A git_worktree_locked_cache record is a cache of git's lock of a
+  worktree of the stack's own kept for you, as the agent of a run left it,
+  from that run's review
+  (`{"t":"git_worktree_locked_cache","worktree":"/…/.stacked/s/build","run":"r5","locked":true}`):
+  stacked locked it `stacked: kept for you, review of r5, stack s`; or,
+  `locked` false, that it no longer is: unlocked from the comment's menu or
+  the review's, or found unlocked, locked again or removed outside stacked.
+  git is the truth, the record a cache: it only says which run a kept
+  worktree is for, so that the comments it locks are drawn with no git
+  call, and it is mended from what `git worktree list --porcelain` reports
+  (Asking the agent, the stack's worktrees). It is written only for
+  worktrees kept for you: a job's worktree needs none, its run being in the
+  file. The last one of a worktree is what stands. While it is kept, no ask
+  takes the worktree, stacked neither moves nor removes it, and the
+  comments the run was about stay locked. A file a stacked of before wrote
+  has none: no worktree is kept.
 - A revision record holds what a read of Phabricator learnt of a
   revision, by the link its patch's trailer gives
   (`{"t":"revision","link":"https://…/D123","d":"D123","state":{…},"comments":{…},"time":…}`):
@@ -196,12 +212,14 @@ bytes long, padded with spaces.
   stands on (each stack's head, the stacks one undo and one redo go to,
   the comments open, the asks going or waiting for your review and what
   they need, what is chosen and marked read, where stacked last left HEAD
-  of each checkout, what stands of each revision read from Phabricator,
+  of each checkout, each worktree kept for you and the run it is kept as,
+  the run that last held each worktree an ask worked in,
+  what stands of each revision read from Phabricator,
   the raw diff its state names, when it was last fetched and the latest
   submit that changed it, and each repository read from it), and how the
   indexes stood; a checkpoint of before, with no index of where stacked
   left HEAD, or of what was read of Phabricator, or of its repositories,
-  or of the submits, reads as one with none.
+  or of the submits, or of the worktrees kept, reads as one with none.
   stacked reads the header, that checkpoint, the records it says, and the
   lines after it: not the whole file. What needs the history (an older
   stack, the log and the tree, the versions of a patch, a comment's

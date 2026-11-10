@@ -350,6 +350,7 @@ fn blobs(repo: &Path, ids: &[String], env: &[(&str, &Path)]) -> Result<Vec<Optio
     if ids.is_empty() {
         return Ok(vec![]);
     }
+    crate::git::counted();
     let mut child = Command::new("git")
         .args(["cat-file", "--batch"])
         .current_dir(repo)

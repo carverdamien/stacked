@@ -30257,3 +30257,276 @@ fn configure_is_at_the_end_of_every_menu_but_its_own_screen_s() {
     let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
     assert!(lines[0].starts_with("This screen shows every setting of stacked, a row each"), "{lines:?}");
 }
+
+/// The stack's comment `text` written, then asked about, to build and
+/// test, now; once its work lands (`waiting`), its run, and the worktree it
+/// worked in.
+fn built(app: &mut App, db: &Path, text: &str) -> (String, String) {
+    app.focus = Focus::Diff;
+    keys(app, &[KeyCode::Left, KeyCode::Home]);
+    let screen = draw(app);
+    assert!(app.screen == Screen::Main && app.on_stack, "{:?} {:?} {}\n{screen}", app.screen, app.focus, app.on_stack);
+    choose(app, "Comment on the stack…");
+    typed(app, text);
+    keys(app, &[KeyCode::Esc]);
+    ask_now(app, "Ask agent…", "build and test");
+    waiting(app, db, 1);
+    worked_in(app)
+}
+
+/// The run of the work waiting for review on stack `s`, and the worktree
+/// it worked in.
+fn worked_in(app: &App) -> (String, String) {
+    let r = stacked::held::queue(&app.db, "s")[0].clone();
+    let w = stacked::ask::info(&r).and_then(|i| i.worktree).unwrap_or_default();
+    (r.id, w)
+}
+
+/// The review of the work waiting opened, from the banner; then its menu
+/// (Esc), and `label` chosen there.
+fn in_review_menu(app: &mut App, run: &str, label: &str) {
+    keys(app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.reviewing.as_ref().map(|rv| rv.run.as_str()), Some(run));
+    keys(app, &[KeyCode::Esc]);
+    choose(app, label);
+}
+
+/// The review open closed, all of it accepted, its menu first opened.
+fn accept_review(app: &mut App) {
+    if !matches!(app.mode, Mode::Menu(_)) {
+        keys(app, &[KeyCode::Esc]);
+    }
+    choose(app, "Accept all remaining and Close");
+    choose(app, "Accept them and close");
+}
+
+/// git's lock of worktree `at`, as `git worktree list --porcelain` in the
+/// repository at `src` reports it: its reason, if it is locked.
+fn lock_of(src: &Path, at: &str) -> Option<String> {
+    stacked::worktree_lock::list(src).unwrap().locked(Path::new(at)).map(String::from)
+}
+
+/// Worktree `at` locked by hand, with git, for `reason`.
+fn lock_by_hand(src: &Path, at: &str, reason: &str) {
+    git(src, &["worktree", "lock", "--reason", reason, at]);
+}
+
+/// A reason in stacked's job form whose process is gone: a process this
+/// test started and waited for.
+fn stale_reason(run: &str) -> String {
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    format!("stacked: run {run}, stack s, pid {pid} started {}", stacked::worktree_lock::iso(stacked::db::now()))
+}
+
+#[test]
+fn a_workspace_kept_for_you_from_the_review_is_taken_by_no_ask_its_comment_locked_until_unlocked() {
+    let (_tmp, db, src) = setup();
+    let mut app = open(&db).unwrap();
+    // A build and test lands, in the stack's build worktree, which git no
+    // longer has locked once it landed.
+    let (first, w) = built(&mut app, &db, "Build and test it.");
+    assert!(w.ends_with("/.stacked/s/build"), "{w}");
+    assert_eq!(lock_of(&src, &w), None);
+    // A lock of its own job's left there is replaced.
+    let me = std::process::id();
+    lock_by_hand(&src, &w, &format!("stacked: run {first}, stack s, pid {me} started {}", stacked::worktree_lock::started_at(me).unwrap()));
+    // Drawing the review, and its menu with the item that keeps the
+    // workspace, runs no git.
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.reviewing.as_ref().map(|rv| rv.run.as_str()), Some(first.as_str()));
+    let runs = stacked::git::runs_on_this_thread();
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(items(&app).contains(&("Keep its workspace for you".to_string(), true)), "{:?}", items(&app));
+    keys(&mut app, &[KeyCode::Char('?')]);
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(stacked::git::runs_on_this_thread(), runs, "git ran as the review and its menu were drawn");
+    // Its review keeps its workspace for you: said, git's lock is the kept
+    // one, and its menu then unlocks it, the comment that asked to stay
+    // open whatever is picked.
+    if !matches!(app.mode, Mode::Menu(_)) {
+        keys(&mut app, &[KeyCode::Esc]);
+    }
+    choose(&mut app, "Keep its workspace for you");
+    app.settle();
+    assert_eq!(app.status, format!("its workspace is kept for you in {w}: no ask takes it, and its comments stay locked until you unlock it"));
+    assert_eq!(lock_of(&src, &w), Some(format!("stacked: kept for you, review of {first}, stack s")));
+    let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
+    assert!(labels.contains(&"Unlock the workspace".to_string()) && !labels.iter().any(|l| l.starts_with("Keep its workspace")), "{labels:?}");
+    assert_eq!(Db::load(&db).unwrap().git_worktree_locked_cache(), [(w.as_str(), first.as_str())]);
+    accept_review(&mut app);
+    // Closed, the review leaves the comment open and locked, its first line
+    // saying where its workspace is; drawn, and moved over, with no git.
+    let n = Db::load(&db).unwrap().stack_notes("s").into_iter().find(|n| n.text.starts_with("Build and test it.")).cloned().expect("left open");
+    let state = stacked::tui::note_state(&app.db, "s", &n, &stacked::ask::with_agent(&app.db));
+    assert!(state.starts_with(&format!("its workspace is kept for you in {w}")), "{state}");
+    let runs = stacked::git::runs_on_this_thread();
+    to_comment(&mut app, "Build and test it.");
+    let screen = draw(&mut app);
+    keys(&mut app, &[KeyCode::Down, KeyCode::Up]);
+    assert_eq!(stacked::git::runs_on_this_thread(), runs, "git ran as the comments were drawn");
+    assert!(screen.contains("its workspace is kept for you in") && screen.contains('■'), "{screen}");
+    // The next build and test takes the next worktree, the kept one as the
+    // agent left it.
+    let (second, w2) = built(&mut app, &db, "Build again.");
+    assert!(w2.ends_with("/.stacked/s/build-2"), "{w2}");
+    in_review_menu(&mut app, &second, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    // On the comment: locked, not to write on nor to ask about; Enter says
+    // where its workspace is, whole, and its menu unlocks it.
+    to_comment(&mut app, "Build and test it.");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let all = items(&app);
+    assert!(all.contains(&("Reply".to_string(), false)) && all.contains(&("Unlock the workspace".to_string(), true)), "{all:?}");
+    assert!(!all.iter().any(|(l, _)| l.starts_with("Ask agent")), "{all:?}");
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    let Mode::Menu(m) = &app.mode else { panic!("{:?}", app.mode) };
+    assert!(m.note.as_deref().is_some_and(|t| t.contains(&format!("kept for you in {w},"))), "{:?}", m.note);
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Unlock the workspace");
+    app.settle();
+    assert_eq!(app.status, format!("the workspace {w} is unlocked: the next ask of its kind may take it, and its comments are unlocked"));
+    assert!(Db::load(&db).unwrap().git_worktree_locked_cache().is_empty());
+    assert_eq!(lock_of(&src, &w), None);
+    // Unlocked, the comment is replied to and asked again, and its build
+    // takes the build worktree again.
+    to_comment(&mut app, "Build and test it.");
+    choose(&mut app, "Reply");
+    typed(&mut app, "Once more.");
+    keys(&mut app, &[KeyCode::Esc]);
+    ask_now(&mut app, "Ask agent…", "build and test");
+    waiting(&mut app, &db, 1);
+    let (third, w3) = worked_in(&app);
+    assert_eq!(w3, w);
+    // Taken since, the first run's workspace can no longer be kept.
+    let why = stacked::ask::keepable(&app.db, &first).unwrap_err();
+    assert!(why.contains("was taken since by another ask"), "{why}");
+    // Keep itself checks so under the launch lock and the database's, and
+    // refuses, writing nothing.
+    let refused = stacked::ask::keep(&db, &first).unwrap_err();
+    assert!(refused.0.contains(&format!("was taken since by another ask ({third})")), "{}", refused.0);
+    assert!(Db::load(&db).unwrap().git_worktree_locked_cache().is_empty());
+    // Kept again, then unlocked by hand with git: its comments unlock on
+    // the editor's refresh, said once.
+    in_review_menu(&mut app, &third, "Keep its workspace for you");
+    app.settle();
+    accept_review(&mut app);
+    git(&src, &["worktree", "unlock", &w]);
+    let said = until(&mut app, |app| Some(app.status.clone()).filter(|s| s.contains("outside stacked")), |app| format!("never mended: {}", app.status));
+    assert_eq!(said, format!("the workspace kept for you in {w} was unlocked outside stacked: stacked no longer keeps it, and its comments are unlocked"));
+    assert!(app.db.git_worktree_locked_cache().is_empty());
+    to_comment(&mut app, "Build and test it.");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(items(&app).contains(&("Reply".to_string(), true)), "{:?}", items(&app));
+    keys(&mut app, &[KeyCode::Esc]);
+    // Kept again, then removed by hand (git refuses a locked worktree but
+    // forced twice): unlocked by itself, said once.
+    stacked::ask::keep(&db, &third).unwrap();
+    assert_eq!(lock_of(&src, &w), Some(format!("stacked: kept for you, review of {third}, stack s")));
+    git(&src, &["worktree", "remove", "--force", "--force", &w]);
+    let said = until(&mut app, |app| Some(app.status.clone()).filter(|s| s.contains("is gone")), |app| format!("never unlocked: {}", app.status));
+    assert_eq!(said, format!("the workspace kept for you in {w} is gone: it is unlocked, and so are its comments"));
+    assert!(Db::load(&db).unwrap().git_worktree_locked_cache().is_empty());
+    to_comment(&mut app, "Build and test it.");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(items(&app).contains(&("Reply".to_string(), true)), "{:?}", items(&app));
+}
+
+#[test]
+fn an_ask_locks_the_worktree_it_takes_with_git_its_wrapper_s_pid_in_the_reason_until_it_lands() {
+    let (_tmp, db, src) = setup();
+    let mut app = open(&db).unwrap();
+    let held = hold(&db);
+    app.focus = Focus::Diff;
+    keys(&mut app, &[KeyCode::Left, KeyCode::Home]);
+    choose(&mut app, "Comment on the stack…");
+    typed(&mut app, "Build and test it.");
+    keys(&mut app, &[KeyCode::Esc]);
+    ask_now(&mut app, "Ask agent…", "build and test");
+    // Taken and started: locked for the run, by its wrapper, the process
+    // group's leader stored as its pid, as it started.
+    let (id, w, pid) = until(
+        &mut app,
+        |app| {
+            let r = app.db.live_runs().into_iter().find(|r| r.state == stacked::db::RunState::Started && r.pid.is_some())?;
+            Some((r.id.clone(), stacked::ask::info(r)?.worktree?, r.pid?))
+        },
+        |app| format!("never started: {}", app.status),
+    );
+    let reason = until(&mut app, |_| lock_of(&src, &w).filter(|r| r.contains(&format!(", pid {pid} started "))), |_| format!("never locked by {pid}: {:?}", lock_of(&src, &w)));
+    let stacked::worktree_lock::Lock::Job { run, stack, pid: p, started } = stacked::worktree_lock::parse(&reason) else { panic!("{reason}") };
+    assert_eq!((run.as_str(), stack.as_str(), p), (id.as_str(), "s", pid), "{reason}");
+    assert!(stacked::worktree_lock::alive_as(pid, &started), "{reason}");
+    assert!(reason.starts_with(&format!("stacked: run {id}, stack s, pid {pid} started 20")), "{reason}");
+    // Landed: unlocked.
+    drop(held);
+    waiting(&mut app, &db, 1);
+    assert_eq!(lock_of(&src, &w), None);
+}
+
+#[test]
+fn a_take_passes_over_a_worktree_locked_by_anyone_and_takes_one_whose_stacked_lock_is_stale_never_touching_another_s() {
+    let (_tmp, db, src) = setup();
+    let mut app = open(&db).unwrap();
+    let (first, w) = built(&mut app, &db, "Build and test it.");
+    in_review_menu(&mut app, &first, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    // Locked by hand: passed over, its lock left as it is.
+    lock_by_hand(&src, &w, "mine");
+    let (second, w2) = built(&mut app, &db, "Build again.");
+    assert!(w2.ends_with("/.stacked/s/build-2"), "{w2}");
+    assert_eq!(lock_of(&src, &w).as_deref(), Some("mine"));
+    in_review_menu(&mut app, &second, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    // A lock of stacked's whose process is gone: unlocked, taken, and said
+    // in the stream of the ask that took it; the next, locked by hand with
+    // no reason, untouched.
+    git(&src, &["worktree", "unlock", &w]);
+    let stale = stale_reason("r999");
+    lock_by_hand(&src, &w, &stale);
+    git(&src, &["worktree", "lock", &w2]);
+    let (third, w3) = built(&mut app, &db, "Build once more.");
+    assert_eq!(w3, w);
+    let said = stacked::ask::tail(&Db::load(&db).unwrap(), &third, 100);
+    let pid = stale.split(", pid ").nth(1).and_then(|r| r.split(' ').next()).unwrap().to_string();
+    let want = format!("the worktree {w} was locked for run r999 of stack s, whose process {pid} is gone: stacked unlocked it");
+    assert!(said.contains(&want), "{said:?}");
+    assert_eq!(lock_of(&src, &w), None, "landed");
+    assert_eq!(lock_of(&src, &w2).as_deref(), Some(""));
+    in_review_menu(&mut app, &third, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    // This process's pid, its start time not this process's: the pid
+    // reused, stale too.
+    lock_by_hand(&src, &w, &format!("stacked: run r998, stack s, pid {} started 2001-01-01T00:00:00Z", std::process::id()));
+    let (_, w4) = built(&mut app, &db, "Build at last.");
+    assert_eq!(w4, w);
+    assert_eq!(lock_of(&src, &w2).as_deref(), Some(""));
+}
+
+#[test]
+fn the_removal_of_the_worktrees_made_ahead_leaves_one_kept_for_you_or_locked_by_anyone_and_removes_one_whose_lock_is_stale() {
+    let (_tmp, db, src) = setup();
+    let (repo, dir) = stacked::ask::precreate(&db, "s", &["agent", "answer-only-agent"], None).unwrap();
+    let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let (agent, answer, agent2) = (at("agent"), at("answer-only-agent"), at("agent-2"));
+    git(&src, &["worktree", "add", "--quiet", "--detach", &agent2, "HEAD"]);
+    lock_by_hand(&src, &agent, "mine");
+    lock_by_hand(&src, &answer, "stacked: kept for you, review of r1, stack s");
+    lock_by_hand(&src, &agent2, &stale_reason("r2"));
+    // Not made again while locked, its folder gone.
+    stacked::ask::forget(&db, &[(repo.clone(), dir.clone(), vec!["agent", "answer-only-agent"])]);
+    // The removal holds the launch lock until it is done.
+    drop(stacked::ask::launch_lock(&db).unwrap());
+    assert!(!Path::new(&agent2).exists(), "the stale one removed");
+    assert!(Path::new(&agent).join(".git").exists() && Path::new(&answer).join(".git").exists());
+    assert_eq!(lock_of(&src, &agent).as_deref(), Some("mine"));
+    assert_eq!(lock_of(&src, &answer).as_deref(), Some("stacked: kept for you, review of r1, stack s"));
+    // A locked one whose folder is gone is not made again by precreate.
+    std::fs::remove_dir_all(&agent).unwrap();
+    stacked::ask::precreate(&db, "s", &["agent"], None).unwrap();
+    assert!(!Path::new(&agent).exists());
+    assert_eq!(lock_of(&src, &agent).as_deref(), Some("mine"));
+}

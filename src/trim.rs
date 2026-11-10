@@ -10,9 +10,10 @@
 //! read marks standing, each stack's filter, where stacked last left HEAD
 //! of each checkout, what stands of each revision read from Phabricator,
 //! each repository read from it, when a submit changed a revision since
-//! it was last read, and the runs still going (with
-//! what their agent had written). Runs that had landed, earlier states no
-//! one names, earlier versions of comments: that is the history left out.
+//! it was last read, the worktrees kept for you (the cache of git's locks
+//! of them), and the runs still going (with what their agent had written)
+//! or whose worktree is kept. Runs that had landed, earlier states no one
+//! names, earlier versions of comments: that is the history left out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
@@ -183,6 +184,10 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
             kept_runs.insert(r.id.clone());
         }
     }
+    // And those whose worktree is kept for you: their comments stay locked.
+    for (_, run) in before.git_worktree_locked_cache() {
+        kept_runs.insert(run.to_string());
+    }
     // The earlier states something kept names: later records, kept runs.
     let mut wanted: BTreeSet<usize> = later.iter().flat_map(named).filter(|&r| r < from).collect();
     for id in &kept_runs {
@@ -345,6 +350,17 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     // submit. A submit a read came after says nothing more, and is left out.
     for (link, time) in before.submitted_all_unread() {
         new.push(Record::Submitted { link: link.to_string(), time }, None);
+    }
+    // Each worktree kept for you, as it stands.
+    for (worktree, run) in before.git_worktree_locked_cache() {
+        new.push(
+            Record::GitWorktreeLockedCache {
+                worktree: worktree.to_string(),
+                run: run.to_string(),
+                locked: true,
+            },
+            None,
+        );
     }
     // The runs kept, as they stood, and what their agent had written.
     for id in &kept_runs {

@@ -479,7 +479,10 @@ fn end(db_path: &Path, id: &str, state: RunState, why: &str) -> Result<()> {
             ..r
         })
         .map(|_| ())
-    })
+    })?;
+    // Its worktree's lock given up, the job over.
+    crate::ask::release_run(db_path, id);
+    Ok(())
 }
 
 /// Stops lint job `id`, as an ask's agent is stopped. One running is said
@@ -618,7 +621,7 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     let (at, program, args) = {
         let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
         let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
-        let at = take_worktree(db_path, id, &dir).map_err(|e| e.0)?;
+        let at = take_worktree(db_path, id, &repo, &dir, &|text| crate::ask::say_in(db_path, id, &text)).map_err(|e| e.0)?;
         let (program, args) = program(&words, &at)?;
         // Its own, kept from the job before: what that left thrown away, and
         // the lock of git's that a job stopped as git wrote its index left.
@@ -629,6 +632,8 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
             let _ = crate::git::scrub(&at);
         }
         crate::git::ready(&repo, &at, &base, "", 0, &step).map_err(|e| e.0)?;
+        // Locked as taken, by this process, which lints in it.
+        crate::worktree_lock::hold(&repo, &at, id, &s.name, std::process::id()).map_err(|e| e.0)?;
         (at, program, args)
     };
     let mut linter = |at: &Path, files: &[String], place: usize| -> std::result::Result<Ran, String> {
@@ -669,7 +674,10 @@ fn land(db_path: &Path, id: &str, done: std::result::Result<Linted, String>, nee
             ..r
         })
         .map(|_| ())
-    })
+    })?;
+    // Its worktree's lock given up, the job over.
+    crate::ask::release_run(db_path, id);
+    Ok(())
 }
 
 /// Under the lock: what lint job `r` landed with `done`, its summary and
@@ -759,13 +767,20 @@ fn say(db_path: &Path, id: &str, text: &str) {
 }
 
 /// The first free worktree of `dir` for lint jobs (`lint`, `lint-2`…),
-/// taken for lint job `id`: no other running there. Written as its
-/// worktree, so that no other job takes it.
-fn take_worktree(db_path: &Path, id: &str, dir: &Path) -> Result<PathBuf> {
+/// taken for lint job `id`: none git reports as locked, whoever locked it
+/// (a stale lock of stacked's given up, said to `say`), and no other job
+/// running there. Written as its worktree, so that no other job takes it;
+/// locked by the caller once it is made. `repo`, the stack's checkout,
+/// whose repository's worktrees git lists once (`ask::for_take`).
+fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
+    let listed = crate::ask::for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
         let at = crate::ask::slot(dir, KIND, k);
         k += 1;
+        if !crate::worktree_lock::free(&listed, repo, &at, say) {
+            continue;
+        }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
             let busy = db

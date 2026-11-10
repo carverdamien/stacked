@@ -235,7 +235,14 @@ the top of your repository (out of `git status`'s sight), never in your
 checkout. The agent runs in the background: quitting the editor leaves it
 working, and what it brings back lands on its own. `Runs…`, at the end of
 every menu, lists every ask with what the agent wrote, and
-`Stop the agent…` stops one.
+`Stop the agent…` stops one. A worktree in use is locked with git's own
+`git worktree lock`, its reason saying which run holds it, so `git
+worktree list` shows it; stacked never takes a worktree you locked. The
+review of what an ask brought back can keep the worktree it worked in for
+you, as its agent left it (`Keep its workspace for you`): it stays locked,
+no ask takes it, stacked never moves or removes it, and its comments stay
+locked until you pick `Unlock the workspace` in a comment's menu, or
+unlock or remove the worktree yourself.
 
 What each kind of ask may use is stacked's to give and yours to add to.
 `stacked setup agent` shows one list of tools with a box for each kind of

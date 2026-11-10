@@ -1633,16 +1633,22 @@ fn edit_in(
     let Some(old) = s.patches.get(at).map(|id| db.patch(id).clone()) else {
         return err(format!("{name} has {} patches", s.patches.len()));
     };
+    // The lock of your worktree of the stack, held until this returns.
+    let mut _held: Option<ByHand> = None;
     let dir = match place {
         Place::Checkout(d) => {
             here_edits(&db, name, d)?;
             crate::git::checkout_of(&repo, d)?
         }
         // Made the first time under the launch lock, as the agents' are: the
-        // repository's worktrees made and pruned one at a time.
+        // repository's worktrees made and pruned one at a time. Locked for
+        // the edit, by this process, until it lands or is dropped (`ByHand`),
+        // never while git reports it locked by anyone else.
         Place::Worktree => {
             let _launching = crate::ask::launch_lock(path)?;
-            crate::git::kept_worktree(&repo, name, &base)?
+            let dir = crate::git::kept_worktree(&repo, name, &base)?;
+            _held = Some(ByHand::take(path, &repo, &dir, name)?);
+            dir
         }
         Place::Copy => return err("a copy is not a checkout"),
     };
@@ -1705,6 +1711,46 @@ fn edit_in(
                 Some((patches, op)) => land(db, name, &now.patches, patches, &op, &format!("patch {}", at + 1), &said, work),
             }
         })),
+    }
+}
+
+/// git's lock of your worktree of a stack, `.stacked/NAME/user`, for an
+/// edit by hand: `stacked: run edit-by-hand, stack NAME, pid P started T`,
+/// P this process, taken under the launch lock and given up under it when
+/// dropped, as the edit lands or is dropped.
+struct ByHand {
+    db: std::path::PathBuf,
+    repo: std::path::PathBuf,
+    at: std::path::PathBuf,
+}
+
+impl ByHand {
+    /// The worktree at `at` locked for an edit by hand of stack `name`: a
+    /// stale lock of stacked's given up first; refused, with why, while git
+    /// reports it locked by anyone else (another edit going on, you).
+    fn take(db: &std::path::Path, repo: &std::path::Path, at: &std::path::Path, name: &str) -> Result<ByHand> {
+        use crate::worktree_lock as wl;
+        let listed = wl::list(at)?;
+        if let Some(l) = listed.lock(at) {
+            if !l.stale() {
+                return err(format!("{}; nothing changed", wl::held_said(at, &l)));
+            }
+            wl::unlock(repo, at)?;
+        }
+        wl::hold(repo, at, wl::BY_HAND, name, std::process::id())?;
+        Ok(ByHand {
+            db: db.to_path_buf(),
+            repo: repo.to_path_buf(),
+            at: at.to_path_buf(),
+        })
+    }
+}
+
+impl Drop for ByHand {
+    fn drop(&mut self) {
+        if let Ok(_launching) = crate::ask::launch_lock(&self.db) {
+            crate::worktree_lock::release(&self.repo, &self.at, crate::worktree_lock::BY_HAND);
+        }
     }
 }
 

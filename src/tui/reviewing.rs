@@ -3393,8 +3393,11 @@ impl App {
                 Item::new("Save", Action::ReviewSave),
                 Item::new("Discard", Action::ReviewDiscard),
                 Item::line(),
-                Item::new("Keep reviewing", Action::Cancel),
-            ];
+            ]
+            .into_iter()
+            .chain(self.workspace_items())
+            .chain([Item::line(), Item::new("Keep reviewing", Action::Cancel)])
+            .collect();
             let mut m = Menu::new("your review of the agent's work", items, None);
             let mut what = Vec::new();
             // A try push's: your answers to why it selected its tasks, apart.
@@ -3464,6 +3467,11 @@ impl App {
                 Item::line(),
             ]);
         }
+        let kept = self.workspace_items();
+        if !kept.is_empty() {
+            items.extend(kept);
+            items.push(Item::line());
+        }
         items.push(Item::new("Keep reviewing", Action::Cancel));
         let run = self.reviewing.as_ref().and_then(|rv| self.db.run(&rv.run));
         let of = match run {
@@ -3505,6 +3513,23 @@ impl App {
         m
     }
 
+    /// The items of the workspace the ask reviewed worked in: kept for you,
+    /// as its agent left it, grayed when it cannot be (`?` says why); once
+    /// kept, where it is and the way to unlock it (`kept_items`). None for
+    /// work no ask did. In memory: a look at the run, at the cache of git's
+    /// locks and at who last held the worktree (`ask::keepable`), no git.
+    fn workspace_items(&self) -> Vec<Item> {
+        let Some(rv) = &self.reviewing else { return vec![] };
+        if self.db.run(&rv.run).and_then(crate::ask::worked_in).is_none() {
+            return vec![];
+        }
+        if self.db.git_worktree_locked_cache_of(&rv.run).is_some() {
+            return self.kept_items(&rv.run);
+        }
+        let ok = self.read_only().is_none() && crate::ask::keepable(&self.db, &rv.run).is_ok();
+        vec![Item::new("Keep its workspace for you", Action::KeepWorkspace(rv.run.clone())).when(ok)]
+    }
+
     /// Why closing the review with the change accepted is grayed, while an
     /// answer made on the stack before the change is not marked: which are
     /// not, each by what it was asked about and where it stands.
@@ -3531,7 +3556,9 @@ impl App {
         if asking.is_empty() {
             return None;
         }
-        let close = asking.iter().all(|(k, _)| rv.marks.get(&crate::held::asking_key(*k)) == Some(&true));
+        // The ask's workspace kept for you: they stay open, locked.
+        let kept = self.db.git_worktree_locked_cache_of(&rv.run).is_some();
+        let close = !kept && asking.iter().all(|(k, _)| rv.marks.get(&crate::held::asking_key(*k)) == Some(&true));
         let (label, these) = if asking.len() == 1 { ("Asking comment", "the comment") } else { ("Asking comments", "the comments") };
         let list = vec![
             Choice::new("keep", "keep", format!("{these} kept open when the review closes"), None),
@@ -3540,7 +3567,8 @@ impl App {
                 "close",
                 format!("{these} closed when the review closes, done with, and the replies that go with them accepted"),
                 None,
-            ),
+            )
+            .when(!kept),
         ];
         let choices = Choices::new("asking", "whether they close", list, Some(if close { "close" } else { "keep" }));
         Some(Item::new(label, Action::AskingAll).with(choices))
