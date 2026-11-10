@@ -368,3 +368,61 @@ is built leaves this file in the commit that builds it.
     import that brought none is a bug, or brings only some kinds (inline or
     general, done ones). To build: which revision and which comments were
     missing; reproduce on a copy of the database with stored answers.
+
+11. **Agents give back their edits as operations** (2026-11-09 and
+    2026-11-10: "Maybe we need new ways of returning edits from jobs? stack
+    | [interdiff|split|squash]"; built, then reverted: "Park the idea and
+    our findings"). The work is kept on branch `edit-ops` (9a53daf), not
+    on dev.
+    - **Why we want it:** an agent's change gives back the stack as
+      commits, and stacked infers each patch's operation by change id
+      (`ops::plan_checked`, `src/operations.rs`). So a split shows as
+      `modify` + `add`, a squash as `modify` + `remove`: the review shows no
+      intent, accepting half of a split loses code or does not apply, and
+      comments follow by content keys alone, which picks the wrong patch
+      for a line both pieces share or for one of two identical lines. Told
+      what the agent did, stacked could check it exactly (a split's pieces
+      add up to the patch, a squash to its patches, nothing else moved),
+      show one part per operation (`split 3 into 3 and 4`), and move
+      comments with the hunks the operations name.
+    - **What was built:** the agents' change asks (change patch, change
+      stack, experiment) gave back `[interdiff | reword | split | squash |
+      hunks | move | add | remove | base]` in their answer (`interdiff`
+      code only, `reword` the message, `hunks N -> M` hunks moved between
+      patches, `base` a rebase, a conflicting patch followed by its
+      interdiff). stacked made the new stack from the list alone, checked
+      each operation, refused the whole list at the first that did not
+      hold, reviewed one part per operation, and moved comments with them.
+      Tools that are not agents (edits by hand, lint, reconcile, pulls,
+      import) kept giving back a stack.
+    - **Why it failed:** the operations carried their diffs as text in the
+      agent's answer, so the agent had to write the diffs itself. On the
+      user's stack (bug-2084854, run 1794299968297-92202-5) the agent
+      worked as before in its worktree (edits, a rebase of 30 patches, a
+      conflict resolved in patch 32), then copied the diffs into its
+      answer: 80 turns, 97k tokens out (65k thinking), 5.8M cached tokens
+      read, 8.5 minutes, where the change before took 13 turns, 3.7k
+      tokens and 55 seconds. Seeing 600 lines to reproduce, it reversed its
+      own work into smaller diffs and retyped them; the interdiff of patch
+      19 had hunk headers that did not count their lines (`@@ -668,9
+      +664,9 @@` over 10 and 10), git refused it as corrupt, and nothing was
+      kept. Models copy diffs badly and at great cost; git makes them
+      exactly and for nothing.
+    - **What we could do next:**
+      - Operations that name the worktree's commits, never diff text
+        (`interdiff 19: A -> B`, `add at 33: C`, `split 5: D, E`): stacked
+        runs `git diff` itself, the answer stays a few lines.
+      - Or nothing new from the agent: stacked infers split, squash and
+        moved hunks from the stack it gives back, where the pieces add up
+        exactly, and falls back to today's operations otherwise.
+      - Either way, a command the agent runs before it answers (say
+        `stacked check-ops`) that checks its answer, so a bad one is fixed
+        within the run, not refused after it.
+      - stacked rebasing the patches above a changed patch itself, which
+        cost the agent much of this run even before any diff was written.
+      - To settle: which of the first two; what of `edit-ops` to keep (its
+        checks, its review parts, comments following hunks); and its
+        choices then (a split piece giving a diff where hunks cannot cut;
+        an interdiff after a conflict read as the patch's whole new diff;
+        hunks numbered as `git diff -U3` writes a patch an earlier
+        operation made).
