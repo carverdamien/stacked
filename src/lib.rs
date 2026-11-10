@@ -48,6 +48,7 @@ pub mod paint;
 pub mod panes;
 #[cfg(feature = "moz-phab")]
 pub mod phab;
+pub mod procs;
 pub mod progress;
 pub mod protected;
 #[cfg(feature = "web")]

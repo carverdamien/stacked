@@ -1400,6 +1400,10 @@ impl Choices {
     }
 }
 
+/// What the dialog that kills one process of an ask's claude says on its
+/// box's top (`App::kill_menu`).
+pub const KILL_TITLE: &str = "kill a process that the agent's claude started";
+
 /// What a menu item, or enter, does. An `Ask...` asks first: a menu of its
 /// own.
 #[derive(Debug, Clone, PartialEq)]
@@ -1625,6 +1629,11 @@ pub enum Action {
     UnlockWorkspace(String),
     /// Where the worktree kept for you as run `0` left it is, said whole.
     ShowKept(String),
+    /// Run `0`'s claude gave its result but has not exited: the dialog of
+    /// the processes under it, to kill one (`kill_menu`); process `1`
+    /// killed, it alone, as the dialog showed it, by its command line `2`.
+    AskKill(String),
+    Kill(String, u32, String),
     GoToOpened,
     /// The comment the cursor is on and those its answer opened closed,
     /// once asked: comment (change, id), as it was asked about.
@@ -1968,6 +1977,10 @@ fn about(action: &Action) -> String {
             "unlock the workspace kept for you: the agents may take it again, the next ask of its kind moving it as it moves any, and the comments it was about are unlocked".into()
         }
         Action::ShowKept(_) => "see where the workspace kept for you is, its path whole".into(),
+        Action::AskKill(_) => {
+            "pick one process that claude started, to kill it: claude gave its answer but has not exited, as something it started still runs (an MCP server that does not stop), and the ask lands only once claude exits; Stop would land it as failed, its answer lost".into()
+        }
+        Action::Kill(..) => "send this process SIGTERM, it alone: once claude exits, the ask lands with the answer it gave".into(),
         Action::GoToOpened => "go to the comments its answer opened".into(),
         Action::AskCloseOpened | Action::CloseOpened(..) => "close it and the comments its answer opened".into(),
         Action::GoToOrigin => "go to where it was before it moved to the stack".into(),
@@ -3775,6 +3788,68 @@ impl App {
         None
     }
 
+    /// The dialog that kills one process of run `run`'s claude, which gave
+    /// its result but has not exited (`ask::answered`): a line for each
+    /// process of claude's tree, read now (`ask::claude_tree`), claude
+    /// first, each indented under its parent, its pid then its command line
+    /// (cut to the box), then Cancel. ↑↓ or the mouse pick a line, Enter
+    /// kills its process alone. The line of process `on` picked, while it
+    /// is there. None once claude is gone.
+    fn kill_menu(&self, run: &str, on: Option<u32>) -> Option<Menu> {
+        let tree = ask::claude_tree(&self.db, run);
+        if tree.is_empty() {
+            return None;
+        }
+        let mut items: Vec<Item> = tree
+            .iter()
+            .map(|(depth, p)| Item::new(format!("{}{} {}", "  ".repeat(*depth), p.pid, p.command), Action::Kill(run.to_string(), p.pid, p.command.clone())))
+            .collect();
+        items.push(Item::line());
+        items.push(Item::new("Cancel", Action::Cancel));
+        let mut m = Menu::new(KILL_TITLE, items, None);
+        m.say_parts(vec![vec![(
+            "Claude gave its answer but has not exited: something it started still runs, and the ask lands only once claude exits. Enter sends SIGTERM to the process picked, and to no other.".to_string(),
+            color::note(),
+        )]]);
+        if let Some(k) = on.and_then(|pid| tree.iter().position(|(_, p)| p.pid == pid)) {
+            m.sel = k;
+        }
+        Some(m)
+    }
+
+    /// The run whose processes the dialog open kills from, if it is open.
+    fn killing(&self) -> Option<String> {
+        let Mode::Menu(m) = &self.mode else { return None };
+        m.items.iter().find_map(|i| match &i.action {
+            Action::Kill(run, ..) => Some(run.clone()),
+            _ => None,
+        })
+    }
+
+    /// The dialog that kills from run `run`'s claude read again, process
+    /// `on` picked if it is still there, else the line it was on; closed
+    /// once claude is gone, the status line saying so.
+    fn kill_again(&mut self, run: &str, on: Option<u32>) {
+        let (at, sel) = match &self.mode {
+            Mode::Menu(m) => (m.at, Some(m.sel)),
+            _ => (None, None),
+        };
+        match self.kill_menu(run, on) {
+            Some(mut m) => {
+                if on.is_none_or(|pid| !m.items.iter().any(|i| matches!(&i.action, Action::Kill(_, p, _) if *p == pid))) {
+                    let last = m.items.iter().rposition(|i| matches!(i.action, Action::Kill(..))).unwrap_or(0);
+                    m.sel = sel.unwrap_or(0).min(last);
+                }
+                m.at = at;
+                self.mode = Mode::Menu(m);
+            }
+            None => {
+                self.mode = Mode::Normal;
+                self.status = "claude has exited: its ask lands with the answer it gave".into();
+            }
+        }
+    }
+
     /// What stopping run `run` does, when it is a lint job under way: the
     /// linter stopped, or the job, waiting its turn, dropped. None for any
     /// other run.
@@ -5264,6 +5339,18 @@ impl App {
         let reviewed = self.review_line_key();
         if let Err(e) = self.db.catch_up() {
             self.status = e.0;
+        }
+        // The dialog that kills from an ask's claude, read again: its
+        // processes as they are now, closed once claude is gone.
+        if let Some(run) = self.killing() {
+            let on = match &self.mode {
+                Mode::Menu(m) => m.chosen().and_then(|i| match i.action {
+                    Action::Kill(_, pid, _) => Some(pid),
+                    _ => None,
+                }),
+                _ => None,
+            };
+            self.kill_again(&run, on);
         }
         self.review_line_back(reviewed);
         self.fold_done();
@@ -8494,6 +8581,9 @@ impl App {
             Some((_, run)) => {
                 items.push(Item::new("Read what the agent is writing", Action::OpenStream));
                 items.push(Item::new("Stop the agent…", Action::AskStop(run.clone())));
+                if ask::answered(&self.db, run) {
+                    items.push(Item::new("Kill…", Action::AskKill(run.clone())));
+                }
             }
             // Taken at once into the thread, as enter does, when replies are
             // all its work holds and that work goes on from none under
@@ -9083,6 +9173,17 @@ impl App {
                 }
                 None => self.status = "its workspace is not kept for you any more".into(),
             },
+            Action::AskKill(id) => match self.kill_menu(&id, None) {
+                Some(m) => self.mode = Mode::Menu(m),
+                None => self.status = "claude has exited already: its ask lands with the answer it gave".into(),
+            },
+            Action::Kill(id, pid, command) => {
+                self.status = match ask::kill_in_tree(&self.db, &id, pid, &command) {
+                    Ok(()) => format!("process {pid} was sent SIGTERM"),
+                    Err(e) => e.0,
+                };
+                self.kill_again(&id, Some(pid));
+            }
             Action::GoToOpened => {
                 if let Some(c) = self.picked()
                     && let Some(o) = self.db.opened_from(&name, &c.change, &c.id).first().map(|o| (o.change.clone(), o.id.clone()))
@@ -11040,10 +11141,13 @@ impl App {
                         Some(_) => ("Show what mach wrote for the try push", "Stop the try push…"),
                         None => ("Show what the agent wrote", "Stop the agent…"),
                     };
-                    let items = vec![
+                    let mut items = vec![
                         Item::new(show, Action::Transcript(r.id.clone())),
                         Item::new(stop, Action::AskStop(r.id.clone())),
                     ];
+                    if ask::answered(&self.db, &r.id) {
+                        items.push(Item::new("Kill…", Action::AskKill(r.id.clone())));
+                    }
                     self.mode = Mode::Menu(Menu::new(format!("{} {}", ask::what_said(&r), r.stack), items, None));
                 } else {
                     self.perform(Action::Transcript(r.id));

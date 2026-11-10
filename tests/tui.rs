@@ -6744,7 +6744,8 @@ fn fake_claude() -> PathBuf {
              echo \"${{m:-none}}\" >> \"$git/../../models\"\n\
              echo \"${{e:-none}}\" >> \"$git/../../efforts\"\n\
              while test -e \"$git/../../hold\"; do sleep 0.1; done\n\
-             if test -e \"$git/../../answer\"; then cat \"$git/../../answer\"; else cat <<'EOF'\n{result}\nEOF\nfi\n"
+             if test -e \"$git/../../answer\"; then cat \"$git/../../answer\"; else cat <<'EOF'\n{result}\nEOF\nfi\n\
+             if test -e \"$git/../../linger\"; then sleep 300 > /dev/null 2>&1 & p=$!; echo $p > \"$git/../../lingering\"; wait $p; fi\n"
         );
         // Written in the folder Cargo gives the tests for their files, not in
         // the temporary directory, where it would be left: the same script
@@ -12385,6 +12386,142 @@ fn a_stream_read_in_place_folds_as_its_landing_is_read_though_first_read_cut_sho
     assert_eq!(app.mode, Mode::Normal);
     assert_eq!(app.status, "the agent is done: what it brought waits for your review");
     drop(held);
+}
+
+/// The stand-in lingering once it has answered (`fake_claude`), as a claude
+/// whose MCP server does not stop: it starts `sleep 300` and waits for it,
+/// writing its pid in `lingering`. Dropped, it lingers no more, and the
+/// sleep it started, if still there, is sent SIGTERM: the test's own
+/// stand-in.
+struct Linger(PathBuf);
+
+impl Linger {
+    /// The pid of the sleep the stand-in started, once it has.
+    fn sleep(&self) -> Option<u32> {
+        std::fs::read_to_string(self.0.with_file_name("lingering")).ok()?.trim().parse().ok()
+    }
+}
+
+impl Drop for Linger {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(pid) = self.sleep()
+            && command_of(pid).starts_with("sleep 300")
+        {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+        }
+    }
+}
+
+/// Makes the stand-in linger once it has answered the asks on `db`, from
+/// now on until what this gives is dropped.
+fn linger(db: &Path) -> Linger {
+    let at = db.with_file_name("linger");
+    std::fs::write(&at, "").unwrap();
+    Linger(at)
+}
+
+/// What `ps` says of process `pid`'s command line: nothing once it is gone.
+fn command_of(pid: u32) -> String {
+    let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// An ask whose claude answered, then lingered (`linger`): the editor on
+/// its comment, the stream folded, once the ask's claude has answered; and
+/// the sleep it waits for. Before its answer, the comment's menu offers
+/// Stop, not Kill.
+fn answered_and_lingering(db: &Path) -> (Editor, Linger, u32) {
+    let lingering = linger(db);
+    let (mut app, held) = asked_and_streamed(db);
+    keys(&mut app, &[KeyCode::Esc]);
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let all = items(&app);
+    assert!(all.iter().any(|(l, _)| l == "Stop the agent…"), "{all:?}");
+    assert!(!all.iter().any(|(l, _)| l.starts_with("Kill")), "{all:?}");
+    keys(&mut app, &[KeyCode::Esc]);
+    let run = Db::load(db).unwrap().runs().last().map(|r| r.id.clone()).unwrap();
+    assert!(!stacked::ask::answered(&app.db, &run));
+    drop(held);
+    let sleep = until(
+        &mut app,
+        |app| lingering.sleep().filter(|_| stacked::ask::answered(&app.db, &run)),
+        |app| format!("never answered and lingering: {}", draw(app)),
+    );
+    (app, lingering, sleep)
+}
+
+#[test]
+fn a_claude_that_answered_but_does_not_exit_offers_kill_and_lands_done_once_what_it_started_is_killed() {
+    let (_tmp, db, _src) = setup();
+    let (mut app, lingering, sleep) = answered_and_lingering(&db);
+    let run = Db::load(&db).unwrap().runs().last().map(|r| (*r).clone()).unwrap();
+    assert_eq!(run.state, stacked::db::RunState::Started);
+    // Offered beside Stop.
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let all = items(&app);
+    let stop = all.iter().position(|(l, _)| l == "Stop the agent…").expect("Stop offered");
+    assert_eq!(all.get(stop + 1).map(|(l, _)| l.as_str()), Some("Kill…"), "{all:?}");
+    choose(&mut app, "Kill…");
+    assert_eq!(menu_title(&app), stacked::tui::KILL_TITLE);
+    // The tree from claude: the stand-in first, its sleep under it, then
+    // Cancel.
+    let all = items(&app);
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert!(all[0].0.contains("tui-claude.sh") && !all[0].0.starts_with(' '), "{all:?}");
+    assert_eq!(all[1].0, format!("  {sleep} sleep 300"), "{all:?}");
+    assert_eq!(all[3].0, "Cancel");
+    let screen = draw(&mut app);
+    assert!(screen.contains(&format!("{sleep} sleep 300")) && screen.contains("Claude gave its answer but has not exited"), "{screen}");
+    // ? says what Enter does.
+    keys(&mut app, &[KeyCode::Down]);
+    assert!(app.help().iter().any(|l| l.contains("send this process SIGTERM, it alone")), "{:?}", app.help());
+    // The sleep killed, the stand-in exits (its code a signal's, after its
+    // answer), and the ask lands done, with its answer.
+    let before = std::time::Instant::now();
+    choose(&mut app, &format!("  {sleep} sleep"));
+    assert!(before.elapsed() < std::time::Duration::from_millis(400), "the editor waited: {:?}", before.elapsed());
+    // Said at once; a landing already seen may have said more since.
+    assert!(
+        app.status == format!("process {sleep} was sent SIGTERM") || app.status.starts_with("claude has exited") || app.status.contains("the agent is done"),
+        "{}",
+        app.status
+    );
+    wait_for(&mut app, "⟳ 1 landed ask waits for your review");
+    until(&mut app, |_| command_of(sleep).is_empty().then_some(()), |_| format!("the sleep never went: {}", command_of(sleep)));
+    assert!(!matches!(&app.mode, Mode::Menu(m) if m.title == stacked::tui::KILL_TITLE), "{:?}", app.mode);
+    let d = Db::load(&db).unwrap();
+    let r = d.run(&run.id).unwrap();
+    assert_eq!(r.state, stacked::db::RunState::Done, "{}", r.summary);
+    let replies = &r.held.as_ref().expect("its answer held").replies;
+    assert_eq!(replies.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Seen."]);
+    let tail = stacked::ask::tail(&d, &run.id, 50);
+    assert!(tail.iter().any(|l| l == "exit 143"), "{tail:?}");
+    drop(lingering);
+}
+
+#[test]
+fn the_kill_dialog_closed_with_esc_kills_nothing() {
+    let (_tmp, db, _src) = setup();
+    let (mut app, lingering, sleep) = answered_and_lingering(&db);
+    let run = Db::load(&db).unwrap().runs().last().map(|r| r.id.clone()).unwrap();
+    // In the runs too, beside Stop.
+    choose_unseen(&mut app, "Runs…");
+    keys(&mut app, &[KeyCode::Enter]);
+    let all = items(&app);
+    assert_eq!(all.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["Show what the agent wrote", "Stop the agent…", "Kill…"]);
+    choose(&mut app, "Kill…");
+    assert_eq!(menu_title(&app), stacked::tui::KILL_TITLE);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(!matches!(app.mode, Mode::Menu(_)), "{:?}", app.mode);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    app.refresh();
+    assert!(command_of(sleep).starts_with("sleep 300"), "the sleep still runs");
+    assert_eq!(Db::load(&db).unwrap().run(&run).unwrap().state, stacked::db::RunState::Started);
+    // Let go, it lands done all the same.
+    drop(lingering);
+    wait_for(&mut app, "its work waits for your review: 1 reply");
+    assert_eq!(Db::load(&db).unwrap().run(&run).unwrap().state, stacked::db::RunState::Done);
 }
 
 /// What `ps` says of process `pid`'s state (`Z` for a zombie): nothing

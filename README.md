@@ -242,7 +242,10 @@ review of what an ask brought back can keep the worktree it worked in for
 you, as its agent left it (`Keep its workspace for you`): it stays locked,
 no ask takes it, stacked never moves or removes it, and its comments stay
 locked until you pick `Unlock the workspace` in a comment's menu, or
-unlock or remove the worktree yourself.
+unlock or remove the worktree yourself. When the agent has given its answer
+but does not exit, because something it started still runs (an MCP server
+that does not stop), `Kill…` shows the processes it started and kills the
+one you pick; the ask then lands with its answer.
 
 What each kind of ask may use is stacked's to give and yours to add to.
 `stacked setup agent` shows one list of tools with a box for each kind of

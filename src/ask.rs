@@ -4257,16 +4257,29 @@ const STOPPED: &str = "stopped";
 
 /// How run `id`'s agent exited: as its stream says, else `exit` (it was
 /// killed), else unknown. Once you stopped it, it was stopped, unless it
-/// exited before that, or was done as you stopped it.
+/// exited before that, or was done as you stopped it. Not stopped, an agent
+/// whose last work before it exited was a result that is not an error
+/// exited as done (`0`), whatever its code: it gave its answer, then was
+/// killed, or something it started was (`kill_in_tree`), or it exited badly
+/// as what it started went.
 fn exit_code(db: &Db, id: &str, exit: Option<&str>) -> String {
     let events = db.events(id);
     let last = |kind: &str| events.iter().rposition(|e| e.get("type").and_then(Value::as_str) == Some(kind));
     match (last("exit"), last(STOP)) {
         (Some(x), Some(s)) if x > s && str_of(events[x].get("code")) != "0" => STOPPED.into(),
+        (Some(x), _) if answered_by(&events[..x]) => "0".into(),
         (Some(x), _) => str_of(events[x].get("code")),
         (None, Some(_)) => STOPPED.into(),
         (None, None) => exit.map_or_else(|| "unknown".into(), String::from),
     }
+}
+
+/// Whether the last of the agent's work in `events` is a result that is
+/// not an error: it gave its answer, and did nothing after.
+fn answered_by(events: &[&Value]) -> bool {
+    events.iter().rev().find(|v| works(v)).is_some_and(|v| {
+        v.get("type").and_then(Value::as_str) == Some("result") && v.get("is_error").and_then(Value::as_bool) != Some(true)
+    })
 }
 
 /// What the agent answered last: the structured output of its stream's
@@ -5349,6 +5362,66 @@ pub fn stop(db_path: &Path, id: &str) -> Result<(Run, bool)> {
     Ok((run, stopped))
 }
 
+/// Whether run `id` is an ask whose claude has given its result (its
+/// stream's `result` event) and has not exited: its wrapper still runs,
+/// its stream has no exit yet, and it was not stopped. Something claude
+/// started may then keep it from exiting (an MCP server that does not
+/// stop), and one process of claude's tree may be killed (`claude_tree`,
+/// `kill_in_tree`). Never a lint job, a try push's mach, nor any run
+/// without a claude.
+pub fn answered(db: &Db, id: &str) -> bool {
+    let Some(r) = db.run(id) else { return false };
+    if r.ask.is_none() || r.lint.is_some() || r.pid.is_none() || !running(r) {
+        return false;
+    }
+    #[cfg(feature = "try-push")]
+    if r.push.is_some() {
+        return false;
+    }
+    let events = db.events(id);
+    let of = |kind: &str| events.iter().any(|e| e.get("type").and_then(Value::as_str) == Some(kind));
+    of("result") && !of("exit") && !of(STOP)
+}
+
+/// The claude of ask wrapper `wrapper` among processes `all`: the
+/// wrapper's shell runs `{ claude …; echo exit; } | stacked record`, the
+/// group in a subshell of its own, so claude is a child of a child of the
+/// wrapper (`stacked record`, the other child, starts nothing).
+fn claude_of(all: &[crate::procs::Proc], wrapper: u32) -> Option<u32> {
+    crate::procs::children(all, wrapper).into_iter().flat_map(|c| crate::procs::children(all, c.pid)).map(|p| p.pid).min()
+}
+
+/// The processes of run `id`'s claude, read now: claude first, then each
+/// process under its parent, with its depth (claude's 0). Empty when the
+/// run is not an ask stacked started whose claude still runs.
+pub fn claude_tree(db: &Db, id: &str) -> Vec<(usize, crate::procs::Proc)> {
+    let Some(wrapper) = db.run(id).filter(|r| r.ask.is_some() && r.lint.is_none() && running(r)).and_then(|r| r.pid) else {
+        return vec![];
+    };
+    let all = crate::procs::all();
+    claude_of(&all, wrapper).map_or_else(Vec::new, |c| crate::procs::tree(&all, c))
+}
+
+/// Process `pid` of run `id`'s claude sent SIGTERM, it alone: only when,
+/// read again now, it is in the tree of that claude (`claude_tree`), with
+/// the command line `command` it was shown with, so that no other process
+/// is ever signalled, not even one that took the pid of one gone. Fire and
+/// forget: it returns at once, waiting for nothing, and never sends
+/// SIGKILL.
+pub fn kill_in_tree(db: &Db, id: &str, pid: u32, command: &str) -> Result<()> {
+    let tree = claude_tree(db, id);
+    if !tree.iter().any(|(_, p)| p.pid == pid && p.command == command) {
+        return err(format!("process {pid} is no longer one of the agent's: nothing was killed"));
+    }
+    let Some(p) = process(pid) else {
+        return err(format!("process {pid} cannot be killed"));
+    };
+    if unsafe { libc::kill(p, libc::SIGTERM) } != 0 {
+        return err(format!("process {pid} could not be killed: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 /// Sends `sig` to the process group of ask wrapper `pid`: the wrapper,
 /// claude and all.
 fn signal(pid: u32, sig: libc::c_int) {
@@ -6130,6 +6203,18 @@ mod tests {
         // Done as you stopped it, or gone before: as it exited.
         assert_eq!(code(&[stop.clone(), exit(0)], None), "0");
         assert_eq!(code(&[exit(1), stop.clone()], None), "1");
+        // Its answer given, then killed, or what it started was: done, but
+        // stopped by you; not when it worked on after, or its result was an
+        // error.
+        let result = serde_json::json!({"type": "result", "result": "{}"});
+        let failed = serde_json::json!({"type": "result", "is_error": true});
+        let said = serde_json::json!({"type": "assistant", "message": {"content": []}});
+        assert_eq!(code(&[result.clone(), exit(143)], None), "0");
+        assert_eq!(code(&[result.clone(), exit(1)], None), "0");
+        assert_eq!(code(&[result.clone(), stop.clone(), exit(143)], None), STOPPED);
+        assert_eq!(code(&[result.clone(), said, exit(1)], None), "1");
+        assert_eq!(code(&[failed, exit(1)], None), "1");
+        assert_eq!(code(std::slice::from_ref(&result), Some("killed")), "killed");
         // Its stream says so.
         let init = serde_json::json!({"type": "system", "subtype": "init", "model": "m"});
         assert_eq!(tail(&streamed(&[init, stop]), "r", 10), ["● session started · m", "■ you stopped the agent"]);

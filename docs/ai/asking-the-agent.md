@@ -971,6 +971,39 @@ ends with `■ you stopped the agent`. `stacked stop RUN` does the same from
 the command line, RUN being a run as `stacked runs` lists it, or the start
 of its id. A build and test stopped as a review closes lands the same way.
 
+`Kill…` comes after `Stop the agent…`, in those same two places, once
+the agent's claude has given its result (its stream's `result` event) but
+has not exited: something it started still runs, such as an MCP server
+that does not stop (Firefox's `.mcp.json` starts `mach
+firefox-devtools-mcp`, whose `node` may never exit), and the ask lands
+only once claude exits. Its `?` help says so. It is never offered before
+the result, nor on a run with no claude (a lint job, a try push's mach, a
+pull), and it is the same for every kind of ask claude runs. It opens a
+dialog, a menu titled `kill a process that the agent's claude started`:
+a line for each process of the tree rooted at the ask's claude, claude
+first, each process indented under its parent, its pid then its command
+line, cut to the box; then `Cancel`. The processes are read live, from
+/proc on Linux and from `ps -A -o pid=,ppid=,stat=,command=` elsewhere,
+zombies left out; claude is the child of the wrapper's subshell (the
+wrapper runs `{ claude …; echo exit; } | stacked record`). ↑↓ or the mouse
+pick a line, and Enter sends SIGTERM to that process alone; Esc and
+`Cancel` close the dialog, killing nothing. The process is killed only if,
+read again then, it is still in that tree with the command line shown:
+stacked never signals any process outside the claude of an ask it
+started. Sending SIGTERM is fire and forget: the editor waits for
+nothing, neither for the process to exit nor for a second signal, and
+never sends SIGKILL; the status line says `process N was sent SIGTERM`.
+The dialog then reads the tree once more, so a process that exited
+already leaves it, and again each time the database changes, so one that
+exits later leaves it then; it is read again too each time the database changes. Once claude itself
+is gone, the dialog closes, the status line says that claude has exited,
+and the ask lands as any ask does when claude exits: done, with the
+answer it gave. Landing reads that answer from the stream whatever
+claude's exit code: an agent you did not stop whose last work before it
+exited was a result that is not an error lands as done even when it
+exited non-zero, or was killed by a signal (`exit 143`). Stopped by you,
+it still lands as stopped.
+
 An ask whose agent is gone without landing it (killed by something other
 than stacked) lands as failed on its own: the editor looks for such asks
 every few seconds, `stacked send --wait` as it waits, and `stacked runs`

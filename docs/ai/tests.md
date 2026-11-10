@@ -456,7 +456,15 @@ read first cut short, as a writer holding no lock would leave it, then
 whole), its agent stopped from its
 menu (the ask landed at once as failed, said so, its stream folded, the
 comment's menu whole again, and the agent's wrapper, a child of the
-tests' process, waited for), an ask done leaving no zombie once the
+tests' process, waited for), an ask whose claude answered but did not
+exit (the stand-in waiting on a `sleep` it started, as a claude whose MCP
+server does not stop): `Kill…` absent before its answer and offered
+after it beside `Stop the agent…`, on its comment and in `Runs…`, its
+dialog listing the stand-in and its sleep under it, the sleep sent
+SIGTERM at once, the status line saying so and the editor waiting for
+nothing (the test waits for the landing), letting the stand-in exit (`exit 143`) and the ask landing done with its
+answer, and Esc closing the dialog with nothing killed, the ask landing
+done once the stand-in is let go; an ask done leaving no zombie once the
 editor looks again, an ask whose agent is gone without landing it landed
 at the next look (its process gone, or a zombie the editor did not start,
 left for whoever started it to wait for), a build and test stopped as a
@@ -2088,7 +2096,7 @@ place of theirs, a child process that has exited not taken for alive
 though `kill` still finds it, its exit left for whoever started it, the
 wrapper of an ask the process started waited for once it has exited, and
 an ask whose agent you stopped landing as stopped, unless the agent was
-done as you stopped it, and the thread the agent is told, a reviewer's edit
+done as you stopped it, an agent not stopped landing as done whatever its exit code when its last work was a result that is not an error (not after more work, nor after an error), the tree of processes in `procs.rs` (each under its parent, children by pid, `ps` read without zombies, this process read with its parent), and the thread the agent is told, a reviewer's edit
 and the turn it redacts in plain words, and their comment read again with
 its suggested edit and the turn it takes the place of, told for what they
 are, no edit; what is said of landed work left
