@@ -30,7 +30,8 @@ with stacks, the stack's own menu has them under `New stack…`:
   commit the bottom one's diff is on, which the repository must have
   (`D11 is on 0123456789ab, which this repository does not have: fetch it
   first`, the stack staying, empty, as when the read fails), and the pull
-  lands into it for your review, its review open: a patch to add for each
+  lands into it for your review, waiting in the banner, nothing opened by
+  itself (Phabricator, below), its line there opening its review: a patch to add for each
   revision, its latest diff with the author and the message of its commit
   as uploaded (or its title and summary, where Phabricator has them
   otherwise), and the reviewers' comments. `stacked moz-phab import D123`

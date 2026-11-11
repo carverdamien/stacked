@@ -957,6 +957,11 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     ask(port, &host, &input, "m 5 2 r\n");
     click(&mut events, "the patch's menu", "Phabricator ");
     click(&mut events, "the patch's Phabricator menu", "Submit to Phabricator as WIP");
+    // Read, it waits in the banner: Esc goes there, a click on its line
+    // opens it.
+    until(&mut events, "the banner", |l| text(l).contains("1 submit is ready to send"));
+    ask(port, &host, &input, "k Esc -\n");
+    click(&mut events, "the submit's line", "⇡ The submit of patch 1");
     until(&mut events, "the review of the submit", |l| text(l).contains("D11: what is sent to Phabricator, for your review"));
     // A right click there opens its menu, as Esc does: its view of the
     // code, clicked, opens the dialog of the views of the interdiffs.
@@ -1019,6 +1024,11 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_browser_too() {
     };
     click(&mut events, "the patch's menu", "Phabricator ");
     click(&mut events, "the patch's Phabricator menu", "Submit to Phabricator as WIP");
+    // Read, it waits in the banner: Esc goes there, a click on its line
+    // opens it.
+    until(&mut events, "the banner", |l| text(l).contains("1 submit is ready to send"));
+    ask(port, &host, &input, "k Esc -\n");
+    click(&mut events, "the submit's line", "⇡ The submit of patch 1");
     let title = "send patch 1 to Phabricator as a new revision?";
     let seen_dialog = until(&mut events, "the dialog", |l| text(l).contains(title));
     let row = seen_dialog.last().unwrap().strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap().to_string();

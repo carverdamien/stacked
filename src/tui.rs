@@ -1727,6 +1727,12 @@ pub enum Action {
     /// review of a submit, for its code.
     #[cfg(feature = "moz-phab")]
     SubmitViews,
+    /// The submit of a patch read and waiting in the banner, (stack,
+    /// change): its dialog, or its review, opened; or dropped, nothing sent.
+    #[cfg(feature = "moz-phab")]
+    OpenSubmit(String, String),
+    #[cfg(feature = "moz-phab")]
+    DropSubmit(String, String),
     Runs,
     Search,
     Stacks,
@@ -2069,6 +2075,10 @@ fn about(action: &Action) -> String {
         Action::SubmitViews => {
             "pick how the code of what is sent is drawn, in the dialog of the views of the interdiffs: compared as two diffs, Phabricator's and the one sent, as an interdiff, in a column per version or side by side; or as the code, each file as both leave it, unified, side by side, or side by side and compact".into()
         }
+        #[cfg(feature = "moz-phab")]
+        Action::OpenSubmit(..) => "see what this submit sends to Phabricator, as it was read, to send it or not".into(),
+        #[cfg(feature = "moz-phab")]
+        Action::DropSubmit(..) => "drop this submit: nothing is sent, and its line leaves the banner".into(),
         Action::Runs => "see the agent's asks and the pulls, and what came of them".into(),
         Action::Search => "search the comments, the patches and the files they touch, and the history: what is found is listed as it is found, and enter goes to it".into(),
         Action::Stacks => "switch to another stack".into(),
@@ -2410,6 +2420,15 @@ pub struct App {
     /// review.
     #[cfg(feature = "moz-phab")]
     pub submitting: Option<Box<Submitting>>,
+    /// The submits read and not sent, each waiting in the banner until you
+    /// select it there: what each sends, and when it was read, in seconds
+    /// since 1970. One a patch, the last asked.
+    #[cfg(feature = "moz-phab")]
+    pub submits: Vec<(crate::submit::Prepared, i64)>,
+    /// The runs of the new stacks pulled from Phabricator that landed while
+    /// another stack was shown: their lines in the banner of every stack,
+    /// until each is reviewed.
+    pulled_away: Vec<String>,
     /// The view of why Move HEAD does not move HEAD, open.
     pub head_why: Option<Box<HeadWhy>>,
     /// The Configure screen, open; the global file it reads and writes,
@@ -3118,6 +3137,9 @@ impl App {
             reviewing: None,
             #[cfg(feature = "moz-phab")]
             submitting: None,
+            #[cfg(feature = "moz-phab")]
+            submits: Vec::new(),
+            pulled_away: Vec::new(),
             head_why: None,
             configuring: None,
             config_file: crate::config::path(),
@@ -5367,6 +5389,7 @@ impl App {
         }
         self.review_line_back(reviewed);
         self.fold_done();
+        self.prune_waiting();
         // What landed says so, but what waits for review: the banner says
         // that, not to interrupt; and what is being stopped, said once it
         // is.
@@ -6807,6 +6830,9 @@ impl App {
                 BannerLine::Reconcile(run) => Some(Ok(Action::AskDropReconcile(run.clone()))),
                 #[cfg(feature = "moz-phab")]
                 BannerLine::Pull(run) => self.pull_deleting(run),
+                // A submit read: dropped, nothing sent.
+                #[cfg(feature = "moz-phab")]
+                BannerLine::Submit(name, change) => Some(Ok(Action::DropSubmit(name.clone(), change.clone()))),
                 _ => None,
             },
             Screen::Main => match self.focus {
@@ -6916,6 +6942,8 @@ impl App {
             Action::AskDropReconcile(_) => "drop the waiting reconcile",
             #[cfg(feature = "moz-phab")]
             Action::AskDropPull(_) => "drop the waiting pull",
+            #[cfg(feature = "moz-phab")]
+            Action::DropSubmit(..) => "drop it",
             Action::Unbatch => "remove it from the batch",
             Action::AskDrop => "drop it",
             Action::AskDeleteStack => "delete the stack",
@@ -7039,8 +7067,13 @@ impl App {
                 } else {
                     ""
                 };
+                let submits = if cfg!(feature = "moz-phab") {
+                    " Submits to Phabricator, ready to send: each submit read and not sent yet, which waits there until you open it."
+                } else {
+                    ""
+                };
                 out.push(format!(
-                    "The banner says what waits on you on this stack, a line for each, in sections. Read only: what landed and changes nothing, the agent's answers and the comments pulled from Phabricator. Edits: what changes the stack, the one you review now first, then those going on from it, as if you accept it, which you review after it{pulling}. Nothing of it is applied before you review it. The linter: the stack's lint, waiting its turn or running, with where it is.{pushes} Then the batch, the comments you asked the agent about later, to send together, and every comment open, the most recently updated first, marked as the comments pane marks it, with where it stands."
+                    "The banner says what waits on you on this stack, a line for each, in sections. Read only: what landed and changes nothing, the agent's answers and the comments pulled from Phabricator. Edits: what changes the stack, the one you review now first, then those going on from it, as if you accept it, which you review after it{pulling}. Nothing of it is applied before you review it. The linter: the stack's lint, waiting its turn or running, with where it is.{pushes}{submits} Then the batch, the comments you asked the agent about later, to send together, and every comment open, the most recently updated first, marked as the comments pane marks it, with where it stands."
                 ));
                 out.push(match self.banner_lines().get(self.banner_sel) {
                     Some(BannerLine::Landed(_)) => "Press Enter to review this one.".to_string(),
@@ -7063,6 +7096,8 @@ impl App {
                         (Some(said), None) => format!("{said}."),
                         (None, _) => "This pull from Phabricator is no longer under way.".into(),
                     },
+                    #[cfg(feature = "moz-phab")]
+                    Some(BannerLine::Submit(..)) => "What this submit sends to Phabricator was read, and nothing is sent yet: it waits here until you open it, and stays once you cancel it, until it is sent, or its patch changes. Press Enter to see what it sends, as it was read, and send it or not.".into(),
                     _ => "Press Enter to go to this comment.".into(),
                 });
                 out.extend(self.delete_help());
@@ -8964,7 +8999,7 @@ impl App {
                     self.launch();
                 }
             }
-            Action::Review(run, part) => self.open_review(&run, part),
+            Action::Review(run, part) => self.review_landed(&run, part),
             Action::MarkPart(accept) => match self.review_op() {
                 Some((key, _)) => self.mark_op(&key, accept),
                 None => {
@@ -9416,6 +9451,10 @@ impl App {
             Action::CancelSubmit => self.submit_cancel(),
             #[cfg(feature = "moz-phab")]
             Action::SubmitViews => self.open_views(),
+            #[cfg(feature = "moz-phab")]
+            Action::OpenSubmit(name, change) => self.open_submit(&name, &change),
+            #[cfg(feature = "moz-phab")]
+            Action::DropSubmit(name, change) => self.drop_submit(&name, &change),
             Action::AskAbout(rev) => self.write(Target::About(rev), Focus::Diff, ""),
             Action::GoToAbout(rev) => {
                 if let Some(n) = self.about(rev).first() {
@@ -11969,6 +12008,8 @@ impl App {
                     Some(BannerLine::Pull(run)) if self.phase_of(run) != Some(review::Phase::Waiting) => "say where the pull is",
                     #[cfg(feature = "moz-phab")]
                     Some(BannerLine::Pull(_)) => "say what it waits for, or drop it",
+                    #[cfg(feature = "moz-phab")]
+                    Some(BannerLine::Submit(..)) => "see what it sends",
                     _ => "go to it",
                 };
                 let delete = self.delete_hint().map_or(String::new(), |d| format!("{d} · "));

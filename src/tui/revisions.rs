@@ -1207,7 +1207,8 @@ impl App {
     /// (`review::ask_new`); then the pull's read of Phabricator, away from the
     /// screen (`review::read`), its banner saying where it is, the stack moved
     /// onto the commit the bottom revision is on, and what the pull brings
-    /// landing into it for review; then its review open. One pull at a time.
+    /// landing into it for review, which waits in the banner, nothing opened
+    /// by itself (`pulled_stack`). One pull at a time.
     pub(super) fn pull_new_stack(&mut self, text: &str) {
         let Some((rev, _)) = crate::phab::revision_named(text) else { return };
         if self.bg.doing.contains(&"pulling") {
@@ -1240,20 +1241,26 @@ impl App {
         });
     }
 
-    /// What pulling new stack `name` came to (`pull_new_stack`): the stack
-    /// shown, the pull's review open once it waits for your review; else why
-    /// nothing was pulled, the stack staying, empty.
+    /// What pulling new stack `name` came to (`pull_new_stack`), said: what
+    /// it brings waits for your review in the banner, as all that lands
+    /// does, nothing switched to nor opened by itself; landed while another
+    /// stack is shown, its line is in that stack's banner too
+    /// (`pulled_away`), which goes to its stack. Else why nothing was
+    /// pulled, the stack staying, empty.
     pub(super) fn pulled_stack(&mut self, name: String, pulled: std::result::Result<(String, String), String>) {
         self.bg.doing.retain(|d| *d != "pulling");
         self.bg.pull = None;
         self.reload();
         match pulled {
             Ok((run, said)) => {
-                self.switch_stack(&name);
-                if self.db.run(&run).is_some_and(|r| crate::held::waiting(&self.db, r)) {
-                    self.open_review(&run, None);
-                }
-                self.status = said;
+                let waits = self.db.run(&run).is_some_and(|r| crate::held::waiting(&self.db, r));
+                self.status = match waits && name != self.stack {
+                    true => {
+                        self.pulled_away.push(run);
+                        format!("{said}, on stack {name}: its line in the banner takes you there")
+                    }
+                    false => said,
+                };
             }
             Err(e) => self.status = e,
         }

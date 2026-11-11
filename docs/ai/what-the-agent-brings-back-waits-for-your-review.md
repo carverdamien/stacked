@@ -67,11 +67,17 @@ pull from Phabricator, as it reads Phabricator, read by this editor, the
 revision it reads (`pulling from Phabricator: D12, revision 2 of 3…`),
 else `the pull from Phabricator is reading Phabricator`, then waiting its
 turn (`the pull from Phabricator waits its turn`), or being made (`the
-pull from Phabricator is being made`), what the asks batched (`3
+pull from Phabricator is being made`), the submits to Phabricator read
+and not sent yet (`1 submit is ready to send`), what the asks batched (`3
 batched asks`), what the agent works on (`the agent works on 1 ask`), the
 comments that wait their turn (`1 comment waits its turn`), and how many
 comments are open (`5 open comments`); it is there while any of it is. Landing writes nothing
-on the bottom line. Esc goes to the banner from wherever the cursor is in
+on the bottom line. What lands waits there: nothing opens by itself over
+what you are doing, a menu, a search, another screen or another stack;
+not a new stack pulled from Phabricator, whose line, landed while
+another stack is shown, is in that stack's banner too, saying its stack
+(`, on stack D12`), nor a submit to Phabricator once it is read
+(Phabricator, below). Esc goes to the banner from wherever the cursor is in
 the panes, and ↑ from the stack's header goes there too; a click on it as
 well, but not the mouse going by. With the cursor on it, the banner opens,
 a line for each, in sections under their titles, and the cursor is in
@@ -89,7 +95,11 @@ said as it is (`⇣ The pull from Phabricator, reading Phabricator: the
 stack's revisions, with their parents and those stacked on top`, `⇣ The
 pull from Phabricator, reading D12, revision 2 of 3: …` as this editor
 reads it, `◌ The pull from Phabricator, waiting its turn: …`, `● The
-pull from Phabricator, being made: …`). `open comments`: while there is a batch, `◇ Send the
+pull from Phabricator, being made: …`). `submits to Phabricator, ready
+to send`: each submit read and not sent yet, a line for each patch (`⇡ The
+submit of patch 3 to D123 is ready to send, against D123 as it was
+fetched 11 minutes ago`), which Enter opens, its dialog or its screen,
+and Delete drops, nothing sent. `open comments`: while there is a batch, `◇ Send the
 batch… 2 edits, 1 answer only`; then every comment open on the stack, the
 most recently updated first, marked as the comments pane marks it (`●` with the agent,
 `◇` batched, `◌` waiting its turn, `◆` its reply waiting for review, `✓`
@@ -97,7 +107,7 @@ answered…), with where it is, how it starts, and where it stands (with the
 agent, at what effort and with what model, `with the agent (answer only,
 at max with claude-opus-5-5)`, the last
 line it wrote). ↑↓ pick one, and Enter reviews what
-landed, or goes to the comment; on the batch, it opens the banner's menu,
+landed, its stack shown first when another is, or goes to the comment; on the batch, it opens the banner's menu,
 all of it, which Space opens from any line: what landed, to review; the
 batch, to
 send (`Send 2 edits to a single agent`, `Send 1 answer only to  [x] a single

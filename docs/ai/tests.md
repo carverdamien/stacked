@@ -1196,7 +1196,16 @@ the reading mode that the `✓` at a line's end is another, nothing of
 them while there is no column; the stack's revisions fetched in one
 search when asked, no other call made but the rest of the fetch, not again
 as the editor goes on, nor once its patches name others, until a fetch is
-asked again; a submit fetching nothing once it is done, all it needed
+asked again; a submit read while a search is open, then again while a
+menu is open: nothing opened, the search and the menu as they were, a
+line in the banner saying what it sends and how long ago its revision
+was fetched, the later read replacing the first's line, the banner's
+head counting it; selected, its review, Esc there and in its menu
+keeping it, Cancel too, its line staying; a second patch's read, a new
+revision's, a line of its own saying when it was read, its dialog
+opened from it, Esc keeping the line; Send removing its line alone; a
+patch changed since its read leaving the banner; one dropped from the
+banner's menu, nothing sent; a submit fetching nothing once it is done, all it needed
 stored and nothing read, its revision's letter as it was fetched before
 it, its mark `↻` and its line saying that it was submitted since, the
 bottom line saying so, a new revision not fetched yet, `↻` with no letter,
@@ -1429,12 +1438,19 @@ filed after on the stack as it then is; the stack's list open in $EDITOR
 as a pull is made, saved, coming back with why at its top, emptied,
 nothing changed; a new stack pulled from a revision typed,
 refused until it names one, made empty, shown, then moved onto the
-bottom one's base, named after it, its parent and the one stacked on it added, the review open,
+bottom one's base, named after it, its parent and the one stacked on it added, its review waiting in
+the banner, nothing opened by itself, opened from its line there,
 the commit's message as uploaded, or Phabricator's title and summary for
 one whose summary was written otherwise since, a revision a stack holds
 refused as it is typed, one on a commit the repository lacks refused, its
 stack made at once, empty, on HEAD, and shown, staying so, its run
-failed, nothing of Phabricator stored; the banner saying where a pull is
+failed, nothing of Phabricator stored; new stacks pulled landing while a
+menu is open, while a search is open, and on the main screen with
+another stack shown since: the menu, the search and the stack shown as
+they were, nothing opened, each pull's line in the banner, the one of
+another stack saying its stack in its line and its banner's head
+counting it, selected there its stack shown and its review open, gone
+from every banner once reviewed; the banner saying where a pull is
 as it reads, its line among the edits, and why one that failed did, its
 run failed; the
 parent: a reordered stack's revisions differing by their parents alone,

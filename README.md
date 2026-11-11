@@ -447,10 +447,14 @@ resolved) is asked about.
 - **A new stack.** `Pull from Phabricator…`, under `New stack…`, or
   `stacked moz-phab import D123`, pulls a revision, with the revisions it
   stacks on and those stacked on it, into a new stack, for your review.
+  Once it lands, it waits in the banner, as the agent's work does: nothing
+  opens by itself over what you are doing.
 - **Submitting.** `Submit to Phabricator as WIP`, in a patch's
   `Phabricator` menu, sends that one patch as work in progress (Changes
   Planned, which asks no one for a review), once you have seen what it
-  sends. What you see is worked out from what was last fetched of the
+  sends. Once what it sends is worked out, it waits in the banner until
+  you open it from there; cancelled, it stays, until you send it, drop it
+  from the banner, or change the patch. What you see is worked out from what was last fetched of the
   revision, and says how long ago that was (`fetched 11 minutes ago`):
   nothing is read again before it is sent, nor after, so fetch the latest
   first when that matters; once it is sent, the revision is marked `↻`

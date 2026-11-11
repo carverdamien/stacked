@@ -241,10 +241,18 @@ parents and those stacked on it (`pulling D12 from Phabricator, with the
 revisions it stacks on and those stacked on it…`), none of which a stack
 may hold; read, it moves the stack onto the commit the bottom revision's
 diff is on, which the repository must have (`D21 is on 0123456789ab,
-which this repository does not have: fetch it first`), and lands into it,
-its review open: a patch to add for each revision (`3 new patches and 1
-new comment from D11..D13: they wait for your review`). Its read failing,
-or its review rejected, the stack stays, empty.
+which this repository does not have: fetch it first`), and lands into it
+for your review: a patch to add for each revision (`3 new patches and 1
+new comment from D11..D13: they wait for your review`). It waits in the
+banner, as all that lands does, and nothing is opened by itself, nor
+another stack shown, over what you are doing; landed while another stack
+is shown, its line is in that stack's banner too, and its head counts it,
+the line saying its stack (`⟳ Review …, pulled from Phabricator, on
+stack D12`), as the bottom line does (`…: it waits for
+your review, on stack D12: its line in the banner takes you there`).
+Selected, by Enter or a click, it shows its stack, if another is shown,
+and opens its review. Its read failing, or its review rejected, the stack
+stays, empty.
 `stacked moz-phab import REVISION [--name NAME]`, of `D123`, `123` or its
 link, does the same from the command line and prints the run, which
 `stacked review NAME RUN --accept-all` takes.
@@ -597,6 +605,31 @@ give the patch that revision first, so that no second revision is made
 (`Patch 3 names no revision in the stack and D34 in your workspace's
 commit: give the patch D34 first, with Reconcile with HEAD on its menu, so
 that no second revision is made.`); the other patches, and other differences, are not held back.
+
+Once it is read, nothing opens by itself over what you are doing, a
+search, a menu, or another screen: the bottom line says it is read
+(`what submitting patch 3 sends is read, and nothing is sent yet: its
+line in the banner shows it, to send it or not`; `what updating D123
+sends is read, …`), and it waits in the banner (The editor, above), a
+line of its own for each patch, under `submits to Phabricator, ready to
+send`, and counted in the banner's head (`1 submit is ready to send`):
+what it sends and where, with how long ago what it shows of the revision
+was fetched, as its screen says it (`⇡ The submit of patch 3 to D123 is
+ready to send, against D123 as it was fetched 11 minutes ago`; `⇡ The
+title, summary and parent of patch 3 are ready to send to D123, …`; for
+a new revision, how long ago it was read, `⇡ The submit of patch 3 as a
+new revision is ready to send, read just now`), and, read on another
+stack than the one shown, which (`, on stack s`). Selected, by Enter or a
+click, it shows its stack, if another is shown, and opens its dialog or
+its screen, as it was read. Esc there, or `Cancel: send nothing`, leaves
+its line, to open it again; `Send it to Phabricator` takes it away, and
+so does a change of its patch since it was read, which the send would
+refuse (opened then, it says so, `Patch 3 changed since what is sent was
+read, so nothing was sent. Submit it again to see what is sent now.`). A
+submit of the same patch asked later replaces it once it is read, whatever
+it comes to. The banner's menu has, for each, `See what the submit of
+patch 3 sends…` and `Drop the submit of patch 3, sending nothing`, which
+Delete on its line does too, nothing sent.
 
 For a new revision, a dialog then says what is sent and where (`Patch 3 is
 sent to Phabricator, at https://phabricator.services.mozilla.com, as a new

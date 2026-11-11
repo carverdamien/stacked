@@ -9,8 +9,11 @@
 //! the one you review now first, then those going on from an edit under
 //! review, then the reconcile with HEAD and the pull from Phabricator under
 //! way; then the batch and the comments, the most recently updated first.
-//! Enter reviews what landed, sends the batch, goes to a comment, or, on
-//! the pull under way, says where it is. Esc goes to it from the panes, and
+//! What lands there waits: nothing opens by itself, a pull from
+//! Phabricator, landed, nor a submit, read; each opens once selected.
+//! Enter reviews what landed (on its stack, a pull's landed while another
+//! was shown), opens what a submit sends, sends the batch, goes to a
+//! comment, or, on the pull under way, says where it is. Esc goes to it from the panes, and
 //! from it back where the cursor was.
 //!
 //! What waits its turn in the agent's queue is taken out of it from here,
@@ -118,6 +121,10 @@ pub enum BannerLine {
     /// run.
     #[cfg(feature = "moz-phab")]
     Pull(String),
+    /// A submit to Phabricator read and not sent, ready to send: (stack,
+    /// change).
+    #[cfg(feature = "moz-phab")]
+    Submit(String, String),
     /// The batch: the comments asked about later, to send.
     Batch,
     /// A comment open on the stack: (change, id).
@@ -139,7 +146,7 @@ impl App {
     /// the batch, if there is one; then every comment open on the stack, the
     /// most recently updated first.
     pub fn banner_lines(&self) -> Vec<BannerLine> {
-        let landed = self.queue();
+        let landed = self.landed_runs();
         let mut out: Vec<BannerLine> = Vec::new();
         for edits in [false, true] {
             for later in [false, true] {
@@ -162,6 +169,9 @@ impl App {
         // The try pushes of the stack under way, the first started first.
         #[cfg(feature = "try-push")]
         out.extend(self.pushes().into_iter().map(BannerLine::Push));
+        // The submits read, ready to send, the first read first.
+        #[cfg(feature = "moz-phab")]
+        out.extend(self.submits.iter().map(|(p, _)| BannerLine::Submit(p.stack.clone(), p.change.clone())));
         if self.batched_count() > 0 {
             out.push(BannerLine::Batch);
         }
@@ -179,9 +189,49 @@ impl App {
         out
     }
 
+    /// The runs whose work waits for your review, as the banner lists
+    /// them: the stack's, the first landed first; then those of the new
+    /// stacks pulled from Phabricator that landed while another stack was
+    /// shown (`pulled_away`), the first landed first.
+    fn landed_runs(&self) -> Vec<String> {
+        let mut out = self.queue();
+        out.extend(self.pulled_away.iter().filter(|id| self.db.run(id).is_some_and(|r| r.stack != self.stack)).cloned());
+        out
+    }
+
+    /// The work of run `run` reviewed, from the banner or a menu: on its
+    /// stack, shown first if another is.
+    pub(super) fn review_landed(&mut self, run: &str, part: Option<crate::held::Part>) {
+        if let Some(name) = self.db.run(run).map(|r| r.stack.clone()).filter(|n| *n != self.stack) {
+            self.switch_stack(&name);
+        }
+        self.open_review(run, part);
+    }
+
+    /// What waits in the banner and no longer does, left out of it: the
+    /// pulls landed on another stack once reviewed; the submits whose patch
+    /// changed since they were read. As the database is read again, never
+    /// as the banner is drawn.
+    pub(super) fn prune_waiting(&mut self) {
+        let db = &self.db;
+        self.pulled_away.retain(|id| db.run(id).is_some_and(|r| crate::held::waiting(db, r)));
+        #[cfg(feature = "moz-phab")]
+        self.prune_submits();
+    }
+
+    /// `, on stack D12`, after what landed of run `r`, when it is of
+    /// another stack than the one shown.
+    fn landed_on(&self, r: &crate::db::Run) -> String {
+        match r.stack != self.stack {
+            true => format!(", on stack {}", r.stack),
+            false => String::new(),
+        }
+    }
+
     /// The section of the banner line `l` is in: 1, read only, what landed
     /// and changes nothing; 2, edits, what changes the stack; 5, the stack's
-    /// lint job; 4, the try pushes under way; 3, the batch and the comments.
+    /// lint job; 4, the try pushes under way; 6, the submits ready to send;
+    /// 3, the batch and the comments.
     fn banner_section(&self, l: &BannerLine) -> usize {
         match l {
             BannerLine::Landed(id) => 1 + usize::from(self.work(id).is_some_and(|(_, h)| h.stack.is_some())),
@@ -191,6 +241,8 @@ impl App {
             BannerLine::Reconcile(_) => 2,
             #[cfg(feature = "moz-phab")]
             BannerLine::Pull(_) => 2,
+            #[cfg(feature = "moz-phab")]
+            BannerLine::Submit(..) => 6,
             _ => 3,
         }
     }
@@ -420,7 +472,7 @@ impl App {
                 _ => None,
             });
             if let Some((r, _)) = next {
-                head += &format!(" · the next: {}{}", crate::held::left(&self.db, r), landed_how(r, usize::MAX));
+                head += &format!(" · the next: {}{}{}", crate::held::left(&self.db, r), landed_how(r, usize::MAX), self.landed_on(r));
             }
             said.push(head);
         }
@@ -470,6 +522,14 @@ impl App {
         if let Some((_, p @ (crate::review::Phase::Waiting | crate::review::Phase::Making))) = &pull {
             said.push(format!("the pull from Phabricator {}", p.said()));
         }
+        // The submits read, ready to send.
+        #[cfg(feature = "moz-phab")]
+        let submits = self.submits.len();
+        #[cfg(not(feature = "moz-phab"))]
+        let submits = 0;
+        if submits > 0 {
+            said.push(if submits == 1 { "1 submit is ready to send".to_string() } else { format!("{submits} submits are ready to send") });
+        }
         if batched > 0 {
             said.push(of(batched, "batched ask", "batched asks"));
         }
@@ -490,7 +550,8 @@ impl App {
         let going = going + pushes + linting + making;
         // A lint job waiting its turn, as a comment waiting its turn is.
         let ready = ready + usize::from(lint.is_some()) - linting;
-        let mark = match (landed, going, pulling, ready, batched) {
+        // A submit ready to send waits on you, as what landed does.
+        let mark = match (landed + submits, going, pulling, ready, batched) {
             (0, 0, false, 0, 0) => "○",
             (0, 0, false, 0, _) => "◇",
             (0, 0, false, _, _) => "◌",
@@ -508,15 +569,23 @@ impl App {
     /// the batch; then each comment open, the most recently updated first,
     /// to go to, and, waiting its turn, to take back from the queue.
     pub(super) fn banner_items(&self, items: &mut Vec<Item>) {
-        for id in self.queue() {
+        for id in self.landed_runs() {
             let Some((r, _)) = self.work(&id) else { continue };
             let first = ask::guessing(&self.db, r).is_none();
             let left = crate::held::left(&self.db, r);
-            items.push(Item::new(format!("Review {left}{}", landed_how(r, 40)), Action::Review(id.clone(), None)).when(first));
+            items.push(Item::new(format!("Review {left}{}{}", landed_how(r, 40), self.landed_on(r)), Action::Review(id.clone(), None)).when(first));
         }
         items.extend(self.reconcile_drop_item());
         #[cfg(feature = "moz-phab")]
         items.extend(self.pull_drop_item());
+        // Each submit read: opened, to send it or not; or dropped.
+        #[cfg(feature = "moz-phab")]
+        for (p, _) in &self.submits {
+            let n = p.number();
+            let on = if p.stack != self.stack { format!(" of stack {}", p.stack) } else { String::new() };
+            items.push(Item::new(format!("See what the submit of patch {n}{on} sends…"), Action::OpenSubmit(p.stack.clone(), p.change.clone())));
+            items.push(Item::new(format!("Drop the submit of patch {n}{on}, sending nothing"), Action::DropSubmit(p.stack.clone(), p.change.clone())));
+        }
         // The stack's lint job: what the linter writes, as Enter on its line
         // shows it; the linter stopped, or the job dropped.
         if let Some(r) = crate::lint::pending(&self.db, &self.stack) {
@@ -674,9 +743,9 @@ impl App {
             BannerLine::Landed(run) => match self.work(run) {
                 // Gone on from the work above it, guessing: reviewed after it.
                 Some((r, _)) if ask::guessing(&self.db, r).is_some() => {
-                    format!("   ◌ {}{} · after the edit under review, which you review first", crate::held::left(&self.db, r), landed_how(r, 40))
+                    format!("   ◌ {}{}{} · after the edit under review, which you review first", crate::held::left(&self.db, r), landed_how(r, 40), self.landed_on(r))
                 }
-                Some((r, _)) => format!("   ⟳ Review {}{}", crate::held::left(&self.db, r), landed_how(r, 40)),
+                Some((r, _)) => format!("   ⟳ Review {}{}{}", crate::held::left(&self.db, r), landed_how(r, 40), self.landed_on(r)),
                 None => format!("   ⟳ Review {run}"),
             },
             #[cfg(feature = "try-push")]
@@ -725,6 +794,13 @@ impl App {
                 };
                 format!("   {mark} The pull from Phabricator, {at}: {}", r.request)
             }
+            // A submit read: what it sends, and how long ago what it shows
+            // was fetched.
+            #[cfg(feature = "moz-phab")]
+            BannerLine::Submit(name, change) => match self.submits.iter().find(|(p, _)| p.stack == *name && p.change == *change) {
+                Some((p, read)) => format!("   ⇡ {}", self.submit_said(p, *read)),
+                None => String::new(),
+            },
             BannerLine::Batch => format!("   ◇ Send the batch… {}", self.batch_said()),
             BannerLine::Comment(change, id) => {
                 let Some(n) = self.db.note(change, id) else { return String::new() };
@@ -764,7 +840,10 @@ impl App {
         let page = (self.body_h / 2).max(1);
         match k.code {
             KeyCode::Enter => match lines.get(self.banner_sel).cloned() {
-                Some(BannerLine::Landed(run)) => self.open_review(&run, None),
+                Some(BannerLine::Landed(run)) => self.review_landed(&run, None),
+                // A submit read: its dialog, or its review.
+                #[cfg(feature = "moz-phab")]
+                Some(BannerLine::Submit(name, change)) => self.open_submit(&name, &change),
                 // The whole menu, on what sends the batch.
                 Some(BannerLine::Batch) => {
                     let mut m = self.main_menu();
@@ -871,6 +950,7 @@ impl App {
                     2 => " edits, to review",
                     4 => " try pushes, followed",
                     5 => " the linter",
+                    6 => " submits to Phabricator, ready to send",
                     _ => " open comments",
                 };
                 put(buf, area, 0, 2 + y, tw, &fit(title, tw), color::file());

@@ -324,6 +324,11 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     press(&s, KeyCode::Char(' '));
     click("the patch's menu", "Phabricator ", false);
     click("the patch's Phabricator menu", "Submit to Phabricator as WIP", false);
+    // Read, it waits in the banner: Esc goes there, a click on its line
+    // opens it.
+    screen(&s, "the banner", |b| text(b).contains("1 submit is ready to send"));
+    press(&s, KeyCode::Esc);
+    click("the submit's line", "⇡ The submit of patch 1", false);
     screen(&s, "the review of the submit", |b| text(b).contains("D11: what is sent to Phabricator, for your review"));
     // A right click there opens its menu, as Esc does: its view of the
     // code, clicked, opens the dialog of the views of the interdiffs.
@@ -379,6 +384,14 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_window_too() {
     let item = "Submit to Phabricator as WIP";
     let menu = screen(&s, "the patch's Phabricator menu", |b| find(b, item).is_some());
     let (x, y) = find(&menu, item).unwrap();
+    s.send(Input::Click { x, y, right: false });
+    // Read, it waits in the banner: Esc goes there, a click on its line
+    // opens it.
+    screen(&s, "the banner", |b| text(b).contains("1 submit is ready to send"));
+    press(&s, KeyCode::Esc);
+    let line = "⇡ The submit of patch 1";
+    let banner = screen(&s, "the submit's line", |b| find(b, line).is_some());
+    let (x, y) = find(&banner, line).unwrap();
     s.send(Input::Click { x, y, right: false });
     screen(&s, "the dialog", |b| text(b).contains("send patch 1 to Phabricator as a new revision?") && text(b).contains("Patch 1 is sent to Phabricator, at"));
     // Esc: nothing is sent, nothing having been but read.

@@ -393,6 +393,12 @@ fn working_said(db: &crate::db::Db, lacking: &[(String, String)], meta: Option<&
     }
 }
 
+/// Whether submit `p` is of its patch as the stack has it still, as the
+/// send checks it first (`submit::send`): read from what is in memory.
+fn submit_fresh(db: &crate::db::Db, p: &Prepared) -> bool {
+    db.stack(&p.stack).is_ok_and(|s| s.patches.get(p.at) == Some(&p.patch))
+}
+
 impl App {
     /// Why the patch at `at` is not to be submitted now, if it is not:
     /// HEAD, as last seen for the stack as it is, has its commit naming a
@@ -431,9 +437,11 @@ impl App {
     }
 
     /// What working out what is sent came to: the database read again, for
-    /// what was fetched first; then the dialog of a new revision, the review
-    /// of a revision there already; or, said, why nothing is sent, or that
-    /// nothing is to be.
+    /// what was fetched first; then, ready to send, a line of its own in the
+    /// banner, which opens its dialog or its review once you select it
+    /// there (`open_submit`), nothing opened by itself, over whatever is
+    /// open; or, said, why nothing is sent, or that nothing is to be. A
+    /// read of a patch replaces the one it had, whatever it came to.
     pub(super) fn submit_read(&mut self, read: std::result::Result<Box<Prepared>, String>) {
         self.bg.doing.retain(|d| *d != SUBMITTING);
         self.reload();
@@ -445,25 +453,40 @@ impl App {
                 return;
             }
         };
+        self.submits.retain(|(q, _)| (&q.stack, &q.change) != (&p.stack, &p.change));
         if p.nothing() {
             self.status = p.nothing_said();
             return;
         }
-        let n = p.number();
+        let on = match p.stack != self.stack {
+            true => format!(" of stack {}", p.stack),
+            false => String::new(),
+        };
+        let what = match p.revision.as_ref().filter(|_| !p.in_work()) {
+            Some(r) => format!("updating {}{on}", r.id),
+            None => format!("submitting patch {}{on}", p.number()),
+        };
+        self.status = format!("what {what} sends is read, and nothing is sent yet: its line in the banner shows it, to send it or not");
+        self.submits.push((p, crate::db::now()));
+    }
+
+    /// The submit of patch `change` of stack `name` waiting in the banner,
+    /// opened, as it was read: its stack shown first, if another is; then
+    /// the dialog of a new revision, the review of a revision there
+    /// already. Its line stays until it is sent, or its patch changes.
+    pub(super) fn open_submit(&mut self, name: &str, change: &str) {
+        let Some((p, _)) = self.submits.iter().find(|(p, _)| p.stack == name && p.change == change).cloned() else { return };
+        if !submit_fresh(&self.db, &p) {
+            self.submits.retain(|(q, _)| (q.stack.as_str(), q.change.as_str()) != (name, change));
+            self.status = format!("Patch {} changed since what is sent was read, so nothing was sent. Submit it again to see what is sent now.", p.number());
+            return;
+        }
         if p.stack != self.stack {
-            self.status = format!(
-                "what submitting patch {n} of {} sends was read, but you are on {} now, so nothing was sent: submit it again from its menu",
-                p.stack, self.stack
-            );
-            return;
+            self.switch_stack(&p.stack);
         }
-        // Not over what is being written, typed or moved.
-        if self.writing().is_some() || !matches!(self.mode, Mode::Normal | Mode::Menu(_) | Mode::Help { .. }) {
-            self.status = format!(
-                "what submitting patch {n} sends was read, but something is being written or moved, so nothing was sent: submit it again once that is done"
-            );
-            return;
-        }
+        self.on_banner = false;
+        self.status.clear();
+        let n = p.number();
         match &p.revision {
             None => {
                 let items = vec![
@@ -472,18 +495,54 @@ impl App {
                 ];
                 let mut m = Menu::new(format!("send patch {n} to Phabricator as a new revision?"), items, None);
                 m.note = Some(p.said().join("\n"));
-                self.status.clear();
                 self.mode = Mode::Menu(m);
                 self.submitting = Some(Box::new(Submitting::new(p, self.screen)));
             }
             Some(_) => {
                 // The bar says how to send it, and how not to.
-                self.status.clear();
                 self.mode = Mode::Normal;
                 self.submitting = Some(Box::new(Submitting::new(p, self.screen)));
                 self.screen = Screen::Submit;
             }
         }
+    }
+
+    /// The submit of patch `change` of stack `name` waiting in the banner,
+    /// dropped: nothing sent, its line gone.
+    pub(super) fn drop_submit(&mut self, name: &str, change: &str) {
+        let Some(k) = self.submits.iter().position(|(p, _)| p.stack == name && p.change == change) else { return };
+        let (p, _) = self.submits.remove(k);
+        self.status = format!("the submit of patch {} is dropped: nothing was sent to Phabricator", p.number());
+    }
+
+    /// What the banner's line of submit `p`, read at `read`, says: what it
+    /// sends, where, and how long ago what it shows of the revision was
+    /// fetched, as its review says it; of a new revision, how long ago it
+    /// was read; on another stack than the one shown, which.
+    pub(super) fn submit_said(&self, p: &Prepared, read: i64) -> String {
+        let now = crate::db::now();
+        let n = p.number();
+        let what = match &p.revision {
+            None => format!("The submit of patch {n} as a new revision is ready to send, read {}", ago_said(read, now)),
+            Some(r) if !p.in_work() => format!("The title, summary and parent of patch {n} are ready to send to {}", r.id),
+            Some(r) => format!("The submit of patch {n} to {} is ready to send", r.id),
+        };
+        let age = match (&p.revision, p.fetched) {
+            (Some(r), Some(t)) => format!(", against {} as it was {}", r.id, age_said(t, now)),
+            _ => String::new(),
+        };
+        let on = match p.stack != self.stack {
+            true => format!(", on stack {}", p.stack),
+            false => String::new(),
+        };
+        format!("{what}{age}{on}")
+    }
+
+    /// The submits waiting in the banner, those whose patch changed since
+    /// they were read left out: as the send would refuse them.
+    pub(super) fn prune_submits(&mut self) {
+        let db = &self.db;
+        self.submits.retain(|(p, _)| submit_fresh(db, p));
     }
 
     /// The submit seen, sent, away from the screen, as it was seen: nothing
@@ -505,6 +564,8 @@ impl App {
             self.status = format!("{why} Nothing was sent.");
             return;
         }
+        // Sent: its line leaves the banner.
+        self.submits.retain(|(p, _)| (&p.stack, &p.change) != (&sub.ready.stack, &sub.ready.change));
         self.bg.doing.push(SUBMITTING);
         self.status = match sub.ready.revision.as_ref().filter(|_| !sub.ready.in_work()) {
             Some(r) => format!("updating {} on Phabricator…", r.id),
@@ -516,7 +577,8 @@ impl App {
         self.spawn(move || Done::Said(SUBMITTING, crate::submit::send(&path, &sub.ready, &here)));
     }
 
-    /// The submit left, nothing sent.
+    /// The submit left, nothing sent: its line stays in the banner, to open
+    /// it again.
     pub(super) fn submit_cancel(&mut self) {
         if let Some(sub) = self.submitting.take()
             && self.screen == Screen::Submit

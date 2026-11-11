@@ -22574,6 +22574,17 @@ fn submit_row(app: &mut App) -> String {
     rows.get(at).map_or(String::new(), |r| r.trim_end().to_string())
 }
 
+/// The submit read and waiting in the banner, opened from its line, as
+/// Enter there opens it: its dialog, or its review. None waiting, nothing
+/// done.
+#[cfg(feature = "moz-phab")]
+fn from_banner(app: &mut App) {
+    let Some(k) = app.banner_lines().iter().position(|l| matches!(l, stacked::tui::BannerLine::Submit(..))) else { return };
+    app.on_banner = true;
+    app.banner_sel = k;
+    keys(app, &[KeyCode::Enter]);
+}
+
 /// Item `item` of the menu of the review of what a submit sends, which Esc
 /// opens there: `Send it to Phabricator`, `Cancel: send nothing`.
 #[cfg(feature = "moz-phab")]
@@ -22598,6 +22609,7 @@ fn a_patch_with_no_revision_is_sent_as_a_new_one_once_the_dialog_says_what_is_se
     assert_eq!(app.status, "working out what submitting patch 1 sends: nothing is sent yet");
     assert!(draw(&mut app).lines().next().unwrap().contains("submitting…"));
     app.settle();
+    from_banner(&mut app);
     assert_eq!(menu_title(&app), "send patch 1 to Phabricator as a new revision?");
     let Mode::Menu(m) = &app.mode else { unreachable!() };
     assert_eq!(
@@ -22615,6 +22627,7 @@ fn a_patch_with_no_revision_is_sent_as_a_new_one_once_the_dialog_says_what_is_se
     // Sent: in the background, the bar saying so, then what came of it.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     choose(&mut app, "Send it to Phabricator");
     assert_eq!(app.status, "sending patch 1 to Phabricator…");
     app.settle();
@@ -22666,6 +22679,7 @@ fn a_revision_in_work_is_reviewed_phabricator_s_version_against_the_one_sent_bef
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!((app.screen, app.status.as_str()), (Screen::Submit, ""));
     let rows = submitted(&mut app);
     let at = |text: &str| rows.iter().position(|r| r == text).unwrap_or_else(|| panic!("no {text:?} in {rows:#?}"));
@@ -22728,6 +22742,7 @@ fn a_revision_in_work_is_reviewed_phabricator_s_version_against_the_one_sent_bef
     // Planned again, in an edit of its own; no reviewers.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     assert_eq!((app.screen, app.status.as_str()), (Screen::Main, "sending patch 3 to Phabricator…"));
     app.settle();
@@ -22769,8 +22784,114 @@ fn reviewing_a_submit() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!((app.screen, app.status.as_str()), (Screen::Submit, ""));
     (tmp, db, phab, one, app)
+}
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn a_submit_read_waits_in_the_banner_over_a_search_and_a_menu_its_line_opens_it_and_stays_until_it_is_sent() {
+    use stacked::tui::BannerLine;
+    let (_tmp, db) = phab_setup(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}12"), &format!("Bug 3 - three\n\nOld why.\n\n{LINK}13")]);
+    let earlier = patch_of(&db, 2).diff;
+    let mine = earlier.split("diff --git a/c.txt").next().unwrap().replace("+LINE 20", "+Line twenty");
+    next_version(&db, 2, &format!("Bug 3 - three\n\nNew why.\n\n{LINK}13"), &mine);
+    let mut p = Phab { next: 124, ..Default::default() }.with(12, "needs-review", "Bug 2 - two", "").with(13, "changes-planned", "WIP: Bug 3 - three", &earlier);
+    p.revisions.get_mut(&13).unwrap().summary = "Old why.".into();
+    let phab = std::sync::Arc::new(std::sync::Mutex::new(p));
+    let _one = phab_stand_in(&phab);
+    let mut app = open(&db).unwrap();
+    let submits = |app: &App| -> Vec<String> {
+        app.banner_lines()
+            .into_iter()
+            .filter_map(|l| match l {
+                BannerLine::Submit(_, change) => Some(change),
+                _ => None,
+            })
+            .collect()
+    };
+    let (one, three) = (patch_of(&db, 0).change, patch_of(&db, 2).change);
+    // Read while a search is open: nothing opens, the search stays; its
+    // line in the banner.
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
+    phab_choose(&mut app, "Submit to Phabricator as WIP");
+    choose(&mut app, "Search…");
+    assert_eq!(app.screen, Screen::Search);
+    app.settle();
+    assert!(app.screen == Screen::Search && app.searching.is_some() && app.mode == Mode::Normal, "{:?} {}", app.screen, app.status);
+    assert!(app.submitting.is_none());
+    assert_eq!(app.status, "what submitting patch 3 sends is read, and nothing is sent yet: its line in the banner shows it, to send it or not");
+    assert_eq!(submits(&app), std::slice::from_ref(&three));
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.screen, Screen::Main);
+    // Read again while a menu is open: the menu stays; the later read
+    // replaces the line of the first.
+    phab_choose(&mut app, "Submit to Phabricator as WIP");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let title = menu_title(&app);
+    app.settle();
+    assert_eq!((app.screen, menu_title(&app)), (Screen::Main, title));
+    assert!(app.submitting.is_none());
+    assert_eq!(submits(&app), std::slice::from_ref(&three));
+    keys(&mut app, &[KeyCode::Esc]);
+    // Its line says what it sends, and how long ago D13 was fetched, as its
+    // review says it; the banner's head counts it.
+    let at = app.banner_lines().iter().position(|l| matches!(l, BannerLine::Submit(..))).unwrap();
+    (app.on_banner, app.banner_sel) = (true, at);
+    let screen = draw_sized(&mut app, 200, 40);
+    assert!(screen.contains("⇡ The submit of patch 3 to D13 is ready to send, against D13 as it was fetched just now"), "{screen}");
+    assert!(screen.contains("1 submit is ready to send"), "{screen}");
+    assert!(screen.contains(" submits to Phabricator, ready to send"), "{screen}");
+    // Selected: its review, as it opened by itself before. Esc there, then
+    // in its menu, then Cancel: its line stays.
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.screen, app.mode.clone()), (Screen::Submit, Mode::Normal));
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Esc]);
+    assert_eq!((app.screen, app.mode.clone()), (Screen::Submit, Mode::Normal));
+    submit_menu(&mut app, "Cancel: send nothing");
+    assert_eq!((app.screen, app.status.as_str()), (Screen::Main, "nothing was sent to Phabricator"));
+    assert_eq!(submits(&app), std::slice::from_ref(&three));
+    // A second patch's read: a line each. Patch 1's, a new revision: its
+    // dialog, which Esc closes, the line staying.
+    keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
+    phab_choose(&mut app, "Submit to Phabricator as WIP");
+    app.settle();
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(submits(&app), [three.clone(), one.clone()]);
+    let at = app.banner_lines().iter().position(|l| *l == BannerLine::Submit("s".into(), one.clone())).unwrap();
+    (app.on_banner, app.banner_sel) = (true, at);
+    assert!(draw_sized(&mut app, 200, 40).contains("⇡ The submit of patch 1 as a new revision is ready to send, read just now"));
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(menu_title(&app), "send patch 1 to Phabricator as a new revision?");
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.mode, Mode::Normal);
+    assert_eq!(submits(&app), [three.clone(), one.clone()]);
+    // Patch 3's sent: its line gone, patch 1's staying.
+    from_banner(&mut app);
+    submit_menu(&mut app, "Send it to Phabricator");
+    assert_eq!(app.status, "sending patch 3 to Phabricator…");
+    assert_eq!(submits(&app), std::slice::from_ref(&one));
+    app.settle();
+    assert!(app.status.starts_with("D13 has the new diff of patch 3 now."), "{}", app.status);
+    assert_eq!(submits(&app), std::slice::from_ref(&one));
+    // Patch 1 changed since its read: its line gone, as the send would
+    // refuse it.
+    next_version(&db, 0, "Bug 1 - one, again", &patch_of(&db, 0).diff);
+    app.refresh();
+    assert!(submits(&app).is_empty(), "{:?}", app.banner_lines());
+    // Read again, then dropped from the banner's menu: nothing sent.
+    let writes = phab.lock().unwrap().writes().len();
+    keys(&mut app, &[KeyCode::Home, KeyCode::Down]);
+    phab_choose(&mut app, "Submit to Phabricator as WIP");
+    app.settle();
+    assert_eq!(submits(&app), std::slice::from_ref(&one));
+    (app.on_banner, app.banner_sel) = (true, 0);
+    choose(&mut app, "Drop the submit of patch 1");
+    assert!(submits(&app).is_empty());
+    assert_eq!(app.status, "the submit of patch 1 is dropped: nothing was sent to Phabricator");
+    assert_eq!(phab.lock().unwrap().writes().len(), writes);
+    stacked::submit::stand_in(None);
 }
 
 #[cfg(feature = "moz-phab")]
@@ -22921,6 +23042,7 @@ fn the_two_diffs_of_a_submit_on_another_base_are_each_file_as_each_leaves_it_as_
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     // Compared as two diffs, as what differs from Phabricator shows it:
     // the two on other bases, each file as each leaves it, on the patches
@@ -22981,6 +23103,7 @@ fn with_only_what_changed_the_two_diffs_of_a_submit_leave_out_what_the_move_of_t
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     // The two on other bases, their files not read so: the two diffs as an
     // interdiff all the same, said as what differs from Phabricator says it;
@@ -23079,6 +23202,7 @@ fn a_latest_diff_of_the_patch_s_changes_with_more_context_and_its_files_reordere
     // A submit has nothing to send.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Main);
     assert!(app.status.starts_with("D13 is patch 3 as it is already, with its title and summary, so nothing was sent."), "{}", app.status);
     assert!(phab.lock().unwrap().writes().is_empty());
@@ -23114,6 +23238,7 @@ fn a_revision_changed_on_phabricator_since_it_was_fetched_is_sent_what_its_revie
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     // Someone retitles it meanwhile: nothing of it read again, the summary
     // sent as the review showed it, and the title not, as it was the patch's
@@ -23149,6 +23274,7 @@ fn a_revision_landed_or_whose_latest_diff_came_from_elsewhere_opens_no_review() 
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!((app.screen, app.mode.clone()), (Screen::Main, Mode::Normal));
     assert_eq!(app.status, "D13 is Landed, not open: only an open revision is updated, and nothing was sent.");
     // In work since, its latest diff a new one that is no version of patch
@@ -23162,6 +23288,7 @@ fn a_revision_landed_or_whose_latest_diff_came_from_elsewhere_opens_no_review() 
     fetched(&mut app);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Main);
     assert_eq!(app.status, "D13's latest diff is not a version of patch 3 that stacked knows: it came from elsewhere, and nothing was sent.");
     assert!(phab.lock().unwrap().writes().is_empty());
@@ -23182,6 +23309,7 @@ fn a_revision_whose_code_is_the_patch_s_already_is_reviewed_for_its_message_alon
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     let rows = submitted(&mut app);
     // Said at the top; the title and summary shown, the code not.
     assert_eq!(rows[1], "   The code does not change: the latest diff of D13 is patch 3 as it is now.", "{rows:#?}");
@@ -23202,6 +23330,7 @@ fn a_revision_whose_code_is_the_patch_s_already_is_reviewed_for_its_message_alon
     fetched(&mut app);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Main);
     assert_eq!(app.status, "D13 is patch 3 as it is already, with its title and summary, so nothing was sent.");
     assert_eq!(phab.lock().unwrap().writes().len(), 1);
@@ -23227,6 +23356,7 @@ fn the_title_and_summary_sent_are_compared_as_an_interdiff_compares_two_messages
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     // The title and `Because.`, the same in both, once; the paragraph,
     // Phabricator's lines then those sent, each wrapped as it is.
@@ -23293,6 +23423,7 @@ fn in_what_a_submit_sends_a_line_of_the_title_and_summary_opens_its_links() {
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     // On the summary's line sent: its link, in the menu after the submit's
     // own items, and o opens it.
@@ -23379,6 +23510,7 @@ fn a_patch_whose_commit_names_a_revision_it_does_not_is_held_back_and_the_others
     assert_eq!(submit_offered(&app), Some(true));
     choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(menu_title(&app), "send patch 1 to Phabricator as a new revision?");
     let p = phab.lock().unwrap();
     assert!(!p.calls.is_empty() && p.writes().is_empty(), "read, nothing sent yet");
@@ -23418,6 +23550,7 @@ fn a_commit_naming_another_revision_than_its_patch_holds_back_the_submit_and_the
     app.settle();
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert!(app.status.starts_with("D13 is patch 3 as it is already"), "{}", app.status);
     assert!(!phab.lock().unwrap().calls.is_empty());
     stacked::submit::stand_in(None);
@@ -23443,6 +23576,7 @@ fn a_commit_naming_a_revision_holds_back_no_submit_while_head_is_elsewhere() {
     assert_eq!(submit_offered(&app), Some(true));
     choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(menu_title(&app), "send patch 3 to Phabricator as a new revision?");
     assert!(!phab.lock().unwrap().calls.is_empty());
     stacked::submit::stand_in(None);
@@ -23504,6 +23638,8 @@ fn a_revision_in_review_is_offered_its_title_summary_and_parent_alone_in_the_pla
     key(&mut app, KeyCode::Enter);
     assert_eq!(app.status, "working out what updating D13 sends: nothing is sent yet");
     app.settle();
+    assert_eq!(app.status, "what updating D13 sends is read, and nothing is sent yet: its line in the banner shows it, to send it or not");
+    from_banner(&mut app);
     assert_eq!((app.screen, app.status.as_str()), (Screen::Submit, ""));
     assert_eq!(phab.lock().unwrap().calls.len(), calls, "nothing read");
     let rows = submitted(&mut app);
@@ -23869,6 +24005,7 @@ fn a_submit_fetches_nothing_once_it_is_done_its_line_showing_what_was_fetched_be
     let calls = phab.lock().unwrap().calls.len();
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(app.status, "D13 is Changes Planned now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
@@ -23891,6 +24028,7 @@ fn a_submit_fetches_nothing_once_it_is_done_its_line_showing_what_was_fetched_be
     keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     choose(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(
@@ -23932,6 +24070,7 @@ fn a_submit_marks_its_revision_with_a_refresh_and_its_line_says_so_until_a_fetch
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(app.status, "D13 has the new diff of patch 3 now. D13 stays Changes Planned. What is shown of D13 was fetched before this submit.");
@@ -23954,6 +24093,7 @@ fn a_submit_marks_its_revision_with_a_refresh_and_its_line_says_so_until_a_fetch
     // was submitted after that, nothing read.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     let rows = submitted(&mut app);
     assert!(rows.contains(&"   What is shown of D13 here was fetched just now, before it was last submitted, just now.".to_string()), "{rows:#?}");
@@ -23998,6 +24138,7 @@ fn a_new_revision_is_marked_with_a_refresh_and_no_letter_and_a_submit_s_fetch_fi
     // says that it was submitted, and that nothing of it is fetched yet.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     choose(&mut app, "Send it to Phabricator");
     app.settle();
     assert!(app.status.ends_with("Nothing of D124 is fetched from Phabricator yet."), "{}", app.status);
@@ -24017,6 +24158,7 @@ fn a_new_revision_is_marked_with_a_refresh_and_no_letter_and_a_submit_s_fetch_fi
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     assert_eq!(app.status, "fetching D124 from Phabricator first, as nothing of it is stored yet: nothing is sent yet");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Main);
     assert!(app.status.starts_with("D124 is patch 1 as it is already, with its title and summary, so nothing was sent."), "{}", app.status);
     assert_eq!(pane_lines(&draw(&mut app)), ["  1 [W]✓ Bug 1 - one", "  2      Bug 2 - two", "  3      Bug 3 - three"]);
@@ -24030,6 +24172,7 @@ fn a_new_revision_is_marked_with_a_refresh_and_no_letter_and_a_submit_s_fetch_fi
     assert_eq!(pane_lines(&draw(&mut app))[0], "  1 [W]✗ Bug 1 - one");
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert!(app.status.ends_with("What is shown of D124 was fetched before this submit."), "{}", app.status);
@@ -24086,6 +24229,7 @@ fn the_line_and_the_review_of_a_submit_say_how_long_ago_a_submit_changed_the_rev
     // of what it shows of D13 as ever on Phabricator's diff; `?` says so.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     let rows = submitted(&mut app);
     assert!(rows.contains(&"   What is shown of D13 here was fetched 11 minutes ago, before it was last submitted, 2 minutes ago.".to_string()), "{rows:#?}");
@@ -24131,6 +24275,7 @@ fn the_review_of_a_submit_says_how_long_ago_what_it_shows_was_fetched_as_it_is_d
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     assert_eq!(app.status, "working out what submitting patch 3 sends: nothing is sent yet");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     assert!(phab.lock().unwrap().calls.is_empty(), "nothing read");
     // Said where the review speaks of D13, whatever view the code is drawn
@@ -24154,6 +24299,7 @@ fn the_review_of_a_submit_says_how_long_ago_what_it_shows_was_fetched_as_it_is_d
     app.refresh();
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     let rows = submitted(&mut app);
     at(&rows, &said("just now"));
     at(&rows, &named("just now"));
@@ -24185,6 +24331,7 @@ fn a_submit_whose_fetch_first_fails_sends_nothing_and_says_why_phabricator_turni
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     assert_eq!(app.status, "fetching D13 and D12 from Phabricator first, as nothing of them is stored yet: nothing is sent yet");
     app.settle();
+    from_banner(&mut app);
     // Nothing sent, nor stored, no review open; the bottom line says why.
     assert_eq!((app.screen, app.mode.clone()), (Screen::Main, Mode::Normal));
     assert_eq!(
@@ -24826,6 +24973,7 @@ fn a_summary_wrapped_otherwise_differs_space_showing_the_lines_of_both_until_a_s
     // The submit's review shows them so too.
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     let rows = submitted(&mut app);
     let from = rows.iter().position(|r| r == "the title and summary: Phabricator's, then what is sent").unwrap() + 1;
@@ -24864,6 +25012,7 @@ fn a_patch_submitted_and_unchanged_since_is_in_sync_phabricator_giving_back_what
     assert_eq!(phab_line(&mut app).as_deref(), Some("Phabricator: D13 · Changes Planned · the title or summary differs · no new comments"));
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(app.status, "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
@@ -25310,6 +25459,7 @@ fn a_revision_not_modified_since_it_was_stored_is_read_no_more_and_one_found_as_
     next_patch(&mut app);
     phab_choose(&mut app, "Update D13 on Phabricator: its title and summary");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(app.status, "D13 has the title and summary of patch 3 now. What is shown of D13 was fetched before this submit.");
@@ -25677,6 +25827,7 @@ fn a_submit_fetches_what_it_lacks_first_stored_as_a_fetch_stores_it_and_a_pull_s
     assert_eq!(app.status, "fetching D13 from Phabricator first, as nothing of it is stored yet: nothing is sent yet");
     assert!(draw(&mut app).lines().next().unwrap().contains("submitting…"));
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     let s = state().expect("stored");
     assert_eq!((s.status.as_str(), s.title.as_str(), s.summary.as_str(), s.phid.as_str(), s.diff), ("changes-planned", "WIP: Bug 3 - three", "Why.", "PHID-DREV-13", 1000));
@@ -25696,6 +25847,7 @@ fn a_submit_fetches_what_it_lacks_first_stored_as_a_fetch_stores_it_and_a_pull_s
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     assert_eq!(app.status, "working out what submitting patch 3 sends: nothing is sent yet");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     assert_eq!(phab.lock().unwrap().calls.len(), calls, "nothing read");
     phab.lock().unwrap().revisions.get_mut(&13).unwrap().title = "Someone's title".into();
@@ -25838,6 +25990,7 @@ fn a_reordered_stack_s_parents_differ_what_differs_shows_them_first_and_a_submit
     assert_eq!(edges(&phab), 1);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     assert_eq!(app.screen, Screen::Submit);
     let rows = submitted(&mut app);
     assert!(rows.contains(&"   Its parent is set to D11, the revision of patch 1.".to_string()), "{rows:#?}");
@@ -25861,6 +26014,7 @@ fn a_reordered_stack_s_parents_differ_what_differs_shows_them_first_and_a_submit
     assert_eq!(marks_agree(&mut app), ['✓', '✓', '✗']);
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
+    from_banner(&mut app);
     submit_menu(&mut app, "Send it to Phabricator");
     app.settle();
     assert_eq!(app.status, "D12 keeps its diff, title and summary. The parent of D12 is D13 now. What is shown of D12 was fetched before this submit.");
@@ -28079,7 +28233,7 @@ fn the_stack_s_list_open_in_editor_as_a_pull_is_made_opens_again_with_why_at_its
 
 #[cfg(feature = "moz-phab")]
 #[test]
-fn a_new_stack_is_pulled_from_a_revision_its_parent_and_the_one_stacked_on_it_its_review_open() {
+fn a_new_stack_is_pulled_from_a_revision_its_parent_and_the_one_stacked_on_it_its_review_waiting_in_the_banner() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");
     std::fs::create_dir(&src).unwrap();
@@ -28118,10 +28272,15 @@ fn a_new_stack_is_pulled_from_a_revision_its_parent_and_the_one_stacked_on_it_it
     keys(&mut app, &[KeyCode::Enter]);
     assert_eq!(app.status, "pulling D12 from Phabricator, with the revisions it stacks on and those stacked on it…");
     app.settle();
-    // Made empty on D11's base, named after D12; what the pull brings, its
-    // review open: D11, D12 and D13 each added, D12's comment with them.
-    assert_eq!((app.stack.as_str(), app.screen), ("D12", Screen::Review), "{}", app.status);
+    // Made empty on D11's base, named after D12; what the pull brings
+    // waits in the banner, nothing opened by itself; selected there, its
+    // review: D11, D12 and D13 each added, D12's comment with them.
+    assert_eq!((app.stack.as_str(), app.screen), ("D12", Screen::Main), "{}", app.status);
     assert_eq!(app.status, "3 new patches and 1 new comment from D11..D13: they wait for your review");
+    let line = app.banner_lines().iter().position(|l| matches!(l, stacked::tui::BannerLine::Landed(_))).expect("its line");
+    (app.on_banner, app.banner_sel) = (true, line);
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.stack.as_str(), app.screen), ("D12", Screen::Review), "{}", app.status);
     let d = Db::load(&db).unwrap();
     let s = d.stack("D12").unwrap();
     assert!(s.patches.is_empty() && s.base.as_deref() == Some(base.as_str()), "{s:?}");
@@ -28183,6 +28342,114 @@ fn a_new_stack_is_pulled_from_a_revision_its_parent_and_the_one_stacked_on_it_it
     assert_eq!((r.state, r.summary.as_str(), r.held.is_none()), (stacked::db::RunState::Failed, why, true));
     assert_eq!(stacked::ask::blocked(&d, "D21"), None);
     drop(d);
+    stacked::phab::statuses_stand_in(&db, None);
+}
+
+/// The run of the pull from Phabricator that made stack `name`.
+#[cfg(feature = "moz-phab")]
+fn pull_run_of(db: &Path, name: &str) -> String {
+    let d = Db::load(db).unwrap();
+    d.runs().into_iter().rev().find(|r| r.stack == name).map(|r| r.id.clone()).expect("its run")
+}
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn a_new_stack_pulled_waits_in_the_banner_over_a_menu_a_search_and_another_stack_and_its_line_opens_its_review_on_its_stack() {
+    use stacked::tui::BannerLine;
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    git(&src, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(src.join("a.txt"), thirty(&[])).unwrap();
+    git(&src, &["add", "."]);
+    git(&src, &["commit", "-qm", "base"]);
+    let base = git_said(&src, &["rev-parse", "HEAD"]);
+    let db = tmp.path().join("db.jsonl");
+    let p = Phab::default()
+        .not_held(12, "Bug 12 - two", None, &a_diff(&[], &[(2, "LINE 2")]), &base)
+        .not_held(21, "Bug 21 - five", None, &a_diff(&[], &[(5, "LINE 5")]), &base)
+        .not_held(31, "Bug 31 - nine", None, &a_diff(&[], &[(9, "LINE 9")]), &base);
+    let phab = std::sync::Arc::new(std::sync::Mutex::new(p));
+    statuses_from(&db, &phab);
+    let mut app = open(&db).unwrap();
+    app.checkout = src.clone();
+    let pull = |app: &mut App, d: u64, first: bool| {
+        if !first {
+            keys(app, &[KeyCode::Home]);
+            choose(app, "New stack…");
+        } else {
+            keys(app, &[KeyCode::Char(' ')]);
+        }
+        choose(app, "Pull from Phabricator…");
+        typed(app, &format!("https://phabricator.example.com/D{d}"));
+        keys(app, &[KeyCode::Enter]);
+        assert_eq!(app.stack, format!("D{d}"), "shown at once, as it is asked");
+    };
+    let landed = |app: &App| -> Vec<String> {
+        app.banner_lines()
+            .into_iter()
+            .filter_map(|l| match l {
+                BannerLine::Landed(run) => Some(run),
+                _ => None,
+            })
+            .collect()
+    };
+    // Landing while a menu is open: the menu stays, nothing opened; its line
+    // in the banner, as any landed work's.
+    pull(&mut app, 12, true);
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let title = menu_title(&app);
+    app.settle();
+    assert_eq!((app.stack.as_str(), app.screen, menu_title(&app)), ("D12", Screen::Main, title), "{}", app.status);
+    assert_eq!(app.status, "1 new patch from D12: it waits for your review");
+    let d12 = pull_run_of(&db, "D12");
+    assert_eq!(landed(&app), std::slice::from_ref(&d12));
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.mode, Mode::Normal);
+    // Landing while a search is open: the search stays.
+    pull(&mut app, 21, false);
+    choose(&mut app, "Search…");
+    assert_eq!(app.screen, Screen::Search);
+    app.settle();
+    assert!(app.screen == Screen::Search && app.searching.is_some() && app.mode == Mode::Normal, "{:?} {}", app.screen, app.status);
+    assert_eq!(app.stack, "D21");
+    let d21 = pull_run_of(&db, "D21");
+    assert_eq!(landed(&app), std::slice::from_ref(&d21));
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.screen, Screen::Main);
+    // Landing on the main screen, another stack shown since it was asked:
+    // that stack stays, the pull's line in its banner too, saying its stack.
+    pull(&mut app, 31, false);
+    keys(&mut app, &[KeyCode::Home]);
+    choose(&mut app, "Switch stack…");
+    down_to_pick(&mut app, "D12");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.stack, "D12");
+    app.settle();
+    assert_eq!((app.stack.as_str(), app.screen, app.mode.clone()), ("D12", Screen::Main, Mode::Normal));
+    assert_eq!(app.status, "1 new patch from D31: it waits for your review, on stack D31: its line in the banner takes you there");
+    let d31 = pull_run_of(&db, "D31");
+    assert_eq!(landed(&app), [d12.clone(), d31.clone()]);
+    let at = landed(&app).iter().position(|r| *r == d31).unwrap();
+    (app.on_banner, app.banner_sel) = (true, at);
+    let screen = draw_sized(&mut app, 200, 40);
+    assert!(screen.lines().any(|l| l.contains("⟳ Review") && l.contains("pulled from Phabricator, on stack D31")), "{screen}");
+    assert!(screen.contains("2 pulls from Phabricator wait for your review"), "{screen}");
+    // Selected: its stack shown, its review open.
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.stack.as_str(), app.screen), ("D31", Screen::Review), "{}", app.status);
+    assert_eq!(app.reviewing.as_ref().map(|r| r.run.clone()), Some(d31.clone()));
+    // Closed, its line goes from every banner; D12's stays on its own.
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    app.settle();
+    keys(&mut app, &[KeyCode::Home]);
+    choose(&mut app, "Switch stack…");
+    down_to_pick(&mut app, "D12");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(landed(&app), [d12]);
     stacked::phab::statuses_stand_in(&db, None);
 }
 
