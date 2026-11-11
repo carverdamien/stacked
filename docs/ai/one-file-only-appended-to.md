@@ -122,6 +122,21 @@ bytes long, padded with spaces.
   moved it. The last one of a stack and checkout is what stands. A file a
   stacked of before wrote has none, and reads as if stacked had left HEAD
   nowhere.
+- A commit record says that a commit of your checkout is a patch
+  (`{"t":"commit","patch":"…","parent":"…","commit":"…"}`): its hash, its
+  parent's, and the patch's id. It is written for each commit stacked
+  makes in your checkout of a patch (Move HEAD, HEAD following a review,
+  an edit by hand there), and for each commit a patch is made of there (an
+  import of the checkout's commits, Reconcile with HEAD taking a commit's
+  message, the new version being that commit), once for each commit and
+  patch; never for the agents' worktrees. HEAD's commits are told the
+  stack's patches by them (The editor, above). They are indexed, in memory, a commit to its patch, a patch to its
+  commits, and a change to the commits of its versions, each with a
+  digest of its patch's diff, read from the patch; a checkpoint holds
+  them whole, those too, so that none of their records is read, and
+  a trim carries over those of the patches the new file holds. A file a
+  stacked of before wrote has none: its commits are HEAD's own until Move
+  HEAD makes them again.
 - A git_worktree_locked_cache record is a cache of git's lock of a
   worktree of the stack's own kept for you, as the agent of a run left it,
   from that run's review
@@ -212,13 +227,13 @@ bytes long, padded with spaces.
   stands on (each stack's head, the stacks one undo and one redo go to,
   the comments open, the asks going or waiting for your review and what
   they need, what is chosen and marked read, where stacked last left HEAD
-  of each checkout, each worktree kept for you and the run it is kept as,
+  of each checkout, the commits recorded as patches, each worktree kept for you and the run it is kept as,
   the run that last held each worktree an ask worked in,
   what stands of each revision read from Phabricator,
   the raw diff its state names, when it was last fetched and the latest
   submit that changed it, and each repository read from it), and how the
   indexes stood; a checkpoint of before, with no index of where stacked
-  left HEAD, or of what was read of Phabricator, or of its repositories,
+  left HEAD, or of the commits recorded as patches, or of what was read of Phabricator, or of its repositories,
   or of the submits, or of the worktrees kept, reads as one with none.
   stacked reads the header, that checkpoint, the records it says, and the
   lines after it: not the whole file. What needs the history (an older

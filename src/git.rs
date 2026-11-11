@@ -308,17 +308,51 @@ pub fn discard(dir: &Path, before: &std::collections::BTreeSet<String>) {
     }
 }
 
-/// `mbox` applied at `dir` as commits, unsigned; none of it if it does
-/// not all apply.
+/// `mbox` applied at `dir` as commits, unsigned, whatever
+/// `commit.gpgsign` says, each one's committer date its author date: the
+/// same mail on the same commit makes the same commits, by the same
+/// committer. None of it if it does not all apply.
 pub fn am(dir: &Path, mbox: &str) -> Result<()> {
     if mbox.is_empty() {
         return Ok(());
     }
-    if let Err(e) = git_in(dir, &["-c", "commit.gpgsign=false", "am", "--quiet", "--keep-non-patch"], Some(mbox)) {
+    let args = ["-c", "commit.gpgsign=false", "am", "--quiet", "--keep-non-patch", "--committer-date-is-author-date"];
+    if let Err(e) = git_in(dir, &args, Some(mbox)) {
         let _ = git(dir, &["am", "--abort"]);
         return Err(e);
     }
     Ok(())
+}
+
+/// `patches` applied as commits at `dir`, detached at commit `start`, as
+/// stacked makes commits in your checkout: the same patch on the same
+/// parent always the same commit. Its author, email and date the patch's,
+/// as `git am` takes them; its committer the one git's config names, its
+/// committer date its author date; never signed, whatever
+/// `commit.gpgsign` says (you sign them again if you will). A patch with
+/// no date takes its parent's committer date, so that it too is the same
+/// commit each time. The commits made, bottom first; none of them if they
+/// do not all apply.
+pub fn am_commits(dir: &Path, start: &str, patches: &[&crate::db::Patch]) -> Result<Vec<String>> {
+    if patches.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut dated: Vec<crate::db::Patch> = patches.iter().map(|p| (*p).clone()).collect();
+    if dated.iter().any(|p| p.date.is_none()) {
+        let mut parent = git(dir, &["log", "-1", "--no-show-signature", "--format=%cD", start])?.trim().to_string();
+        for p in &mut dated {
+            match &p.date {
+                Some(d) => parent = d.clone(),
+                None => p.date = Some(parent.clone()),
+            }
+        }
+    }
+    am(dir, &crate::mbox::format_mbox(&dated.iter().collect::<Vec<_>>()))?;
+    let made: Vec<String> = git(dir, &["rev-list", "--reverse", &format!("{start}..HEAD")])?.lines().map(String::from).collect();
+    if made.len() != patches.len() {
+        return err(format!("{} commits were made of {} patches", made.len(), patches.len()));
+    }
+    Ok(made)
 }
 
 /// The worktree at `at` removed from `repo`, whatever it holds: one a

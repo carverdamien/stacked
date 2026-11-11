@@ -8,7 +8,8 @@
 //! record names: the parent of a later edit, where an undo goes, where an
 //! ask started), the patches they need, the comments as they stood, the
 //! read marks standing, each stack's filter, where stacked last left HEAD
-//! of each checkout, what stands of each revision read from Phabricator,
+//! of each checkout, the commits of your checkout recorded as the patches
+//! it holds, what stands of each revision read from Phabricator,
 //! each repository read from it, when a submit changed a revision since
 //! it was last read, the worktrees kept for you (the cache of git's locks
 //! of them), and the runs still going (with what their agent had written)
@@ -386,6 +387,32 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
                 None,
             );
         }
+    }
+    // The commits of your checkout recorded as patches, of the patches the
+    // new file holds: those of its start, and those the history kept names.
+    let mut held: HashSet<&str> = new.patches.iter().map(String::as_str).collect();
+    let mut named_later: Vec<String> = Vec::new();
+    for rec in later {
+        match rec {
+            Record::Patch(p) => named_later.push(p.id.clone()),
+            Record::Stack(s) => named_later.extend(s.patches.iter().cloned()),
+            Record::Run(r) => named_later.extend(run_patches(r)),
+            _ => {}
+        }
+    }
+    held.extend(named_later.iter().map(String::as_str));
+    let carried: Vec<Record> = before
+        .commit_records()
+        .iter()
+        .filter(|c| held.contains(c.patch.as_str()))
+        .map(|c| Record::Commit {
+            patch: c.patch.clone(),
+            parent: c.parent.clone(),
+            commit: c.commit.clone(),
+        })
+        .collect();
+    for rec in carried {
+        new.push(rec, None);
     }
     // Then the history kept, its revs the new file's.
     let mut broken = 0;

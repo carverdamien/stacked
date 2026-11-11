@@ -5,9 +5,27 @@ which is the stack's own place, then the patches' titles, bottom first, with
 how many comments wait on an answer. When stacked runs in a checkout of the
 stack's repository, a line among them says where its HEAD is (its branch,
 else its commit): on the stack, `▶ HEAD main` after the patches its
-commits since the stack's base are (a commit is a patch when its diff is,
-whatever its message), under the header at the base; on another base,
-under the header too, `▶ HEAD main: off the stack`. HEAD's commits that are
+commits since the stack's base are, under the header at the base; on another base,
+under the header too, `▶ HEAD main: off the stack`. A commit is a patch when the database
+records it as the patch, or as another version of the patch's change
+with the same diff, the patch reworded since (One file, only appended
+to, below): stacked made
+it of the patch in this checkout (Move HEAD, HEAD following a review, an
+edit by hand there), or made the patch of it (an import of the checkout's
+commits, Reconcile with HEAD); so a patch pulled from Phabricator, its
+diff as Phabricator has it, is the commit Move HEAD made of it. A commit
+not recorded, in the place of a patch that some such commit is recorded
+as, is that patch when git writes the same diff of the two (`git diff-tree -p`,
+git's own context and order of files), compared as text, white space
+too, but the `index` lines and the text after a hunk's `@@ … @@`: the same
+commit signed again, or amended to another message, is the patch still.
+So a patch reworded in stacked keeps its commit, marked `≠`, or `!`
+when the commit names a revision the patch no longer names. A patch no
+such commit is recorded as yet, its code edited since, has none in the
+checkout: the commit in its place is HEAD's own, `○`, until Move HEAD
+makes one of it; so are
+the commits stacked made before it recorded any, until Move HEAD makes
+them again. HEAD's commits that are
 the stack's patches but whose message is not are marked, in the column
 before the patch's number: `≠` when the commit's message says something
 other than the patch's, and, with moz-phab, `!` when it names a
@@ -85,7 +103,13 @@ it, put down where the button is let go over the patches (In a browser,
 above). HEAD is
 then detached at the stack's base with the patches up to there applied as
 commits, those the checkout has already, message too, taken as they are;
-the branch it was on stays where it was. Not while files git tracks have
+the branch it was on stays where it was. The commits it makes are the same
+each time for the same patch on the same parent, the same hash: the
+author, the email and the date the patch's, as `git am` takes them, the
+committer the one git's config names, the committer date the author date,
+and never signed, whatever `commit.gpgsign` says (sign them again
+yourself if you will: a commit signed again is still its patch). Each is
+recorded as its patch. Not while files git tracks have
 changes, and only as below. `stacked head NAME --to N` moves it to N
 patches (0, the base).
 
@@ -204,8 +228,8 @@ move HEAD, and of what you can do in your checkout so that it can (below);
 `?` on it says so. `--to` is refused with the reason (`HEAD has commits
 stacked did not make, as 1 commit after patch 2 is not the stack's: Move
 HEAD moves HEAD only when HEAD is on the stack with no marks, or as
-stacked last left it`). Everything else of HEAD is read from the commits,
-by their diffs, never from what was remembered.
+stacked last left it`). Everything else of HEAD is read from the commits
+and what is recorded of them (above), never from where stacked left it.
 
 A commit that names a revision its patch does not name is never rewritten
 nor dropped: everything up to and including the last such commit is kept

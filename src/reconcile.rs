@@ -47,7 +47,8 @@ pub struct Job {
 
 /// The message a patch takes: its change, its place (from 0) as it was
 /// asked, the commit of HEAD's whose message it takes and that message,
-/// as taken; and whether the commit is HEAD itself.
+/// as taken; whether the commit is HEAD itself; and the commit's parent
+/// (none in a reconcile a stacked of before asked).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Take {
     pub change: String,
@@ -56,6 +57,8 @@ pub struct Take {
     pub message: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub head: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
 }
 
 /// Whether run `r` is a reconcile's.
@@ -118,6 +121,8 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
         At::Stack(on) if !on.marks.is_empty() => on,
         _ => return err(NOTHING),
     };
+    // The parent of the bottom commit: the stack's base.
+    let base = crate::ops::base_of(&s).and_then(|(_, b)| crate::git::rev_parse(&h.dir, &b)).unwrap_or_default();
     let takes: Vec<Take> = on
         .marks
         .iter()
@@ -128,6 +133,10 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
                 commit: on.commits[*k].clone(),
                 message: message.clone(),
                 head: on.commits[*k] == h.commit,
+                parent: match *k {
+                    0 => base.clone(),
+                    k => on.commits[k - 1].clone(),
+                },
             })
         })
         .collect();
@@ -208,6 +217,10 @@ pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<()> {
             continue;
         }
         let new = db.add_patch(crate::ops::revise(&old, Draft { message: t.message.clone(), ..Draft::from(&old) }))?;
+        // The commit is the new version: its diff the patch's, its message
+        // the one taken. Recorded so, HEAD has it as the patch once the
+        // change is accepted.
+        db.add_commit(&new, &t.parent, &t.commit)?;
         done.push(format!("edit {} as {}", &old.id[..8], &new[..8]));
         patches[k] = new;
         places.push(k);
@@ -344,6 +357,7 @@ mod tests {
             commit: commit.into(),
             message: "m".into(),
             head,
+            parent: String::new(),
         };
         let job = Job {
             takes: vec![take(0, "1a2b3c4d5e6f7a8b", false), take(2, "9f8e7d6c5b4a3f2e", true)],

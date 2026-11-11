@@ -1,16 +1,25 @@
 //! Where HEAD is, in the checkout stacked runs in, against a stack: on its
 //! base with some of its patches as commits, a commit each, then maybe
 //! commits that are not the stack's, forked from it; or on another base. A
-//! commit is a patch when
-//! its diff is, by `git patch-id`; its message may still differ, and the
-//! commit is marked so: `≠` when its message says something other than the
+//! commit is a patch when it is recorded as the patch (`Record::Commit`,
+//! `Recorded`), or as another version of its change with the same diff
+//! (the patch reworded in stacked since): stacked made it of the patch
+//! (Move HEAD), or the patch of it (an import, Reconcile with HEAD). One
+//! not recorded, in the place of a patch some such commit is recorded as,
+//! is the patch when git writes the same diff of the two (`same_diffs`):
+//! the same commit signed again, or amended, its message too; a patch no
+//! such commit is recorded as yet (its code edited since) has no commit,
+//! HEAD's own drawn `○`. The commit's message may still differ,
+//! and the commit is marked so: `≠` when its message says something other than the
 //! patch's; `!`, with the moz-phab feature, when it names a Differential
 //! Revision the patch does not name (none, or another), which wins over
 //! `≠`. stacked never writes a commit's message into the stack.
 //!
 //! And HEAD moved to a place on the stack (`move_to`, Move HEAD): detached
 //! there, the commits the checkout has that are the stack's taken as they
-//! are, the rest applied, the branch it was on as it was. A commit marked
+//! are, the rest applied (`git::am_commits`: the same patch on the same
+//! parent always the same commit, unsigned) and recorded as their patches,
+//! the branch it was on as it was. A commit marked
 //! `!` is never rewritten nor dropped: everything up to and including the
 //! last of them is kept as it is, and HEAD goes nowhere below it. Above it,
 //! Move HEAD replaces commits only when HEAD is exactly the commit stacked
@@ -26,11 +35,63 @@
 //! so that it moves HEAD: what that view shows of the checkout's commits is
 //! read away from the screen (`read`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::db::{Db, Patch, Result, Stack, err};
 use crate::git::{self, git, git_in};
+
+/// The commits of your checkout recorded as the patches of a stack
+/// (`Record::Commit`), by the patch's id, oldest first: those of the patch
+/// itself, and those of every version of its change, each with the digest
+/// of that version's diff (`db::diff_digest`). Taken from the database in
+/// memory, so that HEAD is looked at away from it, and from the screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Recorded(HashMap<String, PatchCommits>);
+
+/// The commits recorded as a patch, and those recorded as each version of
+/// its change, with the digest of that version's diff.
+type PatchCommits = (Vec<String>, Vec<(String, String)>);
+
+impl Recorded {
+    /// Those of `patches`, from `db`.
+    pub fn of(db: &Db, patches: &[&Patch]) -> Recorded {
+        Recorded(
+            patches
+                .iter()
+                .map(|p| {
+                    let own = db.commits_of(&p.id).into_iter().map(String::from).collect();
+                    let versions = db.commits_of_change(&p.change).into_iter().map(|c| (c.commit.clone(), c.diff.clone())).collect();
+                    (p.id.clone(), (own, versions))
+                })
+                .collect(),
+        )
+    }
+
+    /// The commits that are patch `p`: those recorded as another version
+    /// of its change with the same diff (reworded, its author another),
+    /// which differ from it by their message alone, as a commit marked `≠`
+    /// or `!` does, oldest first; then those recorded as it, oldest first,
+    /// so that the last are its own (`same_diffs` compares the last).
+    fn commits(&self, p: &Patch) -> Vec<String> {
+        let Some((own, versions)) = self.0.get(&p.id) else { return vec![] };
+        let mut out = Vec::new();
+        if versions.iter().any(|(c, _)| !own.contains(c)) {
+            let digest = crate::db::diff_digest(&p.diff);
+            for (c, d) in versions {
+                if *d == digest && !own.contains(c) && !out.contains(c) {
+                    out.push(c.clone());
+                }
+            }
+        }
+        out.extend(own.iter().cloned());
+        out
+    }
+}
+
+/// How many of the commits recorded as a patch a commit not recorded is
+/// compared with (`same_diffs`): the latest.
+const COMPARED: usize = 4;
 use crate::ops;
 
 /// Where HEAD is.
@@ -305,14 +366,15 @@ pub fn patches_said(places: &[usize]) -> String {
 pub fn find(db: &Db, name: &str, here: &Path) -> Result<Option<Head>> {
     let s = db.stack(name)?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
-    of_stack(s, &patches, here)
+    of_stack(s, &patches, &Recorded::of(db, &patches), here)
 }
 
-/// As `find`, of stack `s` of `patches`.
-pub fn of_stack(s: &Stack, patches: &[&Patch], here: &Path) -> Result<Option<Head>> {
+/// As `find`, of stack `s` of `patches`, the commits recorded as them
+/// `recorded`.
+pub fn of_stack(s: &Stack, patches: &[&Patch], recorded: &Recorded, here: &Path) -> Result<Option<Head>> {
     let Ok((repo, base)) = ops::base_of(s) else { return Ok(None) };
     let Ok(dir) = git::checkout_of(&repo, here) else { return Ok(None) };
-    Ok(Some(locate(&dir, &base, patches)?))
+    Ok(Some(locate(&dir, &base, patches, recorded)?))
 }
 
 /// Where HEAD is in the checkout at `here` on stack `name` of `db`, and
@@ -324,21 +386,31 @@ pub fn moves_of(db: &Db, name: &str, here: &Path) -> Result<Option<(Head, Moves)
     Ok(Some((h, moves)))
 }
 
-/// Where HEAD is at `dir`, against the stack of `patches` on `base`.
-fn locate(dir: &Path, base: &str, patches: &[&Patch]) -> Result<Head> {
+/// Where HEAD is at `dir`, against the stack of `patches` on `base`, the
+/// commits recorded as them `recorded`.
+fn locate(dir: &Path, base: &str, patches: &[&Patch], recorded: &Recorded) -> Result<Head> {
     let commit = git::rev_parse(dir, "HEAD")?;
     let branch = match git::head_of(dir)? {
         git::Head::Branch(b) => Some(b),
         git::Head::Commit(_) => None,
     };
     let at = match git::rev_parse(dir, base) {
-        Ok(base) => on_stack(dir, &base, &commit, patches)?,
+        Ok(base) => on_stack(dir, &base, &commit, patches, recorded)?,
         Err(_) => At::Elsewhere,
     };
     Ok(Head { dir: dir.to_path_buf(), branch, commit, at })
 }
 
-fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch]) -> Result<At> {
+/// HEAD at commit `head` against the stack of `patches` on commit `base`,
+/// at `dir`: the one rule every reader of HEAD goes through. HEAD's
+/// commits since the base, in one `git rev-list`, each in the place of a
+/// patch from the bottom: a commit recorded as that patch is it, by its
+/// hash alone (`Recorded`); one not recorded is it when git writes the
+/// same diff of it as of a commit recorded as the patch (`same_diffs`),
+/// read only then; a patch no commit is recorded as has no commit yet.
+/// The first commit that is not its patch, and those after it, are HEAD's
+/// own.
+fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch], recorded: &Recorded) -> Result<At> {
     if head == base {
         return Ok(At::Stack(OnStack::default()));
     }
@@ -349,15 +421,27 @@ fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch]) -> Result<At
         .lines()
         .map(String::from)
         .collect();
-    let n = all.len().min(patches.len());
-    let ids = commit_ids(dir, &all[..n])?;
-    let messages = commit_messages(dir, &all[..n])?;
-    let theirs = patch_ids(dir, &patches[..n])?;
-    let mut on = OnStack::default();
-    for (k, sha) in all[..n].iter().enumerate() {
-        if ids.get(sha).is_none_or(|id| theirs.get(&patches[k].id) != Some(id)) {
+    // By their hashes, up to the first patch with no commit recorded: the
+    // commits not recorded among them compared by their diffs, at once.
+    let mut upto = 0;
+    let mut unsure: Vec<(usize, &str, Vec<String>)> = Vec::new();
+    for (k, sha) in all.iter().enumerate().take(patches.len()) {
+        let theirs = recorded.commits(patches[k]);
+        if theirs.is_empty() {
             break;
         }
+        if !theirs.contains(sha) {
+            unsure.push((k, sha, theirs));
+        }
+        upto = k + 1;
+    }
+    let asked: Vec<(usize, &str, &[String])> = unsure.iter().map(|(k, sha, t)| (*k, *sha, t.as_slice())).collect();
+    let same = same_diffs(dir, &asked)?;
+    let unsure: HashSet<usize> = unsure.iter().map(|(k, _, _)| *k).collect();
+    let n = (0..upto).find(|k| unsure.contains(k) && !same.contains(k)).unwrap_or(upto);
+    let messages = commit_messages(dir, &all[..n])?;
+    let mut on = OnStack::default();
+    for (k, sha) in all[..n].iter().enumerate() {
         let m = messages.get(sha).cloned().unwrap_or_default();
         if let Some(mark) = mark(&patches[k].message, &m) {
             on.marks.push((k, norm(&m), mark));
@@ -381,34 +465,99 @@ fn subjects(dir: &Path, shas: &[String]) -> Result<Vec<String>> {
     Ok(git(dir, &args)?.lines().map(String::from).collect())
 }
 
-/// The patch id of each of `shas` that has a diff, by sha.
-fn commit_ids(dir: &Path, shas: &[String]) -> Result<HashMap<String, String>> {
-    if shas.is_empty() {
-        return Ok(HashMap::new());
+/// Of `unsure`, each a place (from 0), the commit of HEAD's there, not
+/// recorded as the patch there, and the commits that are: the places
+/// whose commit git writes the same diff of as of one of those, the
+/// latest `COMPARED` of them that the checkout has. Each diff as `git
+/// diff-tree -p` writes it, git's own context and order of files, compared
+/// as text, white space too, but its `index` lines and the text after a
+/// hunk's `@@ … @@` (`as_compared`): the same commit signed again, or
+/// amended to its patch's diff, is the patch. Two git commands, none when
+/// nothing is unsure.
+fn same_diffs(dir: &Path, unsure: &[(usize, &str, &[String])]) -> Result<HashSet<usize>> {
+    if unsure.is_empty() {
+        return Ok(HashSet::new());
     }
-    let mut args = vec!["log", "-p", "--no-walk=unsorted"];
-    args.extend(shas.iter().map(String::as_str));
-    let log = git(dir, &args)?;
-    ids_of(&git_in(dir, &["patch-id", "--stable"], Some(&log))?)
-}
-
-/// The patch id of each of `patches`, by the patch's id.
-fn patch_ids(dir: &Path, patches: &[&Patch]) -> Result<HashMap<String, String>> {
-    if patches.is_empty() {
-        return Ok(HashMap::new());
+    // Those of the recorded commits the checkout has: a commit recorded in
+    // another checkout may not be in this one.
+    let mut theirs: Vec<&str> = Vec::new();
+    for (_, _, recorded) in unsure {
+        for c in recorded.iter().rev().take(COMPARED) {
+            if !theirs.contains(&c.as_str()) {
+                theirs.push(c);
+            }
+        }
     }
-    ids_of(&git_in(dir, &["patch-id", "--stable"], Some(&crate::mbox::format_mbox(patches)))?)
-}
-
-/// `git patch-id`'s lines, a patch id then a commit's, as commit to patch id.
-fn ids_of(out: &str) -> Result<HashMap<String, String>> {
-    Ok(out
-        .lines()
-        .filter_map(|l| {
-            let (id, of) = l.split_once(' ')?;
-            Some((of.trim().to_string(), id.to_string()))
+    let asked: String = theirs.iter().map(|c| format!("{c}\n")).collect();
+    let types = git_in(dir, &["cat-file", "--batch-check=%(objectname) %(objecttype)"], Some(&asked))?;
+    let had: HashSet<&str> = types.lines().filter_map(|l| l.strip_suffix(" commit")).collect();
+    let mut shas: Vec<&str> = Vec::new();
+    for c in unsure.iter().map(|(_, sha, _)| *sha).chain(theirs.iter().copied().filter(|c| had.contains(c))) {
+        if !shas.contains(&c) {
+            shas.push(c);
+        }
+    }
+    let diffs = diffs_of(dir, &shas)?;
+    Ok(unsure
+        .iter()
+        .filter(|(_, sha, recorded)| {
+            let Some(ours) = diffs.get(*sha) else { return false };
+            recorded.iter().rev().take(COMPARED).any(|c| c.as_str() != *sha && diffs.get(c.as_str()) == Some(ours))
         })
+        .map(|(k, _, _)| *k)
         .collect())
+}
+
+/// The diff of each of `shas` against its parent, in one `git diff-tree
+/// -p`, as compared (`as_compared`), by sha: as git writes it whatever its
+/// settings say of colours, an external diff, text conversions or the
+/// prefixes of the files' paths, a binary file's change whole.
+fn diffs_of<'a>(dir: &Path, shas: &[&'a str]) -> Result<HashMap<&'a str, String>> {
+    let asked: String = shas.iter().map(|c| format!("{c}\n")).collect();
+    let args = [
+        "diff-tree",
+        "-p",
+        "--always",
+        "--stdin",
+        "--binary",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    let out = git_in(dir, &args, Some(&asked))?;
+    // Each commit's diff after a line of its sha, in the order asked.
+    let mut diffs: HashMap<&str, Vec<&str>> = HashMap::new();
+    let (mut next, mut at) = (0, None);
+    for line in out.lines() {
+        if shas.get(next) == Some(&line) {
+            at = Some(shas[next]);
+            next += 1;
+            diffs.entry(shas[next - 1]).or_default();
+        } else if let Some(sha) = at {
+            diffs.entry(sha).or_default().push(line);
+        }
+    }
+    Ok(diffs.into_iter().map(|(sha, lines)| (sha, as_compared(&lines))).collect())
+}
+
+/// The lines of a diff as `same_diffs` compares them: its `index` lines
+/// left out, which name the files' blobs, and the text after a hunk's
+/// `@@ … @@`, which git takes from the code around it.
+fn as_compared(lines: &[&str]) -> String {
+    let mut out = String::new();
+    for l in lines {
+        if l.starts_with("index ") {
+            continue;
+        }
+        match l.strip_prefix("@@ ").and_then(|rest| rest.find(" @@").map(|end| &rest[..end])) {
+            Some(ranges) => out += &format!("@@ {ranges} @@"),
+            None => out.push_str(l),
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// The message of each of `shas`, by sha.
@@ -697,7 +846,7 @@ pub fn move_to(path: &Path, name: &str, here: &Path, n: usize) -> Result<String>
     }
     let (dir, base) = ready(&s, here, "HEAD did not move")?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
-    let head = locate(&dir, &base, &patches)?;
+    let head = locate(&dir, &base, &patches, &Recorded::of(&db, &patches))?;
     let moves = head.moves(db.moved(name, &dir));
     if let Err(why) = &moves.case {
         return err(format!("{why}; HEAD did not move"));
@@ -718,7 +867,7 @@ pub fn follow(path: &Path, name: &str, here: &Path, seen: &str) -> Result<String
     let s = db.stack(name)?.clone();
     let (dir, base) = ready(&s, here, "HEAD did not move")?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
-    let head = locate(&dir, &base, &patches)?;
+    let head = locate(&dir, &base, &patches, &Recorded::of(&db, &patches))?;
     if head.commit != seen {
         return err("HEAD moved since it was seen in sync with the stack; HEAD did not move");
     }
@@ -727,10 +876,11 @@ pub fn follow(path: &Path, name: &str, here: &Path, seen: &str) -> Result<String
 
 /// HEAD at `head`, in the checkout at `dir`, moved to the place with `n`
 /// of `patches` on `base`: detached at the last commit it keeps
-/// (`Head::keeps`), else at the base, the patches after it applied; the
-/// branch it was on as it was, HEAD back where it was if a patch does not
-/// apply. Where it left HEAD remembered, for stack `name` in the database
-/// at `path`.
+/// (`Head::keeps`), else at the base, the patches after it applied
+/// (`git::am_commits`: the same patch on the same parent the same commit);
+/// the branch it was on as it was, HEAD back where it was if a patch does
+/// not apply. Each commit made recorded as its patch, and where it left
+/// HEAD remembered, for stack `name` in the database at `path`.
 fn put(path: &Path, name: &str, dir: &Path, base: &str, patches: &[&Patch], head: &Head, n: usize) -> Result<String> {
     let keep = head.keeps(n);
     let start = match (&head.at, keep) {
@@ -743,17 +893,28 @@ fn put(path: &Path, name: &str, dir: &Path, base: &str, patches: &[&Patch], head
     }
     let back = git::head_of(dir)?;
     git(dir, &["switch", "--quiet", "--detach", &start])?;
-    if n > keep
-        && let Err(e) = git::am(dir, &crate::mbox::format_mbox(&patches[keep..n]))
-    {
-        let _ = git::back_to(dir, &back);
-        return err(format!("{}; HEAD is back where it was", e.0));
-    }
+    let made = match git::am_commits(dir, &start, &patches[keep..n]) {
+        Ok(made) => made,
+        Err(e) => {
+            let _ = git::back_to(dir, &back);
+            return err(format!("{}; HEAD is back where it was", e.0));
+        }
+    };
     let mut said = match &head.branch {
         Some(b) => format!("HEAD is at {there}, detached: {b} is as it was"),
         None => format!("HEAD is at {there}, detached"),
     };
-    let left = git::rev_parse(dir, "HEAD").and_then(|c| Db::edit(path, |db| db.set_moved(name, dir, &c)));
+    // Each commit made recorded as its patch, and where HEAD was left.
+    let left = git::rev_parse(dir, "HEAD").and_then(|c| {
+        Db::edit(path, |db| {
+            let mut parent = start.clone();
+            for (p, commit) in patches[keep..n].iter().zip(&made) {
+                db.add_commit(&p.id, &parent, commit)?;
+                parent = commit.clone();
+            }
+            db.set_moved(name, dir, &c)
+        })
+    });
     if let Err(e) = left {
         said += &format!("; stacked could not remember where it left HEAD: {}", e.0);
     }
@@ -906,10 +1067,14 @@ mod tests {
     }
 
     #[test]
-    fn git_patch_id_lines_map_a_commit_to_its_patch_id() {
-        let out = "aaa 111\nbbb 222\n";
-        let m = ids_of(out).unwrap();
-        assert_eq!(m.get("111").map(String::as_str), Some("aaa"));
-        assert_eq!(m.get("222").map(String::as_str), Some("bbb"));
+    fn a_diff_is_compared_without_its_index_lines_nor_the_text_after_a_hunk_s_ranges() {
+        let diff = |index: &str, after: &str, line: &str| {
+            let text = format!("diff --git a/a.txt b/a.txt\nindex {index} 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@{after}\n a\n{line}\n");
+            as_compared(&text.lines().collect::<Vec<_>>())
+        };
+        assert_eq!(diff("1111111..2222222", "", "+b"), diff("3333333..4444444", " fn main() {", "+b"));
+        assert_eq!(diff("1111111..2222222", "", "+b"), "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n a\n+b\n");
+        // White space is code.
+        assert_ne!(diff("1111111..2222222", "", "+b"), diff("1111111..2222222", "", "+b "));
     }
 }

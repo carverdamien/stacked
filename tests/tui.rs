@@ -8060,6 +8060,201 @@ fn head_forked_from_the_stack_is_drawn_as_a_graph_its_own_commits_drawn_only() {
     assert_eq!(pane_after_head(&mut app)[..2], rows(&[" ≡ s · 4 patches", " ▶ HEAD lone: off the stack"]));
 }
 
+/// A repository of a base, a.txt and b.txt of twenty lines each, then two
+/// patches, `Bug 1 - part 1` making line 10 of both capitals, `Bug 2 -
+/// part 2` adding c.txt; the database holding them as stack `s`, patch 1's
+/// diff as a pull from Phabricator keeps it: five lines of context, not
+/// git's three, and b.txt before a.txt. HEAD on main, the top patch, its
+/// commits those the import read, patch 1's of its version of before.
+fn pulled_stack() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    git(&src, &["init", "-q", "-b", "main"]);
+    git(&src, &["config", "commit.gpgsign", "false"]);
+    let twenty = |f: &str, ten: &str| (1..=20).map(|k| if k == 10 { format!("{ten}\n") } else { format!("{f}{k}\n") }).collect::<String>();
+    std::fs::write(src.join("a.txt"), twenty("a", "a10")).unwrap();
+    std::fs::write(src.join("b.txt"), twenty("b", "b10")).unwrap();
+    git(&src, &["add", "."]);
+    git(&src, &["commit", "-qm", "base"]);
+    std::fs::write(src.join("a.txt"), twenty("a", "A10")).unwrap();
+    std::fs::write(src.join("b.txt"), twenty("b", "B10")).unwrap();
+    git(&src, &["commit", "-qam", "Bug 1 - part 1"]);
+    std::fs::write(src.join("c.txt"), "c\n").unwrap();
+    git(&src, &["add", "c.txt"]);
+    git(&src, &["commit", "-qm", "Bug 2 - part 2"]);
+    let db = tmp.path().join("db.jsonl");
+    stacked(&src, &db, &["import", "s", "HEAD~2"]);
+    let wide = |f: &str| git_out(&src, &["diff", "--no-color", "-U5", "main~2", "main~1", "--", f]);
+    let raw = wide("b.txt") + &wide("a.txt");
+    assert!(raw.contains("@@ -5,11 +5,11 @@") && raw.find("b.txt") < raw.find("a.txt"), "{raw}");
+    reword(&db, 0, "Bug 1 - part 1", Some(&raw));
+    (tmp, db, src)
+}
+
+/// git run in `dir` as `git` runs it, its committer's date `date`.
+fn git_dated(dir: &Path, date: &str, args: &[&str]) {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "A U Thor")
+        .env("GIT_AUTHOR_EMAIL", "author@example.com")
+        .env("GIT_COMMITTER_NAME", "C O Mitter")
+        .env("GIT_COMMITTER_EMAIL", "committer@example.com")
+        .env("GIT_COMMITTER_DATE", date)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn a_pulled_patch_is_the_commit_move_head_made_of_it_by_its_recorded_hash_the_same_each_time() {
+    let (_tmp, db, src) = pulled_stack();
+    let mut app = open_in(&db, &src);
+    let h = |src: &Path| format!(" ▶ HEAD {}", &rev_in(src, "HEAD")[..8]);
+    // Patch 1's version of now has no commit recorded: the commits are
+    // HEAD's own, forked at the base.
+    let pane = pane_after_head(&mut app);
+    assert!(pane.iter().any(|r| r.ends_with("○ Bug 1 - part 1")) && pane.iter().any(|r| r.ends_with("○ Bug 2 - part 2")), "{pane:#?}");
+    // From the base, Move HEAD to the top: the commits it made are the
+    // patches, by their hashes, recorded so; no commit of HEAD's own. Never
+    // signed, whatever the checkout's settings say, and the committer date
+    // the author date.
+    git(&src, &["checkout", "-q", "--detach", "main~2"]);
+    let base = rev_in(&src, "HEAD");
+    pane_after_head(&mut app);
+    git(&src, &["config", "commit.gpgsign", "true"]);
+    choose(&mut app, "Move HEAD…");
+    keys(&mut app, &[KeyCode::End, KeyCode::Enter]);
+    app.settle();
+    git(&src, &["config", "commit.gpgsign", "false"]);
+    assert_eq!(app.status, "HEAD is at patch 2 of s, detached");
+    let (one, two) = (rev_in(&src, "HEAD~1"), rev_in(&src, "HEAD"));
+    assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "  1 Bug 1 - part 1", "  2 Bug 2 - part 2", &h(&src)]);
+    let d = Db::load(&db).unwrap();
+    let ids = d.stack("s").unwrap().patches.clone();
+    // Patch 2's, the import's commit of it too.
+    assert_eq!(d.commits_of(&ids[0]), [one.as_str()]);
+    assert_eq!(d.commits_of(&ids[1]).last(), Some(&two.as_str()));
+    assert_eq!(d.patches_of_commit(&one), [ids[0].as_str()]);
+    let record = format!(r#"{{"t":"commit","patch":"{}","parent":"{base}","commit":"{one}"}}"#, ids[0]);
+    assert!(std::fs::read_to_string(&db).unwrap().contains(&record), "{record}");
+    drop(d);
+    let raw = git_out(&src, &["cat-file", "-p", &one]);
+    assert!(!raw.contains("gpgsig"), "{raw}");
+    let dates = git_out(&src, &["log", "-1", "--format=%ad|%cd", "--date=raw", &one]);
+    let (author, committer) = dates.trim().split_once('|').unwrap();
+    assert_eq!(author, committer);
+    let said = stacked(&src, &db, &["head", "s"]);
+    assert!(said.contains("at patch 2 of s") && !said.contains("refused"), "{said}");
+    // Moved to the base and to the top again, a while later: the same
+    // commits, the same hashes, nothing recorded again.
+    let n = Db::load(&db).unwrap().end_rev();
+    stacked(&src, &db, &["head", "s", "--to", "0"]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    assert_eq!((rev_in(&src, "HEAD~1"), rev_in(&src, "HEAD")), (one.clone(), two.clone()));
+    let d = Db::load(&db).unwrap();
+    assert_eq!((d.commits_of(&ids[0]).len(), d.commits_of(&ids[1]).len()), (1, 2));
+    // Only where stacked left HEAD, written once each move.
+    assert_eq!(d.end_rev(), n + 2);
+}
+
+#[test]
+fn a_commit_not_recorded_is_its_patch_by_the_diff_git_writes_of_it_and_a_patch_never_moved_to_has_no_commit() {
+    let (_tmp, db, src) = pulled_stack();
+    git(&src, &["checkout", "-q", "--detach", "main~2"]);
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    let mut app = open_in(&db, &src);
+    let h = |src: &Path| format!(" ▶ HEAD {}", &rev_in(src, "HEAD")[..8]);
+    let on = |src: &Path| vec![" ≡ s · 2 patches".to_string(), "  1 Bug 1 - part 1".into(), "  2 Bug 2 - part 2".into(), h(src)];
+    let (one, two) = (rev_in(&src, "HEAD~1"), rev_in(&src, "HEAD"));
+    // Patch 1's commit made again, its committer's date another, as signing
+    // it again would: another hash, the same diff, still patch 1, and so
+    // patch 2's on it.
+    git(&src, &["checkout", "-q", "--detach", &one]);
+    git_dated(&src, "1700000000 +0000", &["commit", "-q", "--amend", "--no-edit"]);
+    assert_ne!(rev_in(&src, "HEAD"), one);
+    git(&src, &["cherry-pick", &two]);
+    assert_ne!(rev_in(&src, "HEAD"), two);
+    let pane = pane_after_head(&mut app);
+    assert!(pane.iter().all(|r| !r.contains('○')), "{pane:#?}");
+    // Drawing it, and going over it, runs no git.
+    let runs = stacked::git::runs_on_this_thread();
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Home, KeyCode::Down, KeyCode::Up]);
+    draw(&mut app);
+    assert_eq!(stacked::git::runs_on_this_thread(), runs, "git ran as HEAD was drawn");
+    // Its message only otherwise: marked, still the patch.
+    git(&src, &["checkout", "-q", "--detach", &one]);
+    git(&src, &["commit", "-q", "--amend", "-m", "Bug 1 - other words"]);
+    assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "≠ 1 Bug 1 - part 1", &h(&src), "  2 Bug 2 - part 2"]);
+    if cfg!(feature = "moz-phab") {
+        let trailer = "Differential Revision: https://phabricator.services.mozilla.com/D34";
+        git(&src, &["commit", "-q", "--amend", "-m", &format!("Bug 1 - part 1\n\n{trailer}")]);
+        let lock = format!("{} · locked", h(&src));
+        assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "! 1 Bug 1 - part 1", &lock, "   below patch 1", "  2 Bug 2 - part 2"]);
+    }
+    // Its code changed by hand: a commit HEAD alone has, forked at the
+    // base; white space is code too.
+    for (from, to) in [("A10", "AA10"), ("A10", "A10 ")] {
+        git(&src, &["checkout", "-q", "--detach", &one]);
+        std::fs::write(src.join("a.txt"), std::fs::read_to_string(src.join("a.txt")).unwrap().replace(from, to)).unwrap();
+        git(&src, &["commit", "-q", "--amend", "-a", "--no-edit"]);
+        let pane = pane_after_head(&mut app);
+        assert!(pane.iter().any(|r| r.ends_with("○ Bug 1 - part 1")) && pane.iter().any(|r| r.ends_with("● 1 Bug 1 - part 1")), "{pane:#?}");
+    }
+    // Patch 2 reworded in the stack: its commit, recorded as its version
+    // of before, the same diff, is it still, marked `≠`.
+    git(&src, &["checkout", "-q", "--detach", &one]);
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    app.refresh();
+    assert_eq!(pane_after_head(&mut app), on(&src));
+    reword(&db, 1, "Bug 2 - part two", None);
+    app.refresh();
+    assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "  1 Bug 1 - part 1", "≠ 2 Bug 2 - part two", &h(&src)]);
+    // Move HEAD, as stacked left HEAD there, makes it again of the patch.
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    app.refresh();
+    assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "  1 Bug 1 - part 1", "  2 Bug 2 - part two", &h(&src)]);
+    // Its code edited in the stack: no commit is it, HEAD's own.
+    let d = Db::load(&db).unwrap();
+    let diff = d.patch(&d.stack("s").unwrap().patches[1]).diff.replace("+c", "+see");
+    drop(d);
+    reword(&db, 1, "Bug 2 - part two", Some(&diff));
+    app.refresh();
+    let pane = pane_after_head(&mut app);
+    assert!(pane.iter().any(|r| r.ends_with("○ Bug 2 - part two")) && pane.iter().any(|r| r.ends_with("● 2 Bug 2 - part two")), "{pane:#?}");
+}
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn a_commit_marked_bang_stays_locked_once_its_patch_is_reworded_in_stacked_and_move_head_keeps_it() {
+    let (_tmp, db, src) = pulled_stack();
+    git(&src, &["checkout", "-q", "--detach", "main~2"]);
+    // Patch 1 names D34 in the stack, and HEAD is moved there: its commit
+    // names it too, recorded as that version.
+    let trailer = "Differential Revision: https://phabricator.services.mozilla.com/D34";
+    reword(&db, 0, &format!("Bug 1 - part 1\n\n{trailer}"), None);
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    let named = rev_in(&src, "HEAD~1");
+    // The patch reworded in stacked without it: the commit is the patch
+    // still, by its version of before, marked `!`, HEAD locked below it.
+    reword(&db, 0, "Bug 1 - part 1", None);
+    let mut app = open_in(&db, &src);
+    let lock = format!(" ▶ HEAD {} · locked", &rev_in(&src, "HEAD")[..8]);
+    assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "! 1 Bug 1 - part 1", "  2 Bug 2 - part 2", &lock, "   below patch 1"]);
+    let said = stacked(&src, &db, &["head", "s"]);
+    assert!(said.contains("HEAD is locked below patch 1"), "{said}");
+    // Move HEAD, as stacked left it, goes nowhere below it, and keeps it.
+    let refused = stacked_fails(&src, &db, &["head", "s", "--to", "0"]);
+    assert!(refused.contains("HEAD is locked below patch 1"), "{refused}");
+    stacked(&src, &db, &["head", "s", "--to", "1"]);
+    assert_eq!(rev_in(&src, "HEAD"), named);
+    stacked(&src, &db, &["head", "s", "--to", "2"]);
+    assert_eq!(rev_in(&src, "HEAD~1"), named);
+}
+
 #[cfg(feature = "moz-phab")]
 #[test]
 fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
@@ -8123,7 +8318,7 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
     assert_eq!(
         said(&mut app)[..8],
         [
-            format!("HEAD of your checkout, {h}, has the stack's first 3 patches by their diffs, then 1 commit the stack does not have: it forks from the stack after patch 3."),
+            format!("HEAD of your checkout, {h}, has the stack's first 3 patches, then 1 commit the stack does not have: it forks from the stack after patch 3."),
             "Patch 1 is marked ≠: its commit's message is not the patch's.".to_string(),
             "Patch 2 is marked !: the commit of patch 2 names D34, which the patch does not name.".to_string(),
             "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name. Move HEAD keeps every commit up to it as it is, and puts HEAD nowhere below it; editing in this checkout (pwd) is grayed meanwhile.".to_string(),
@@ -8187,7 +8382,7 @@ fn heads_row_says_which_case_of_move_head_applies() {
     assert_eq!(
         head_said(&mut app)[..2],
         [
-            "HEAD of your checkout, main, is at patch 4 of s: its commits since the base are the stack's first patches, by their diffs.",
+            "HEAD of your checkout, main, is at patch 4 of s: its commits since the base are the stack's first patches.",
             "HEAD is on the stack with no marks: Move HEAD may put it at any patch, the commits it has taken as they are.",
         ]
     );

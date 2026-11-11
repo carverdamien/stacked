@@ -136,7 +136,10 @@ more, no record taken out, and a submit again standing again; a trim of
 what there is now keeping no submit a read came after, and a trim from a
 cut keeping the one that stood there, with when, a read after the cut
 coming after it, as in the old file; a checkpoint of before with no index
-of the submits read as one with none, a submit stored after it; and the edits since a state
+of the submits read as one with none, a submit stored after it; the
+commits of your checkout recorded as patches, each once, one commit two
+patches make indexed both ways, read from a checkpoint as when read whole,
+none of their records read; and the edits since a state
 of a stack counted along its tree of edits by the index of the stacks
 alone (another version once an edit is undone and another made in its
 place, nothing for what is no state of it), read from a checkpoint as
@@ -323,7 +326,9 @@ left HEAD remembered from one run to the next, the stack as it is now put
 there whatever it has become, and refused with why otherwise (a commit of
 yours on top, one reworded outside stacked), and, with moz-phab, never
 below a commit that names a revision its patch does not, every commit up
-to it kept as it is, a revision named outside stacked refused, trimming, the settings (in ~/.stacked, or the
+to it kept as it is, a revision named outside stacked refused, trimming
+(the commits recorded as the patches the new file holds carried over,
+those of no patch it holds left out), the settings (in ~/.stacked, or the
 folder `$STACKED_HOME` names, the folder made by the first written, a file
 `$STACKED_CONFIG` names over it; the files of before moved in by a run of
 yours, said once, never over a file there, and not by the shell's
@@ -1068,7 +1073,22 @@ the stack drawn as a graph in each of its cases (the trunk, then the
 shorter branch, then the longer, HEAD above the whole stack, the stack
 moved on since, far ahead on the same base with no trunk, the commits HEAD
 alone has capped at three rows, the stack's patches all of them, and HEAD
-on another base off the stack), the cursor going over the commits HEAD
+on another base off the stack), a patch pulled from Phabricator, its diff
+with five lines of context and its files in another order, HEAD's own
+until Move HEAD makes its commit, then that commit by its recorded hash,
+recorded with its parent, unsigned though the checkout's settings say to
+sign, its committer date its author date, and moved to again a while later
+the same commits, the same hashes, nothing recorded again; a commit not
+recorded, the same commit made again with another committer date, and
+the commit on it, the patches by the diffs git writes of them, drawn with
+no git run, its message otherwise marked `≠`, and `!` with moz-phab, its
+code changed by hand, white space too, HEAD's own; a patch reworded in
+the stack, its commit still it by its version of before, marked `≠`,
+Move HEAD making it again, and its code edited in the stack, HEAD's own;
+with moz-phab, a commit naming a revision its patch, reworded in stacked
+since, no longer names, marked `!`, HEAD locked below it, Move HEAD as
+stacked left it going nowhere below it and keeping it,
+the cursor going over the commits HEAD
 alone has to HEAD's row and the patches, the marks of HEAD's commits in
 their margin, `≠` and `!`, HEAD's row ending `· locked below patch 2`,
 folded, `?` on each mark saying what it means, what it locks or grays and

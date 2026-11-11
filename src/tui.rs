@@ -2850,6 +2850,7 @@ enum Done {
         head: Option<crate::head::Head>,
         clean: Option<bool>,
         moves: usize,
+        changes: usize,
     },
     /// What the view of why Move HEAD does not move HEAD reads of the
     /// checkout, for HEAD as it was then: or what was wrong.
@@ -2902,6 +2903,10 @@ struct HeadSeen {
     /// (`Background::moved`): another ended since, it is not where HEAD
     /// settled.
     moves: usize,
+    /// How many commits the database recorded as patches when it was
+    /// looked at (`Db::commit_records`): one more recorded, HEAD is looked
+    /// at again.
+    changes: usize,
     when: Instant,
     stale: bool,
 }
@@ -3359,12 +3364,12 @@ impl App {
     /// outside stacked too.
     fn check_head(&mut self) {
         let rev = self.db.head(&self.stack).map(|(r, _)| r);
-        let moves = self.bg.moved;
+        let (moves, changes) = (self.bg.moved, self.db.commit_records().len());
         // In a review, HEAD in sync with the stack seen without whether the
         // checkout is clean is seen again.
         let unsure = |h: &HeadSeen| self.reviewing.is_some() && h.clean.is_none() && h.head.as_ref().is_some_and(|hd| hd.in_sync(self.patch_count()));
         let seen = self.head.as_ref().is_some_and(|h| {
-            h.name == self.stack && h.rev == rev && h.moves == moves && !h.stale && h.when.elapsed() < Duration::from_secs(3) && !unsure(h)
+            h.name == self.stack && h.rev == rev && h.moves == moves && h.changes == changes && !h.stale && h.when.elapsed() < Duration::from_secs(3) && !unsure(h)
         });
         if self.bg.heading || seen {
             return;
@@ -3376,19 +3381,21 @@ impl App {
         let Some((_, s)) = self.db.head(&self.stack) else { return };
         let s = s.clone();
         let patches: Vec<Patch> = s.patches.iter().map(|id| self.db.patch(id).clone()).collect();
+        // The commits recorded as them, from the database in memory.
+        let recorded = crate::head::Recorded::of(&self.db, &patches.iter().collect::<Vec<_>>());
         let (name, here) = (self.stack.clone(), self.checkout.clone());
         // In a review, whether the checkout is clean too: HEAD in sync with
         // the stack may follow it as the review closes.
         let (review, n) = (self.reviewing.is_some(), s.patches.len());
         self.bg.heading = true;
         self.spawn(move || {
-            let head = crate::head::of_stack(&s, &patches.iter().collect::<Vec<_>>(), &here).ok().flatten();
+            let head = crate::head::of_stack(&s, &patches.iter().collect::<Vec<_>>(), &recorded, &here).ok().flatten();
             // Not known to be clean, it is not.
             let clean = head
                 .as_ref()
                 .filter(|h| review && h.in_sync(n))
                 .map(|h| !crate::git::unfinished_tracked(&h.dir).unwrap_or(true));
-            Done::Head { name, rev, head, clean, moves }
+            Done::Head { name, rev, head, clean, moves, changes }
         });
     }
 
@@ -3524,7 +3531,7 @@ impl App {
                 format!("HEAD of your checkout, {on}, is at the base of {}: it has none of the stack's patches.", self.stack)
             }
             At::Stack(o) if o.above.is_empty() => format!(
-                "HEAD of your checkout, {on}, is at {}: its commits since the base are the stack's first patches, by their diffs.",
+                "HEAD of your checkout, {on}, is at {}: its commits since the base are the stack's first patches.",
                 crate::head::place(&self.stack, o.commits.len())
             ),
             At::Stack(o) => {
@@ -3532,7 +3539,7 @@ impl App {
                 let commits = if m == 1 { "1 commit".to_string() } else { format!("{} commits", crate::paint::thousands(m)) };
                 match o.commits.len() {
                     0 => format!("HEAD of your checkout, {on}, forks from the stack at its base: it has {commits} the stack does not have, and none of its patches."),
-                    k => format!("HEAD of your checkout, {on}, has the stack's first {} by their diffs, then {commits} the stack does not have: it forks from the stack after patch {k}.", if k == 1 { "patch".to_string() } else { format!("{k} patches") }),
+                    k => format!("HEAD of your checkout, {on}, has the stack's first {}, then {commits} the stack does not have: it forks from the stack after patch {k}.", if k == 1 { "patch".to_string() } else { format!("{k} patches") }),
                 }
             }
         });
@@ -3657,9 +3664,14 @@ impl App {
                     self.bg.pull = None;
                 }
                 self.status = said;
-                // Moved: where HEAD is, looked at again.
+                // Moved: where HEAD is, looked at again, with the commits
+                // the move recorded as patches (the database read again,
+                // as each tick reads it).
                 if what == MOVING_HEAD {
                     self.bg.moved += 1;
+                    if Db::file_len(&self.path) != self.db.bytes_read() {
+                        self.reload();
+                    }
                     self.look_at_head();
                 }
                 // Submitted: the database read again, nothing fetched.
@@ -3686,7 +3698,7 @@ impl App {
                     Err(e) => self.status = format!("the agents' worktrees could not be made ahead: {e}"),
                 }
             }
-            Done::Head { name, rev, head, clean, moves } => {
+            Done::Head { name, rev, head, clean, moves, changes } => {
                 self.bg.heading = false;
                 self.head = Some(HeadSeen {
                     name,
@@ -3694,6 +3706,7 @@ impl App {
                     head,
                     clean,
                     moves,
+                    changes,
                     when: Instant::now(),
                     stale: false,
                 });

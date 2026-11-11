@@ -5200,6 +5200,10 @@ fn a_trim_writes_a_new_database_from_a_rev_on() {
         db.store_fetched(vec![link.into()])?;
         // A repository a submit read.
         db.store_repository(stacked::db::Repository { phid: "PHID-REPO-1".into(), callsign: "TEST".into(), vcs: "git".into(), ..Default::default() })?;
+        // A commit of the checkout recorded as patch 2; one of a patch the
+        // database does not hold.
+        db.add_commit(&p.id, "parent1", "commit1")?;
+        db.add_commit("gone", "parent2", "commit2")?;
         db.mark_read(&p.change, keys.clone()).map(|_| ())
     })
     .unwrap();
@@ -5241,6 +5245,11 @@ fn a_trim_writes_a_new_database_from_a_rev_on() {
     // The repository a submit read, as it was read.
     assert!(made.repository("PHID-REPO-1").is_some_and(|r| r.vcs == "git"));
     assert_eq!((made.repository("PHID-REPO-1"), made.repository_called("TEST")), (old.repository("PHID-REPO-1"), old.repository_called("TEST")));
+    // The commits recorded as the patches it holds, those of no patch left
+    // out.
+    assert!(made.commits_of(&p.id).contains(&"commit1"));
+    assert_eq!((made.commits_of(&p.id), made.patches_of_commit("commit2")), (old.commits_of(&p.id), vec![]));
+    assert_eq!(old.patches_of_commit("commit2"), ["gone"]);
     assert!(made.warnings.is_empty() && on(&["check"]).contains("s: applies"));
     // The history kept: its start, then the drop and the undo; the ask that
     // landed before is left out.

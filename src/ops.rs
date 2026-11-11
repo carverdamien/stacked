@@ -280,7 +280,9 @@ pub fn match_drafts(
 /// diff as stored does on the stack's new base what the draft does
 /// (`plan_checked`): so importing a stack again after rebasing it, or
 /// rewording its commits, keeps each patch's history, and a patch the
-/// rebase only moved down its files keeps its version.
+/// rebase only moved down its files keeps its version. Each draft read
+/// from a commit (its `From <sha>` line) records that commit as the patch
+/// it is imported as, on the commit before it, the first on `base`.
 pub fn import(
     db: &mut Db,
     name: &str,
@@ -293,6 +295,10 @@ pub fn import(
         None => (vec![], None),
     };
     let n = drafts.len();
+    // The commits the drafts were read from, each on the one before, the
+    // first on the base the mail was made on.
+    let commits: Vec<Option<String>> = drafts.iter().map(|d| d.commit.clone()).collect();
+    let mut parent = base.as_ref().map(|(b, _)| b.clone()).unwrap_or_default();
     let olds: Vec<Patch> = if replace {
         std::mem::take(&mut patches).iter().map(|id| db.patch(id).clone()).collect()
     } else {
@@ -303,7 +309,15 @@ pub fn import(
     }
     // Replacing the stack, the drafts apply to its base.
     let at = on.as_ref().filter(|_| replace).map(|(b, r)| (std::path::Path::new(r.as_str()), b.as_str()));
-    patches.extend(match_drafts(db, &olds, drafts, &Written::default(), at)?);
+    let made = match_drafts(db, &olds, drafts, &Written::default(), at)?;
+    // Each commit is the patch it was imported as: recorded so, HEAD has
+    // it as that patch (`head`).
+    for (id, commit) in made.iter().zip(&commits) {
+        let Some(commit) = commit else { break };
+        db.add_commit(id, &parent, commit)?;
+        parent = commit.clone();
+    }
+    patches.extend(made);
     let op = if replace {
         format!("import {n} patches, replacing")
     } else {
@@ -1664,9 +1678,22 @@ fn edit_in(
                 git(&dir, &["switch", "--quiet", "--detach", c])?;
             }
             None => {
-                git(&dir, &["switch", "--quiet", "--detach", &base])?;
+                let start = crate::git::rev_parse(&dir, &base)?;
+                git(&dir, &["switch", "--quiet", "--detach", &start])?;
                 let patches: Vec<&Patch> = s.patches[..=at].iter().map(|id| db.patch(id)).collect();
-                crate::git::am(&dir, &crate::mbox::format_mbox(&patches))?;
+                let made = crate::git::am_commits(&dir, &start, &patches)?;
+                // In your checkout, each commit recorded as its patch, as
+                // Move HEAD records those it makes.
+                if let Place::Checkout(_) = place {
+                    let mut parent = start;
+                    Db::edit(path, |db| {
+                        for (p, commit) in patches.iter().zip(&made) {
+                            db.add_commit(&p.id, &parent, commit)?;
+                            parent = commit.clone();
+                        }
+                        Ok(())
+                    })?;
+                }
             }
         }
         run_editor(&dir.join(file), Some(line), &dir)?;
@@ -1804,7 +1831,12 @@ fn take_edit(
     if changed.is_empty() {
         return Ok(Taken::Unchanged);
     }
-    git(dir, &["-c", "commit.gpgsign=false", "commit", "--quiet", "--amend", "--no-edit", "--no-verify", "--allow-empty"])?;
+    // As stacked makes commits in your checkout (`git::am_commits`): its
+    // committer date its author date, unsigned, so that it is the commit
+    // Move HEAD makes of the patch it is.
+    let when = git(dir, &["log", "-1", "--no-show-signature", "--format=%ad", "--date=raw", "HEAD"])?;
+    let amend = ["-c", "commit.gpgsign=false", "commit", "--quiet", "--amend", "--no-edit", "--no-verify", "--allow-empty"];
+    crate::git::git_env(dir, &amend, None, &[("GIT_COMMITTER_DATE", std::path::Path::new(when.trim()))])?;
     let commit = crate::git::rev_parse(dir, "HEAD")?;
     let mail = git(dir, &["format-patch", "-1", "--stdout", "--no-signature", "--keep-subject", "HEAD"])?;
     let diff = crate::mbox::parse_mbox(&mail)?.into_iter().next().map(|d| d.diff).unwrap_or_default();

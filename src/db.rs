@@ -179,6 +179,14 @@ struct Checkpoint {
     /// wrote, as such a stacked wrote none of them.
     #[serde(default)]
     moved: Vec<(String, String, usize)>,
+    /// Every commit of your checkout recorded as a patch
+    /// (`Record::Commit`), in the order they were written, with its
+    /// patch's change and the digest of its diff (`CommitRecorded`): the
+    /// records themselves, and their patches', not read. None in a
+    /// checkpoint a stacked of before wrote, as such a stacked wrote none
+    /// of them.
+    #[serde(default)]
+    commits: Vec<CommitRecorded>,
     /// What was read of Phabricator's revisions, each by its link: the rev
     /// of its latest record with its state, and of its latest with its
     /// comments; the rev of each raw diff stored, by link and diff id; and
@@ -412,6 +420,21 @@ pub enum Record {
     /// following a review: each move replaces it. A database a stacked of
     /// before wrote has none.
     Moved { stack: String, checkout: String, commit: String },
+    /// That `commit`, on `parent`, in your checkout, is patch `patch`:
+    /// stacked made it there of the patch (Move HEAD, HEAD following a
+    /// review, an edit by hand there), or the patch was made of it (an
+    /// import of the checkout's commits, Reconcile with HEAD taking its
+    /// message). HEAD's commits are told the stack's patches by these
+    /// (`head`). Written once for each commit and patch; none for the
+    /// agents' worktrees. A database a stacked of before wrote has none.
+    Commit {
+        #[serde(default)]
+        patch: String,
+        #[serde(default)]
+        parent: String,
+        #[serde(default)]
+        commit: String,
+    },
     /// A cache of git's lock of the worktree at `worktree`, one of a
     /// stack's own, kept for you as the agent of run `run` left it: locked
     /// by stacked with the reason `stacked: kept for you, review of RUN,
@@ -486,6 +509,28 @@ pub enum Record {
     /// state did not need it.
     #[serde(skip)]
     Unloaded,
+}
+
+/// A commit of your checkout recorded as a patch (`Record::Commit`), as
+/// the database indexes it: the commit, the patch and the parent the
+/// record names; and, from the patch, its change and the digest of its
+/// diff (`diff_digest`), so that the commits of every version of a change
+/// with the same diff are known without reading the patches.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct CommitRecorded {
+    pub commit: String,
+    pub patch: String,
+    pub parent: String,
+    #[serde(default)]
+    pub change: String,
+    #[serde(default)]
+    pub diff: String,
+}
+
+/// The digest of a patch's diff as stored: two versions of a change with
+/// the same digest differ by their message or author alone.
+pub fn diff_digest(diff: &str) -> String {
+    sha1_smol::Sha1::from(diff).digest().to_string()
 }
 
 /// Lines of a patch marked read at once, in the reading mode: a block of
@@ -1239,6 +1284,17 @@ pub struct Db {
     /// (stack name, checkout) to the index of its latest record of where
     /// stacked left HEAD.
     moved: BTreeMap<(String, String), usize>,
+    /// Every commit of your checkout recorded as a patch
+    /// (`Record::Commit`), oldest first.
+    commit_records: Vec<CommitRecorded>,
+    /// A commit to its places in `commit_records`: the patches it is.
+    commits: HashMap<String, Vec<usize>>,
+    /// A patch to its places in `commit_records`: its commits, oldest
+    /// first.
+    patch_commits: HashMap<String, Vec<usize>>,
+    /// A change to its places in `commit_records`: the commits of each of
+    /// its versions, oldest first.
+    change_commits: HashMap<String, Vec<usize>>,
     /// A worktree's path to the index of its latest record of git's lock,
     /// kept for you or no longer (`Record::GitWorktreeLockedCache`).
     git_worktree_locked_cache: BTreeMap<String, usize>,
@@ -1677,6 +1733,9 @@ impl Db {
             }
             self.moved.insert((stack, checkout), i);
         }
+        for c in cp.commits {
+            self.add_commit_index(c);
+        }
         for (worktree, rev) in cp.git_worktree_locked_cache {
             let i = ix(rev)?;
             if !matches!(&self.records[i], Record::GitWorktreeLockedCache { worktree: w, .. } if *w == worktree) {
@@ -1793,7 +1852,7 @@ impl Db {
         }
         same!(len, lines, torn, torn_slot, tail, saved, version, fixed, changes, warnings, last_cp);
         same!(patches, latest, heads, stacks, on, notes, note_first, last_queued, note_lines);
-        same!(views, choices, moved, git_worktree_locked_cache, held_by, collapsed, reviews, marks, runs, run_order);
+        same!(views, choices, moved, commit_records, commits, patch_commits, change_commits, git_worktree_locked_cache, held_by, collapsed, reviews, marks, runs, run_order);
         same!(revisions, revision_comments, raw_diffs, fetched, repositories, submitted);
         if self.records.len() != whole.records.len() {
             return Some(format!("{} records, read whole {}", self.records.len(), whole.records.len()));
@@ -1858,6 +1917,10 @@ impl Db {
             views: HashMap::new(),
             choices: BTreeMap::new(),
             moved: BTreeMap::new(),
+            commit_records: Vec::new(),
+            commits: HashMap::new(),
+            patch_commits: HashMap::new(),
+            change_commits: HashMap::new(),
             git_worktree_locked_cache: BTreeMap::new(),
             held_by: BTreeMap::new(),
             revisions: BTreeMap::new(),
@@ -2150,6 +2213,24 @@ impl Db {
             }
             Record::Moved { stack, checkout, .. } => {
                 self.moved.insert((stack.clone(), checkout.clone()), at);
+            }
+            Record::Commit { patch, parent, commit } => {
+                // Its patch's change and diff, from the patch's record,
+                // stored before it: read, unless the file was read from a
+                // checkpoint that did not need it (a commit recorded as an
+                // older version no stack holds, rare): then none, and the
+                // commit is only that patch.
+                let (change, diff) = match self.patches.get(patch).map(|&i| &self.records[i]) {
+                    Some(Record::Patch(p)) => (p.change.clone(), diff_digest(&p.diff)),
+                    _ => Default::default(),
+                };
+                self.add_commit_index(CommitRecorded {
+                    commit: commit.clone(),
+                    patch: patch.clone(),
+                    parent: parent.clone(),
+                    change,
+                    diff,
+                });
             }
             Record::GitWorktreeLockedCache { worktree, .. } => {
                 self.git_worktree_locked_cache.insert(worktree.clone(), at);
@@ -2617,6 +2698,7 @@ impl Db {
             views: sorted(self.views.iter().map(|(s, i)| (s.clone(), i + 1)).collect()),
             choices: self.choices.iter().map(|((s, o), i)| (s.clone(), o.clone(), i + 1)).collect(),
             moved: self.moved.iter().map(|((s, c), i)| (s.clone(), c.clone(), i + 1)).collect(),
+            commits: self.commit_records.clone(),
             git_worktree_locked_cache: self.git_worktree_locked_cache.iter().map(|(w, i)| (w.clone(), i + 1)).collect(),
             held_by: self.held_by.iter().map(|(w, r)| (w.clone(), r.clone())).collect(),
             revisions: self.revisions.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
@@ -3323,6 +3405,55 @@ impl Db {
             })?;
         }
         Ok(())
+    }
+
+    /// The commits of your checkout recorded as patch `id`
+    /// (`Record::Commit`), oldest first. In memory.
+    pub fn commits_of(&self, id: &str) -> Vec<&str> {
+        self.patch_commits.get(id).into_iter().flatten().map(|&k| self.commit_records[k].commit.as_str()).collect()
+    }
+
+    /// The commits of your checkout recorded as any version of `change`,
+    /// oldest first, each with its patch and the digest of that patch's
+    /// diff (`diff_digest`). In memory.
+    pub fn commits_of_change(&self, change: &str) -> Vec<&CommitRecorded> {
+        self.change_commits.get(change).into_iter().flatten().map(|&k| &self.commit_records[k]).collect()
+    }
+
+    /// The patches commit `sha` of your checkout is recorded as, oldest
+    /// first: one, unless two patches make the same commit. In memory.
+    pub fn patches_of_commit(&self, sha: &str) -> Vec<&str> {
+        self.commits.get(sha).into_iter().flatten().map(|&k| self.commit_records[k].patch.as_str()).collect()
+    }
+
+    /// Every commit of your checkout recorded as a patch, oldest first.
+    pub fn commit_records(&self) -> &[CommitRecorded] {
+        &self.commit_records
+    }
+
+    /// Records that `commit`, on `parent`, in your checkout, is patch
+    /// `patch` (`Record::Commit`): nothing written when it is recorded so
+    /// already.
+    pub fn add_commit(&mut self, patch: &str, parent: &str, commit: &str) -> Result<()> {
+        if !self.patches_of_commit(commit).contains(&patch) {
+            self.push(Record::Commit {
+                patch: patch.into(),
+                parent: parent.into(),
+                commit: commit.into(),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The index of the commits recorded as patches, with one more.
+    fn add_commit_index(&mut self, c: CommitRecorded) {
+        let k = self.commit_records.len();
+        self.commits.entry(c.commit.clone()).or_default().push(k);
+        self.patch_commits.entry(c.patch.clone()).or_default().push(k);
+        if !c.change.is_empty() {
+            self.change_commits.entry(c.change.clone()).or_default().push(k);
+        }
+        self.commit_records.push(c);
     }
 
     /// The worktrees kept for you, as the cache of git's locks has them
@@ -4408,6 +4539,40 @@ mod tests {
         // Written as a record of its own.
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#"{"t":"moved","stack":"s","checkout":"/checkout","commit":"b2"}"#), "{text}");
+    }
+
+    #[test]
+    fn the_commits_recorded_as_patches_are_indexed_both_ways_and_read_from_a_checkpoint_without_their_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("db.jsonl");
+        history(&path);
+        // Each once; the same again, nothing written; one commit two
+        // patches make, both.
+        Db::edit(&path, |db| {
+            db.add_commit("p1", "base", "c1")?;
+            db.add_commit("p2", "c1", "c2")?;
+            db.add_commit("p1", "other", "c3")?;
+            db.add_commit("p3", "c1", "c2")
+        })
+        .unwrap();
+        let n = Db::load(&path).unwrap().end_rev();
+        Db::edit(&path, |db| db.add_commit("p1", "base", "c1")).unwrap();
+        let db = Db::load(&path).unwrap();
+        assert_eq!(db.end_rev(), n, "nothing written");
+        let seen = |db: &Db| format!("{:?}", (db.commits_of("p1"), db.commits_of("p2"), db.commits_of("p4"), db.patches_of_commit("c2"), db.patches_of_commit("c9")));
+        let want = r#"(["c1", "c3"], ["c2"], [], ["p2", "p3"], [])"#;
+        assert_eq!(seen(&db), want);
+        // Read from a checkpoint: the same, no record of them read.
+        checkpoint(&path);
+        let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()).unwrap();
+        let db = Db::load(&path).unwrap();
+        assert!(db.cp.is_some(), "read from its checkpoint");
+        assert_eq!(db.differs(&whole), None);
+        assert_eq!(seen(&db), want);
+        assert!(!db.records.iter().any(|r| matches!(r, Record::Commit { .. })), "the records themselves not read");
+        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#"{"t":"commit","patch":"p2","parent":"c1","commit":"c2"}"#), "{text}");
     }
 
     #[test]
