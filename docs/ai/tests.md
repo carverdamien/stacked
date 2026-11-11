@@ -960,7 +960,8 @@ Keep, `?` on it, and the comments with a kept one, and moving over them,
 running no git, as `git::runs_on_this_thread` counts), git's own lock of
 the worktrees: an ask's taken worktree locked `stacked: run RUN, stack s,
 pid P started T` by its wrapper, P the run's pid, T that process's start,
-unlocked once it lands; a take passing over a worktree locked by hand (the
+unlocked once it lands (just after its landing is written: waited for,
+as each build's is before its worktree is used again); a take passing over a worktree locked by hand (the
 next build taking `build-2`, the lock left), taking one whose stacked lock
 names a process gone (one the test started and waited for), said in its
 stream, or this process's pid with another start time, never touching one
@@ -2071,7 +2072,8 @@ line of the banner and from the banner's menu, where it is next to `Read
 what the linter writes`, and the stack's, the edit asked after it going
 then while another stack's linter still runs; and the job's lint
 worktree locked with git while it lints, `stacked: run RUN, stack s, pid
-P started T`, P the job's process, given up once it is over.
+P started T`, P the job's process, given up once it is over (just after,
+waited for).
 `tests/cli.rs` sets the linter up: in the checkout's own settings alone,
 kept out of git's sight, never in the settings' file, which is passed over
 and said if it sets one; printed with where it comes from; turned off,

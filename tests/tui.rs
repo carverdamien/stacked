@@ -30591,8 +30591,9 @@ fn configure_is_at_the_end_of_every_menu_but_its_own_screen_s() {
 }
 
 /// The stack's comment `text` written, then asked about, to build and
-/// test, now; once its work lands (`waiting`), its run, and the worktree it
-/// worked in.
+/// test, now; once its work lands (`waiting`) and git's lock of its
+/// worktree is given up (`unlocked`), its run, and the worktree it worked
+/// in.
 fn built(app: &mut App, db: &Path, text: &str) -> (String, String) {
     app.focus = Focus::Diff;
     keys(app, &[KeyCode::Left, KeyCode::Home]);
@@ -30603,7 +30604,9 @@ fn built(app: &mut App, db: &Path, text: &str) -> (String, String) {
     keys(app, &[KeyCode::Esc]);
     ask_now(app, "Ask agent…", "build and test");
     waiting(app, db, 1);
-    worked_in(app)
+    let (run, w) = worked_in(app);
+    unlocked(app, Path::new(&w), &w);
+    (run, w)
 }
 
 /// The run of the work waiting for review on stack `s`, and the worktree
@@ -30636,6 +30639,13 @@ fn accept_review(app: &mut App) {
 /// repository at `src` reports it: its reason, if it is locked.
 fn lock_of(src: &Path, at: &str) -> Option<String> {
     stacked::worktree_lock::list(src).unwrap().locked(Path::new(at)).map(String::from)
+}
+
+/// Waits for git's lock of worktree `at`, in the repository at `src`, to be
+/// given up: a run gives it up just after its landing is written, so a
+/// test that saw the run land may still see it locked for a moment.
+fn unlocked(app: &mut App, src: &Path, at: &str) {
+    until(app, |_| lock_of(src, at).is_none().then_some(()), |_| format!("{at} never unlocked, its run landed: {:?}", lock_of(src, at)));
 }
 
 /// Worktree `at` locked by hand, with git, for `reason`.
@@ -30732,6 +30742,7 @@ fn a_workspace_kept_for_you_from_the_review_is_taken_by_no_ask_its_comment_locke
     ask_now(&mut app, "Ask agent…", "build and test");
     waiting(&mut app, &db, 1);
     let (third, w3) = worked_in(&app);
+    unlocked(&mut app, &src, &w3);
     assert_eq!(w3, w);
     // Taken since, the first run's workspace can no longer be kept.
     let why = stacked::ask::keepable(&app.db, &first).unwrap_err();
@@ -30793,10 +30804,10 @@ fn an_ask_locks_the_worktree_it_takes_with_git_its_wrapper_s_pid_in_the_reason_u
     assert_eq!((run.as_str(), stack.as_str(), p), (id.as_str(), "s", pid), "{reason}");
     assert!(stacked::worktree_lock::alive_as(pid, &started), "{reason}");
     assert!(reason.starts_with(&format!("stacked: run {id}, stack s, pid {pid} started 20")), "{reason}");
-    // Landed: unlocked.
+    // Landed: unlocked, just after.
     drop(held);
     waiting(&mut app, &db, 1);
-    assert_eq!(lock_of(&src, &w), None);
+    unlocked(&mut app, &src, &w);
 }
 
 #[test]

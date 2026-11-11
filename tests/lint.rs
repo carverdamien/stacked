@@ -1041,8 +1041,8 @@ fn a_lint_job_locks_its_worktree_with_git_while_it_lints_and_gives_the_lock_up_o
     let stacked::worktree_lock::Lock::Job { run, stack, pid: p, started } = stacked::worktree_lock::parse(&reason) else { panic!("{reason}") };
     assert_eq!((run.as_str(), stack.as_str(), p), (r.id.as_str(), "s", pid), "{reason}");
     assert!(stacked::worktree_lock::alive_as(pid, &started), "{reason}");
-    // Over: unlocked.
+    // Over: unlocked, just after its landing is written.
     drop(held);
     linted(&mut app, &db);
-    assert_eq!(lock(), None);
+    eventually(|| lock().is_none().then_some(()), || format!("{} never unlocked, the job over: {:?}", at.display(), lock()));
 }
