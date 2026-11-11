@@ -12,7 +12,12 @@ stack), the lines around it in its file, or its record of the history,
 what you look for lit. ↑↓ pick a match. Enter goes there: to the comment,
 to the patch at its line (a file's line its diff does not show: the
 patch's nearest line of that file, or with each file whole, that line), or
-to the record in the history. Esc goes back where the search was opened.
+to the record in the history. Esc goes back where the search was opened,
+the pane it was opened from too: what is read away from the screen
+meanwhile (where HEAD is, the database read again, an ask landing)
+changes what is underneath only, never the search, what it looks for,
+found and picked, nor that pane (a comment the agent moved is followed
+underneath, the search staying open).
 In the browser and in StackED, the mouse over a match marks it,
 underlined, and picks nothing, the right going on showing the match
 picked in its context: a click picks the match, and a second click on it

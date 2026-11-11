@@ -16664,6 +16664,43 @@ fn a_search_from_the_comments_finds_those_in_sight_first_and_goes_there() {
 }
 
 #[test]
+fn what_is_read_away_from_the_screen_mid_search_leaves_the_search_and_the_way_back_as_they_were() {
+    let (_tmp, db, src) = setup();
+    let mut app = open(&db).unwrap();
+    app.checkout = src.clone();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    keys(&mut app, &[KeyCode::Left, KeyCode::Down, KeyCode::Right]);
+    down_to(&mut app, "+bee");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "loud bees?");
+    keys(&mut app, &[KeyCode::Left, KeyCode::Up]);
+    // Searched from the comments pane, the second match picked.
+    app.focus = Focus::Notes;
+    choose(&mut app, "Search…");
+    typed(&mut app, "loud");
+    assert_eq!(searched(&mut app), ["patch 1 · you · why so loud?", "patch 2 · you · loud bees?"]);
+    keys(&mut app, &[KeyCode::Down]);
+    // Where HEAD is, looked at away from the screen, and the database read
+    // again as it lands: the search as it was, its query, what it found,
+    // the match picked.
+    app.look_at_head();
+    app.settle();
+    app.refresh();
+    let s = app.searching.as_ref().expect("the search still open");
+    assert_eq!((app.screen, s.text.as_str(), s.found.len(), s.sel), (Screen::Search, "loud", 2, 1));
+    assert!(draw(&mut app).contains("2 found"), "{}", draw(&mut app));
+    // Esc goes back to the comments pane it was opened from: searched again
+    // from there, it looks in the comments.
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!((app.screen, app.focus), (Screen::Main, Focus::Notes));
+    choose(&mut app, "Search…");
+    assert!(draw(&mut app).contains(" ‹ comment › "), "{}", draw(&mut app));
+}
+
+#[test]
 fn a_search_from_the_middle_looks_in_the_patches_then_in_their_files() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();

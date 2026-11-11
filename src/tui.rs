@@ -5464,7 +5464,10 @@ impl App {
             .find(|n| n.moved.as_ref().is_some_and(|m| m.change == change && m.id == id))
             .cloned();
         let Some(n) = moved else { return };
+        // Followed underneath: the screen open (a search, a review) stays.
+        let screen = self.screen;
         self.go_to(&n.change, &n.id);
+        self.screen = screen;
         let why = thread_turns(&n.text).pop().map(|t| t.body).unwrap_or_default();
         let why = why.strip_prefix("This needs more than the patch: ").unwrap_or(&why);
         self.status = format!(
@@ -5485,7 +5488,11 @@ impl App {
                 self.on_stack = true;
             }
         }
-        if self.focus == Focus::Notes && !self.notes_shown() {
+        // On the main screen only, where the comments pane is: on another
+        // (the search, a review, the runs) the focus stays where it was
+        // left, for the way back to find it there, whatever is read
+        // meanwhile.
+        if self.screen == Screen::Main && self.focus == Focus::Notes && !self.notes_shown() {
             self.focus = Focus::Diff;
         }
     }
