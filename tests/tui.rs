@@ -14867,33 +14867,7 @@ fn a_new_database_starts_where_the_history_is_picked() {
 }
 
 #[test]
-fn a_comment_moved_to_the_stack_takes_the_cursor_with_it() {
-    let (_tmp, db, _src) = setup();
-    let mut app = open(&db).unwrap();
-    keys(&mut app, &[KeyCode::Right]);
-    down_to(&mut app, "+TWO");
-    keys(&mut app, &[KeyCode::Enter]);
-    save(&mut app, "rename two everywhere");
-    keys(&mut app, &[KeyCode::Down]);
-    assert!(app.rows[app.cursor].head);
-    // The agent moves it to the stack, as it does what needs more than the
-    // patch: the cursor goes with it, and says what to do there.
-    let n = notes_of(&db, "s", 0).remove(0);
-    Db::edit(&db, |d| stacked::ask::promote(d, "s", &n, "patch 2 says two too", &Default::default())).unwrap();
-    app.refresh();
-    let screen = draw(&mut app);
-    assert!(app.on_stack && app.rows[app.cursor].head, "on it:\n{screen}");
-    assert!(screen.contains("moved from patch 1 · a.txt: TWO"), "{screen}");
-    assert!(
-        app.status
-            .starts_with("moved to the stack's comments, the cursor with it: there, the agent may be asked to change the whole stack · patch 2 says two too"),
-        "{}",
-        app.status
-    );
-}
-
-#[test]
-fn a_comment_moved_to_the_stack_shows_where_it_came_from() {
+fn a_comment_older_stacked_promoted_to_the_stack_shows_where_it_came_from() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
     keys(&mut app, &[KeyCode::Right]);
@@ -14901,7 +14875,7 @@ fn a_comment_moved_to_the_stack_shows_where_it_came_from() {
     keys(&mut app, &[KeyCode::Enter]);
     save(&mut app, "rename two everywhere");
     let n = notes_of(&db, "s", 0).remove(0);
-    Db::edit(&db, |d| stacked::ask::promote(d, "s", &n, "patch 2 says two too", &Default::default())).unwrap();
+    Db::edit(&db, |d| promoted_before(d, "s", &n, "patch 2 says two too")).unwrap();
     app.refresh();
     assert!(notes_of(&db, "s", 0).is_empty());
     keys(&mut app, &[KeyCode::Left, KeyCode::Home, KeyCode::Right]);
@@ -14909,22 +14883,36 @@ fn a_comment_moved_to_the_stack_shows_where_it_came_from() {
     let screen = draw(&mut app);
     assert!(screen.contains("moved from patch 1 · a.txt: TWO"), "{screen}");
     assert!(screen.contains("This needs more than the patch: patch 2 says two"), "{screen}");
-    // It waits to be sent again; its menu goes to where it came from, or
-    // puts it back.
+    // It waits to be sent again; its menu goes to where it came from, and
+    // nothing moves it back.
     keys(&mut app, &[KeyCode::Char(' ')]);
     let all = items(&app);
     assert!(all.contains(&("Ask agent…".to_string(), true)), "{all:?}");
+    assert!(!all.iter().any(|(i, _)| i.starts_with("Move it back")), "{all:?}");
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Go to where it came from");
     assert!(!app.on_stack && app.sel == 0);
     draw(&mut app);
     assert_eq!(app.rows[app.cursor].text, "+TWO");
-    keys(&mut app, &[KeyCode::Left, KeyCode::Home, KeyCode::Right]);
-    down_to(&mut app, "   └ comment");
-    choose(&mut app, "Move it back to patch 1");
-    let back = notes_of(&db, "s", 0);
-    assert_eq!(back.len(), 1, "{back:?}");
-    assert!(back[0].moved.is_none() && back[0].text.contains("rename two everywhere"));
+}
+
+/// Comment `n` moved to stack `name`'s own comments as older stacked
+/// promoted one that needed more than its patch, the agent's `moved` turn
+/// saying `why`: nothing writes that any more, but databases hold it.
+fn promoted_before(db: &mut Db, name: &str, n: &Note, why: &str) -> stacked::db::Result<()> {
+    let text = stacked::thread::append_agent(&n.text, &format!("This needs more than the patch: {why}"), "moved", &Default::default());
+    let moved = stacked::db::Moved { change: n.change.clone(), id: n.id.clone(), line: n.line.clone(), file: n.file.clone(), preview: n.preview.clone() };
+    db.set_note(Note {
+        change: stack_change(name),
+        id: format!("moved:{}", stacked::db::short_id(&n.change, &n.id)),
+        line: String::new(),
+        text,
+        moved: Some(moved),
+        queued: None,
+        failed: None,
+        ..n.clone()
+    })?;
+    db.set_note(Note { text: String::new(), ..n.clone() })
 }
 
 #[test]
@@ -17867,25 +17855,76 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     assert!(i.prompt.contains("patch 2, c.txt line `cee`") && i.prompt.contains("Why a c?"), "{}", i.prompt);
     drop(d);
     // That round rejected, the stack never holds that patch: the comment
-    // stays in sight, on the stack's own comments, where it came from said.
+    // is closed with it, done with, as the list said it would be; nothing
+    // moves to the stack's comments.
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.reviewing.as_ref().map(|rv| rv.run.as_str()), Some(round.id.as_str()));
-    assert!(draw(&mut app).contains("   ✓ keep  c.txt: cee · Why a c?"), "{}", draw(&mut app));
+    let screen = draw(&mut app);
+    assert!(screen.contains("   ✓ keep  c.txt: cee · Why a c?"), "{screen}");
+    assert!(screen.contains("add     2 Bug 1 - a c too, 1 comment on it"), "{screen}");
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Reject all remaining and Close");
     choose(&mut app, "Reject them and close");
-    assert!(app.status.contains("; 1 asking comment moved to the stack's comments, as the stack does not hold its patch"), "{}", app.status);
+    assert!(app.status.contains("; 1 comment closed with its rejected patch"), "{}", app.status);
     let d = Db::load(&db).unwrap();
     assert!(d.notes(&added).is_empty());
-    let moved = d.notes(&stack_change("s")).into_iter().find(|m| m.text.contains("Why a c?")).cloned().unwrap();
-    assert_eq!(moved.moved.as_ref().map(|m| m.change.as_str()), Some(added.as_str()));
-    drop(d);
-    keys(&mut app, &[KeyCode::Left, KeyCode::Home, KeyCode::Right]);
-    down_to(&mut app, "   └ comment");
-    assert!(draw(&mut app).contains("moved from a patch · c.txt: cee"), "{}", draw(&mut app));
-    // Not back onto a patch the stack does not hold.
-    keys(&mut app, &[KeyCode::Char(' ')]);
-    assert!(items(&app).contains(&("Move it back to a patch".into(), false)), "{:?}", items(&app));
+    assert!(!d.notes(&stack_change("s")).into_iter().any(|m| m.text.contains("Why a c?") || m.moved.is_some()));
+    assert!(d.note_history(&added, &mine.id).len() > 1, "closed, its history kept");
+}
+
+#[test]
+fn a_comment_on_a_patch_the_work_adds_closes_with_that_patch_rejected_and_stays_with_it_accepted() {
+    for reject in [true, false] {
+        let (_tmp, db, _src) = setup();
+        let mut app = open(&db).unwrap();
+        keys(&mut app, &[KeyCode::Right]);
+        down_to(&mut app, "+TWO");
+        keys(&mut app, &[KeyCode::Enter]);
+        save(&mut app, "why so loud?");
+        let n = notes_of(&db, "s", 0).remove(0);
+        agent_added(&db, "run-agent", &n);
+        let added = added_change(&db, "run-agent");
+        // The work opens a comment on the patch it adds.
+        Db::edit(&db, |d| {
+            let mut r = d.run("run-agent").unwrap().clone();
+            r.held.as_mut().unwrap().opened.push(Note {
+                change: added.clone(),
+                id: "o1".into(),
+                line: "o1".into(),
+                file: "c.txt".into(),
+                preview: "cee".into(),
+                text: stacked::thread::fenced("agent", "Is cee right?"),
+                ..Default::default()
+            });
+            d.add_run(r).map(|_| ())
+        })
+        .unwrap();
+        app.refresh();
+        keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+        assert_eq!(app.screen, Screen::Review);
+        // Beside the patch's operation, its comment and what becomes of it.
+        let screen = draw(&mut app);
+        assert!(screen.contains("add     2 Bug 1 - a c too, 1 comment on it"), "{screen}");
+        let mut marks = std::collections::BTreeMap::new();
+        if reject {
+            marks.insert(format!("op {added}"), false);
+        }
+        let said = Db::edit(&db, |d| stacked::held::close(d, "run-agent", &marks, Some(true))).unwrap();
+        let d = Db::load(&db).unwrap();
+        match reject {
+            // Rejected: closed with it, the review saying so.
+            true => {
+                assert!(said.contains("; 1 comment closed with its rejected patch"), "{said}");
+                assert!(d.notes(&added).is_empty() && d.note_history(&added, "o1").len() == 2);
+            }
+            // Accepted: the stack holds the patch, and its comment.
+            false => {
+                assert!(!said.contains("closed with its rejected patch"), "{said}");
+                assert_eq!(d.notes(&added).len(), 1);
+            }
+        }
+        assert!(d.notes(&stack_change("s")).iter().all(|m| m.moved.is_none()));
+    }
 }
 
 #[test]
@@ -21956,11 +21995,11 @@ fn a_comment_hidden_moved_away_or_closed_elsewhere_leaves_the_cursor_where_it_wa
     assert_eq!(on_row(&app), "+LINE 39", "{}", draw(&mut app));
     show(&mut app, "  all");
     assert_eq!(on_row(&app), "+LINE 39", "{}", draw(&mut app));
-    // Moved to the stack's comments by the agent, the one far over the
-    // cursor on a turn of the other: the cursor stays there.
+    // Moved to the stack's comments, as older stacked promoted one, the one
+    // far over the cursor on a turn of the other: the cursor stays there.
     down_to(&mut app, "     ▎   Which one?");
     let mut y = cursor_line_y(&mut app);
-    Db::edit(&db, |d| stacked::ask::promote(d, "s", &a, "patch 2 says two too", &Default::default())).unwrap();
+    Db::edit(&db, |d| promoted_before(d, "s", &a, "patch 2 says two too")).unwrap();
     app.refresh();
     let screen = draw(&mut app);
     assert!(!app.on_stack && !screen.contains("why so loud?"), "{screen}");

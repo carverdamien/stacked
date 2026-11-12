@@ -109,7 +109,11 @@ when you rewind a conversation, nothing but the lines stacked wrote), Esc
 just closes the editor, as nothing would be saved. Left as it was, the
 editor closes too when the agent cannot be asked from it: the stack is
 read-only, or the last word is not yours (the agent's reply, written
-again, is still the agent's word). Where a
+again, is still the agent's word). A comment whose last turn is the
+agent's `moved` turn, one older stacked moved to the stack's comments as it
+needed more than its patch, may be asked all the same; nothing writes that
+turn any more, the agent saying in its reply why the work needs more than
+the patch, the comment staying where it is. Where a
 comment is written is a choice too, kept for the stack: `Comment on this
 line`, `Reply` and `Edit your reply` each have `[x] here  [ ] in $EDITOR`.
 Nothing is typed at the bottom: the bottom line only says things.

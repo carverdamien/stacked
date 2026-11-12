@@ -1745,7 +1745,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                                 stacked::held::Goes::Reopens(_) => "\tto a comment you closed: accepting it reopens the comment",
                                 _ => "",
                             };
-                            format!("{what}\t{}\t{}{closed}", short_id(&rp.change, &rp.id), rp.text.lines().next().unwrap_or(""))
+                            format!("{what}\t{}\t{}{closed}", short_id(&rp.change, &rp.id), rp.text_said().lines().next().unwrap_or(""))
                         }
                         stacked::held::Part::Opened(k) => {
                             let n = &h.opened[k];
@@ -1775,7 +1775,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 // patch; and the follow-ups going, whose work comes into the
                 // review once they land.
                 for rp in h.replies.iter().filter(|rp| rp.read) {
-                    println!("  found\t{}\t{}", short_id(&rp.change, &rp.id), rp.text.lines().next().unwrap_or(""));
+                    println!("  found\t{}\t{}", short_id(&rp.change, &rp.id), rp.text_said().lines().next().unwrap_or(""));
                 }
                 for n in h.follow_ups.iter().flat_map(|f| f.found.iter()) {
                     let first = stacked::thread::thread_turns(&n.text).first().map(|t| t.body.lines().next().unwrap_or("").to_string());

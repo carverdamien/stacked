@@ -815,6 +815,25 @@ fn send(e: &Env, claude: &Path, args: &[&str], env: &[(&str, &Path)]) -> (bool, 
     stacked_in(&e.src, &e.db, &all, "", &envs)
 }
 
+/// Comment `n` moved to stack `name`'s own comments as older stacked
+/// promoted one that needed more than its patch, the agent's `moved` turn
+/// saying `why`: nothing writes that any more, but databases hold it.
+fn promoted_before(db: &mut Db, name: &str, n: &stacked::db::Note, why: &str) -> stacked::db::Result<()> {
+    let text = stacked::thread::append_agent(&n.text, &format!("This needs more than the patch: {why}"), "moved", &Default::default());
+    let moved = stacked::db::Moved { change: n.change.clone(), id: n.id.clone(), line: n.line.clone(), file: n.file.clone(), preview: n.preview.clone() };
+    db.set_note(stacked::db::Note {
+        change: stacked::db::stack_change(name),
+        id: format!("moved:{}", stacked::db::short_id(&n.change, &n.id)),
+        line: String::new(),
+        text,
+        moved: Some(moved),
+        queued: None,
+        failed: None,
+        ..n.clone()
+    })?;
+    db.set_note(stacked::db::Note { text: String::new(), ..n.clone() })
+}
+
 /// The comment just written's short id.
 fn comment(e: &Env, args: &[&str]) -> String {
     let mut all = vec!["comment", "s"];
@@ -1332,23 +1351,28 @@ $fits > {out}"#,
     assert!(e.ok(&["comments", "s", "--patch", "2"]).is_empty());
     assert!(e.ok(&["log", "s"]).contains("agent: patch 2 split in 2"));
 
-    // Needing more than its patch, the comment goes to the stack, to be sent
-    // again from there.
+    // Needing more than its patch, the agent changes nothing and says so in
+    // its reply: the comment stays open on its patch, the reply in its
+    // thread, and nothing moves to the stack's comments.
     let id = comment(&e, &["--patch", "1", "Rename", "two", "everywhere."]);
-    let promote = fake_claude(
+    let told = e.root.join("told.txt");
+    let needs = fake_claude(
         &e,
-        "claude-promote.sh",
-        "",
-        r#"{"replies": {"c1": "Patch 3 says two as well."}, "promote": "patch 3 says two as well"}"#,
+        "claude-needs-the-stack.sh",
+        &format!("printf '%s' \"$2\" > {}", told.display()),
+        r#"{"replies": {"c1": "I changed nothing: patch 3 says two as well, so this needs the whole stack."}}"#,
     );
-    let (fine, _, err) = send(&e, &promote, &[&id], &[]);
+    let (fine, _, err) = send(&e, &needs, &[&id], &[]);
     assert!(fine, "{err}");
-    let all = e.ok(&["comments", "s", "--show", "failed"]);
-    assert!(all.contains("\tthe stack\tmoved from patch 1 · ✉ message: Bug 1 - change two"), "{all}");
-    assert!(all.contains("  agent(high): This needs more than the patch: patch 3 says two as well\n"), "{all}");
-    assert!(e.ok(&["comments", "s", "--patch", "1"]).is_empty());
-    // There, it waits to be sent again.
-    assert!(e.ok(&["comments", "s", "--show", "to-send"]).contains("\tthe stack\tmoved from patch 1"));
+    // Told so: change nothing, and say why in the reply; no other key.
+    let told = std::fs::read_to_string(&told).unwrap();
+    assert!(told.contains("puts the patch back as it was, and say why in your reply: that the work needs another patch, or the whole stack."), "{told}");
+    assert!(!told.contains("\"promote\""), "{told}");
+    let on = e.ok(&["comments", "s", "--patch", "1"]);
+    assert!(on.contains(&format!("{id}\tpatch 1, as a whole\tagent replied (change, at high)")), "{on}");
+    assert!(on.contains("  agent(high): I changed nothing: patch 3 says two as well, so this needs the whole stack.\n"), "{on}");
+    let all = e.ok(&["comments", "s"]);
+    assert!(!all.contains("\tthe stack\t") && !all.contains("moved from"), "{all}");
 }
 
 #[test]
@@ -2390,17 +2414,123 @@ fn taking_the_last_reply_closes_the_review_its_comments_open_or_not() {
     let runs = e.ok(&["runs", "s"]);
     let last = runs.lines().last().unwrap_or_default();
     assert!(last.starts_with(&format!("{run}\t")) && last.ends_with("\tdone\treviewed: 1 reply accepted"), "{runs}");
-    // Moved to the stack's comments as its reply is taken, the comment is
-    // gone from where it was asked: the review closes.
+    // Work older stacked landed, which said the comment needs more than its
+    // patch (`promote`): taken, its why is a paragraph of the reply, and the
+    // comment stays where it was asked, open.
     let id = comment(&e, &["--patch", "2", "Add", "c", "too."]);
-    let promote = fake_claude(&e, "claude-promote.sh", "", r#"{"replies": {"c1": "Patch 3 has to change too."}, "promote": "patch 3 has to change too"}"#);
-    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--wait"], "", &[("STACKED_CLAUDE", &promote)]);
-    assert!(fine && out.contains("waits for your review: 1 reply"), "{out}{err}");
-    let run = stacked::held::queue(&Db::load(&e.db).unwrap(), "s")[0].id.clone();
+    let run = landed_change(&e, &id, "Patch 3 has to change too.");
+    with_promote(&e, &run, "patch 3 has to change too");
     Db::edit(&e.db, |d| stacked::held::take(d, &run, 0)).unwrap();
     assert_eq!(e.ok(&["landed", "s"]), "");
-    let comments = e.ok(&["comments", "s"]);
-    assert!(comments.contains("\tthe stack\tmoved from patch 2") && comments.contains("agent(high): Patch 3 has to change too."), "{comments}");
+    let on = e.ok(&["comments", "s", "--patch", "2"]);
+    assert!(on.contains(&format!("{id}\tpatch 2, as a whole\t")), "{on}");
+    let d = Db::load(&e.db).unwrap();
+    let text = &d.find_note("s", &id).unwrap().text;
+    assert!(text.ends_with("Patch 3 has to change too.\n\nThis needs more than the patch: patch 3 has to change too\n```"), "{text}");
+    assert!(!d.notes("stack:s").iter().any(|n| n.moved.is_some() || n.text.contains("Add c too.")), "{:?}", d.notes("stack:s"));
+}
+
+/// A patch change of comment `id`, its agent changing nothing and replying
+/// `reply`, landed: its work waits for your review. Its run.
+fn landed_change(e: &Env, id: &str, reply: &str) -> String {
+    let result = serde_json::json!({"replies": {"c1": reply}}).to_string();
+    let claude = fake_claude(e, &format!("claude-{}.sh", stacked::db::unique()), "", &result);
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", id, "--wait"], "", &[("STACKED_CLAUDE", &claude)]);
+    assert!(fine && out.contains("waits for your review: 1 reply"), "{out}{err}");
+    stacked::held::queue(&Db::load(&e.db).unwrap(), "s")[0].id.clone()
+}
+
+/// The work run `run` holds made as older stacked landed a patch change
+/// that needed more than its patch: each reply with its why, `promote`.
+fn with_promote(e: &Env, run: &str, why: &str) {
+    Db::edit(&e.db, |d| {
+        let mut r = d.run(run).cloned().unwrap();
+        for rp in &mut r.held.as_mut().unwrap().replies {
+            rp.promote = Some(why.into());
+        }
+        d.add_run(r).map(|_| ())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_round_sent_back_that_changes_nothing_more_and_needs_the_stack_still_holds_the_change_it_went_on_from() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    let id = comment(&e, &["--patch", "1", "Spell", "it", "out."]);
+    // Round 1 changes patch 1; round 2, going on from it, finds its change
+    // there, changes nothing more, and says in its reply that it needs the
+    // whole stack.
+    let claude = fake_claude(
+        &e,
+        "claude-then-the-stack.sh",
+        &format!(
+            "set -e\nif ! grep -qx deux a.txt; then {deux}; git -c user.name=C -c user.email=c@x commit -q --amend --no-edit -a; fi",
+            deux = sed_i("s/^2$/deux/", "a.txt")
+        ),
+        r#"{"replies": {"c1": "I changed nothing more: this needs the whole stack."}}"#,
+    );
+    let env = [("STACKED_CLAUDE", claude.as_path())];
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--wait"], "", &env);
+    assert!(fine, "{out}{err}");
+    let (fine, _, err) = stacked_in(&e.src, &e.db, &["reply", "s", &id, "--answer", "Not", "like", "this."], "", &env);
+    assert!(fine, "{err}");
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["review", "s", "--send-back"], "", &env);
+    assert!(fine, "{out}{err}");
+    landed(&e, 2);
+    // Round 2 holds round 1's change of the stack: patch 1's new version
+    // against the stack as it is, which accepting applies.
+    let d = Db::load(&e.db).unwrap();
+    let round = stacked::held::queue(&d, "s")[0].clone();
+    assert!(stacked::ask::info(&round).unwrap().on.is_some(), "{round:?}");
+    let change = round.held.as_ref().and_then(|h| h.stack.clone()).unwrap_or_else(|| panic!("{round:?}"));
+    let now = d.stack("s").unwrap().patches.clone();
+    assert!(change.patches[0] != now[0] && change.patches[1..] == now[1..], "{change:?}");
+    drop(d);
+    assert!(!e.ok(&["show", "s", "1"]).contains("+deux\n"));
+    e.ok(&["review", "s", "--accept-all"]);
+    assert!(e.ok(&["show", "s", "1"]).contains("+deux\n"));
+    let text = Db::load(&e.db).unwrap().find_note("s", &id).unwrap().text.clone();
+    assert!(text.ends_with("I changed nothing more: this needs the whole stack.\n```"), "{text}");
+}
+
+#[test]
+fn a_comment_older_stacked_promoted_to_the_stack_loads_and_waits_there_to_be_sent() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    let id = comment(&e, &["--patch", "1", "Rename", "two", "everywhere."]);
+    Db::edit(&e.db, |d| {
+        let n = d.find_note("s", &id).cloned()?;
+        promoted_before(d, "s", &n, "patch 3 says two as well")
+    })
+    .unwrap();
+    assert!(e.ok(&["comments", "s", "--patch", "1"]).is_empty());
+    let to_send = e.ok(&["comments", "s", "--show", "to-send"]);
+    assert!(to_send.contains("\tthe stack\tmoved from patch 1 · ✉ message: Bug 1 - change two"), "{to_send}");
+    assert!(to_send.contains("  agent: This needs more than the patch: patch 3 says two as well\n"), "{to_send}");
+}
+
+#[test]
+fn work_older_stacked_landed_holding_a_promote_is_sent_back_with_its_comment_where_it_is() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    // The user's case: the agent said the work needs more than the patch,
+    // its reply answered in its review. Sent back, the comment, never
+    // moved, is asked again where it is.
+    let id = comment(&e, &["--patch", "2", "Add", "c", "too."]);
+    let run = landed_change(&e, &id, "Patch 3 has to change too.");
+    with_promote(&e, &run, "patch 3 has to change too");
+    let (fine, _, err) = e.run(&["reply", "s", &id, "--answer", "Retry"]);
+    assert!(fine, "{err}");
+    let again = fake_claude(&e, "claude-again.sh", "", r#"{"replies": {"c1": "Still patch 3."}}"#);
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["review", "s", "--send-back"], "", &[("STACKED_CLAUDE", &again)]);
+    assert!(fine && out.contains("sent back to the agent") && out.contains("1 comment to ask again"), "{out}{err}");
+    let d = Db::load(&e.db).unwrap();
+    let n = d.find_note("s", &id).unwrap();
+    assert!(!n.on_stack() && n.moved.is_none(), "{n:?}");
+    assert!(n.text.contains("Patch 3 has to change too.\n\nThis needs more than the patch: patch 3 has to change too\n```"), "{}", n.text);
+    assert!(n.text.contains("Retry"), "{}", n.text);
+    assert!(d.notes("stack:s").is_empty(), "{:?}", d.notes("stack:s"));
 }
 
 #[test]
@@ -3549,7 +3679,7 @@ fn a_reviewer_s_reply_to_a_comment_you_closed_reopens_it_once_accepted() {
     // there, where it was last, the patch's own left closed.
     Db::edit(&e.db, |db| {
         let n = db.note(&p.change, "phab:c1").unwrap().clone();
-        stacked::ask::promote(db, "s", &n, "it is the whole stack's", &Default::default())?;
+        promoted_before(db, "s", &n, "it is the whole stack's")?;
         let moved = db.notes("stack:s").into_iter().find(|n| n.id.starts_with("moved:")).unwrap().clone();
         db.set_note(Note { text: String::new(), ..moved })
     })
@@ -3784,7 +3914,7 @@ fn a_comment_edited_on_phabricator_is_held_as_an_edit_of_its_turn() {
     // there.
     Db::edit(&e.db, |db| {
         let n = db.note(&p.change, "phab:b1v2").unwrap().clone();
-        stacked::ask::promote(db, "s", &n, "it is the whole stack's", &Default::default())
+        promoted_before(db, "s", &n, "it is the whole stack's")
     })
     .unwrap();
     let b1 = ann("b1v3", "Typo there.", None, &[("b1v2", "Typo here."), ("b1", "Tpyo here.")]);
@@ -4391,15 +4521,24 @@ fn the_effort_the_agent_was_asked_at_is_said_wherever_the_command_line_names_its
     let old = db.find_note("s", &old).unwrap().text.clone();
     assert_eq!(old, "Why b?\n```agent answer\nIt was so.\n```");
     drop(db);
-    // Moved to the stack's comments by a change asked at low, replying
-    // nothing: the agent's turn that moves it says it.
+    // Work older stacked landed from a change asked at low that replied
+    // nothing but why it needs more than its patch: accepted, the agent's
+    // turn says it at low, the comment where it was.
     let moved = comment(&e, &["--patch", "1", "Rename", "two."]);
-    let promote = fake_claude(&e, "claude-moves.sh", "", r#"{"replies": {}, "promote": "every patch says two"}"#);
-    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &moved, "--effort", "low", "--wait"], "", &[("STACKED_CLAUDE", &promote)]);
+    let quiet = fake_claude(&e, "claude-quiet.sh", "", r#"{"replies": {"c1": "x"}}"#);
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &moved, "--effort", "low", "--wait"], "", &[("STACKED_CLAUDE", &quiet)]);
     assert!(fine, "{out}{err}");
+    let run = stacked::held::queue(&Db::load(&e.db).unwrap(), "s")[0].id.clone();
+    Db::edit(&e.db, |d| {
+        let mut r = d.run(&run).cloned().unwrap();
+        let rp = &mut r.held.as_mut().unwrap().replies[0];
+        (rp.text, rp.promote) = (String::new(), Some("every patch says two".into()));
+        d.add_run(r).map(|_| ())
+    })
+    .unwrap();
     e.ok(&["review", "s", "--accept-all"]);
-    let c = e.ok(&["comments", "s", "--show", "failed"]);
-    assert!(c.contains("\tthe stack\tmoved from patch 1") && c.contains("  agent(low): This needs more than the patch: every patch says two\n"), "{c}");
+    let c = e.ok(&["comments", "s", "--patch", "1"]);
+    assert!(c.contains(&format!("{moved}\tpatch 1")) && c.contains("  agent(low): This needs more than the patch: every patch says two\n"), "{c}");
 }
 
 #[test]

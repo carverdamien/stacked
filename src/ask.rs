@@ -28,8 +28,8 @@
 //! a patch, the stack up to it: the patches below as commits and the patch
 //! on top, the patches above to read only. A patch change
 //! checks, with `stacked fits`, that the patches above still apply on it; if
-//! they would not, claude changes nothing and the comment is promoted to the
-//! stack. A change may run the linter of the stack's checkout, when it has
+//! they would not, claude changes nothing and says why in its reply, the
+//! comment staying open on its patch. A change may run the linter of the stack's checkout, when it has
 //! one, on the files it changes (`lint::Linter::rule`), and its prompt
 //! says so. An answer works in `.stacked/NAME/answer-only-agent`, made and
 //! taken as a change's is, and is let run nothing that changes anything; so
@@ -110,7 +110,7 @@ use crate::lint::Linter;
 use crate::worktree_lock::Listed;
 use crate::mbox::{Draft, format_mbox, parse_mbox};
 use crate::ops::{Written, base_of, plan_checked};
-use crate::thread::{Role, agent_open, append_agent, fenced, last_reply_way, last_role, thread_turns};
+use crate::thread::{Role, agent_open, fenced, last_reply_way, last_role, thread_turns};
 use crate::view::{MSG_PATH, find_line, mode, note_lines, title_key};
 
 /// What an ask may change: the whole stack, or the patch of this change.
@@ -474,12 +474,15 @@ pub fn stop_follow_ups(db: &mut Db, work: &str, why: &str) -> Result<usize> {
     Ok(going.len())
 }
 
-/// Whether claude may be sent `n`: the last word is yours or a reviewer's,
-/// or claude's why it moved the comment to the stack, where it waits to be
-/// sent again.
+/// Whether claude may be sent `n`: the last word is yours or a reviewer's.
 pub fn sendable(n: &Note) -> bool {
     n.queued.is_none()
         && match last_role(&n.text) {
+            // Deprecated, kept only to read what older stacked wrote: it
+            // moved a comment that needed more than its patch to the
+            // stack's comments, its last turn the agent's `moved` one, to
+            // be sent again from there. Nothing writes that turn any more;
+            // this can go once no database holds such a comment.
             Some(Role::Agent) => last_reply_way(&n.text).as_deref() == Some("moved"),
             Some(_) => true,
             None => false,
@@ -2729,7 +2732,7 @@ fn brought(db: &Db, i: &Info, was: &str, name: &str, cmd: &str, replies: bool) -
     let mut out = String::new();
     for sh in i.notes.iter().filter(|_| replies) {
         if let Some(rp) = h.replies.iter().find(|rp| rp.change == sh.change && rp.id == sh.id) {
-            out += &format!("\n\nWhat was answered then to {}:\n{}", sh.label, rp.text.trim_end());
+            out += &format!("\n\nWhat was answered then to {}:\n{}", sh.label, rp.text_said().trim_end());
         }
     }
     for n in &h.opened {
@@ -2817,8 +2820,8 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
              change them: `{export}` prints the whole stack as mail. Before you finish, run \
              `{cmd} fits {run}`: it says whether the patches above still apply on your change. \
              If they would not, or if what is asked needs another patch to change too, change \
-             nothing: `git reset --hard {orig}` puts the patch back as it was, and answer \
-             with \"promote\" saying why, so the comment goes to the stack. {KEEP_TITLES}{lint}",
+             nothing: `git reset --hard {orig}` puts the patch back as it was, and say why in \
+             your reply: that the work needs another patch, or the whole stack. {KEEP_TITLES}{lint}",
             k = k.map_or(0, |k| k + 1),
             base = i.base,
             orig = i.commits.last().map_or("HEAD", |c| c.0.as_str())
@@ -3007,8 +3010,8 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
             ),
             Scope::Patch(_) => format!(
                 "\n{end}: {{\"replies\": {{label: your reply to that comment, saying what you \
-                 changed}}}}, labels as above ([c1] is \"c1\"); with \"promote\": why, when the \
-                 comments need more than this patch."
+                 changed}}}}, labels as above ([c1] is \"c1\"); when you changed nothing because \
+                 the comments need more than this patch, your reply says why."
             ),
         },
         Way::Experiment => format!(
@@ -3129,9 +3132,7 @@ fn answer_schema(i: &Info, s: &Stack) -> Value {
         (Way::Change | Way::Experiment, Scope::Stack) => {
             props.insert("base".into(), json!({"type": "string"}));
         }
-        (Way::Change | Way::Experiment, Scope::Patch(_)) => {
-            props.insert("promote".into(), json!({"type": "string"}));
-        }
+        (Way::Change | Way::Experiment, Scope::Patch(_)) => {}
         (Way::Answer, _) => {
             let comment = json!({
                 "type": "object",
@@ -4642,7 +4643,7 @@ fn held_replies(db: &Db, i: &Info, replies: &Map<String, Value>) -> Vec<crate::h
 fn file(db: &mut Db, run: &Run, i: &Info, result: &str) -> Result<Landed> {
     let replies = replies_of(result);
     match (i.way, &i.scope) {
-        (Way::Change | Way::Experiment, Scope::Patch(_)) => land_patch(db, run, i, result, &replies),
+        (Way::Change | Way::Experiment, Scope::Patch(_)) => land_patch(db, run, i, &replies),
         (Way::Change | Way::Experiment, Scope::Stack) => land_stack(db, run, i, result, &replies),
         (Way::Answer, _) => Ok(Landed::held(Held {
             replies: held_replies(db, i, &replies),
@@ -4678,34 +4679,9 @@ fn file(db: &mut Db, run: &Run, i: &Info, result: &str) -> Result<Landed> {
 }
 
 /// A patch change landing, held: the patch's new version, or the pieces of
-/// it, in its place in the stack; or, when claude said it needs more than
-/// the patch, the comments to move to the stack's comments.
-fn land_patch(db: &mut Db, run: &Run, i: &Info, result: &str, replies: &Map<String, Value>) -> Result<Landed> {
+/// it, in its place in the stack.
+fn land_patch(db: &mut Db, run: &Run, i: &Info, replies: &Map<String, Value>) -> Result<Landed> {
     let (old_id, k) = i.patch.clone().ok_or_else(|| Error("no patch".into()))?;
-    if let Some(why) = last_object(result).and_then(|o| o.get("promote").map(|v| str_of(Some(v)))).filter(|w| !w.is_empty()) {
-        let mut held = held_replies(db, i, replies);
-        // Each comment moves with its reply, or alone.
-        for sh in &i.notes {
-            match held.iter_mut().find(|r| r.change == sh.change && r.id == sh.id) {
-                Some(r) => r.promote = Some(why.clone()),
-                None if db.note(&sh.change, &sh.id).is_some() => held.push(crate::held::Reply {
-                    change: sh.change.clone(),
-                    id: sh.id.clone(),
-                    text: String::new(),
-                    tag: i.way.name().into(),
-                    promote: Some(why.clone()),
-                    effort: i.effort,
-                    model: i.model.clone(),
-                    ..Default::default()
-                }),
-                None => {}
-            }
-        }
-        return Ok(Landed::held(Held {
-            replies: held,
-            ..Default::default()
-        }));
-    }
     let wt = PathBuf::from(i.worktree.as_deref().unwrap_or_default());
     if git::unfinished(&wt)? {
         return Ok(Landed::failed(
@@ -4948,69 +4924,6 @@ pub(crate) fn follow_lines(db: &mut Db, olds: &[Patch], now: &[String]) -> Resul
         }
     }
     Ok(moved)
-}
-
-/// Moves comment `n` to stack `name`'s own comments, `why` claude's last
-/// turn, with the model and at the effort its ask was asked with, `at`: it
-/// needs more than its patch. It waits there to be sent again.
-pub fn promote(db: &mut Db, name: &str, n: &Note, why: &str, at: &crate::thread::At) -> Result<()> {
-    let text = append_agent(&n.text, &format!("This needs more than the patch: {why}"), "moved", at);
-    moved_to_stack(db, name, n, text)
-}
-
-/// Moves comment `n` to stack `name`'s own comments as it is, its thread
-/// unchanged: on a patch the stack does not hold, it would be in sight
-/// nowhere. Where it was is kept with it, as for one promoted.
-pub(crate) fn to_stack(db: &mut Db, name: &str, n: &Note) -> Result<()> {
-    moved_to_stack(db, name, n, n.text.clone())
-}
-
-/// Comment `n` on stack `name`'s own comments, its thread `text` there,
-/// where it was kept with it; closed where it was.
-fn moved_to_stack(db: &mut Db, name: &str, n: &Note, text: String) -> Result<()> {
-    let moved = Moved {
-        change: n.change.clone(),
-        id: n.id.clone(),
-        line: n.line.clone(),
-        file: n.file.clone(),
-        preview: n.preview.clone(),
-    };
-    db.set_note(Note {
-        change: stack_change(name),
-        id: format!("moved:{}", crate::db::short_id(&n.change, &n.id)),
-        line: String::new(),
-        text,
-        moved: Some(moved),
-        queued: None,
-        failed: None,
-        ..n.clone()
-    })?;
-    db.set_note(Note {
-        text: String::new(),
-        ..n.clone()
-    })
-}
-
-/// Moves a promoted comment back where it came from.
-pub fn move_back(db: &mut Db, n: &Note) -> Result<()> {
-    let Some(m) = n.moved.clone() else {
-        return err("it was not moved");
-    };
-    db.set_note(Note {
-        change: m.change,
-        id: m.id,
-        line: m.line,
-        file: m.file,
-        preview: m.preview,
-        moved: None,
-        queued: None,
-        failed: None,
-        ..n.clone()
-    })?;
-    db.set_note(Note {
-        text: String::new(),
-        ..n.clone()
-    })
 }
 
 /// The comments an answer opened, to file: on the lines they quote, within
@@ -5443,7 +5356,7 @@ fn gone_within(pid: u32, within: std::time::Duration) -> bool {
 mod tests {
     use super::*;
     use crate::db::{Record, VERSION};
-    use crate::thread::append_turn;
+    use crate::thread::{append_agent, append_turn};
 
     #[test]
     fn a_rebase_plan_that_runs_a_command_is_refused() {
@@ -5484,7 +5397,7 @@ mod tests {
         assert_eq!((keys(&change), change["required"].clone()), (vec!["replies".to_string(), "refused".into(), "base".into()], serde_json::json!(["replies"])));
         assert_eq!(keys(&change["properties"]["replies"]), ["c1", "c2"]);
         assert_eq!(change["properties"]["replies"]["additionalProperties"], false);
-        assert_eq!(keys(&answer_schema(&i(Way::Change, Scope::Patch("x".into())), &s)), ["replies", "refused", "promote"]);
+        assert_eq!(keys(&answer_schema(&i(Way::Change, Scope::Patch("x".into())), &s)), ["replies", "refused"]);
         // Each tool it was refused, every ask's: as it called it, and why.
         let refused = &change["properties"]["refused"]["items"];
         assert_eq!((refused["required"].clone(), refused["properties"]["why"]["anyOf"][1]["required"].clone()), (serde_json::json!(["tool", "why"]), serde_json::json!(["text"])));

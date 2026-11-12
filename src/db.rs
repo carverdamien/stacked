@@ -763,7 +763,11 @@ pub struct Note {
     /// Why the last ask about it failed, until it is sent again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
-    /// Where it was before it was promoted to the stack.
+    /// Deprecated, kept only to read what older stacked wrote: on the
+    /// stack's own comments, where it was before older stacked moved it
+    /// there, as the agent said it needed more than its patch, or as its
+    /// patch never went into the stack. Nothing writes it any more; it can
+    /// go once no database holds such a comment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<Moved>,
     /// For a comment an answer opened, the comment that asked: its change
@@ -1063,7 +1067,8 @@ impl Stage {
 /// How a change asked of the whole stack, from a patch's comment, is said.
 pub const WHOLE: &str = "may change the whole stack";
 
-/// Where a promoted comment was.
+/// Where a comment older stacked moved to the stack's own comments was
+/// (deprecated, `Note::moved`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub struct Moved {
     pub change: String,
@@ -3774,8 +3779,8 @@ impl Db {
 
     /// The comments of stack `name` on `change` that were deleted, oldest
     /// first: each as it was last, with the rev of the record that deleted
-    /// it. A comment the agent moved to the stack is not one of them, nor
-    /// one moved back to where it came from.
+    /// it. A comment moved to the stack is not one of them, nor one older
+    /// stacked moved back to where it came from.
     pub fn deleted_notes(&self, name: &str, change: &str) -> Vec<(usize, Note)> {
         if self.cp.is_some() {
             return self.full().deleted_notes(name, change);
@@ -3798,7 +3803,9 @@ impl Db {
             let Some((_, was)) = self.note_history(c, id).into_iter().rev().find(|(_, n)| !n.text.is_empty()) else {
                 continue;
             };
-            // Moved back: where it came from has it again.
+            // Moved back: where it came from has it again. Deprecated, kept
+            // only to read what older stacked wrote, which could move a
+            // promoted comment back; nothing does any more.
             if was.moved.as_ref().is_some_and(|m| self.note(&m.change, &m.id).is_some()) {
                 continue;
             }
@@ -3894,9 +3901,16 @@ mod tests {
             db.set_note(note("a", "first, then more"))?;
             db.set_note(note("a", ""))?;
             db.set_note(note("b", "kept"))?;
-            // Moved to the stack, as the agent moves one: not deleted.
+            // Moved to the stack, as older stacked promoted one: not deleted.
             db.set_note(note("m", "needs the stack"))?;
-            crate::ask::promote(db, "s", &note("m", "needs the stack"), "it needs more", &crate::thread::At::default())
+            db.set_note(Note {
+                change: stack_change("s"),
+                id: "moved:m".into(),
+                line: String::new(),
+                moved: Some(Moved { change: "c".into(), id: "m".into(), line: "m".into(), ..Default::default() }),
+                ..note("m", "needs the stack\n```agent moved\nThis needs more than the patch: it needs more\n```")
+            })?;
+            db.set_note(note("m", ""))
         })
         .unwrap();
         let db = Db::load(&path).unwrap();
@@ -3905,10 +3919,12 @@ mod tests {
         let (rev, was) = deleted[0].clone();
         assert_eq!((was.id.as_str(), was.text.as_str()), ("a", "first, then more"));
         assert_eq!(db.note_history("c", "a").last().map(|(r, _)| *r), Some(rev), "the rev that deleted it");
-        // Moved back: neither it nor the stack's copy of it is deleted.
+        // Moved back, as older stacked could: neither it nor the stack's
+        // copy of it is deleted.
         Db::edit(&path, |db| {
             let moved = db.stack_notes("s").into_iter().find(|n| n.moved.is_some()).cloned().unwrap();
-            crate::ask::move_back(db, &moved)
+            db.set_note(Note { moved: None, ..note("m", &moved.text) })?;
+            db.set_note(Note { text: String::new(), ..moved })
         })
         .unwrap();
         let db = Db::load(&path).unwrap();

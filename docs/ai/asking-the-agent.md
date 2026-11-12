@@ -802,13 +802,16 @@ Changes are checked when they land, like any edit. A patch's change slots
 into the stack in its place. Before it finishes,
 the agent runs `stacked fits`, which says whether the patches above still
 apply on its change; if they would not, or the comment needs more than its
-patch, it changes nothing and the comment moves to the stack's comments,
-with the agent's why as its last turn and `moved from patch 2 · a.txt: TWO`
-on its first line, to be asked again from there (asked of the whole stack
-from the start, it would not have had to). The cursor goes with it if it
-was on it, and the bottom line says so. `Go to where it came from`
-and `Move it back to patch 2` are in its menu, the second grayed while the
-stack does not hold that patch. Comments on lines follow a
+patch, it changes nothing (`git reset --hard` puts the patch back as it
+was) and says why in its reply, plainly: that the work needs another patch,
+or the whole stack. The comment stays where it is, open, the reply in its
+thread; nothing moves it, and no key of the answer nor mark says so, the
+reply being enough. Asked of the whole stack, it would not have had to
+stop. Older stacked moved such a comment to the stack's comments, the
+agent's why its last turn (a `moved` turn) and `moved from patch 2 · a.txt:
+TWO` on its first line: such a comment loads as it is, on the stack, and
+may be asked from there; `Go to where it came from` is in its menu, and
+nothing moves it back. Comments on lines follow a
 split or merged patch to the piece that has their line. A rebase says onto
 what (the agent adds `"base"` to its answer): the stack's base moves there.
 
@@ -922,8 +925,8 @@ before it when the comment closed was the last; with none left to list, its
 cursor is on its header, which says why. A comment closed is not
 lost, as the file only grows: `closed` shows each
 as it was, `closed @12` on its first line, its menu (which Enter opens) to
-`Reopen it` or to read its history. The agent's comments moved to the stack
-are not closed, nor what is moved back. The stack's menu, on its header,
+`Reopen it` or to read its history. A comment older stacked moved to the
+stack's comments is not closed, nor one it moved back. The stack's menu, on its header,
 has `Close all comments…`, every open comment of the stack, its own and its
 patches': it asks first, saying how many it closes (`close all 3 open
 comments of the stack?`), and how many stay open, those with the agent or

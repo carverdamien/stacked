@@ -174,7 +174,14 @@ marked as it stands: `✓` and green once accepted, `✗` and red once
 rejected, `·` while it is to review, green and red being the colours of
 the lines a patch adds and removes (`added` and `removed` in the
 settings). Each stack operation is a part of its own, marked so; a `noop`
-changes nothing, and has no mark. The title of the stack operations
+changes nothing, and has no mark. An `add` whose patch has comments
+says how many after it (`add     2 Bug 1 - a c too, 1 comment on it`;
+rejected, `…, 1 comment closed with it`), short, as the list cuts what is
+too long for it: the
+comments on it, those the work opened there counted, are closed with the
+review should the stack not take that patch, done with, as rejecting it
+is (below). The count is read once for each state of the database, not
+on each key nor draw. The title of the stack operations
 counts how they are marked, each count after its mark and in its colour,
 those to review in the title's own: `stack operations · ✓ 3 accepted, ✗ 1
 rejected, · 1 to review`, those it has; the list cuts what is too long
@@ -201,7 +208,12 @@ the stack diff of the change, from the stack as it is, each new version's
 interdiff under it, its message compared word by word, where its lines
 wrap aside (History, below), so that a paragraph the work only
 wraps otherwise is no change, nor a line to read again; or the comment
-where it would be, the reply as the last turn of its thread. While the
+where it would be, the reply as the last turn of its thread (in work
+older stacked landed holding a `promote`, the agent's why the comment
+needed more than its patch, that why a paragraph after the reply's text,
+`This needs more than the patch: …`, as it is filed when the reply is
+accepted, taken or sent back: the comment stays where it is, and such
+work sent back goes back as any other). While the
 right pane shows the stack diff, the cursor on the stack operations or in
 the stack diff, `1` sets the view of its interdiffs, every line or only
 what the patches changed (The editor, above),
@@ -535,10 +547,14 @@ starts afresh each round. The round goes with the model and at the effort the di
 That round's work lands for review in place of the one sent back. A
 comment it is asked about on a patch the work sent back added stays
 there, open; should the stack never take that patch, the round's work
-rejected, or accepted without it, the comment moves to the stack's own
-comments as that review closes, open still, `moved from a patch · c.txt:
-cee` on its first line (`Move it back` grayed while the stack does not
-hold that patch), and the review says so. The round goes before anything
+rejected, or accepted without it, the comment is closed as that review
+closes, done with, as rejecting its patch is, and the review and the
+bottom line say so (`1 comment closed with its rejected patch`). So is
+every comment on a patch the work adds that the stack does not take, its
+operation rejected or the work rejected whole: the comments the ask was
+about, those written in its review, those the work opened. Nothing moves
+a comment to the stack's comments; one older stacked moved there, `moved
+from a patch · c.txt: cee` on its first line, stays there. The round goes before anything
 else waiting for the agent, and the stack is not edited by hand until you
 have reviewed its work: nothing changes the stack it goes on from.
 

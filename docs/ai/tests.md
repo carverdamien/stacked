@@ -248,8 +248,16 @@ after; a settings' file of before that says `pwd` read as `ondemand`, and
 said; `stacked config` refusing it; the asks a stacked of before started in
 your checkout landing, or found dead, the checkout left as the agent left
 it, never removed; no `apply`, the applies of before listed), a split
-following its comments, a comment
-moved to the stack, a patch's comment asked of the whole stack adding a
+following its comments, a patch change
+whose stand-in says the work needs the whole stack, plainly, changing
+nothing (the comment open on its patch, the reply in its thread, nothing
+on the stack's comments, the prompt saying to say why in the reply, with
+no `promote` in it nor in its schema), work older stacked landed holding a
+`promote` taken or accepted (its why a paragraph after the reply, the
+comment where it was) and sent back with a reply answered `Retry` (it goes
+back, the comment never moved), a comment older stacked promoted to the
+stack (`moved` set, its last turn the `moved` one) loading there and
+waiting to be sent, a patch's comment asked of the whole stack adding a
 patch on top, a comment written with `comment --work` on a patch the
 agent's work adds keeping that work from being accepted or rejected, sent
 back with it and asked of the next round, on that patch, which accepted,
@@ -436,8 +444,11 @@ thread the agent or a reviewer opened that it was asked about, each listed
 with what you wrote, keeping the work from being accepted or rejected,
 taken back (that thread as it was before the review), and sent back, the
 next round asked about it, on that patch of the stack it goes on from;
-that round rejected, the comment on the patch it added moved to the
-stack's own comments, open, `Move it back` grayed; work sent back from
+that round rejected, the comment on the patch it added closed with it
+(the list saying `1 comment on it` beside the patch's `add`, the review and the bottom
+line `1 comment closed with its rejected patch`, nothing on the stack's
+comments); a comment the work opened on the patch it adds closed with
+that patch's operation rejected, and kept with it accepted; work sent back from
 its dialog to change its patch, rejected, its round landing in its place,
 asked of that patch, and that round's work sent back to change the
 stack, from a patch's comment, the next round asked of the whole stack;
@@ -818,8 +829,8 @@ says under the comment (none compact, none when that line is code), and
 `o` opening none there, a stack made with none there (imported from the workspace, a
 range typed and refused until it holds a commit, the changes staged on top;
 pulled from Phabricator, its revisions read by a stand-in; or by the agent), a
-comment moved to the stack
-taking the cursor with it, the mouse (a side pane's line marked under it and picked by a click,
+comment older stacked promoted to the stack showing where it came from,
+going there, with no item to move it back, the mouse (a side pane's line marked under it and picked by a click,
 elsewhere the cursor following it, a click as
 Enter, a right click's menu, a menu's item; a menu opened with a click
 next to the click, to its left or above it by the screen's edges, whole on

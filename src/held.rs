@@ -265,8 +265,12 @@ pub struct Reply {
     /// Its fence's tag, the way the agent was asked: `change`, `answer`,
     /// `test`.
     pub tag: String,
-    /// Why the comment needs more than its patch, the agent says: accepted,
-    /// the comment moves to the stack's comments.
+    /// Deprecated, kept only to read what older stacked wrote: why the
+    /// comment needed more than its patch, the agent said, in work older
+    /// stacked landed, which moved the comment to the stack's comments once
+    /// accepted. Read now, it is a paragraph of the reply's text
+    /// (`Reply::text_said`), and the comment stays where it is. Nothing
+    /// writes it any more; it can go once no database holds such work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promote: Option<String>,
     /// Pulled: the reviewer who wrote it, and the remote comment it is,
@@ -344,14 +348,26 @@ impl Reply {
     /// turn as it was, which it redacts (`edited`), as their comment read
     /// again with its suggested edit (`anew`) is that comment so read.
     pub fn after(&self, text: &str) -> String {
+        let said = self.text_said();
         let text = match (&self.reviewer, &self.was) {
-            (Some(who), Some(was)) => edited(text, who, was, &self.text, self.anew),
-            (Some(who), None) => append_turn(text, Role::Reviewer, &self.text, Some(who)),
-            (None, _) => append_agent_on(text, &self.text, &self.tag, &self.asked_with(), self.asked_on),
+            (Some(who), Some(was)) => edited(text, who, was, &said, self.anew),
+            (Some(who), None) => append_turn(text, Role::Reviewer, &said, Some(who)),
+            (None, _) => append_agent_on(text, &said, &self.tag, &self.asked_with(), self.asked_on),
         };
         match &self.answer {
             Some(a) => append_turn(&text, Role::You, a, None),
             None => text,
+        }
+    }
+
+    /// What it says in its thread: its text, and, in work older stacked
+    /// landed, why the comment needed more than its patch (`promote`,
+    /// deprecated) as a paragraph after it.
+    pub fn text_said(&self) -> String {
+        match self.promote.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
+            Some(why) if self.text.trim().is_empty() => format!("This needs more than the patch: {why}"),
+            Some(why) => format!("{}\n\nThis needs more than the patch: {why}", self.text.trim_end()),
+            None => self.text.clone(),
         }
     }
 
@@ -910,12 +926,11 @@ fn reopen(db: &mut Db, name: &str, rp: &Reply) -> Result<Option<(Note, bool)>> {
     Ok(Some((n, true)))
 }
 
-/// Reply `rp` put into its thread, as the agent's turn or the reviewer's,
-/// the comment moved to stack `name`'s comments if it needs more than its
-/// patch. A reviewer's reply to a thread you closed reopens it first
-/// (`reopen`). Whether it reopened one.
+/// Reply `rp` put into its thread, as the agent's turn or the reviewer's;
+/// the comment stays where it is. A reviewer's reply to a thread you
+/// closed reopens it first (`reopen`). Whether it reopened one.
 fn apply_reply(db: &mut Db, name: &str, rp: &Reply) -> Result<bool> {
-    let says = !rp.text.trim().is_empty();
+    let says = !rp.text_said().trim().is_empty();
     let open = match goes(db, name, rp) {
         Goes::Open(n) => Some(n.clone()),
         Goes::Reopens(_) if says => None,
@@ -940,10 +955,7 @@ fn apply_reply(db: &mut Db, name: &str, rp: &Reply) -> Result<bool> {
             failed,
             ..n
         };
-        db.set_note(n.clone())?;
-    }
-    if let Some(why) = &rp.promote {
-        crate::ask::promote(db, name, &n, why, &rp.asked_with())?;
+        db.set_note(n)?;
     }
     Ok(reopened)
 }
@@ -1973,24 +1985,17 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
         rev = Some(db.set_stack_on(&r.stack, patches.clone(), base, s.repo.clone(), &op)?);
         crate::ask::follow_lines(db, &olds, &patches)?;
     }
-    // A comment the ask was about, or a follow-up, kept open, on a patch the
-    // stack held neither before nor holds now (one that work it went on
-    // from added, the stack never taking it), stays in sight: on the stack's
-    // own comments, moved there from where it was.
+    // The patches the work adds that the stack held neither before nor
+    // holds now (their operation rejected, the work rejected whole, or sent
+    // back and then rejected), and those of the comments the ask or its
+    // follow-ups were about that are on such a patch (one that work it went
+    // on from added).
     let held_after = held_changes(db, &r.stack);
-    let mut moved = 0;
-    let mut kept = asking_of(&r);
-    let followed: Vec<(String, String)> = h.followed().into_iter().filter(|at| !kept.contains(at)).collect();
-    kept.extend(followed);
-    for (c, i) in kept {
-        if held_before.contains(&c) || held_after.contains(&c) || c == crate::db::stack_change(&r.stack) {
-            continue;
-        }
-        if let Some(n) = db.note(&c, &i).cloned() {
-            crate::ask::to_stack(db, &r.stack, &n)?;
-            moved += 1;
-        }
-    }
+    let mut dropped: Vec<String> = h.stack.iter().flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone())).collect();
+    dropped.extend(asking_of(&r).into_iter().chain(h.followed()).map(|(c, _)| c));
+    dropped.retain(|c| !held_before.contains(c) && !held_after.contains(c) && *c != crate::db::stack_change(&r.stack));
+    dropped.sort();
+    dropped.dedup();
     // What went on from it, guessing it would be accepted: right, or wrong.
     // Its change accepted, the answers made on the stack before it go as
     // marked: kept, asked again on the stack as it is now, or stopped.
@@ -2021,6 +2026,18 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     for (k, n) in h.opened.iter().enumerate() {
         if all.get(&Part::Opened(k).key()) == Some(&true) && (!pull || held_after.contains(&n.change) || n.on_stack()) {
             db.set_note(Note { time: now(), ..n.clone() })?;
+        }
+    }
+    // Every comment on a patch the stack does not take is closed with the
+    // review, done with, as rejecting its patch is: the comments the ask
+    // was about, those written in its review, those the work opened. None
+    // moves anywhere.
+    let mut with_patch = 0;
+    for c in &dropped {
+        let open: Vec<Note> = db.notes(c).into_iter().cloned().collect();
+        for n in open {
+            db.set_note(Note { text: String::new(), ..n })?;
+            with_patch += 1;
         }
     }
     // Each operation as it went; the change as a whole too, unless it went
@@ -2067,9 +2084,8 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     if closed > 0 {
         said += &format!("; {}", count(closed, "asking comment closed", "asking comments closed"));
     }
-    if moved > 0 {
-        let what = count(moved, "asking comment", "asking comments");
-        said += &format!("; {what} moved to the stack's comments, as the stack does not hold {}", if moved == 1 { "its patch" } else { "their patches" });
+    if with_patch > 0 {
+        said += &format!("; {}", count(with_patch, "comment closed with its rejected patch", "comments closed with their rejected patches"));
     }
     for a in again {
         said += &format!("; {a}");

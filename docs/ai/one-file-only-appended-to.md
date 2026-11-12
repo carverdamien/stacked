@@ -40,14 +40,26 @@ bytes long, padded with spaces.
   too, ```` ```you ````, so that it stays yours whole. A
   turn deleted by stacked's first way of deleting one is fenced ````
   ```deleted ````, each line of it quoted with `>`: it is read only to be
-  left out, and nothing writes one any more. A
+  left out, and nothing writes one any more. Older stacked moved some
+  comments to the stack's own comments, holding where each was (`moved`:
+  its change, id, line, file and preview), its id `moved:…`: one on a
+  patch the stack never took, and one the agent said needed more than its
+  patch, its last turn the agent's ```` ```agent moved ```` one (the why,
+  `This needs more than the patch: …`); and it could move one back. Such
+  records are read as they are, the comment on the stack, `moved` kept,
+  its `moved` turn letting it be asked again; nothing writes `moved`, nor
+  that turn, nor moves a comment, any more. A
   comment collapsed, or expanded, is a record naming it, apart from its
   history. A read mark holds the lines it read; taking it back is a record
   naming it.
 - An ask's run, once landed, holds what it brought back for review: the
   stack its change makes (its patches stored already, by their content),
   each reply (an answer-only ask's with the rev of the stack it was asked
-  on), each comment it opened. Nothing of it is applied before its
+  on), each comment it opened. A reply older stacked landed from a patch
+  change that needed more than its patch holds why (`promote`): read, it
+  is a paragraph after the reply's text (`This needs more than the patch:
+  …`), filed so in the thread, the comment staying where it is; nothing
+  writes it any more. Nothing of it is applied before its
   review closes. With its change of the stack, it holds what each
   operation of that change needs, worked out as it landed (`needs`, and so
   does any run holding a change of the stack: a lint job's, an edit by

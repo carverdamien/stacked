@@ -1640,7 +1640,6 @@ pub enum Action {
     AskCloseOpened,
     CloseOpened(String, String),
     GoToOrigin,
-    MoveBack,
     NoteHistory,
     AskCloseComment,
     /// Every open comment of the stack that can be closed, closed, once
@@ -1980,7 +1979,6 @@ fn about(action: &Action) -> String {
         Action::GoToOpened => "go to the comments its answer opened".into(),
         Action::AskCloseOpened | Action::CloseOpened(..) => "close it and the comments its answer opened".into(),
         Action::GoToOrigin => "go to where it was before it moved to the stack".into(),
-        Action::MoveBack => "move it back where it came from".into(),
         Action::NoteHistory => "read every state this comment has been in".into(),
         Action::AskCloseComment | Action::CloseComment(..) => "close this comment, done with: it leaves the comments shown (Filter comments…, closed, lists it, to reopen)".into(),
         Action::Reopen => "reopen this comment, as it was when it was closed".into(),
@@ -2673,6 +2671,10 @@ pub struct App {
     /// The comments whose reply waits for review, as last read, and how
     /// many changes the database had then.
     held_memo: std::cell::RefCell<Option<(usize, std::rc::Rc<Held>)>>,
+    /// The open comments on each patch the work under review adds, by its
+    /// change, as last read: for its run, and how many changes the database
+    /// had then.
+    on_added_memo: std::cell::RefCell<Option<OnAdded>>,
     hist_memo: std::cell::RefCell<HistMemo>,
     /// What each part of the screen showed when it was last drawn, for a
     /// click: drawn later, on top.
@@ -3230,6 +3232,7 @@ impl App {
             pull_memo: std::cell::RefCell::new(None),
             files_memo: std::cell::RefCell::new(HashMap::new()),
             held_memo: std::cell::RefCell::new(None),
+            on_added_memo: std::cell::RefCell::new(None),
             hist_memo: std::cell::RefCell::new(None),
             spots: std::cell::RefCell::new(Vec::new()),
             edit_box: std::cell::Cell::new(None),
@@ -4174,10 +4177,6 @@ impl App {
                 _ => (s, notes.iter().filter(|n| self.shows(s, n, &busy, self.gone(n, &lines))).count()),
             })
             .collect()
-    }
-
-    fn where_was(&self, m: &crate::db::Moved) -> String {
-        where_was(&self.db, &self.stack, m)
     }
 
     fn tag(&self, n: &Note, busy: &Busy) -> String {
@@ -5346,9 +5345,8 @@ impl App {
     /// Reads what was appended: what an edit just wrote, or another
     /// process.
     fn reload(&mut self) {
-        // The comment the cursor is on, should the agent move it away; the
-        // line of the review it is on, should what lands move that line.
-        let on = self.picked().map(|n| (n.change, n.id));
+        // The line of the review the cursor is on, should what lands move
+        // that line.
         let reviewed = self.review_line_key();
         if let Err(e) = self.db.catch_up() {
             self.status = e.0;
@@ -5401,9 +5399,6 @@ impl App {
         // keeps them.
         self.notice_landed(&was);
         self.going = going(&self.db);
-        if let Some((change, id)) = on {
-            self.follow(&change, &id);
-        }
         self.clamp();
         self.judge();
     }
@@ -5449,32 +5444,6 @@ impl App {
             }
         }
         self.bg.pushes = Some(seen);
-    }
-
-    /// The comment the cursor was on, (change, id), moved to the stack's
-    /// comments (it needs more than its patch, the agent says): the cursor
-    /// goes with it, to ask again there.
-    fn follow(&mut self, change: &str, id: &str) {
-        if change == stack_change(&self.stack) || self.db.note(change, id).is_some() {
-            return;
-        }
-        let moved = self
-            .db
-            .stack_notes(&self.stack)
-            .into_iter()
-            .find(|n| n.moved.as_ref().is_some_and(|m| m.change == change && m.id == id))
-            .cloned();
-        let Some(n) = moved else { return };
-        // Followed underneath: the screen open (a search, a review) stays.
-        let screen = self.screen;
-        self.go_to(&n.change, &n.id);
-        self.screen = screen;
-        let why = thread_turns(&n.text).pop().map(|t| t.body).unwrap_or_default();
-        let why = why.strip_prefix("This needs more than the patch: ").unwrap_or(&why);
-        self.status = format!(
-            "moved to the stack's comments, the cursor with it: there, the agent may be asked to change the whole stack · {}",
-            short(why, 200)
-        );
     }
 
     fn clamp(&mut self) {
@@ -8660,13 +8629,8 @@ impl App {
             items.push(Item::new("Go to the comments it opened", Action::GoToOpened));
             items.push(Item::new("Close it and the comments it opened…", Action::AskCloseOpened).when(open));
         }
-        if let Some(m) = &c.moved {
+        if c.moved.is_some() {
             items.push(Item::new("Go to where it came from", Action::GoToOrigin));
-            let back = self.where_was(m).split(" · ").next().unwrap_or("its patch").to_string();
-            // Not to a patch the stack does not hold, where it would be in
-            // sight nowhere.
-            let there = self.current().is_some_and(|s| s.patches.iter().any(|id| self.db.patch(id).change == m.change));
-            items.push(Item::new(format!("Move it back to {back}"), Action::MoveBack).when(open && there));
         }
         if !collapsed {
             items.push(Item::new("Collapse this comment", Action::Collapse));
@@ -9231,11 +9195,6 @@ impl App {
             Action::GoToOrigin => {
                 if let Some(m) = self.picked().and_then(|c| c.moved) {
                     self.go_to_patch_line(&m.change, &m.line);
-                }
-            }
-            Action::MoveBack => {
-                if let Some(c) = self.picked() {
-                    self.edit(|db| ask::move_back(db, &c));
                 }
             }
             Action::NoteHistory => {
@@ -13903,6 +13862,8 @@ pub fn shows(show: Show, n: &Note, busy: &Busy, held: &Held, gone: bool) -> bool
         Show::ToReadAnswer => to_read && matches!(last_reply_way(&n.text).as_deref(), Some("answer" | "try")),
         Show::ToReadChange => to_read && last_reply_way(&n.text).as_deref() == Some("change"),
         Show::InProgress => with || n.queued.is_some(),
+        // Deprecated, kept only to read what older stacked wrote: a comment
+        // it moved to the stack's comments, which nothing does any more.
         Show::Failed => n.failed.is_some() || n.moved.is_some(),
         Show::Gone => gone,
         // The comments there are are open: the closed ones are shown apart.
@@ -13941,6 +13902,10 @@ pub fn where_on(db: &Db, name: &str, n: &Note) -> String {
         format!("{at} · {}", n.where_said())
     }
 }
+
+/// The open comments on each patch a work under review adds, by its
+/// change, for that work's run and the database's count of changes.
+type OnAdded = ((String, usize), std::rc::Rc<std::collections::BTreeMap<String, usize>>);
 
 /// What a comment's first line says of where it stands: with claude,
 /// ready, failed, replied, moved, and what its answer opened. With the

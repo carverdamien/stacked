@@ -1844,6 +1844,38 @@ impl App {
     /// the change of the stack a line for each patch; then, of a lint job's
     /// work, what the linter reported and did not fix, a line for each run
     /// of it that did.
+    /// The open comments on each patch the work run `run` holds adds to
+    /// the stack, `now` before it and `next` the stack it makes, by the
+    /// patch's change, those it opened counted, but a pull's, pulled again
+    /// next time rather than closed: closed with the review should the
+    /// stack not take that patch. Read again only when the
+    /// database has changed (`Db::changes`), not on each key nor draw.
+    fn review_on_added(&self, r: &Run, h: &Work, now: &Stack, next: &Stack) -> std::rc::Rc<BTreeMap<String, usize>> {
+        let key = (r.id.clone(), self.db.changes());
+        let pulled = crate::held::pulled(r);
+        if let Some((k, m)) = &*self.on_added_memo.borrow()
+            && *k == key
+        {
+            return m.clone();
+        }
+        let held: HashSet<&str> = now.patches.iter().map(|id| self.db.patch(id).change.as_str()).collect();
+        let mut out = BTreeMap::new();
+        for id in &next.patches {
+            let c = &self.db.patch(id).change;
+            if held.contains(c.as_str()) {
+                continue;
+            }
+            let opened = if pulled { 0 } else { h.opened.iter().filter(|o| o.change == *c).count() };
+            let n = self.db.notes(c).len() + opened;
+            if n > 0 {
+                out.insert(c.clone(), n);
+            }
+        }
+        let m = std::rc::Rc::new(out);
+        *self.on_added_memo.borrow_mut() = Some((key, m.clone()));
+        m
+    }
+
     pub(super) fn review_lines(&self) -> Vec<Line> {
         let mut out = Vec::new();
         let Some(rv) = &self.reviewing else { return out };
@@ -1920,16 +1952,30 @@ impl App {
                 ..Line::new(parts)
             });
             let diff = crate::history::stacks_diff(&self.db, Some(&now), Some(&next), false);
+            let on_added = self.review_on_added(r, h, &now, &next);
             for (k, d) in diff.iter().enumerate() {
                 if let Some((mut text, style)) = operation(d) {
-                    let (m, st) = match ops.by_entry(k) {
-                        Some(o) if o.marked() => mark_of(ops.mark(&rv.marks, o)),
-                        None if ops.one() => mark_of(mark(Part::Stack)),
-                        _ => (" ", Style::new()),
+                    let marked = match ops.by_entry(k) {
+                        Some(o) if o.marked() => Some(ops.mark(&rv.marks, o)),
+                        None if ops.one() => Some(mark(Part::Stack)),
+                        _ => None,
                     };
+                    let (m, st) = marked.map_or((" ", Style::new()), mark_of);
                     // A pull's: what it takes from Phabricator, said after it.
                     if let Some(said) = self.taken_line(r, &next, d) {
                         text += &format!(", {said}");
+                    }
+                    // An added patch's comments: closed with it, should the
+                    // stack not take it. Short, as the list cuts what is
+                    // too long for it.
+                    if let Diffed::Patch { at, added: true, .. } = d
+                        && let Some(&n) = next.patches.get(at - 1).and_then(|id| on_added.get(&self.db.patch(id).change))
+                    {
+                        let what = if n == 1 { "1 comment".to_string() } else { format!("{n} comments") };
+                        text += &match marked.flatten() {
+                            Some(false) => format!(", {what} closed with it"),
+                            _ => format!(", {what} on it"),
+                        };
                     }
                     out.push(Line {
                         part: Some(Part::Stack),
@@ -1998,7 +2044,7 @@ impl App {
                 let edit = if rp.was.is_some() { format!("{}: ", rp.said()) } else { String::new() };
                 out.push(Line {
                     part: Some(p),
-                    ..line(format!("   {m} {at} · {edit}{}", crate::markdown::first_line(&rp.text)), st)
+                    ..line(format!("   {m} {at} · {edit}{}", crate::markdown::first_line(&rp.text_said())), st)
                 });
             }
         }
@@ -2012,7 +2058,7 @@ impl App {
                 let at = self.db.note(&rp.change, &rp.id).map_or("a comment deleted".to_string(), |n| if n.on_stack() { "the stack".to_string() } else { n.where_said() });
                 out.push(Line {
                     found: Some(Found::Reply(k)),
-                    ..line(format!("   {at} · {}", crate::markdown::first_line(&rp.text)), Style::new())
+                    ..line(format!("   {at} · {}", crate::markdown::first_line(&rp.text_said())), Style::new())
                 });
             }
             for (j, f) in h.follow_ups.iter().enumerate() {
@@ -2273,12 +2319,14 @@ impl App {
                         // After the replies before it there, a follow-up's.
                         let taken = self.db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
                         let text = h.thread_upto(k, &n.text, &taken);
-                        let said = match &rp.promote {
-                            Some(why) => format!(" its reply, as it would be in its thread; then it moves to the stack's comments: {why}"),
-                            None if closed => format!(" {}, as it would be in its thread: accepting it reopens the comment", closed_said(rp)),
-                            None if rp.is_anew() => format!(" {}'s comment, with the suggested edit that stacked now reads from Phabricator, as it would be in its thread", rp.who()),
-                            None if rp.was.is_some() => format!(" {}'s comment, edited on Phabricator, as it would be in its thread", rp.who()),
-                            None => " its reply, as it would be in its thread".to_string(),
+                        let said = if closed {
+                            format!(" {}, as it would be in its thread: accepting it reopens the comment", closed_said(rp))
+                        } else if rp.is_anew() {
+                            format!(" {}'s comment, with the suggested edit that stacked now reads from Phabricator, as it would be in its thread", rp.who())
+                        } else if rp.was.is_some() {
+                            format!(" {}'s comment, edited on Phabricator, as it would be in its thread", rp.who())
+                        } else {
+                            " its reply, as it would be in its thread".to_string()
                         };
                         (Note { text, ..n.clone() }, said)
                     }
