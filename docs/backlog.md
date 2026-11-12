@@ -257,6 +257,49 @@ is built leaves this file in the commit that builds it.
       cut to the pane's width, when it folds over several; and whether the
       age line under it (`fetched N minutes ago`) is pinned too.
 
+15. **A review closes the comments its change leaves without a place**
+    (2026-11-12: "We already know how to compute the set of visible
+    comments. We should be able to pre-compute dependencies between patch
+    change and comments to close automatically."; "We cannot be 100%
+    precompute when the job lands because comments can be added later,
+    before the review. So we need to take these other event into account
+    too."). It replaces the earlier attempt, e7bfb83 (on branch `slow`),
+    taken off dev as too slow: it hashed every line of every patch on every
+    key and redraw (97% of the time spent on keys, sampled on a 33-patch
+    stack), through `held::leaving`, `ask::follow_keys` and
+    `view::note_keys`.
+    - **What it does:** every work that changes the stack and lands for
+      review (an agent's change or experiment, an edit by hand, a lint, a
+      reconcile with HEAD, a pull) closes, as its review closes, every open
+      comment, whoever wrote it, that its accepted operations leave without
+      a place: the comments of a patch it removes or folds away, and the
+      line and file comments whose key the patch's new version no longer
+      has and that `ask::follow_lines` would not move to another patch. A
+      comment on a patch as a whole or on the stack stays. A comment
+      `follow_lines` moves is not listed.
+    - **Precomputed once, at landing:** in the dry run that already works
+      out what each operation needs (`operations::needs_of`), away from the
+      screen, stored with the work: per operation, the note keys its new
+      version keeps (`kept`) and the keys another patch of the new stack
+      takes (`moves`), only for the patches the change touches; a removed or
+      folded patch needs only its operation.
+    - **Comments written after landing count too:** a comment added, closed
+      or reopened before the review closes. Each open comment is decided by
+      set lookups against what is stored (no hashing, no git, no file read),
+      the list kept per `Db::changes`, the only cache key, so nothing runs
+      per key or per redraw.
+    - **The review:** a section `closing related comments:` lists each such
+      comment with the operation it depends on, marked by that operation's
+      mark (closing while accepted, open while rejected), following partial
+      acceptance; Enter goes to the comment. Closing the review closes
+      those of the operations accepted, the summary and the status line
+      saying how many. A pull's reviewer comments close locally as any.
+    - **Old work** (landed before this, nothing stored): its review shows
+      nothing to close.
+    - **Before merging:** a held arrow key in a review of a large stack,
+      sampled (macOS `sample`), costs nothing new; a test counts the calls
+      of `view::note_keys` per key (none).
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
@@ -408,51 +451,6 @@ is built leaves this file in the commit that builds it.
         hunks numbered as `git diff -U3` writes a patch an earlier
         operation made).
 
-12. **A review lists the comments of a patch its change leaves out as
-    closing** (2026-11-09: "The only way for a patch to leave the stack is
-    through a review. So the review should list them as "closing". The user
-    can then delay the review to address the comments if needed."; built as
-    e7bfb83, then taken off dev on 2026-11-10: "Park it in the backlog with
-    our findings"). The commit is kept on branch `slow`.
-    - **Why we want it:** a comment belongs to its patch's change id, and
-      the editor shows only the comments of the patches the stack holds
-      (`Db::stack_notes`). A patch a change leaves out (a `remove`, or a
-      squash that folds it away) takes its open comments out of sight,
-      silently, with nothing to list them afterwards; `ask::follow_lines`
-      only moves line comments whose line another patch has.
-    - **What was built:** in the review of any work whose change leaves a
-      patch out, a section of its own listing each open comment on such a
-      patch, `✗ closing patch N TITLE · FILE: LINE · words`, `✓ open` once
-      the operation that leaves the patch out is rejected; closing the
-      review closed them only where that operation was accepted, patch by
-      patch; nothing to mark; `stacked landed` printed a `closing` line for
-      each. Comments the agent was asked about kept their own keep/close
-      mark, and one kept on a patch that leaves moved to the stack's own
-      comments.
-    - **Why it was taken off:** too slow to use. Sampled with macOS
-      `sample` on the user's 33-patch stack, holding an arrow key in a
-      review, in the terminal and in stacked web alike: 97% of the time in
-      `App::key` was in `held::leaving`, 96% in `view::note_keys` under it
-      (through `ask::follow_keys`): every line of every patch hashed
-      (`diff::line_key`, sha1) to work out which comments `follow_lines`
-      would move, on every key and every redraw, through `review_lines`,
-      which the review's hints, menus and drawing (`review_hint`,
-      `open_hint`, `delete_hint`, `deleting`, `review_key`, `review_op`,
-      `review_patch`, `review_on_diff`, `message_lines_here`, `inter_keys`,
-      `draw`) each called again.
-    - **What we could do next:**
-      - Return at once when no patch the change leaves out has an open
-        comment, the usual case: nothing hashed.
-      - Otherwise work it out once per run and database change
-        (`Db::changes`, the only cache key), not per key, and only for the
-        comments that could be listed, matched against the new stack's
-        patches.
-      - Measure before merging: hold an arrow key in a review of a large
-        stack under `sample`, as above.
-      - Also left from the build: a comment closed this way could not be
-        reopened (`--show closed` and Filter comments… list only the
-        comments of the patches the stack holds); Undo and History's
-        restore still leave patches out with no review.
 
 13. **Undo and redo through the review** (2026-11-12: "Undo/Redo could be a
     source of issue. I was thinking that undo/redo should also go through
