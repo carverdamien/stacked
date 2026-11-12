@@ -472,3 +472,41 @@ is built leaves this file in the commit that builds it.
         reopened (`--show closed` and Filter comments… list only the
         comments of the patches the stack holds); Undo and History's
         restore still leave patches out with no review.
+
+13. **Undo and redo through the review** (2026-11-12: "Undo/Redo could be a
+    source of issue. I was thinking that undo/redo should also go through
+    the review window."; "Just Park the idea.").
+    - **Today** (`docs/ai/asking-the-agent.md`, `docs/ai/the-tree-of-edits.md`):
+      undo, redo and picking a state from the tree or a version move the
+      stack's head at once, no review. They are off, in the menus and on
+      the command line, while something is about to change the stack or
+      waits for review having changed it: an agent's change or experiment
+      running or waiting for review, work sent back, a lint job, a pull
+      from Phabricator from when it is asked until its review. They stay on
+      while what only reads runs: an answer, a try push's selection, a bug
+      draft (each goes on on the stack as it was, its heading then saying
+      `on the stack 2 edits ago` or `on another version of the stack`), a
+      build and test (its findings saying which stack they tested), a
+      submit's read, HEAD's check, Phabricator's fetches.
+    - **Where it could go wrong:** a long build and test whose results land
+      for a stack undone meanwhile; a submit's Send writing a version the
+      stack has just left (to check: whether Send takes the stack under the
+      lock and refuses once it moved); answers landing on another version;
+      an undo leaving out patches whose open comments then go out of sight
+      silently (Parked 12); a patch that should not change (Accepted,
+      Landed) changed by an undo, which today is asked about as any write
+      (`Db::guard`).
+    - **The idea:** an undo, a redo, or a state picked from the tree is an
+      edit that lands for review as an edit by hand does: its review shows
+      the stack diff from the stack as it is to the one it goes to, as
+      operations accepted or rejected (`operations.rs`), with what it
+      leaves behind said (the asks running on the stack as it is, the
+      comments of patches it leaves out, the patches that should not
+      change), and only closing it moves the head.
+    - **To settle:** whether it queues as an edit does (waiting for a
+      running change, chained or not), so undo is never refused but waits;
+      whether a plain undo with nothing at stake (no ask, no comment, no
+      protected patch touched) still goes through a review, or applies at
+      once as today; what `stacked undo` and `stacked redo` do on the
+      command line (land for review, `--accept` to close at once); and
+      whether accepting part of an undo makes sense.
