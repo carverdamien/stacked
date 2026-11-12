@@ -14,11 +14,11 @@ path = "src/main.rs"
 
 [features]
 # Every feature is on by default: `cargo build`, `cargo install --path .` and
-# `cargo test` build all five. `--no-default-features` builds stacked with
+# `cargo test` build all four. `--no-default-features` builds stacked with
 # none of them, and `--features` then names those to keep:
-# `--no-default-features --features demo,moz-phab` leaves out the browser,
+# `--no-default-features --features moz-phab` leaves out the browser,
 # StackED and the try push.
-default = ["web", "demo", "moz-phab", "app", "try-push"]
+default = ["web", "moz-phab", "app", "try-push"]
 # `stacked web`: the editor in a browser. Its browser half is built to wasm
 # by build.rs, with Rust's wasm32-unknown-unknown target
 # (`rustup target add wasm32-unknown-unknown`). Without that target, the
@@ -35,9 +35,6 @@ web = ["dep:unicode-width", "dep:vt100"]
 # it needs no X11, Wayland, OpenGL, GTK or D-Bus package: eframe loads their
 # libraries (and xkbcommon's) when StackED starts, and rfd loads D-Bus's.
 app = ["dep:eframe", "dep:fontdb", "dep:pollster", "dep:rfd", "dep:unicode-width", "dep:objc2", "dep:objc2-foundation", "dep:objc2-app-kit", "dep:dispatch2"]
-# `stacked demo`: a tour of the editor on a game of tic-tac-toe, its
-# database and repository kept in memory: nothing is written on disk.
-demo = []
 # Phabricator, over Conduit with moz-phab's token (`curl` calls it): a
 # stack pulled, its revisions' new versions, their parents and those
 # stacked on top, and the reviews, for one review (`stacked moz-phab

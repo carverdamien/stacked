@@ -93,7 +93,7 @@ impl Paint {
             Paint::You => "Your comments and turns: the bar left of what you said, and your name.",
             Paint::Agent => "The agent's comments and turns, the same way.",
             Paint::Reviewer => "A reviewer's comments and turns, the same way.",
-            Paint::Note => "What a menu says under its items, the tour's box, the comment editor's frame, and a run going in Runs….",
+            Paint::Note => "What a menu says under its items, the comment editor's frame, and a run going in Runs….",
             Paint::Bar => "The top bar.",
             Paint::Warn => "The top bar when the stack cannot change.",
             Paint::Status => "The bottom line: what was just done, or the keys to press.",
@@ -257,8 +257,8 @@ pub mod color {
     pub fn reviewer() -> Style {
         of(Paint::Reviewer)
     }
-    /// What a menu says under its items, the tour, the comment editor's
-    /// frame, a run going.
+    /// What a menu says under its items, the comment editor's frame, a run
+    /// going.
     pub fn note() -> Style {
         of(Paint::Note)
     }

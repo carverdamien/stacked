@@ -30723,7 +30723,7 @@ fn the_stacked_button_opens_configure_which_shows_each_setting_in_each_file_and_
     // The colours and the keys, last; the test buttons on the rows of the
     // notifications and the bell, alone.
     assert!(screen.find(" keys.up ").unwrap() > screen.find(" colors.added ").unwrap());
-    assert!(screen.find(" colors.added ").unwrap() > screen.find(" demo.seen ").unwrap());
+    assert!(screen.find(" colors.added ").unwrap() > screen.find(" lint.command ").unwrap());
     assert_eq!(row("web.notifications")[4], "< Test >");
     assert_eq!(row("web.bell")[4], "< Test >");
     assert_eq!(row("web.editor")[4], "");

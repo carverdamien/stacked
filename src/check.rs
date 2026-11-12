@@ -57,10 +57,6 @@ pub fn can_check(s: &crate::db::Stack) -> Result<(&str, &str)> {
 
 /// Is `base` a commit of the repository at `repo`?
 pub fn reachable(repo: &Path, base: &str) -> Result<()> {
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        return tree.map(|_| ());
-    }
     if !repo.is_dir() {
         return err(format!("its repository, {}, is not there", repo.display()));
     }
@@ -76,22 +72,6 @@ fn short(base: &str) -> &str {
 /// Checks that `patches` apply, in order, to `base` in `repo`: the first
 /// that does not, and git's word on why, is the error.
 pub fn applies(repo: &Path, base: &str, patches: &[&Patch]) -> Result<()> {
-    // A repository kept in memory: applied there, as git would.
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        let mut tree = tree?;
-        for (i, p) in patches.iter().enumerate() {
-            crate::memory::apply(&mut tree, &p.diff).map_err(|e| {
-                let on = if i == 0 {
-                    format!("its base, {}", short(base))
-                } else {
-                    "the patches below it".to_string()
-                };
-                Error(format!("patch {} ({}) does not apply to {on} ({})", i + 1, p.title(), e.0))
-            })?;
-        }
-        return Ok(());
-    }
     let key = key(repo, base, patches);
     if APPLIES.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key)) {
         return Ok(());
@@ -121,12 +101,6 @@ pub fn applies(repo: &Path, base: &str, patches: &[&Patch]) -> Result<()> {
 /// change, the same stacks among them. A patch with no diff is one that
 /// does not apply. The base not there is an error.
 pub fn first_failure(repo: &Path, base: &str, patches: &[&Patch]) -> Result<Option<usize>> {
-    // A repository kept in memory: applied there, as git would.
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        let mut tree = tree?;
-        return Ok(patches.iter().position(|p| crate::memory::apply(&mut tree, &p.diff).is_err()));
-    }
     let key = key(repo, base, patches);
     if APPLIES.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key)) {
         return Ok(None);
@@ -431,10 +405,6 @@ impl Pad {
     /// A pad on `base` in `repo`, holding the files `diffs` touch, and the
     /// files at `also`, as the base has them.
     pub fn new(repo: &Path, base: &str, diffs: &[&str], also: &[&str]) -> Result<Pad> {
-        #[cfg(feature = "demo")]
-        if crate::memory::tree(repo, base).is_some() {
-            return err("a repository kept in memory has no index to apply to");
-        }
         reachable(repo, base)?;
         let mut paths = touched_by(repo, diffs);
         paths.extend(also.iter().map(|p| p.to_string()));
@@ -552,23 +522,6 @@ pub fn left_by(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[Str
 /// after, each `Left`, read as `left_by` reads them, the repository only
 /// read. None for them all when `below` or `diff` does not apply there.
 pub fn around(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[String]) -> Result<Option<(Vec<Left>, Vec<Left>)>> {
-    // A repository kept in memory: applied there, as git would, each file
-    // a plain one.
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        let mut tree = tree?;
-        let left = |t: &crate::memory::Tree| -> Vec<Left> { paths.iter().map(|p| t.get(p).map(|text| ("100644".to_string(), Some(text.clone())))).collect() };
-        for d in below {
-            if crate::memory::apply(&mut tree, d).is_err() {
-                return Ok(None);
-            }
-        }
-        let before = left(&tree);
-        if crate::memory::apply(&mut tree, diff).is_err() {
-            return Ok(None);
-        }
-        return Ok(Some((before, left(&tree))));
-    }
     let all: Vec<&str> = below.iter().chain([&diff]).copied().collect();
     let also: Vec<&str> = paths.iter().map(String::as_str).collect();
     let pad = Pad::new(repo, base, &all, &also)?;
@@ -646,10 +599,6 @@ pub fn paths_of(repo: &Path, diffs: &[&str]) -> BTreeSet<String> {
 /// of its own too; the repository is only read. Why not, when one does not
 /// apply.
 pub fn tree_of(repo: &Path, base: &str, diffs: &[&str]) -> Result<String> {
-    #[cfg(feature = "demo")]
-    if crate::memory::tree(repo, base).is_some() {
-        return err("a repository kept in memory has no trees to write");
-    }
     reachable(repo, base)?;
     let ix = Index::new(repo, base, None)?;
     if let Err((k, e)) = ix.apply_each(repo, diffs) {
@@ -665,16 +614,6 @@ pub fn texts(repo: &Path, base: &str, patches: &[&Patch], old_path: &str, path: 
     let Some((last, below)) = patches.split_last() else {
         return Ok((None, None));
     };
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        let mut tree = tree?;
-        for p in below {
-            crate::memory::apply(&mut tree, &p.diff)?;
-        }
-        let before = tree.get(old_path).cloned();
-        crate::memory::apply(&mut tree, &last.diff)?;
-        return Ok((before, tree.get(path).cloned()));
-    }
     reachable(repo, base)?;
     let ix = Index::new(repo, base, Some(&touched(repo, patches)))?;
     ix.apply_each(repo, &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).map_err(|(_, e)| e)?;
@@ -699,22 +638,6 @@ pub fn versions(repo: &Path, base: &str, patches: &[&Patch]) -> Result<HashMap<S
     let Some((last, below)) = patches.split_last() else {
         return Ok(HashMap::new());
     };
-    #[cfg(feature = "demo")]
-    if let Some(tree) = crate::memory::tree(repo, base) {
-        let mut tree = tree?;
-        for p in below {
-            crate::memory::apply(&mut tree, &p.diff)?;
-        }
-        let files = crate::diff::parse_diff(&last.diff, "");
-        let lines = |t: &crate::memory::Tree, path: &str| t.get(path).map(|t| t.lines().map(String::from).collect());
-        let before: Vec<Option<Vec<String>>> = files.iter().map(|f| lines(&tree, &f.path)).collect();
-        crate::memory::apply(&mut tree, &last.diff)?;
-        return Ok(files
-            .iter()
-            .zip(before)
-            .map(|(f, old)| (f.path.clone(), Sides { old, new: lines(&tree, &f.path) }))
-            .collect());
-    }
     reachable(repo, base)?;
     let ix = Index::new(repo, base, Some(&touched(repo, patches)))?;
     ix.apply_each(repo, &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).map_err(|(_, e)| e)?;

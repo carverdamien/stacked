@@ -111,8 +111,7 @@ is built leaves this file in the commit that builds it.
    10. Dropping a run waiting its turn built three to five times: "Let it
        run" for the agent, "Let it go on" for the linter and the try push.
    11. Menu labels as literals ("Move HEAD…" three times, "Edit this patch in
-       $EDITOR" three times); the tour picks items by label prefix, so a
-       rename breaks it silently.
+       $EDITOR" three times).
    12. Keeping the cursor in sight written eleven times.
    13. The list beside its detail written four times.
    14. `and()`, `plural()`, capitalizing written four to six times.

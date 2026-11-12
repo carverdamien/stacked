@@ -1,7 +1,7 @@
 # Try push
 
 What follows is built by default, with the `try-push` feature:
-`--no-default-features --features app,demo,moz-phab,web` builds stacked
+`--no-default-features --features app,moz-phab,web` builds stacked
 without it (Install). A comment on the stack, or on a patch as a whole
 (its title), asks which of Firefox's CI tasks to run on a try push: `Run
 the tests a.txt touches, on Linux and Windows`, or `as many as you see

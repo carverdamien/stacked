@@ -192,8 +192,8 @@ submit, a pull of the stack, of one revision, or into a new stack, and,
 turned away, says so plainly, a pull storing nothing of Phabricator then,
 its run failed. Nothing is
 read while reviews come from nowhere
-(`reviews.source = "none"`, Settings below), when no fetch is offered,
-nor in the tour. In the browser (`stacked web`) and in StackED, the
+(`reviews.source = "none"`, Settings below), when no fetch is offered.
+In the browser (`stacked web`) and in StackED, the
 same.
 
 A commit of the checkout is a patch of the stack when its diff is, but its
@@ -655,7 +655,7 @@ once for each version of the patch on the patches below it and each
 latest diff, and kept in memory as long as the editor runs: an editor
 opened again on the database shows each line as it is stored, the code
 compared again, and reads nothing of Phabricator. Nothing is read, and no
-line drawn, while reviews come from nowhere, nor in the tour. In the
+line drawn, while reviews come from nowhere. In the
 browser and in StackED, the same.
 
 There are six keys, four more for the middle, and `o`, on a line of a

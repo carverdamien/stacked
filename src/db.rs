@@ -244,12 +244,9 @@ struct Partial {
 }
 
 /// The file a database was read from, to read more of it: the file as it
-/// was opened (another may have been renamed over it since), or one kept
-/// in memory.
+/// was opened (another may have been renamed over it since).
 enum Src {
     File(File),
-    #[cfg(feature = "demo")]
-    Memory(std::sync::Arc<std::sync::Mutex<Vec<u8>>>),
 }
 
 impl Src {
@@ -261,23 +258,13 @@ impl Src {
                 f.read_exact_at(&mut buf, at)?;
                 Ok(buf)
             }
-            #[cfg(feature = "demo")]
-            Src::Memory(m) => {
-                let bytes = m.lock().unwrap();
-                let end = at.checked_add(len).filter(|&e| e <= bytes.len() as u64);
-                end.map(|e| bytes[at as usize..e as usize].to_vec()).ok_or_else(|| std::io::ErrorKind::UnexpectedEof.into())
-            }
         }
     }
 
-    /// The shared lock for a read of it, the file at `path` (`reading`):
-    /// none for a file kept in memory, each write of which is whole as it
-    /// is made, under the lock of its bytes.
+    /// The shared lock for a read of it, the file at `path` (`reading`).
     fn reading(&self, path: &Path) -> Result<Option<Reading>> {
         match self {
             Src::File(f) => reading(f, path).map(Some),
-            #[cfg(feature = "demo")]
-            Src::Memory(_) => Ok(None),
         }
     }
 
@@ -295,8 +282,6 @@ impl Src {
                     pos += n as u64;
                 }
             }
-            #[cfg(feature = "demo")]
-            Src::Memory(m) => Ok(m.lock().unwrap().get(at as usize..).map_or(vec![], <[u8]>::to_vec)),
         }
     }
 }
@@ -1380,15 +1365,9 @@ pub struct Db {
 /// The database's lock, held until dropped.
 pub struct Lock(Held);
 
-/// What a lock holds: its file, locked; or a file kept in memory, the
-/// lock of those, and its bytes.
+/// What a lock holds: its file, locked.
 enum Held {
     File(File),
-    #[cfg(feature = "demo")]
-    Memory {
-        _held: std::sync::MutexGuard<'static, ()>,
-        bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    },
 }
 
 thread_local! {
@@ -1536,8 +1515,6 @@ impl Lock {
     fn file(&mut self) -> &mut File {
         match &mut self.0 {
             Held::File(f) => f,
-            #[cfg(feature = "demo")]
-            Held::Memory { .. } => unreachable!("a file kept in memory has no file"),
         }
     }
 }
@@ -1546,8 +1523,6 @@ impl Drop for Lock {
     fn drop(&mut self) {
         match &self.0 {
             Held::File(f) => give_lock(f),
-            #[cfg(feature = "demo")]
-            Held::Memory { .. } => LOCKED.with(|l| l.set(false)),
         }
     }
 }
@@ -1570,10 +1545,6 @@ impl Db {
     /// Reads `path`, under its lock, shared (`open_read`): no record is read
     /// half written. A missing file is an empty database.
     pub fn load(path: &Path) -> Result<Db> {
-        #[cfg(feature = "demo")]
-        if let Some(m) = crate::memory::file(path) {
-            return Db::read_src(path, Src::Memory(m), None);
-        }
         let Some((f, held)) = open_read(path)? else { return Db::parse(path, &[]) };
         let ino = f.metadata().ok().map(|m| (m.dev(), m.ino()));
         let db = Db::read_src(path, Src::File(f), ino);
@@ -1585,10 +1556,6 @@ impl Db {
     /// that its last record is not half written. Nothing when there is no
     /// file.
     pub fn bytes(path: &Path) -> Result<Vec<u8>> {
-        #[cfg(feature = "demo")]
-        if let Some(m) = crate::memory::file(path) {
-            return Ok(m.lock().unwrap().clone());
-        }
         let Some((f, held)) = open_read(path)? else { return Ok(vec![]) };
         let bytes = Src::File(f).rest(0).map_err(|e| Error(format!("{}: {e}", path.display())));
         drop(held);
@@ -2058,23 +2025,6 @@ impl Db {
         self.promote();
         let path = self.path.clone();
         let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
-        #[cfg(feature = "demo")]
-        if let Some(m) = crate::memory::file(&self.path) {
-            let size = m.lock().unwrap().len() as u64;
-            if size == self.len {
-                return Ok(false);
-            }
-            if size < self.len {
-                *self = Db::load(&self.path)?;
-                return Ok(true);
-            }
-            if self.torn {
-                self.untear();
-            }
-            let bytes = m.lock().unwrap()[self.len as usize..].to_vec();
-            self.read(&bytes)?;
-            return Ok(true);
-        }
         // Read under its lock, shared: what was appended is read whole.
         let Some((mut f, held)) = open_read(&self.path)? else {
             // Gone: an empty database.
@@ -2114,14 +2064,6 @@ impl Db {
     /// it: for what nothing else depends on, as the lines a run's claude
     /// writes, which come fast.
     pub fn append(path: &Path, recs: &[Record]) -> Result<()> {
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(path) {
-            let (mut db, mut lock) = Db::lock(path)?;
-            for rec in recs {
-                db.push(rec.clone())?;
-            }
-            return db.save(&mut lock);
-        }
         let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
         let mut lock = open_locked(path)?;
         let f = lock.file();
@@ -2298,22 +2240,6 @@ impl Db {
     /// until the lock is dropped, so an edit made from it loses no one
     /// else's.
     pub fn lock(path: &Path) -> Result<(Db, Lock)> {
-        #[cfg(feature = "demo")]
-        if let Some(m) = crate::memory::file(path) {
-            if LOCKED.with(|l| l.get()) {
-                return err(format!(
-                    "{}: locked already by this thread: taking it again would wait for ever",
-                    path.display()
-                ));
-            }
-            let guard = crate::memory::lock();
-            LOCKED.with(|l| l.set(true));
-            let lock = Lock(Held::Memory {
-                _held: guard,
-                bytes: m.clone(),
-            });
-            return Ok((Db::read_src(path, Src::Memory(m), None)?, lock));
-        }
         // Given back if reading fails: the lock first.
         let mut lock = open_locked(path)?;
         let ino = lock.file().metadata().ok().map(|m| (m.dev(), m.ino()));
@@ -2382,8 +2308,6 @@ impl Db {
             Held::File(old) => {
                 unsafe { libc::flock(old.as_raw_fd(), libc::LOCK_UN) };
             }
-            #[cfg(feature = "demo")]
-            Held::Memory { .. } => {}
         }
         let mut db = Db::parse(path, &new)?;
         db.ino = lock.file().metadata().ok().map(|m| (m.dev(), m.ino()));
@@ -2460,8 +2384,6 @@ impl Db {
                 write_lines(f, out.as_bytes()).map_err(io)?;
                 f.sync_data().map_err(io)?;
             }
-            #[cfg(feature = "demo")]
-            Held::Memory { bytes, .. } => bytes.lock().unwrap().extend_from_slice(out.as_bytes()),
         }
         self.len += out.len() as u64;
         self.lines += self.records.len() - self.saved;
@@ -2522,12 +2444,6 @@ impl Db {
                 if h.metadata().ok().map(|m| (m.dev(), m.ino())) == self.ino {
                     h.write_all_at(header.as_bytes(), 0).map_err(io)?;
                 }
-            }
-            #[cfg(feature = "demo")]
-            Held::Memory { bytes, .. } => {
-                let mut b = bytes.lock().unwrap();
-                b.extend_from_slice(format!("{line}\n").as_bytes());
-                b[..HEADER - 1].copy_from_slice(header.as_bytes());
             }
         }
         self.len += line.len() as u64 + 1;
@@ -2722,21 +2638,13 @@ impl Db {
         self.len
     }
 
-    /// Whether there is a database at `path`, wherever it is kept.
+    /// Whether there is a database at `path`.
     pub fn exists(path: &Path) -> bool {
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(path) {
-            return true;
-        }
         path.exists()
     }
 
-    /// How long the database at `path` is, wherever it is kept.
+    /// How long the database at `path` is.
     pub fn file_len(path: &Path) -> u64 {
-        #[cfg(feature = "demo")]
-        if let Some(m) = crate::memory::file(path) {
-            return m.lock().unwrap().len() as u64;
-        }
         std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
     }
 

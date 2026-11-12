@@ -147,13 +147,8 @@ pub fn opened(file: &Path, db: &Path) {
 /// `db` opened by stacked's editor, in a terminal or a browser: first on
 /// the list of recent databases kept where stacked keeps its state
 /// (`home`), for StackED's File → Open Recent, if it is a file on disk.
-/// One not there yet (the editor makes it on its first write) is not, nor
-/// one kept in memory (the tour's).
+/// One not there yet (the editor makes it on its first write) is not.
 pub fn opened_in_editor(db: &Path) {
-    #[cfg(feature = "demo")]
-    if crate::memory::is_file(db) {
-        return;
-    }
     if db.is_file() {
         opened(&crate::home::get().state, db);
     }

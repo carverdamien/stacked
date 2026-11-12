@@ -83,14 +83,6 @@ enum Cmd {
     /// Open the editor: `stacked FILE` is `stacked open FILE`, and
     /// `stacked` alone opens the default database.
     Open { file: Option<PathBuf> },
-    /// A tour of the editor, in sections, the most useful first, on a game
-    /// of tic-tac-toe played in a file, a move a patch. It writes nothing on
-    /// disk but `[demo] seen` in the settings: opened again, it starts on
-    /// the list of its sections, to start at any of them. `stacked demo` is
-    /// built by default, with the `demo` feature: `--no-default-features
-    /// --features app,moz-phab,try-push,web` builds stacked without it.
-    #[cfg(feature = "demo")]
-    Demo,
     /// The editor in a browser: a server on this machine, and the browser
     /// opened on it. The cursor follows the mouse: a click is Enter, a right
     /// click Space; writing a comment, a click outside its box is Esc. With
@@ -102,7 +94,7 @@ enum Cmd {
     /// then it opens where `stacked web` was started, as an editor with a
     /// window of its own opens that window. `stacked web` is built by
     /// default, with the `web` feature: `--no-default-features --features
-    /// app,demo,moz-phab,try-push` builds stacked without it.
+    /// app,moz-phab,try-push` builds stacked without it.
     #[cfg(feature = "web")]
     Web {
         /// The port of 127.0.0.1 to listen on this time, 0 for any free
@@ -124,7 +116,7 @@ enum Cmd {
     /// box is Esc. `$EDITOR` opens where it was started. The window's File
     /// menu opens more databases, each in a window of its own. `stacked app`
     /// is built by default, with the `app` feature: `--no-default-features
-    /// --features demo,moz-phab,try-push,web` builds stacked without it.
+    /// --features moz-phab,try-push,web` builds stacked without it.
     #[cfg(feature = "app")]
     App {
         /// StackED made an app of the system's: on macOS, StackED.app in DIR
@@ -491,7 +483,7 @@ enum Cmd {
     /// Phabricator, over Conduit with moz-phab's token: `pull`, a stack's
     /// revisions and their reviews; `import`, a new stack of its revisions.
     /// `stacked moz-phab` is built by default, with the `moz-phab` feature:
-    /// `--no-default-features --features app,demo,try-push,web` builds
+    /// `--no-default-features --features app,try-push,web` builds
     /// stacked without it.
     #[cfg(feature = "moz-phab")]
     MozPhab {
@@ -993,8 +985,6 @@ fn edit_asking<T>(path: &Path, mut edit: impl FnMut(&mut Db) -> Result<T>) -> Re
 fn run(path: &Path, cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Open { .. } => unreachable!(),
-        #[cfg(feature = "demo")]
-        Cmd::Demo => stacked::demo::run()?,
         #[cfg(feature = "web")]
         Cmd::Web { port, no_open } => {
             let tokens = stacked::home::get().web_token();

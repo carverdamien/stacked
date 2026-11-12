@@ -20,13 +20,11 @@ its tests. A new section is a new file, listed here in its place.
 - [Introduction](introduction.md): what stacked is, in a paragraph, and
   its three front ends; what these files are, and for whom; and where help
   is in the editor.
-- [Install](install.md): installing with cargo, the five features and what
+- [Install](install.md): installing with cargo, the four features and what
   each adds, the wasm target, what StackED needs on Linux, and the
   completion in zsh.
 - [Running](running.md): the command line by example, and which database
   a command opens.
-- [A tour](a-tour.md): `stacked demo`, its fourteen sections on a game of
-  tic-tac-toe, and the one setting it writes.
 - [In a browser](in-a-browser.md): `stacked web`, its mouse, its token,
   its notices as the system's banners, its bell, `$EDITOR` in the page,
   and how the page and the server share the editor.

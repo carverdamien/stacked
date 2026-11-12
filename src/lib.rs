@@ -20,8 +20,6 @@ pub mod claude;
 pub mod complete;
 pub mod config;
 pub mod db;
-#[cfg(feature = "demo")]
-pub mod demo;
 pub mod diff;
 pub mod editor;
 pub mod git;
@@ -39,8 +37,6 @@ pub mod links;
 pub mod lint;
 pub mod markdown;
 pub mod mbox;
-#[cfg(feature = "demo")]
-pub mod memory;
 pub mod messages;
 pub mod operations;
 pub mod ops;

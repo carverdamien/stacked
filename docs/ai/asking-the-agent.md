@@ -118,8 +118,6 @@ cannot be reached, and the dialog says why:
   Where the check is wrong though claude works, `stacked config
   agent.reach_check false` turns it off, as the dialog says too.
 
-The tour checks neither: its agent is a stand-in, in memory.
-
 The permission, what the agent may do, offers what applies where the
 agent is asked, in this order; the line under the permission says what
 the one set lets the agent do. Of the comments listed (`Ask agent about
@@ -179,9 +177,8 @@ and Ask Now and Ask Later are grayed while none can be.
   stack's own comments change the stack; on a patch's comment, the comment
   stays on its line, and its reply goes in its thread. On the command
   line, `stacked send NAME ID --whole-stack`.
-- `experiment`, on any comment but a question on the history, and not in
-  the tour: to find out what the comment asks, with the whole stack in its
-  worktree, as `change stack` has it, the stack's own (`.stacked/NAME/agent`,
+- `experiment`, on any comment but a question on the history: to find out
+  what the comment asks, with the whole stack in its worktree, as `change stack` has it, the stack's own (`.stacked/NAME/agent`,
   kept, with what it built). It may change the code as a change does,
   build it and run anything there, by its own rules (CLAUDE.md), as a
   build and test may: Bash at large, given with what a change is given,
@@ -227,7 +224,7 @@ and Ask Now and Ask Later are grayed while none can be.
   typed, the thread as it is). One rule (`ask::bug_asked`, through
   `ask::can_bug` for a saved comment, and `written_bug` in
   `tui/ask_dialog.rs` for one being written). Never on the stack's
-  comments, the history, nor in the tour; absent from the list otherwise.
+  comments, nor the history; absent from the list otherwise.
   Asking it any other way, the comment is refused with `A bug is drafted
   from a comment of yours on a patch that says the word bug: not from a
   comment that does not say it, nor from the stack's comments.`
@@ -435,8 +432,7 @@ for changes), and what an ask could not use lands for your review with its
 work. `stacked setup agent` sets the lists up with you whenever you want
 it to. A settings' file of a stacked of before that says the setup was
 done (`agent.setup`) is read all the same, that setting passed over:
-`stacked config --unset agent.setup` takes it out. The tour's stand-in for
-the agent needs no list.
+`stacked config --unset agent.setup` takes it out.
 
 Whatever it writes, a reply or a comment it opens, the agent may attach
 references to it: lines of a file, a union of ranges (`120-140,200-210`),

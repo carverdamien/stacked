@@ -9,20 +9,17 @@ or, in a clone of this repository, `cargo install --path .`; or run it in
 place with `target/release/stacked` after `cargo build --release`. It needs
 `git`, and an agent for asks (`claude`, unless the settings name another).
 
-The five features below are on by default, so that a build has them all.
+The four features below are on by default, so that a build has them all.
 `--no-default-features` builds stacked with none of them, and `--features`
 then names those to keep: `cargo install --path . --no-default-features
---features demo,moz-phab`, for instance, builds stacked with the tour and
-Phabricator, but without the editor in a browser, StackED or the try push.
+--features moz-phab`, for instance, builds stacked with Phabricator, but
+without the editor in a browser, StackED or the try push.
 
 The `web` feature adds the editor in a browser (`stacked web`, below). Its
 browser half is compiled to wasm, with Rust's wasm32-unknown-unknown
 target, which `rustup target add` installs (above). Without that target,
 the build stops and says to add it, or to build stacked without `web`, as
-`--no-default-features --features app,demo,moz-phab,try-push` does.
-
-The `demo` feature adds a tour of the editor, to learn it by (`stacked
-demo`, below).
+`--no-default-features --features app,moz-phab,try-push` does.
 
 The `moz-phab` feature adds Phabricator (below): a stack pulled from its
 revisions, their new versions, parents and those stacked on top, and the

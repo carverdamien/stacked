@@ -295,7 +295,7 @@ settings:
   borders, scroll bars), `header` (`cyan bold`: each pane's first row); `you` (`172`),
   `agent` (`134`) and `reviewer` (`32`): the comments and turns of each,
   their bar and name; `note` (`yellow`: what a menu says under its items, the
-  tour's box, the comment editor's frame, a run going); `bar` (`brightwhite
+  comment editor's frame, a run going); `bar` (`brightwhite
   blue`), `warn` (`black yellow`: the top bar when the stack cannot change),
   `status` (`black brightwhite`: the bottom line), `cursor` (`reverse`: the
   line, the item or the pick the cursor is on, in the terminal's own colours
@@ -419,9 +419,9 @@ settings:
   lint turned off there; unset, `./mach lint --fix` where `./mach` is at the
   checkout's top. `stacked config` shows it as a comment, so that what it
   prints, kept as `~/.stacked/config.toml`, sets no linter there.
-- `[demo]`: `seen`, written by `stacked demo` the first time it is opened:
-  the tour then starts on the list of its sections. `seen = false` shows
-  the first tour again.
+- `[demo]`: `seen`, which the tour of a stacked of before (`stacked demo`,
+  gone) wrote once it was opened, is read all the same, passed over with
+  nothing said: `stacked config --unset demo.seen` takes it out.
 
 A file stacked cannot read, or with a setting it does not know, is not
 used at all: the editor's bar says why, as every command does. A setting

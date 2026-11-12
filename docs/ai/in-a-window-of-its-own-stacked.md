@@ -1,7 +1,7 @@
 # In a window of its own: StackED
 
 `stacked app` (built by default, with the `app` feature:
-`--no-default-features --features demo,moz-phab,try-push,web` builds
+`--no-default-features --features moz-phab,try-push,web` builds
 stacked without it) opens StackED, the editor in a window of its own, with
 no terminal and
 no browser: the same editor, the same keys, drawn as in a terminal. The

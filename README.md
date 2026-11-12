@@ -34,22 +34,21 @@ WebAssembly; without it, the build stops and says what to do.
 
 ### Features
 
-stacked has five cargo features, all on by default:
+stacked has four cargo features, all on by default:
 
 | Feature    | What it adds |
 |------------|--------------|
 | `web`      | `stacked web`, the editor in a browser (it needs the wasm target) |
 | `app`      | `stacked app`, StackED, the editor in a window of its own |
-| `demo`     | `stacked demo`, the tour |
 | `moz-phab` | Phabricator: statuses, reviews pulled, revisions imported, patches submitted |
 | `try-push` | try pushes of Firefox's CI, their tasks selected by the agent |
 
 To leave some out, turn the defaults off and name the ones to keep. This
-builds stacked with the tour and Phabricator, but without the browser,
-StackED or the try push:
+builds stacked with Phabricator, but without the browser, StackED or the
+try push:
 
 ```sh
-cargo install --path . --no-default-features --features demo,moz-phab
+cargo install --path . --no-default-features --features moz-phab
 ```
 
 ### StackED as an app
@@ -83,22 +82,6 @@ TAB then completes stacked's commands and options, and the stacks,
 patches, comments and runs of your database.
 
 ## Quick start
-
-### Take the tour
-
-```sh
-stacked demo
-```
-
-The tour is the best way to learn stacked. It plays a game of tic-tac-toe
-in a file, one patch per move, and walks you through 14 short sections,
-the most useful first: reading a stack, commenting on a line, asking the
-agent (a stand-in that needs no network), reviewing what it brings back,
-the reading mode, the views of the code, the history, and moving and
-dropping patches. It takes about fifteen minutes. Each step says what to
-press and waits for you; Tab does the step for you, and ctrl-c leaves.
-The tour keeps everything in memory and writes only one setting, so that
-the next time it starts on the list of its sections.
 
 ### On your own project
 
@@ -599,17 +582,17 @@ which writes a checkpoint at every write and checks each database read
 from a checkpoint against the same database read whole:
 
 ```sh
-cargo clippy --all-targets --no-default-features --features web,demo,moz-phab,try-push
+cargo clippy --all-targets --no-default-features --features web,moz-phab,try-push
 cargo clippy --all-targets --no-default-features --features app
 cargo clippy --all-targets --no-default-features
 cargo clippy --all-targets --no-default-features --features try-push
-cargo clippy --all-targets --no-default-features --features web,demo,moz-phab,app,try-push
+cargo clippy --all-targets --no-default-features --features web,moz-phab,app,try-push
 
-cargo test --no-default-features --features web,demo,moz-phab,try-push
-STACKED_TEST_CHECKPOINTS=1 cargo test --no-default-features --features web,demo,moz-phab,try-push
+cargo test --no-default-features --features web,moz-phab,try-push
+STACKED_TEST_CHECKPOINTS=1 cargo test --no-default-features --features web,moz-phab,try-push
 cargo test --no-default-features
 cargo test --no-default-features --features try-push
-cargo test --no-default-features --features web,demo,moz-phab,app,try-push
+cargo test --no-default-features --features web,moz-phab,app,try-push
 cargo test --no-default-features --features app
 ```
 

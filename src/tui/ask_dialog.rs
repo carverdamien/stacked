@@ -521,10 +521,9 @@ impl App {
     /// had them: a patch's comment may be asked to change its patch, or the
     /// whole stack; the stack's, the stack; the stack's and a patch's as a
     /// whole, to build and test, and, built with the `try-push` feature, to
-    /// select the CI tasks of a try push (not in the tour, whose game has
-    /// no CI to push to); a patch's comment, what you ask in it saying the
-    /// word bug, built with the `moz-phab` feature, to draft one (not in
-    /// the tour either); a question on the history, to answer alone. None
+    /// select the CI tasks of a try push; a patch's comment, what you ask in
+    /// it saying the word bug, built with the `moz-phab` feature, to draft
+    /// one; a question on the history, to answer alone. None
     /// if what it asks about is gone.
     fn asking_of(&self, about: &AskOf) -> Option<Opened> {
         let ways = |patch: bool, test: bool| {
@@ -533,15 +532,12 @@ impl App {
                 out.push(Permission::ChangePatch);
             }
             out.push(Permission::ChangeStack);
-            // Not in the tour, which builds and runs nothing.
-            if !self.in_memory() {
-                out.push(Permission::Experiment);
-            }
+            out.push(Permission::Experiment);
             if test {
                 out.push(Permission::Test);
             }
             #[cfg(feature = "try-push")]
-            if test && !self.in_memory() {
+            if test {
                 out.push(Permission::Try);
             }
             out.into_iter().map(|p| (p, None)).collect::<Vec<_>>()
@@ -556,7 +552,7 @@ impl App {
                 #[cfg_attr(not(feature = "moz-phab"), allow(unused_mut))]
                 let mut all = ways(!n.on_stack(), ask::can_test(&self.db, n));
                 #[cfg(feature = "moz-phab")]
-                if !self.in_memory() && ask::can_bug(&self.db, n) {
+                if ask::can_bug(&self.db, n) {
                     all.push((Permission::Bug, None));
                 }
                 Some((title, n.on_stack(), all))
@@ -627,7 +623,7 @@ impl App {
     /// that go back, as each one's own dialog has them: to answer, always;
     /// on one patch alone, to change that patch; to change the stack, but
     /// on the history; and, all on one place, the stack or a patch as a
-    /// whole, to build and test, and for a try push (not in the tour).
+    /// whole, to build and test, and for a try push.
     fn sent_ways(&self, notes: &[Note]) -> Vec<(Permission, Option<usize>)> {
         let mut out = vec![Permission::Answer];
         let places: Vec<ask::Scope> = notes.iter().map(ask::scope_of).fold(Vec::new(), |mut all, s| {
@@ -642,14 +638,12 @@ impl App {
                 out.push(Permission::ChangePatch);
             }
             out.push(Permission::ChangeStack);
-            if !self.in_memory() {
-                out.push(Permission::Experiment);
-            }
+            out.push(Permission::Experiment);
             if one && notes.iter().all(|n| ask::can_test(&self.db, n)) {
                 out.push(Permission::Test);
             }
             #[cfg(feature = "try-push")]
-            if one && !self.in_memory() && notes.iter().all(|n| ask::can_try(&self.db, n)) {
+            if one && notes.iter().all(|n| ask::can_try(&self.db, n)) {
                 out.push(Permission::Try);
             }
         }
@@ -691,11 +685,10 @@ impl App {
     /// Of comment `e`, being written on a patch: whether it may be asked to
     /// draft a bug, as it may once saved (`ask::can_bug`): what you ask the
     /// agent in its thread as saving it makes it (`written_thread`), what
-    /// is typed so far in it, says the word bug (`ask::bug_asked`). Not in
-    /// the tour, whose game has no bug to file.
+    /// is typed so far in it, says the word bug (`ask::bug_asked`).
     #[cfg(feature = "moz-phab")]
     fn written_bug(&self, e: &Edit) -> bool {
-        !self.in_memory() && self.written_thread(e).is_some_and(|(change, text)| ask::bug_asked(&self.db, change, &text))
+        self.written_thread(e).is_some_and(|(change, text)| ask::bug_asked(&self.db, change, &text))
     }
 
     /// Of comment `e`, being written on a patch: the patch's change, and
@@ -785,22 +778,18 @@ impl App {
     /// Why the agent's program cannot be run, if it cannot: the program the
     /// tests stand in with, else the one the settings name
     /// (`$STACKED_CLAUDE`, `agent.command`, else `claude`), looked for as
-    /// the asks run it. Never in the tour, whose agent is a stand-in in
-    /// memory.
+    /// the asks run it.
     fn agent_missing(&self) -> Option<String> {
-        if self.in_memory() {
-            return None;
-        }
         let program = ask::claude_stand_in().map_or_else(|| self.cfg.agent_command(), |p| p.to_string_lossy().into_owned());
         reach::missing(&program, std::env::var_os("PATH").as_deref())
     }
 
     /// Where the network is checked to reach, as a dialog opens: none where
-    /// it is not checked, in the tour, with `agent.reach_check` off in the
+    /// it is not checked, with `agent.reach_check` off in the
     /// settings, or from a process that keeps nothing with no stand-in set
     /// (`reach::checker`).
     fn reach_target(&self) -> Option<reach::Target> {
-        if self.in_memory() || !self.cfg.agent.reach_check || reach::checker(&self.path).is_none() {
+        if !self.cfg.agent.reach_check || reach::checker(&self.path).is_none() {
             return None;
         }
         Some(reach::target_here())

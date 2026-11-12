@@ -1,7 +1,7 @@
 # In a browser
 
 `stacked web` (built by default, with the `web` feature:
-`--no-default-features --features app,demo,moz-phab,try-push` builds
+`--no-default-features --features app,moz-phab,try-push` builds
 stacked without it) serves the editor on this machine and opens the
 browser on it: the
 same editor, the same keys, drawn in the page as in a terminal. Over the

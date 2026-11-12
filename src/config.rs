@@ -530,13 +530,6 @@ pub struct Lint {
     pub command: Option<String>,
 }
 
-/// The tour, `stacked demo`.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Demo {
-    /// It was opened before: it starts on the list of its sections.
-    pub seen: bool,
-}
-
 /// The port of 127.0.0.1 `stacked web` listens on, unless `--port` names
 /// one: any free one each time; any free one the first time, which stacked
 /// then writes in the settings' file (`web.kept_port`) and listens on each
@@ -706,7 +699,6 @@ pub struct Config {
     pub keys: Keymap,
     pub web: Web,
     pub lint: Lint,
-    pub demo: Demo,
 }
 
 impl Default for Config {
@@ -728,7 +720,6 @@ impl Default for Config {
             keys: Keymap::default(),
             web: Web::default(),
             lint: Lint::default(),
-            demo: Demo::default(),
         }
     }
 }
@@ -769,10 +760,13 @@ struct WrittenLint {
     command: Option<String>,
 }
 
+/// `[demo]`, the tour's, which a stacked of before wrote (`seen`) once the
+/// tour was opened: read, and passed over, as there is no tour any more.
 #[derive(Debug, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct WrittenDemo {
-    seen: Option<bool>,
+    #[allow(dead_code)]
+    seen: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -1119,9 +1113,6 @@ impl Config {
         }
         if let Some(command) = w.lint.command {
             c.lint.command = Some(command.trim().to_string());
-        }
-        if let Some(seen) = w.demo.seen {
-            c.demo.seen = seen;
         }
         Ok((c, wrong))
     }
@@ -1470,35 +1461,8 @@ impl Config {
             Some(c) => format!("# command = {}   (this checkout's own, as `stacked setup lint` wrote it)\n", q(c)),
             None => "# command = ...   (none set: ./mach lint --fix where ./mach is at the checkout's top)\n".into(),
         });
-        out.push_str("\n[demo]\n# The tour, `stacked demo`, was opened before: it starts on the list of its sections.\n");
-        out.push_str(&format!("seen = {}\n", self.demo.seen));
         out
     }
-}
-
-/// Writes in the settings' file at `path` that the tour was opened: `seen =
-/// true` under `[demo]`, the rest of the file as it was. A file that is not
-/// there is made, and its folder; one stacked cannot read is left as it is,
-/// and said.
-/// Whether it wrote: not when the file said so already.
-pub fn remember_demo(path: &Path) -> Result<bool, String> {
-    let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(at(&e)),
-    };
-    let (c, _) = Config::parse(&text).map_err(|e| at(&e))?;
-    if c.demo.seen {
-        return Ok(false);
-    }
-    let new = with_setting(&text, "demo.seen", Some("true"));
-    match Config::parse(&new) {
-        Ok((c, _)) if c.demo.seen => {}
-        _ => return Err(at(&"[demo] seen = true cannot be written in it as it is")),
-    }
-    write_settings(path, &new)?;
-    Ok(true)
 }
 
 /// `text` written as the settings' file at `path`, its folder made if it
@@ -1589,7 +1553,6 @@ const SETTINGS: &[(&str, Kind)] = &[
     ("web.bell", Kind::Level),
     ("web.editor", Kind::WebEditor),
     ("lint.command", Kind::Text),
-    ("demo.seen", Kind::Flag),
 ];
 
 fn kind_of(key: &str) -> Result<Kind, String> {
@@ -1615,6 +1578,9 @@ fn gone_key(key: &str) -> Option<String> {
     if key == "agent.setup" {
         return Some(SETUP_GONE.into());
     }
+    if key == "demo.seen" {
+        return Some(DEMO_GONE.into());
+    }
     let name = key.strip_prefix("keys.")?;
     crate::keys::GONE.iter().find(|(n, _)| *n == name).map(|(n, why)| crate::keys::gone(n, why))
 }
@@ -1622,6 +1588,10 @@ fn gone_key(key: &str) -> Option<String> {
 /// Why `agent.setup` is no longer a setting: a file that still sets it is
 /// read all the same, the setting passed over, as it says nothing now.
 const SETUP_GONE: &str = "agent.setup is no longer a setting: no ask waits for the setup of the agent's tools any more";
+
+/// Why `demo.seen` is no longer a setting: it was the tour's, `stacked
+/// demo`, which is gone; a file that still sets it is read all the same.
+const DEMO_GONE: &str = "demo.seen is no longer a setting: there is no tour any more";
 
 /// The value of `key` as `values` say it, in the file's form.
 fn literal(key: &str, kind: Kind, values: &[String]) -> Result<String, String> {
@@ -1751,7 +1721,6 @@ pub fn value_of(c: &Config, key: &str) -> Result<Vec<String>, String> {
         "web.bell" => vec![c.web.bell.to_string()],
         "web.editor" => vec![c.web.editor.name().into()],
         "lint.command" => opt(&c.lint.command),
-        "demo.seen" => vec![c.demo.seen.to_string()],
         k if k.starts_with("colors.") => match Paint::named(&k["colors.".len()..]) {
             Some(p) => vec![c.colors.spec(p).to_string()],
             None => vec![],
@@ -2436,29 +2405,21 @@ mod tests {
     }
 
     #[test]
-    fn the_tour_is_remembered_in_the_file_the_rest_as_it_was() {
+    fn the_tour_s_old_setting_is_passed_over_and_taken_out() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
-        // No file: one is made, with that alone.
-        assert_eq!(remember_demo(&path), Ok(true));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[demo]\nseen = true\n");
-        assert_eq!(remember_demo(&path), Ok(false), "said already");
-        // Settings of yours, comments among them: [demo] goes at the end.
-        let mine = "# mine\neditor = \"hx\"\n\n[view]\nlayout = \"compact\" # as I like it\n";
-        std::fs::write(&path, mine).unwrap();
-        assert_eq!(remember_demo(&path), Ok(true));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{mine}\n[demo]\nseen = true\n"));
+        // `[demo] seen`, as the tour of a stacked of before wrote it: read,
+        // nothing said; not written again; taken out.
+        std::fs::write(&path, "editor = \"hx\"\n\n[demo]\nseen = true\n").unwrap();
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert!(c.demo.seen && c.view.layout == Layout::Compact && c.editor.as_deref() == Some("hx"));
-        // [demo] there already, seen = false: that line alone changes.
-        std::fs::write(&path, "[demo]\nseen = false # again\n[keys]\nmenu = \"m\"\n").unwrap();
-        assert_eq!(remember_demo(&path), Ok(true));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[demo]\nseen = true\n[keys]\nmenu = \"m\"\n");
-        // A file stacked cannot read is left as it is.
-        std::fs::write(&path, "colour = \"red\"\n").unwrap();
-        assert!(remember_demo(&path).is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "colour = \"red\"\n");
+        assert_eq!(c.editor.as_deref(), Some("hx"));
+        assert!(!c.render().contains("[demo]"), "{}", c.render());
+        let gone = "demo.seen is no longer a setting: there is no tour any more";
+        assert_eq!(set(&path, "demo.seen", &[String::from("true")]), Err(format!("{gone}; nothing written")));
+        assert_eq!(value_of(&c, "demo.seen"), Err(gone.to_string()));
+        unset(&path, "demo.seen").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "editor = \"hx\"\n\n[demo]\n");
     }
 
     #[test]

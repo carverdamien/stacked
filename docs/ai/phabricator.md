@@ -1,7 +1,7 @@
 # Phabricator
 
 What follows is built by default, with the `moz-phab` feature:
-`--no-default-features --features app,demo,try-push,web` builds stacked
+`--no-default-features --features app,try-push,web` builds stacked
 without it (Install).
 
 `stacked moz-phab pull NAME`, or `Pull from Phabricator` in the stack's
@@ -222,7 +222,7 @@ revisions stacked on it too, as the stack's pull pulls them: the banner
 says so (`⇣ pulling from Phabricator: D12…`), and the bottom line what
 came of it (`2 new comments from D12: they wait for your review`). No
 pull is offered while reviews come from nowhere (`reviews.source =
-"none"`, Settings), nor in the tour, and `stacked moz-phab` refuses then
+"none"`, Settings), and `stacked moz-phab` refuses then
 (`reviews come from nowhere: …`, `revisions come from nowhere: …`).
 
 `Pull from Phabricator…`, under the stack menu's `New stack…` and on the

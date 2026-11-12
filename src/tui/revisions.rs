@@ -28,7 +28,7 @@
 //! differs in the code of each patch is worked out away from
 //! the screen, from what is stored, one patch at a time, the one shown
 //! first, and kept in memory as long as the editor runs. Not while reviews
-//! come from nowhere, nor in the tour. Built with the `moz-phab` feature.
+//! come from nowhere. Built with the `moz-phab` feature.
 
 use super::compared::{ONLY_WRAPPED, row};
 use super::*;
@@ -478,14 +478,10 @@ impl App {
     }
 
     /// Whether this editor reads Phabricator, and shows what is stored of
-    /// it: not while reviews come from nowhere, nor in the tour; nor from a
+    /// it: not while reviews come from nowhere; nor from a
     /// process that keeps nothing, as the tests' own, without a stand-in.
     fn reads_phabricator(&self) -> bool {
         if self.cfg.reviews.source == crate::config::Source::None {
-            return false;
-        }
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
             return false;
         }
         crate::phab::statuses_read(&self.path)
@@ -1567,18 +1563,6 @@ mod tests {
         // with no newline.
         let hunk = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-index 1..2\n+index 3..4  \n similarity index 1%\n\\ No newline at end of file";
         assert_eq!(bare(hunk), hunk);
-    }
-
-    #[cfg(feature = "demo")]
-    #[test]
-    fn the_tour_pulls_nothing_from_phabricator_a_patch_s_revision_alone_neither() {
-        assert!(reaches_phabricator(&Action::Pull) && reaches_phabricator(&Action::PullPatch("c".into(), true)));
-        // Nor does it fetch the latest.
-        assert!(reaches_phabricator(&Action::Fetch));
-        // What differs shows what is stored, and reads nothing; the menu of
-        // a patch's items, and of the stack's, opens all the same.
-        assert!(!reaches_phabricator(&Action::Differs) && !reaches_phabricator(&Action::PhabMenu(PhabOf::Patch)));
-        assert!(!reaches_phabricator(&Action::PhabMenu(PhabOf::Stack)));
     }
 
     #[test]

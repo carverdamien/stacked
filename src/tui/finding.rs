@@ -507,29 +507,17 @@ impl App {
     }
 
     /// `q` kept for the next `/`, first among the searches and once: in
-    /// this run, and in the next (`state`), but for the tour's database,
-    /// which keeps nothing on disk.
+    /// this run, and in the next (`state`).
     fn remember_find(&mut self, q: &str) {
         self.finds.retain(|s| s != q);
         self.finds.insert(0, q.to_string());
         self.finds.truncate(crate::state::SEARCHES);
-        if !self.in_memory() {
-            crate::state::searched(&crate::home::get().state, q);
-        }
+        crate::state::searched(&crate::home::get().state, q);
     }
 
-    /// The searches kept from the runs before, for `/`: none for the tour.
+    /// The searches kept from the runs before, for `/`.
     pub(super) fn kept_finds(&self) -> Vec<String> {
-        if self.in_memory() { Vec::new() } else { crate::state::searches(&crate::home::get().state) }
-    }
-
-    /// Whether the database is the tour's, kept in memory.
-    pub(super) fn in_memory(&self) -> bool {
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
-            return true;
-        }
-        false
+        crate::state::searches(&crate::home::get().state)
     }
 }
 

@@ -1881,8 +1881,7 @@ pub fn launch_lock_path(db_path: &Path) -> PathBuf {
 /// two touch them at once. A flock on its own file (`launch_lock_path`),
 /// apart from the database's lock, so that the agents running meanwhile go
 /// on writing their streams; the kernel gives it back however the process
-/// ends. A thread that holds it takes it again as it is. A database kept in
-/// memory, as the demo's, has no worktree: nothing is locked.
+/// ends. A thread that holds it takes it again as it is.
 ///
 /// It comes before the database's lock: asked for by a thread holding that
 /// one, it could wait for ever on a process that holds it and waits for the
@@ -1908,10 +1907,6 @@ pub fn launch_lock(db_path: &Path) -> Result<LaunchLock> {
         file: None,
         _thread: std::marker::PhantomData,
     };
-    #[cfg(feature = "demo")]
-    if crate::memory::is_file(db_path) {
-        return Ok(held);
-    }
     if !first {
         return Ok(held);
     }
@@ -3908,12 +3903,6 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     let mut i = info(&run).ok_or_else(|| Error(format!("run {id} is not an ask")))?;
     let s = started_from(&db, &i)?;
     let (repo, base) = base_of(&s)?;
-    // A repository kept in memory, as the demo's: answered there, by the
-    // stand-in it names, not by claude in a worktree on disk.
-    #[cfg(feature = "demo")]
-    if crate::memory::is_repo(&repo) {
-        return crate::memory::agent(db_path, id);
-    }
     i.base = base.clone();
     i.repo = repo.to_string_lossy().into_owned();
     // Each command it runs to start, in its stream as it goes: what the

@@ -1761,16 +1761,6 @@ pub enum Action {
     Quit,
 }
 
-/// Whether `action` reaches Phabricator.
-#[cfg(feature = "demo")]
-fn reaches_phabricator(action: &Action) -> bool {
-    match action {
-        #[cfg(feature = "moz-phab")]
-        Action::Pull | Action::PullPatch(..) | Action::Fetch | Action::FromPhabricator | Action::Submit | Action::SubmitMeta | Action::SendSubmit => true,
-        _ => false,
-    }
-}
-
 /// What `action` does, to follow "Press Enter to".
 fn about(action: &Action) -> String {
     match action {
@@ -3277,10 +3267,6 @@ impl App {
         let Some(repo) = self.db.stack(&self.stack).ok().and_then(|s| s.repo.clone()) else {
             return;
         };
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
-            return;
-        }
         self.bg.precreating.push(self.stack.clone());
         let (path, name) = (self.path.clone(), self.stack.clone());
         self.spawn(move || {
@@ -3394,10 +3380,6 @@ impl App {
             h.name == self.stack && h.rev == rev && h.moves == moves && h.changes == changes && !h.stale && h.when.elapsed() < Duration::from_secs(3) && !unsure(h)
         });
         if self.bg.heading || seen {
-            return;
-        }
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
             return;
         }
         let Some((_, s)) = self.db.head(&self.stack) else { return };
@@ -5356,10 +5338,6 @@ impl App {
         if self.bg.mended.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
             return;
         }
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
-            return;
-        }
         self.bg.mending = true;
         let path = self.path.clone();
         self.spawn(move || Done::Mended(ask::mend_kept(&path, None).map_err(|e| e.0)));
@@ -5601,12 +5579,6 @@ impl App {
             }
         };
         self.pressed(k)
-    }
-
-    /// What `key` does, whatever keys the settings give it: for what is
-    /// done for you, as the tour does.
-    pub fn press(&mut self, key: crate::keys::Key) -> Effect {
-        self.pressed(key.event())
     }
 
     /// Whether the keys are typed as text, as they are: in the comment
@@ -8748,16 +8720,6 @@ impl App {
     /// What `action` does, done, as `perform` does it.
     fn act(&mut self, action: Action) -> Effect {
         let name = self.stack.clone();
-        // Kept in memory, as the demo's database: nothing that writes on
-        // disk, or reaches Phabricator.
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path)
-            && (matches!(action, Action::AskTrim(_) | Action::Trim(_) | Action::FromWorkspace | Action::AgentStack)
-                || reaches_phabricator(&action))
-        {
-            self.status = "not in the demo: this would write on disk, or reach Phabricator".into();
-            return Effect::None;
-        }
         match action {
             Action::Line | Action::Cancel | Action::Said => {}
             Action::NewStack => {
@@ -11226,12 +11188,6 @@ impl App {
     /// Runs what needs $EDITOR; the terminal is the editor's meanwhile.
     pub fn effect(&mut self, e: Effect) -> Result<()> {
         let name = self.stack.clone();
-        // $EDITOR edits a file on disk: not the demo's.
-        #[cfg(feature = "demo")]
-        if crate::memory::is_file(&self.path) {
-            self.status = self.say_keys("not in the demo: $EDITOR would edit a file on disk; press Enter on a line to write a comment here instead".into());
-            return Ok(());
-        }
         // An edit by hand: the patches that should not change confirmed for
         // it before the editor opened go with it (`hand_edited`).
         let hand = matches!(e, Effect::EditPatch { .. } | Effect::EditCode { .. } | Effect::EditWork { .. } | Effect::Resolve | Effect::EditTodo);

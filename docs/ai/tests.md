@@ -1,30 +1,30 @@
 # Tests
 
 The full check of a change to stacked, before it is merged, is clippy with
-`--all-targets` over five feature sets, `web,demo,moz-phab,try-push`,
-`app`, none, `try-push` and all five, then the test suites over the same
-five, and once more for `web,demo,moz-phab,try-push` with
+`--all-targets` over five feature sets, `web,moz-phab,try-push`,
+`app`, none, `try-push` and all four, then the test suites over the same
+five, and once more for `web,moz-phab,try-push` with
 `STACKED_TEST_CHECKPOINTS=1` (below). The [README](../../README.md)'s
 Building and testing gives the same commands, in the same order; a change
 to them is made in both:
 
 ```sh
-cargo clippy --all-targets --no-default-features --features web,demo,moz-phab,try-push
+cargo clippy --all-targets --no-default-features --features web,moz-phab,try-push
 cargo clippy --all-targets --no-default-features --features app
 cargo clippy --all-targets --no-default-features
 cargo clippy --all-targets --no-default-features --features try-push
-cargo clippy --all-targets --no-default-features --features web,demo,moz-phab,app,try-push
+cargo clippy --all-targets --no-default-features --features web,moz-phab,app,try-push
 
-cargo test --no-default-features --features web,demo,moz-phab,try-push
-STACKED_TEST_CHECKPOINTS=1 cargo test --no-default-features --features web,demo,moz-phab,try-push
+cargo test --no-default-features --features web,moz-phab,try-push
+STACKED_TEST_CHECKPOINTS=1 cargo test --no-default-features --features web,moz-phab,try-push
 cargo test --no-default-features
 cargo test --no-default-features --features try-push
-cargo test --no-default-features --features web,demo,moz-phab,app,try-push
+cargo test --no-default-features --features web,moz-phab,app,try-push
 cargo test --no-default-features --features app
 ```
 
 Run `cargo test` after any change. With every feature on by default,
-`cargo test` runs every test: the browser's, the tour's, Phabricator's,
+`cargo test` runs every test: the browser's, Phabricator's,
 StackED's and the try push's too (the web feature needs the wasm target,
 as in Install).
 `cargo test --no-default-features` runs the minimal set, the tests of
@@ -1942,14 +1942,7 @@ one that takes three of deflate's stored blocks: its signature, the size
 and kind its IHDR says, each chunk's CRC-32, the zlib stream's header and
 Adler-32 (each check first giving its definition's own example), its
 blocks, and its rows read back, unfiltered, as the icon's pixels, as
-eframe's reader reads them too, with `app`. With
-the `demo` feature, `tests/demo.rs` takes the tour, each step done as Tab
-does it: the
-stand-in's fix, the board at its end, nothing made on disk; the answer
-to the tour's question taken at once with Enter, the tour going on then;
-and the views taught with 3, picked in the menu of 1 and making their
-room on a middle too narrow, the step waiting for the hunks again;
-`memory.rs` tests its diffs applied as git applies them. With the
+eframe's reader reads them too, with `app`. With the
 `try-push` feature, `tests/try_push.rs` drives the editor as
 `tests/tui.rs` does, a stand-in of its own for claude: a comment asked as
 a try push, `try push` among the comment's choices of how, its ask in a
@@ -2653,8 +2646,8 @@ nothing marked, said so, and one with a word changed too showing the
 paragraph wrapped otherwise once; a title and summary only wrapped or
 spaced otherwise told from one with a word changed; a diff bare of what
 git derives in it, as Phabricator's raw diffs are, the lines of its hunks
-as they are; the tour pulling nothing from Phabricator, a
-patch's revision alone neither, nor fetching the latest; the comments to
+as they are; a patch's revision alone pulling nothing from Phabricator,
+nor fetching the latest; the comments to
 pull, the suggested edits to pull apart from the comments edited, and
 what differs said in plain words; the patches pane's mark `✓` exactly where the line
 says in sync and `✗` wherever it says what differs, the parent set,

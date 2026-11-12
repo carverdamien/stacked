@@ -300,5 +300,3 @@
   need; the one place that tells the systems apart. `bundle.rs`:
   StackED opened as an app, with no terminal: the login shell's
   environment taken, and `$EDITOR` run in a terminal window of its own.
-- `demo.rs`, `memory.rs`: `stacked demo`, the tour; and the database and
-  repository it keeps in memory, with a stand-in for the agent.
