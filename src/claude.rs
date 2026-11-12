@@ -130,12 +130,14 @@ pub const ONLY_READ: [&str; 18] = [
 pub const GIT_READS: [&str; 10] =
     ["show", "log", "diff", "ls-files", "rev-parse", "blame", "cat-file", "ls-tree", "merge-base", "describe"];
 
-/// The git history operations, and read-only tools, an editing ask may run
+/// The git history operations, git's commands that only read
+/// (`GIT_READS`, each once), and read-only tools, an editing ask may run
 /// without asking: no network, so an ask can never touch a remote. No
 /// stash either: a worktree shares it with the user's.
 pub fn allowed_tools() -> String {
     let mut tools: Vec<String> = GIT_SUBCOMMANDS
         .iter()
+        .chain(GIT_READS.iter().filter(|r| !GIT_SUBCOMMANDS.contains(r)))
         .map(|s| format!("Bash(git {s} *)"))
         .collect();
     tools.extend(GIT_CONFIG_READS.iter().map(|r| format!("Bash(git config {r} *)")));
@@ -540,6 +542,11 @@ mod tests {
         let t = allowed_tools();
         assert!(t.contains("Bash(git rebase -i *)") && t.contains("Bash(rg *)") && t.contains("Read"));
         assert!(!t.contains("push") && !t.contains("fetch"));
+        // Each of git's that only read, once.
+        let once: Vec<&str> = t.split(',').collect();
+        for r in GIT_READS {
+            assert_eq!(once.iter().filter(|x| **x == format!("Bash(git {r} *)")).count(), 1, "{r}");
+        }
         // Nothing that would run another program, nor set what does.
         let tools: Vec<&str> = t.split(',').collect();
         for no in ["Bash(git -c *)", "Bash(git config *)", "Bash(git rebase *)", "Bash(awk *)", "Bash(fd *)"] {

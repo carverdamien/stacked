@@ -2458,7 +2458,7 @@ pub const GIVEN_SAID: [(&str, bool, bool); 7] = [
     ("Read, Grep, Glob, LS, and git show, log and diff", true, true),
     ("commands that only read: grep, rg, cat, ls, diff…, and git blame, ls-files, rev-parse…", true, false),
     ("commands that read: grep, rg, find, cat, sed, sort…", false, true),
-    ("git's other history commands (status, add, commit, reset, rebase -i…), and git config to read", false, true),
+    ("git's other history commands (status, add, commit, rebase -i…), git that reads (blame, rev-parse…), git config to read", false, true),
     ("stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments", true, false),
     ("stacked's fits and export; none of these reaches the network", false, true),
     (LINTER_GIVEN, false, true),
@@ -5890,6 +5890,13 @@ mod tests {
         let change = tools_of(Way::Change);
         assert_eq!(change.join(","), format!("{},Bash({cmd} fits *),Bash({cmd} export *)", allowed_tools()));
         assert!(change.iter().any(|t| t == "Bash(sed *)") && !change.iter().any(|t| t == "Bash(diff *)" || t == "Bash(git grep *)"), "{change:?}");
+        // A change and an experiment are given each of git's that only read.
+        for way in [Way::Change, Way::Experiment] {
+            let given = tools_of(way);
+            for r in crate::claude::GIT_READS {
+                assert!(given.iter().any(|t| *t == format!("Bash(git {r} *)")), "{way:?} {r}");
+            }
+        }
         assert_eq!(refused_of(Way::Change).join(","), stacked);
         let changes = |call: &str| refused_of(Way::Change).iter().any(|r| crate::refusals::lets(r, "Bash", &Value::Null, Some(call)));
         assert!(changes("rg --hostname-bin=./x Foo") && changes("sort --co=sh a.txt") && !changes("sort -o out.txt a.txt"));

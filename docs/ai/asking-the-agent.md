@@ -395,7 +395,7 @@ dialog's models, is refused, with those it takes said, and nothing is
 sent.
 
 What each kind of ask may use is stacked's to give and yours to add to.
-stacked always gives each what it needs: a change, git's history commands,
+stacked always gives each what it needs: a change, git's history commands and git's that only read,
 the commands that read, and its own `stacked fits` and `stacked export`,
 none of which reaches the network, so that a change cannot touch a remote
 (below), and the checkout's linter, when it has one, to run on the files
@@ -784,7 +784,10 @@ which of the agent's tools can reach the network (Bash at large,
 `WebFetch`, `WebSearch`), as a change that reaches it could touch a
 remote. It may run git's history
 commands (`status`, `log`, `show`, `diff`, `add`, `restore`, `reset`,
-`commit`, `cherry-pick`, `apply`, `checkout`, `switch`), `git rebase` with
+`commit`, `cherry-pick`, `apply`, `checkout`, `switch`) and git's that
+only read (`ls-files`, `rev-parse`, `blame`, `cat-file`, `ls-tree`,
+`merge-base`, `describe`, the list an answer is given, one list for
+both), `git rebase` with
 its plan (`-i`, and `--continue`, `--skip`, `--abort`), git's settings to
 read them (`git config --get`, `--list`), commands that read (`grep`,
 `rg`, `find`, `cat`, `sed`, `sort` and the like), and the checkout's

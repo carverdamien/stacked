@@ -2118,7 +2118,8 @@ nor `git grep`, whose short options can be bundled, nor `sed`, `awk`,
 `uniq`, `tree` or git at large; they are refused the options that write a
 file or run a program, long or shortened (`git log --output`, `file
 --compile`, `git grep --open`), none that only reads, and none twice. A
-change is given what it was, and refused, as every ask but a build and
+change is given what it was, and each of git's that only read too (an
+experiment as well, none twice), and refused, as every ask but a build and
 test, `rg --hostname-bin` and `sort --co` too; a build and test is refused
 nothing, nor is an experiment, given Bash at large and what a change is.
 In `cli.rs`, an experiment batched and sent with the batch is told it is

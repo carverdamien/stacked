@@ -2184,7 +2184,7 @@ mod tests {
             "  always    always   Read, Grep, Glob, LS, and git show, log and diff",
             "  always             commands that only read: grep, rg, cat, ls, diff…, and git blame, ls-files, rev-parse…",
             "            always   commands that read: grep, rg, find, cat, sed, sort…",
-            "            always   git's other history commands (status, add, commit, reset, rebase -i…), and git config to read",
+            "            always   git's other history commands (status, add, commit, rebase -i…), git that reads (blame, rev-parse…), git config to read",
             "  always             stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments",
             "            always   stacked's fits and export; none of these reaches the network",
             "            always   the checkout's linter, when it has one, to run on the files a change changes",
