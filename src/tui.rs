@@ -2062,7 +2062,7 @@ fn about(action: &Action) -> String {
         #[cfg(feature = "moz-phab")]
         Action::SendSubmit => "send it to Phabricator as it is shown here, nothing read of Phabricator first".into(),
         #[cfg(feature = "moz-phab")]
-        Action::CancelSubmit => "send nothing to Phabricator".into(),
+        Action::CancelSubmit => "go back: leave the review of what is sent as it is, and its line stays in the banner".into(),
         #[cfg(feature = "moz-phab")]
         Action::SubmitViews => {
             "pick how the code of what is sent is drawn, in the dialog of the views of the interdiffs: compared as two diffs, Phabricator's and the one sent, as an interdiff, in a column per version or side by side; or as the code, each file as both leave it, unified, side by side, or side by side and compact".into()
@@ -2070,7 +2070,7 @@ fn about(action: &Action) -> String {
         #[cfg(feature = "moz-phab")]
         Action::OpenSubmit(..) => "see what this submit sends to Phabricator, as it was read, to send it or not".into(),
         #[cfg(feature = "moz-phab")]
-        Action::DropSubmit(..) => "drop this submit: nothing is sent, and its line leaves the banner".into(),
+        Action::DropSubmit(..) => "reject sending to Phabricator: nothing is sent, the read is dropped, and its line leaves the banner".into(),
         Action::Runs => "see the agent's asks and the pulls, and what came of them".into(),
         Action::Search => "search the comments, the patches and the files they touch, and the history: what is found is listed as it is found, and enter goes to it".into(),
         Action::Stacks => "switch to another stack".into(),
@@ -6792,7 +6792,7 @@ impl App {
                 BannerLine::Reconcile(run) => Some(Ok(Action::AskDropReconcile(run.clone()))),
                 #[cfg(feature = "moz-phab")]
                 BannerLine::Pull(run) => self.pull_deleting(run),
-                // A submit read: dropped, nothing sent.
+                // A submit read: rejected, nothing sent.
                 #[cfg(feature = "moz-phab")]
                 BannerLine::Submit(name, change) => Some(Ok(Action::DropSubmit(name.clone(), change.clone()))),
                 _ => None,
@@ -6905,7 +6905,7 @@ impl App {
             #[cfg(feature = "moz-phab")]
             Action::AskDropPull(_) => "drop the waiting pull",
             #[cfg(feature = "moz-phab")]
-            Action::DropSubmit(..) => "drop it",
+            Action::DropSubmit(..) => "reject sending it",
             Action::Unbatch => "remove it from the batch",
             Action::AskDrop => "drop it",
             Action::AskDeleteStack => "delete the stack",

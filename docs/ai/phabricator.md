@@ -621,15 +621,15 @@ a new revision, how long ago it was read, `⇡ The submit of patch 3 as a
 new revision is ready to send, read just now`), and, read on another
 stack than the one shown, which (`, on stack s`). Selected, by Enter or a
 click, it shows its stack, if another is shown, and opens its dialog or
-its screen, as it was read. Esc there, or `Cancel: send nothing`, leaves
-its line, to open it again; `Send it to Phabricator` takes it away, and
+its screen, as it was read. Esc there, or `Go back`, leaves
+its line, to open it again; `Accept sending to Phabricator` takes it away, and
 so does a change of its patch since it was read, which the send would
 refuse (opened then, it says so, `Patch 3 changed since what is sent was
 read, so nothing was sent. Submit it again to see what is sent now.`). A
 submit of the same patch asked later replaces it once it is read, whatever
 it comes to. The banner's menu has, for each, `See what the submit of
-patch 3 sends…` and `Drop the submit of patch 3, sending nothing`, which
-Delete on its line does too, nothing sent.
+patch 3 sends…` and `Reject sending patch 3 to Phabricator`, which
+Delete on its line does too (its hint says `reject sending it`), nothing sent.
 
 For a new revision, a dialog then says what is sent and where (`Patch 3 is
 sent to Phabricator, at https://phabricator.services.mozilla.com, as a new
@@ -700,8 +700,9 @@ bar says the view, as on the screens of interdiffs; `3` shows no file
 whole there. Esc opens the screen's menu, and so does a click with the
 right button, next to the cell clicked; Enter and Space do nothing there,
 and a click with the left button does nothing either. The menu has
-`Send it to Phabricator`, which sends it, `Cancel: send nothing`, which
-sends nothing, and `The view of the code…`, which opens the dialog as 1
+`Accept sending to Phabricator`, which sends it, `Reject sending to
+Phabricator`, which sends nothing and drops the read, its line leaving the
+banner, `Go back`, which leaves the review as it is, its line staying, and `The view of the code…`, which opens the dialog as 1
 does; on a line of the title and summary that has links, those links
 after them. Esc in the menu closes it, back on the screen. The bottom bar
 says `↑↓: scroll · esc: menu · 1: view · ?: what can I do here`, and `?`
@@ -839,10 +840,10 @@ code differs too, the screen says so at its top, and why it is not sent
 only a revision in work gets a new diff.`); else that the code does not
 change. With no code, there is no view to set: 1 does nothing there, and
 the bottom bar names no 1 (`↑↓: scroll · esc: menu · ?: what can I do
-here`). `Send it to Phabricator`, in the menu Esc or a right click opens,
+here`). `Accept sending to Phabricator`, in the menu Esc or a right click opens,
 sends it, the bottom line saying `updating D123 on Phabricator…`
-meanwhile; `Cancel: send nothing` sends nothing; that menu has no view of
-the code. Nothing of Phabricator is read before it is sent, nor after, as
+meanwhile; `Reject sending to Phabricator` sends nothing and drops the read, and
+`Go back` leaves the review; that menu has no view of the code. Nothing of Phabricator is read before it is sent, nor after, as
 for a submit in work. When nothing differs, nothing is sent, and the
 bottom line says so. Once it is sent, the bottom line says what came of
 it, as after a submit (`D123 has the title and summary of patch 3 now.

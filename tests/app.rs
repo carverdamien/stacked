@@ -343,9 +343,9 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     press(&s, KeyCode::End);
     press(&s, KeyCode::Enter);
     screen(&s, "the code unified", |b| text(b).contains(" · change unified") && find(b, "Compare: [").is_none() && text(b).lines().any(|l| l.trim_end() == "a.txt"));
-    // Esc opens the menu again; Cancel: send nothing there sends nothing.
+    // Esc opens the menu again; Go back there sends nothing.
     press(&s, KeyCode::Esc);
-    click("the review's menu again", "Cancel: send nothing", false);
+    click("the review's menu again", "Go back", false);
     screen(&s, "nothing sent", |b| text(b).contains("nothing was sent to Phabricator"));
     let asked = asked.lock().unwrap().clone();
     assert!(!asked.iter().any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"), "{asked:?}");

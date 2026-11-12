@@ -978,9 +978,9 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     if !seen.iter().any(|l| unified(l)) {
         seen.extend(until(&mut events, "the code unified", unified));
     }
-    // Esc opens the menu again; Cancel: send nothing there sends nothing.
+    // Esc opens the menu again; Go back there sends nothing.
     ask(port, &host, &input, "k Esc -\n");
-    click(&mut events, "the review's menu again", "Cancel: send nothing");
+    click(&mut events, "the review's menu again", "Go back");
     until(&mut events, "nothing sent", |l| text(l).contains("nothing was sent to Phabricator"));
     let asked = asked.lock().unwrap().clone();
     assert!(!asked.iter().any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"), "{asked:?}");

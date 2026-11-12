@@ -584,7 +584,7 @@ impl App {
             let n = p.number();
             let on = if p.stack != self.stack { format!(" of stack {}", p.stack) } else { String::new() };
             items.push(Item::new(format!("See what the submit of patch {n}{on} sends…"), Action::OpenSubmit(p.stack.clone(), p.change.clone())));
-            items.push(Item::new(format!("Drop the submit of patch {n}{on}, sending nothing"), Action::DropSubmit(p.stack.clone(), p.change.clone())));
+            items.push(Item::new(format!("Reject sending patch {n}{on} to Phabricator"), Action::DropSubmit(p.stack.clone(), p.change.clone())));
         }
         // The stack's lint job: what the linter writes, as Enter on its line
         // shows it; the linter stopped, or the job dropped.

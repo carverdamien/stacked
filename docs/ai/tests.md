@@ -729,8 +729,7 @@ on its line from view to view and back, from a line of the interdiff to
 the line of the code it is and back, the title and summary side by side
 with the code, the top bar saying the view; Esc opening its menu and Esc in it closing it, Enter and Space
 doing nothing, a right click opening the menu next to the cell clicked
-and a left click nothing; that menu `Send it to Phabricator`, `Cancel:
-send nothing` and `The view of the code…`, which opens the dialog, `?` on
+and a left click nothing; that menu `Accept sending to Phabricator`, `Reject sending to Phabricator`, `Go back` and `The view of the code…`, which opens the dialog, `?` on
 it saying what it does, and no Search…, Runs… nor Quit; Send and Cancel
 there sending it and sending nothing as Enter and Esc did; the bottom bar
 and `?` saying Esc for the menu and 1 for the view, no Enter, no Space;
@@ -1490,7 +1489,7 @@ summary that differs,
 `?` saying what it sends, its review saying at its top that the code is
 not sent and why, the status staying as it is, no code under it, so no
 view to set: 1, Enter and Space doing nothing, the bottom bar naming no
-1, its menu no view of the code; `Send it to Phabricator` in that menu
+1, its menu no view of the code; `Accept sending to Phabricator` in that menu
 sending the summary alone, no diff, no Changes Planned and no reviewers,
 nothing read, the bottom line saying what came of it, the line saying
 that it was submitted since what it shows was fetched, and once it is
@@ -1523,7 +1522,7 @@ changed, set so on Lines and kept with Done, the lines left out said where
 they were, with moz-phab the review of what a submit sends, its menu
 opened by a right click, its view of the code opening the dialog, the
 code set there by clicks in its list drawn unified at once and kept with
-Done, and Cancel: send nothing, in the menu Esc opens, sending nothing,
+Done, and Go back, in the menu Esc opens, sending nothing; and Reject sending to Phabricator there, sending nothing and dropping the read, its line gone, the banner menu's `Reject sending patch N to Phabricator`, Delete's hint `reject sending it`,
 HEAD's row pressed, dragged
 onto patch 1 and let go there, `stacked web` run in the checkout, HEAD
 put down under patch 1, a line of the review's list marked by the mouse
@@ -1805,7 +1804,7 @@ patches changed, set so on Lines and kept with Done, the lines left out
 said where they were, with moz-phab the review of what a submit sends, its
 menu opened by a right click, its view of the code opening the dialog,
 the code set there by clicks in its list drawn unified at once and kept
-with Done, and Cancel: send nothing, in the menu Esc opens, sending
+with Done, and Go back, in the menu Esc opens, sending
 nothing,
 the screen sent saying HEAD's row is where a press is held for a drag,
 HEAD's row pressed, dragged onto patch 1 and let go there, HEAD put down

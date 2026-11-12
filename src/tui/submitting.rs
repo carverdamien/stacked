@@ -489,10 +489,7 @@ impl App {
         let n = p.number();
         match &p.revision {
             None => {
-                let items = vec![
-                    Item::new("Send it to Phabricator", Action::SendSubmit),
-                    Item::new("Cancel: send nothing", Action::CancelSubmit),
-                ];
+                let items = submit_choices(&p);
                 let mut m = Menu::new(format!("send patch {n} to Phabricator as a new revision?"), items, None);
                 m.note = Some(p.said().join("\n"));
                 self.mode = Mode::Menu(m);
@@ -512,6 +509,13 @@ impl App {
     pub(super) fn drop_submit(&mut self, name: &str, change: &str) {
         let Some(k) = self.submits.iter().position(|(p, _)| p.stack == name && p.change == change) else { return };
         let (p, _) = self.submits.remove(k);
+        // Rejected from its review or its dialog: that closes too.
+        if self.submitting.as_ref().is_some_and(|s| (s.ready.stack.as_str(), s.ready.change.as_str()) == (name, change))
+            && let Some(sub) = self.submitting.take()
+            && self.screen == Screen::Submit
+        {
+            self.screen = sub.back;
+        }
         self.status = format!("the submit of patch {} is dropped: nothing was sent to Phabricator", p.number());
     }
 
@@ -750,7 +754,7 @@ impl App {
         let mut out = vec![
             what,
             format!(
-                "Press Esc for the menu, or click with the right button: Send it to Phabricator sends it as this review shows it, against {id} as it was fetched, nothing read of Phabricator first; Cancel: send nothing sends nothing."
+                "Press Esc for the menu, or click with the right button: Accept sending to Phabricator sends it as this review shows it, against {id} as it was fetched, nothing read of Phabricator first; Reject sending to Phabricator sends nothing and drops this submit; Go back leaves the review as it is."
             ),
         ];
         out.push(match self.submit_code() {
@@ -763,11 +767,23 @@ impl App {
     /// The review's menu: send it, or send nothing; with code, the dialog
     /// of its view.
     pub(super) fn submit_items(&self, items: &mut Vec<Item>) {
-        items.push(Item::new("Send it to Phabricator", Action::SendSubmit));
-        items.push(Item::new("Cancel: send nothing", Action::CancelSubmit));
+        if let Some(sub) = &self.submitting {
+            items.extend(submit_choices(&sub.ready));
+        }
         if self.submit_code() {
             items.push(Item::line());
             items.push(Item::new(VIEW_OF_CODE, Action::SubmitViews));
         }
     }
+}
+
+/// The three choices of a submit's review, in its dialog and in the menu
+/// Esc opens on its screen: accept, which sends it; reject, which sends
+/// nothing and drops the read; go back, which leaves it as it is.
+fn submit_choices(p: &Prepared) -> Vec<Item> {
+    vec![
+        Item::new("Accept sending to Phabricator", Action::SendSubmit),
+        Item::new("Reject sending to Phabricator", Action::DropSubmit(p.stack.clone(), p.change.clone())),
+        Item::new("Go back", Action::CancelSubmit),
+    ]
 }
