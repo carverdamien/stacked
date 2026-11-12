@@ -1058,6 +1058,63 @@ fn the_wheel_scrolls_the_review_s_pane_on_the_right_the_cursor_staying_on_its_li
     assert_eq!(right(&draw_sized(&mut app, 120, 10)), before);
 }
 
+#[test]
+fn the_click_that_acts_as_enter_on_a_review_line_does_what_enter_does_the_right_pane_brought_back_to_its_comment() {
+    // The review of a change that replied to a comment: its lines, from the
+    // top, an asking comment and a reply. On each, the wheel scrolled the
+    // pane on the right; then Enter, or the click that acts as Enter,
+    // marks the line and shows its comment, the same marks and the same
+    // top of the pane.
+    let right = |screen: &str| (2..9).map(|y| line_at(screen, 49, 71, y)).collect::<Vec<_>>();
+    let build = || {
+        let (tmp, db, _src) = setup();
+        let mut app = open(&db).unwrap();
+        keys(&mut app, &[KeyCode::Right]);
+        down_to(&mut app, "+TWO");
+        keys(&mut app, &[KeyCode::Enter]);
+        save(&mut app, "why so loud?");
+        let n = notes_of(&db, "s", 0).remove(0);
+        agent_changed(&db, "run-agent", &n);
+        app.refresh();
+        keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+        assert_eq!(app.screen, Screen::Review);
+        (tmp, app)
+    };
+    let (_t, mut app) = build();
+    let lines = draw_sized(&mut app, 120, 10);
+    let wanted = ["keep  a.txt: TWO", "Quieter now."];
+    for text in wanted {
+        let outcome = |by_click: bool| {
+            let (_t, mut app) = build();
+            let screen = draw_sized(&mut app, 120, 10);
+            let at = in_list(&screen, text);
+            // A first click only picks the line.
+            app.click(at.0 + 6, at.1, false);
+            let picked = draw_sized(&mut app, 120, 10);
+            assert!(app.reviewing.as_ref().unwrap().marks.is_empty(), "{text}: a first click marks nothing:\n{picked}");
+            let before = right(&picked);
+            app.hover(60, 4);
+            wheel(&mut app, (60, 4), 3);
+            let moved = draw_sized(&mut app, 120, 10);
+            assert_ne!(right(&moved), before, "{text}: the wheel scrolled:\n{moved}");
+            if by_click {
+                app.click(at.0 + 6, at.1, false);
+            } else {
+                key(&mut app, KeyCode::Enter);
+            }
+            let after = draw_sized(&mut app, 120, 10);
+            let marks = app.reviewing.as_ref().unwrap().marks.clone();
+            (marks, right(&after), before, after)
+        };
+        let (key_marks, key_right, before, _) = outcome(false);
+        let (click_marks, click_right, _, screen) = outcome(true);
+        assert!(!key_marks.is_empty(), "{text}: Enter marks it:\n{lines}");
+        assert_eq!(click_marks, key_marks, "{text}");
+        assert_eq!(click_right, key_right, "{text}:\n{screen}");
+        assert_eq!(click_right, before, "{text}: the pane is back at the comment:\n{screen}");
+    }
+}
+
 /// Where `text` is in the list on the left of a screen of its own drawn 120
 /// wide, its 48 columns (the review's, History…'s, what the search found,
 /// the list of why Move HEAD does not move HEAD): its first cell.

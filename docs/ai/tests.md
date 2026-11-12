@@ -1528,7 +1528,7 @@ HEAD's row pressed, dragged
 onto patch 1 and let go there, `stacked web` run in the checkout, HEAD
 put down under patch 1, a line of the review's list marked by the mouse
 over it, underlined in the runs of its row and not reversed, then picked
-by a click, reversed, and so a run of `Runs…`, opened from a menu,
+by a click, reversed, the click that acts as Enter on an asking comment and on a reply, after the wheel scrolled the pane on the right, marking the line and bringing the pane back to its comment as Enter does, and so a run of `Runs…`, opened from a menu,
 the wheel's ↑ after a key, sent with the cell under the mouse, on a patch,
 listing files, going to the last file of the patch above, whatever is
 under the mouse, and the editor left, the page told, the worktree made ahead

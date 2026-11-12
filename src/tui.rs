@@ -4731,7 +4731,11 @@ impl App {
     /// it opens is drawn.
     fn click_on(&mut self, x: u16, y: u16, right: bool) -> Effect {
         let spot = self.spot_at(x, y);
-        let press = |app: &mut App, code: KeyCode| app.pressed(KeyEvent::new(code, KeyModifiers::NONE));
+        // As a key is: what the wheel scrolled is brought back into sight.
+        let press = |app: &mut App, code: KeyCode| {
+            app.unwheel();
+            app.pressed(KeyEvent::new(code, KeyModifiers::NONE))
+        };
         // Where HEAD being moved may not go: below its last commit marked
         // `!`, which is why.
         let low = self.head_here().map_or(0, crate::head::Head::locked);
@@ -5511,6 +5515,15 @@ impl App {
 
     // -- keys ------------------------------------------------------------- //
 
+    /// What the wheel scrolled brings what it picked back into sight: done
+    /// by a key, and by a click that acts as one.
+    fn unwheel(&mut self) {
+        self.wheeled.clear();
+        if let Mode::Menu(m) = &mut self.mode {
+            m.wheeled = false;
+        }
+    }
+
     /// Handles a key; what the loop must do for it.
     pub fn key(&mut self, k: KeyEvent) -> Effect {
         if k.kind == KeyEventKind::Release {
@@ -5521,10 +5534,7 @@ impl App {
         // HEAD dragged is dragged no more: Esc leaves it where it was, and
         // the button let go after a key drops nothing.
         self.mouse = false;
-        self.wheeled.clear();
-        if let Mode::Menu(m) = &mut self.mode {
-            m.wheeled = false;
-        }
+        self.unwheel();
         self.held = None;
         // The keys as the settings map them, but in the comment editor,
         // which reads what is typed. A key that does nothing still closes
