@@ -1574,6 +1574,9 @@ pub enum Action {
     /// A web link a reference points at: shown whole, to open in the
     /// browser.
     ShowLink(String),
+    /// Work sent back a reference points at: opened as it was then, to
+    /// read.
+    ShowWork(Box<crate::refs::Work>),
     /// A link of the line the cursor is on, of a commit message or of a
     /// comment's text: opened in the browser at once.
     OpenLink(String),
@@ -1901,6 +1904,7 @@ fn about(action: &Action) -> String {
         Action::ShowRef(_) => "preview the lines the agent points at: Enter there goes to them".into(),
         Action::GoToPointed(..) => "go to the comment this points at; closed, read it as it was".into(),
         Action::ShowLink(_) => "show the web link whole: Enter there opens it in your browser".into(),
+        Action::ShowWork(_) => "open the work as it was when it was sent back, to read: what it changed of the stack, else its replies".into(),
         Action::OpenLink(url) => format!("open {url} in your browser"),
         Action::Named => {
             "go to the reference this line names (@r1): a comment, or lines or a web link previewed; naming several, pick one".into()
@@ -2360,13 +2364,16 @@ type InterDrawn = (String, Vec<Parts>, Vec<interdiffs::Seen>);
 type HistBuilt = (Option<usize>, Option<usize>, usize, InterLayout, bool, InterLines, u64);
 
 /// What a text screen of interdiffs shows: what differs between the patch
-/// the middle shows and its revision on Phabricator; or what the edit that
-/// made stack `0` changed.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// the middle shows and its revision on Phabricator; what the edit that
+/// made stack `0` changed; or what work sent back changed of the stack.
+#[derive(Debug, Clone, PartialEq)]
 enum Inter {
     #[cfg(feature = "moz-phab")]
     Differs,
     Changed(usize),
+    /// Work sent back, as it was then: its stack diff from the state the
+    /// stack was on as it was sent back.
+    Work(Box<crate::refs::Work>),
 }
 
 impl TextView {
@@ -6715,6 +6722,10 @@ impl App {
                 if let Some(url) = self.rows.get(self.target_row()).and_then(|row| row.link.clone()) {
                     return Some(Action::ShowLink(url));
                 }
+                // Work sent back: opened as it was then.
+                if let Some(w) = self.rows.get(self.target_row()).and_then(|row| row.work.clone()) {
+                    return Some(Action::ShowWork(Box::new(w)));
+                }
                 // A line naming references: the one it names, or which.
                 if self.rows.get(self.target_row()).is_some_and(|row| !row.names.is_empty()) {
                     return Some(Action::Named);
@@ -8979,6 +8990,7 @@ impl App {
                 None => self.status = "that comment is gone".into(),
             },
             Action::ShowLink(url) => self.show_link(url),
+            Action::ShowWork(w) => self.show_work(*w),
             Action::OpenLink(url) => self.open_link(url),
             Action::Named => {
                 if let Some(a) = self.named() {
@@ -9658,6 +9670,7 @@ impl App {
             crate::refs::Pointer::Lines(r) => Action::ShowRef(Box::new(r.clone())),
             crate::refs::Pointer::Comment { change, id } => Action::GoToPointed(change.clone(), id.clone()),
             crate::refs::Pointer::Link(url) => Action::ShowLink(url.clone()),
+            crate::refs::Pointer::Work(w) => Action::ShowWork(Box::new(w.clone())),
         };
         let named: Vec<(usize, crate::refs::Pointer)> = crate::refs::references(&n).into_iter().filter(|(k, ..)| names.contains(k)).map(|(k, p, _)| (k, p)).collect();
         if let [(_, p)] = named.as_slice() {
@@ -9689,6 +9702,7 @@ impl App {
             crate::refs::Pointer::Comment { change, id } => format!("r{k} ↗ {}", self.pointed_said(change, id)),
             crate::refs::Pointer::Lines(r) => format!("r{k} ⇢ {}", r.said()),
             crate::refs::Pointer::Link(url) => format!("r{k} ⇗ {url}"),
+            crate::refs::Pointer::Work(w) => format!("r{k} {} {}", crate::refs::WORK_MARK, w.said()),
         }
     }
 
@@ -9726,6 +9740,7 @@ impl App {
             crate::refs::To::Comment { change, id } => format!("{} ↗ {}", a.name(), self.pointed_said(change, id)),
             crate::refs::To::Lines(l) => format!("{} ⇢ {}", a.name(), a.lines().map_or(l.clone(), |r| r.said())),
             crate::refs::To::Link(url) => format!("{} ⇗ {url}", a.name()),
+            crate::refs::To::Work(w) => format!("{} {} {}", a.name(), crate::refs::WORK_MARK, w.said()),
         }
     }
 
@@ -9761,7 +9776,7 @@ impl App {
         let mut skip: Vec<(String, String)> = self.comment_of(&e.target).into_iter().collect();
         skip.extend(e.attached.iter().filter_map(|a| match &a.to {
             crate::refs::To::Comment { change, id } => Some((change.clone(), id.clone())),
-            crate::refs::To::Lines(_) | crate::refs::To::Link(_) => None,
+            crate::refs::To::Lines(_) | crate::refs::To::Link(_) | crate::refs::To::Work(_) => None,
         }));
         let free = |n: &Note| !skip.iter().any(|(c, i)| *c == n.change && *i == n.id);
         let first = |n: &Note| thread_turns(&n.text).first().map(|t| crate::markdown::first_line(&crate::refs::split(&t.body).0)).unwrap_or_default();
@@ -9794,8 +9809,9 @@ impl App {
     }
 
     /// Whether a turn of the comment `target` writes on, but the one being
-    /// written and those deleted the first way, names reference `r{n}`:
-    /// then it stays attached.
+    /// written and those deleted the first way, names reference `r{n}`, or
+    /// a turn that stands, the one written too, names it in its heading as
+    /// the work it sent back: then it stays attached.
     fn named_elsewhere(&self, target: &Target, n: usize) -> bool {
         let Some(note) = self.comment_of(target).and_then(|(c, i)| self.db.note(&c, &i).cloned()) else { return false };
         let turns = all_turns(&note.text);
@@ -9806,8 +9822,15 @@ impl App {
             Target::Rewind { from, .. } => k < *from,
             _ => true,
         };
-        turns.iter().enumerate().filter(|(k, t)| kept(*k) && !t.deleted && t.role == Role::You).any(|(_, t)| {
-            crate::refs::mentions(&t.body).iter().any(|m| matches!(&m.names, crate::refs::Names::Some(ns) if ns.contains(&n)))
+        // The heading of a turn of yours that sent work back names it as long
+        // as the turn stands: written again, it keeps its heading.
+        let stands = |k: usize| match target {
+            Target::Rewind { from, .. } => k < *from,
+            _ => true,
+        };
+        turns.iter().enumerate().filter(|(_, t)| !t.deleted && t.role == Role::You).any(|(k, t)| {
+            (stands(k) && t.sent.is_some_and(|s| s.n == n))
+                || (kept(k) && crate::refs::mentions(&t.body).iter().any(|m| matches!(&m.names, crate::refs::Names::Some(ns) if ns.contains(&n))))
         })
     }
 
@@ -11003,7 +11026,7 @@ impl App {
     /// nothing to show, for the status line.
     fn open_inter(&mut self, of: Inter) -> std::result::Result<(), String> {
         let w = self.body_w;
-        let (title, lines, at) = self.inter_text(of, w)?;
+        let (title, lines, at) = self.inter_text(of.clone(), w)?;
         self.open_parts(title, lines);
         let built = self.text_built(w);
         if let Some(t) = &mut self.text {
@@ -11040,7 +11063,79 @@ impl App {
                 }
                 Ok((format!("what the edit that made @{rev} changed"), lines, at))
             }
+            Inter::Work(work) => {
+                let (before, after) = self.work_stacks(&work).ok_or_else(|| format!("run {} is no longer in the database", work.run))?;
+                let mut lines: Vec<Parts> = vec![vec![(work.said(), color::file())]];
+                let mut at = vec![interdiffs::Seen { shows: vec![0], rows: vec![] }];
+                let names = reviewing::AS_IT_IS;
+                let diff = crate::history::stacks_diff(&self.db, Some(&before), Some(&after), true);
+                let changes = self.stack_changes(&diff, (Some(&before), Some(&after)), [names.0, names.1], v);
+                for stop in interdiffs::stack_stops(&diff, v, names, w.saturating_sub(1), &changes, (self.change_whole, self.only_changed())) {
+                    let seen = interdiffs::Seen { shows: stop.shows.iter().map(|k| k + 1).collect(), rows: stop.rows.clone() };
+                    at.extend(std::iter::repeat_n(seen, stop.lines.len()));
+                    lines.extend(stop.lines);
+                }
+                Ok((format!("what {} changed of the stack, as it was sent back: to read", work.whose()), lines, at))
+            }
         }
+    }
+
+    /// The stacks work sent back, `w`, is drawn between: the state the
+    /// stack was on as it was sent back (the stack as it is, for want of
+    /// it), and the stack the work made on it. None once its run, or its
+    /// change of the stack, is gone.
+    pub(super) fn work_stacks(&self, w: &crate::refs::Work) -> Option<(Stack, Stack)> {
+        let r = self.db.run(&w.run)?;
+        let c = r.held.as_ref()?.stack.as_ref()?;
+        let before = match w.from.and_then(|rev| self.db.node(rev).ok()) {
+            Some(s) => s.clone(),
+            None => self.db.stack(&r.stack).ok()?.clone(),
+        };
+        let after = Stack {
+            patches: c.patches.clone(),
+            base: c.base.clone().or(before.base.clone()),
+            ..before.clone()
+        };
+        Some((before, after))
+    }
+
+    /// Work sent back, `w`, opened as it was then, to read, Esc coming
+    /// back: what it changed of the stack, its stack diff with each
+    /// changed patch's interdiff, in the view `1` sets, as the review's
+    /// right pane draws it; work that changed nothing of the stack, its
+    /// replies and the comments it opened, as they were.
+    fn show_work(&mut self, w: crate::refs::Work) {
+        let Some(h) = self.db.run(&w.run).and_then(|r| r.held.clone()) else {
+            self.status = format!("run {} is no longer in the database: there is nothing to show", w.run);
+            return;
+        };
+        if h.stack.is_some() {
+            if let Err(why) = self.open_inter(Inter::Work(Box::new(w))) {
+                self.status = why;
+            }
+            return;
+        }
+        let mut lines: Vec<(String, Style)> = vec![(w.said(), color::file())];
+        let said = |lines: &mut Vec<(String, Style)>, head: String, text: &str| {
+            lines.push((String::new(), Style::new()));
+            lines.push((head, Style::new().add_modifier(Modifier::BOLD)));
+            lines.extend(text.lines().map(|l| (format!("  {l}"), Style::new())));
+        };
+        for rp in &h.replies {
+            let on = match crate::refs::find_comment(&self.db, &self.stack, &rp.change, &rp.id) {
+                Some((n, _)) => where_on(&self.db, &self.stack, &n),
+                None => "a comment that is gone".into(),
+            };
+            said(&mut lines, format!("its reply on {on}:"), &crate::refs::split(&rp.text_said()).0);
+        }
+        for n in &h.opened {
+            let first = thread_turns(&n.text).first().map(|t| crate::refs::split(&t.body).0).unwrap_or_default();
+            said(&mut lines, format!("the comment it opened on {}:", where_on(&self.db, &self.stack, n)), &first);
+        }
+        if lines.len() == 1 {
+            lines.push((crate::held::NOTHING_BACK.into(), Style::new()));
+        }
+        self.open_text(format!("what {} brought back, as it was sent back: to read", w.whose()), lines);
     }
 
     /// What a text screen of interdiffs drawn `w` wide is drawn from
@@ -11057,9 +11152,9 @@ impl App {
     fn text_again(&mut self, w: usize) {
         let Some(t) = &self.text else { return };
         let Some(i) = t.inter.as_ref().filter(|i| i.built != self.text_built(w)) else { return };
-        let of = i.of;
+        let of = i.of.clone();
         let top = interdiffs::locate(&i.at, t.scroll, i.kept);
-        let Ok((title, lines, at)) = self.inter_text(of, w) else { return };
+        let Ok((title, lines, at)) = self.inter_text(of.clone(), w) else { return };
         let scroll = top.map_or(0, |place| interdiffs::find(&at, place));
         let built = self.text_built(w);
         if let Some(t) = &mut self.text {

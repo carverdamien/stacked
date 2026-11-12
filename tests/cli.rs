@@ -2177,6 +2177,43 @@ fn comments_batched_wait_until_the_batch_is_sent() {
 }
 
 #[test]
+fn work_sent_back_is_attached_to_the_comment_listed_and_read_with_its_run() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    let id = comment(&e, &["--patch", "1", "Spell", "it", "out."]);
+    let claude = fake_claude(
+        &e,
+        "claude-spell-back.sh",
+        &format!("set -e\n{}\ngit -c user.name=C -c user.email=c@x commit -q --amend --no-edit -a", sed_i("s/^2$/deux/", "a.txt")),
+        r#"{"replies": {"c1": "Spelled it deux."}}"#,
+    );
+    let env = [("STACKED_CLAUDE", claude.as_path())];
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--wait"], "", &env);
+    assert!(fine, "{out}{err}");
+    let run = e.ok(&["landed", "s"]).split('\t').next().unwrap().to_string();
+    let was = {
+        let d = Db::load(&e.db).unwrap();
+        d.stack("s").unwrap().patches[0].clone()
+    };
+    e.ok(&["reply", "s", &id, "--answer", "Not", "like", "that."]);
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["review", "s", "--send-back"], "", &env);
+    assert!(fine, "{out}{err}");
+    landed(&e, 2);
+    // Listed under the comment as the others are; the turn that sent it
+    // back headed so.
+    let comments = e.ok(&["comments", "s"]);
+    assert!(comments.contains("  you (sent back the agent's work, @r1): Not like that.\n"), "{comments}");
+    assert!(
+        comments.contains(&format!("  r1 ⟲ the agent's work of turn 2: a change of patch 1, 1 reply (run {run}), sent back\n")),
+        "{comments}"
+    );
+    // Read as the agent is told to: the stack it made, and a patch's change.
+    assert!(e.ok(&["export", "s", "--work", &run]).contains("+deux"));
+    let inter = e.ok(&["interdiff", "s", "1", "--work", &run, "--from", &was[..8]]);
+    assert!(inter.contains("deux"), "{inter}");
+}
+
+#[test]
 fn landed_work_is_edited_by_hand_in_its_place() {
     let e = env();
     e.ok(&["import", "s", "base"]);
@@ -2628,7 +2665,9 @@ fn landed_work_with_what_you_wrote_in_its_review_goes_back_to_the_agent_from_it(
     assert!(e.ok(&["show", "s", "1"]).contains("+2 spelled\n"));
     let shown = e.ok(&["comments", "s"]);
     let thread: Vec<&str> = shown.lines().skip_while(|l| !l.starts_with(&id)).skip(1).take_while(|l| l.starts_with(' ')).collect();
-    assert_eq!(thread, ["  you: Spell it out.", "  agent(high): Done.", "  you: Not like this.", "  agent(high): Done."], "{shown}");
+    assert_eq!(thread[..4], ["  you: Spell it out.", "  agent(high): Done.", "  you (sent back the agent's work, @r1): Not like this.", "  agent(high): Done."], "{shown}");
+    // Then the work it sent back, attached.
+    assert!(thread.len() == 5 && thread[4].starts_with("  r1 ⟲ the agent's work of turn 2: a change of patch 1, 1 reply (run "), "{shown}");
     assert!(shown.contains(&mine), "{shown}");
 }
 
@@ -2674,7 +2713,9 @@ fn a_comment_on_a_patch_the_work_adds_goes_back_to_the_agent_with_it() {
     assert!(e.ok(&["show", "s"]).contains("Bug 1 - a c too"));
     let shown = e.ok(&["comments", "s"]);
     let thread: Vec<&str> = shown.lines().skip_while(|l| !l.starts_with(&mine)).skip(1).take_while(|l| l.starts_with(' ')).collect();
-    assert_eq!(thread, ["  you: Why a c?", "  agent(high): Done."], "{shown}");
+    assert_eq!(thread[..2], ["  you (sent back the agent's work, @r1): Why a c?", "  agent(high): Done."], "{shown}");
+    // Then the work it sent back, attached.
+    assert!(thread.len() == 3 && thread[2].starts_with("  r1 ⟲ the agent's work: a change of patch 1, 1 reply (run "), "{shown}");
 }
 
 #[test]
@@ -4243,7 +4284,7 @@ fn an_ask_that_changes_the_stack_may_run_the_checkout_s_linter_and_is_told_so() 
     let none = "This checkout's linter";
     // No linter: none given, none told.
     let (tools, said) = ask(false, &[]);
-    assert!(tools.ends_with(" export *),StructuredOutput"), "{tools}");
+    assert!(tools.ends_with(" interdiff *),StructuredOutput"), "{tools}");
     assert!(!said.contains(none), "{said}");
     // ./mach at the top of the checkout, a stand-in the tests never run: a
     // change of the stack or of a patch may run its lint, with or without
@@ -4252,7 +4293,7 @@ fn an_ask_that_changes_the_stack_may_run_the_checkout_s_linter_and_is_told_so() 
     std::fs::write(e.src.join("mach"), "#!/bin/sh\necho 'not the real mach: the tests never run it' >&2\nexit 2\n").unwrap();
     for patch in [false, true] {
         let (tools, said) = ask(patch, &[]);
-        assert!(tools.ends_with(" export *),Bash(./mach lint *),StructuredOutput"), "{tools}");
+        assert!(tools.ends_with(" interdiff *),Bash(./mach lint *),StructuredOutput"), "{tools}");
         assert!(said.contains(&told("./mach lint --fix")), "{said}");
     }
     for how in ["--answer-only", "--build-and-test"] {
@@ -4264,12 +4305,12 @@ fn an_ask_that_changes_the_stack_may_run_the_checkout_s_linter_and_is_told_so() 
     // is offered.
     e.ok(&["setup", "lint", "eslint", "--fix"]);
     let (tools, said) = ask(false, &[]);
-    assert!(tools.ends_with(" export *),Bash(eslint *),StructuredOutput") && !tools.contains("mach lint"), "{tools}");
+    assert!(tools.ends_with(" interdiff *),Bash(eslint *),StructuredOutput") && !tools.contains("mach lint"), "{tools}");
     assert!(said.contains(&told("eslint --fix")), "{said}");
     // Lint turned off, ./mach or not: none.
     e.ok(&["setup", "lint", "--off"]);
     let (tools, said) = ask(false, &[]);
-    assert!(tools.ends_with(" export *),StructuredOutput"), "{tools}");
+    assert!(tools.ends_with(" interdiff *),StructuredOutput"), "{tools}");
     assert!(!said.contains(none), "{said}");
 }
 
@@ -4565,7 +4606,7 @@ fn the_first_ask_goes_at_once_with_stacked_s_defaults() {
         let id = comment(&e, &["Change", "nothing."]);
         let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--wait", "--accept"], "", &env);
         assert!(fine && out.contains("Seen."), "{out}{err}");
-        assert!(tools().ends_with(" export *),StructuredOutput"), "{}", tools());
+        assert!(tools().ends_with(" interdiff *),StructuredOutput"), "{}", tools());
         // Batched, it goes with the batch.
         let id = comment(&e, &["Later?"]);
         let (fine, _, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--later"], "", &env);

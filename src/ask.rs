@@ -2436,10 +2436,10 @@ pub(crate) fn refused_of(way: Way) -> Vec<String> {
 /// stacked on its database: git's history commands and the commands that
 /// read (`allowed_tools`), none that reaches the network, and stacked's
 /// own, to check that the patches above still apply, and to read the
-/// stack; then the checkout's linter, `linter`, if it has one that a narrow
+/// stack and the work sent back to it (`work_told`); then the checkout's linter, `linter`, if it has one that a narrow
 /// rule lets run (`Linter::rule`), to check the files the change changes.
 fn change_given(cmd: &str, linter: &Linter) -> String {
-    let mut out = format!("{},Bash({cmd} fits *),Bash({cmd} export *)", allowed_tools());
+    let mut out = format!("{},Bash({cmd} fits *),Bash({cmd} export *),Bash({cmd} show *),Bash({cmd} interdiff *)", allowed_tools());
     if let Some(rule) = linter.rule() {
         out.push(',');
         out.push_str(&rule);
@@ -2458,7 +2458,7 @@ pub const GIVEN_SAID: [(&str, bool, bool); 7] = [
     ("commands that read: grep, rg, find, cat, sed, sort…", false, true),
     ("git's other history commands (status, add, commit, rebase -i…), git that reads (blame, rev-parse…), git config to read", false, true),
     ("stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments", true, false),
-    ("stacked's fits and export; none of these reaches the network", false, true),
+    ("stacked's fits, export, show and interdiff; none of these reaches the network", false, true),
     (LINTER_GIVEN, false, true),
 ];
 
@@ -2551,7 +2551,10 @@ fn transcript(text: &str) -> String {
         .enumerate()
         .map(|(i, t)| {
             let who = match t.role {
-                Role::You => "The user".to_string(),
+                Role::You => match t.sent {
+                    Some(sent) => format!("The user ({})", sent.said()),
+                    None => "The user".to_string(),
+                },
                 Role::Agent => "You (the agent, earlier)".to_string(),
                 Role::Reviewer => {
                     let name = t.tag.as_deref().unwrap_or("someone");
@@ -2578,6 +2581,7 @@ fn transcript(text: &str) -> String {
                         crate::refs::Pointer::Lines(r) => format!("{name}{}", r.said()),
                         crate::refs::Pointer::Comment { change, id } => format!("{name}the comment [{}]", crate::db::short_id(change, id)),
                         crate::refs::Pointer::Link(url) => format!("{name}the web link {url}"),
+                        crate::refs::Pointer::Work(w) => format!("{name}{}", w.said()),
                     }
                 })
                 .collect();
@@ -2595,9 +2599,10 @@ const ATTACHED_LINES: usize = 200;
 
 /// What is attached to comment `n`, as the agent is told it: each reference
 /// by its name, a comment as it stands, open or closed, lines as stack `s`
-/// has them, a web link as it is, not to be fetched. Nothing if nothing
-/// is.
-fn attached_part(db: &Db, s: &Stack, n: &Note) -> String {
+/// has them, a web link as it is, not to be fetched, work sent back as a
+/// line saying it and how to read it with stacked, `cmd` (`work_told`).
+/// Nothing if nothing is.
+fn attached_part(db: &Db, s: &Stack, n: &Note, cmd: &str) -> String {
     if n.attached.is_empty() {
         return String::new();
     }
@@ -2636,9 +2641,47 @@ fn attached_part(db: &Db, s: &Stack, n: &Note) -> String {
                 }
             }
             crate::refs::To::Link(url) => out += &format!("  {}: a web link, {url} ({LINK_UNREAD})\n", a.name()),
+            crate::refs::To::Work(w) => out += &format!("  {}: {}\n", a.name(), work_told(db, &s.name, w, cmd)),
         }
     }
     out
+}
+
+/// What the agent is told of work sent back, `w`, a reference of a comment
+/// of stack `name`, `cmd` being stacked on its database: the run, what it
+/// held, the patches it changed with their version ids, and how to read
+/// it, not the diff itself: the stack it made with `export --work`, a
+/// patch's change with `interdiff --work --from`.
+pub fn work_told(db: &Db, name: &str, w: &crate::refs::Work, cmd: &str) -> String {
+    let mut out = format!("{}.", w.said());
+    let change = db.run(&w.run).and_then(|r| r.held.as_ref()?.stack.clone());
+    let Some(c) = change else {
+        return out + " It changed nothing of the stack: what it answered is in the thread.";
+    };
+    let before = w.from.and_then(|rev| db.node(rev).ok()).or_else(|| db.stack(name).ok());
+    let had: Vec<&Patch> = before.map_or(vec![], |b| b.patches.iter().map(|id| db.patch(id)).collect());
+    let mut changed: Vec<String> = Vec::new();
+    for (k, id) in c.patches.iter().enumerate() {
+        let p = db.patch(id);
+        if had.iter().any(|o| o.id == p.id) {
+            continue;
+        }
+        let short = |id: &str| id.chars().take(8).collect::<String>();
+        changed.push(match had.iter().find(|o| o.change == p.change) {
+            Some(o) => format!("patch {} \"{}\", version {}, from version {}", k + 1, p.title(), short(&p.id), short(&o.id)),
+            None => format!("patch {} \"{}\", version {}, a patch it added", k + 1, p.title(), short(&p.id)),
+        });
+    }
+    for o in had.iter().filter(|o| !c.patches.iter().any(|id| db.patch(id).change == o.change)) {
+        changed.push(format!("\"{}\", version {}, a patch it dropped", o.title(), o.id.chars().take(8).collect::<String>()));
+    }
+    if !changed.is_empty() {
+        out += &format!(" The patches it changed, as it left them: {}.", changed.join("; "));
+    }
+    out + &format!(
+        " Read the stack it made with `{cmd} export {name} --work {run}`, and what it changed of a patch with `{cmd} interdiff {name} P --work {run} --from ID` (P the patch's place in that stack, ID the version it changed).",
+        run = w.run
+    )
 }
 
 /// What the agent is told of a web link attached to a comment.
@@ -2997,7 +3040,7 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
             None => n.text.clone(),
         };
         p.push_str(&format!("\n[{}] {}:\n{}\n", sh.label, place(db, s, n), transcript(&text)));
-        p.push_str(&attached_part(db, s, n));
+        p.push_str(&attached_part(db, s, n, cmd));
         p.push_str(&format!("(The references you attach to your reply to it are numbered from r{} on.)\n", crate::refs::next_of(n)));
     }
     p.push_str(&history_part(db, i, s, cmd));
@@ -5707,11 +5750,14 @@ mod tests {
         // The skills, let answers, are theirs alone.
         assert_eq!(tools_for(Way::Answer, cmd, &mine, &Linter::None), format!("{given},Bash(lint *),Skill,mcp__moz__*"));
         assert_eq!(tools_for(Way::Answer, cmd, &none, &Linter::None), format!("{given},Bash(curl *),Bash(jq *)"));
-        // A change: git's history, what reads, stacked's fits and export; then
+        // A change: git's history, what reads, stacked's fits, export, show and interdiff; then
         // its own list, none unless set, then every ask's.
-        let change = format!("{},Bash({cmd} fits *),Bash({cmd} export *)", allowed_tools());
+        let change = format!("{},Bash({cmd} fits *),Bash({cmd} export *),Bash({cmd} show *),Bash({cmd} interdiff *)", allowed_tools());
         assert_eq!(tools_for(Way::Change, cmd, &mine, &Linter::None), format!("{change},Bash(make check *),mcp__moz__*"));
         assert_eq!(tools_for(Way::Change, cmd, &none, &Linter::None), change);
+        // An experiment, what a change is, Bash at large first: it reads the
+        // work sent back to it with show and interdiff too.
+        assert_eq!(tools_for(Way::Experiment, cmd, &none, &Linter::None), format!("Bash,{change}"));
         // A build and test: Bash at large, and every ask's alone.
         assert_eq!(tools_for(Way::Test, cmd, &mine, &Linter::None), format!("Bash,{},mcp__moz__*", allowed_tools()));
         // Asked for structured output, the tool it answers with comes after
@@ -5790,7 +5836,7 @@ mod tests {
         // rg's hostname program and sort's shortened one now among them. A
         // build and test: nothing.
         let change = tools_of(Way::Change);
-        assert_eq!(change.join(","), format!("{},Bash({cmd} fits *),Bash({cmd} export *)", allowed_tools()));
+        assert_eq!(change.join(","), format!("{},Bash({cmd} fits *),Bash({cmd} export *),Bash({cmd} show *),Bash({cmd} interdiff *)", allowed_tools()));
         assert!(change.iter().any(|t| t == "Bash(sed *)") && !change.iter().any(|t| t == "Bash(diff *)" || t == "Bash(git grep *)"), "{change:?}");
         // A change and an experiment are given each of git's that only read.
         for way in [Way::Change, Way::Experiment] {
@@ -5813,7 +5859,7 @@ mod tests {
     fn a_change_is_given_the_checkout_s_linter_and_no_other_ask_is() {
         let cmd = "stacked -f db";
         let agent = crate::config::Agent { change_tools: vec!["Bash(make check *)".into()], schema: false, ..Default::default() };
-        let change = format!("{},Bash({cmd} fits *),Bash({cmd} export *)", allowed_tools());
+        let change = format!("{},Bash({cmd} fits *),Bash({cmd} export *),Bash({cmd} show *),Bash({cmd} interdiff *)", allowed_tools());
         // ./mach at the top of the checkout: its lint, with or without
         // --fix, after what stacked gives and before what the settings add.
         assert_eq!(tools_for(Way::Change, cmd, &agent, &Linter::Mach), format!("{change},Bash(./mach lint *),Bash(make check *)"));

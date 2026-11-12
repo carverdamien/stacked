@@ -446,6 +446,7 @@ fn edited(text: &str, who: &str, was: &str, now: &str, anew: bool) -> String {
         effort: None,
         model: None,
         stack: None,
+        sent: None,
     });
     render_thread(&turns)
 }
@@ -1329,6 +1330,8 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
         return send_back_pull(db, id);
     }
     let i = crate::ask::info(&r).ok_or_else(|| Error(format!("run {id} is not the agent's work: there is no one to send it back to")))?;
+    // What the work holds, as its review says it, before any of it goes.
+    let what = left(db, &r);
     // What went with a follow-up going goes back too: it is stopped.
     let none = HashSet::new();
     let (opened, answers) = yours_but(db, &r, &none);
@@ -1377,6 +1380,9 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     if notes.is_empty() {
         return err("none of what you wrote in its review is open to send back");
     }
+    for (change, note) in &notes {
+        sent_back_ref(db, &r, &h, change, note, &what, false)?;
+    }
     let settled = match early {
         Some(s) => s,
         None => crate::refusals::settle(db, &r, &mut marks, true),
@@ -1410,6 +1416,54 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
         allowed: crate::refusals::carried(db, id),
         settled,
     })
+}
+
+/// Comment (change, `note`), going back with the work run `r` holds, `h`,
+/// its last word yours: that turn headed as the one that sent the work
+/// back (`you (sent back the agent's work, @r3)`), and the reference to the
+/// work attached to the comment, numbered as references are
+/// (`refs::next_of`): by the run, the agent's turn in that thread the work
+/// answered with, if it replied there, what the work held, `what`, as its
+/// review said it, and the state the stack is on, which its stack diff is
+/// drawn from. `pull` for a pull's work. A turn that already sent work back
+/// (the work did not answer it) is left as it is.
+fn sent_back_ref(db: &mut Db, r: &Run, h: &Held, change: &str, note: &str, what: &str, pull: bool) -> Result<()> {
+    let Some(n) = db.note(change, note).cloned() else { return Ok(()) };
+    let Some(at) = crate::thread::last_mine_at(&n.text) else { return Ok(()) };
+    let mut turns = all_turns(&n.text);
+    if turns[at].sent.is_some() {
+        return Ok(());
+    }
+    // Counted as `stacked comments` counts them: from 1, those that stand.
+    let replied = h.replies.iter().any(|rp| rp.change == change && rp.id == note);
+    let turn = turns[..at]
+        .iter()
+        .filter(|t| !t.deleted)
+        .enumerate()
+        .filter(|(_, t)| t.role == Role::Agent)
+        .last()
+        .map(|(k, _)| k + 1)
+        .filter(|_| replied);
+    let k = crate::refs::next_of(&n);
+    turns[at].sent = Some(crate::thread::Sent { n: k, pull });
+    let mut attached = n.attached.clone();
+    attached.push(crate::refs::Attached {
+        n: k,
+        to: crate::refs::To::Work(crate::refs::Work {
+            run: r.id.clone(),
+            turn,
+            what: what.to_string(),
+            from: db.head(&r.stack).map(|(rev, _)| rev),
+            pull,
+        }),
+    });
+    db.set_note(Note {
+        text: render_thread(&turns),
+        attached,
+        time: now(),
+        ..n
+    })
+    .map(|_| ())
 }
 
 /// The patches of `patches`, a stack the review of a pull would leave, that
@@ -1502,6 +1556,7 @@ fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
     let Some((at, note)) = handed_over(db, &r, &h) else {
         return err("no patch of this pull's change holds a conflict it marked: there is nothing to send back to the agent, so accept or reject it");
     };
+    let what = left(db, &r);
     let mut reopened = 0;
     for (k, rp) in h.replies.iter().enumerate() {
         if !v.taken.contains(&k) && apply_reply(db, &r.stack, rp)? {
@@ -1515,6 +1570,7 @@ fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
         }
     }
     db.set_note(note.clone())?;
+    sent_back_ref(db, &r, &h, &note.change, &note.id, &what, true)?;
     v.marks.insert(Part::Stack.key(), false);
     v.closed = true;
     db.set_review(id, v)?;
@@ -2608,7 +2664,8 @@ mod tests {
         assert_eq!(round.notes, [("c".to_string(), "+y".to_string())]);
         let db = Db::load(&path).unwrap();
         assert!(db.note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
-        assert!(db.note("c", "+y").unwrap().text.ends_with("```agent answer\nBecause of x.\n```\nAnd z?"));
+        // Your answer, the turn that sends the work back, headed so.
+        assert!(db.note("c", "+y").unwrap().text.ends_with("```agent answer\nBecause of x.\n```\n```you sent 1\nAnd z?\n```"), "{}", db.note("c", "+y").unwrap().text);
     }
 
     #[test]

@@ -2186,7 +2186,7 @@ mod tests {
             "            always   commands that read: grep, rg, find, cat, sed, sort…",
             "            always   git's other history commands (status, add, commit, rebase -i…), git that reads (blame, rev-parse…), git config to read",
             "  always             stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments",
-            "            always   stacked's fits and export; none of these reaches the network",
+            "            always   stacked's fits, export, show and interdiff; none of these reaches the network",
             "            always   the checkout's linter, when it has one, to run on the files a change changes",
             "    [x]      [ ]     Bash(curl *)   stacked's default for answers",
             "    [x]      [ ]     Bash(jq *)   stacked's default for answers",

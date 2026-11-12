@@ -17907,7 +17907,7 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     let round = stacked::held::queue(&d, "s")[0].clone();
     let i = stacked::ask::info(&round).unwrap();
     assert_eq!(i.on.as_deref(), Some("run-agent"));
-    let mine = d.notes(&added).into_iter().find(|m| m.text == "Why a c?").cloned().unwrap();
+    let mine = d.notes(&added).into_iter().find(|m| stacked::thread::thread_turns(&m.text)[0].body == "Why a c?").cloned().unwrap();
     assert!(i.notes.iter().any(|sh| sh.change == mine.change && sh.id == mine.id), "{:?}", i.notes);
     assert!(i.prompt.contains("patch 2, c.txt line `cee`") && i.prompt.contains("Why a c?"), "{}", i.prompt);
     drop(d);
@@ -18790,6 +18790,175 @@ fn sent_back_with_a_change_the_work_is_rejected_and_its_round_goes_as_the_dialog
     let i = stacked::ask::info(&next).unwrap();
     assert_eq!((i.way, &i.scope, i.on.as_deref()), (stacked::db::Way::Change, &stacked::ask::Scope::Stack, Some(round.id.as_str())));
     assert!(i.prompt.contains("You are changing a stack of patches") && i.prompt.contains("Patch 2 too."), "{}", i.prompt);
+}
+
+#[test]
+fn a_send_back_heads_your_turn_and_attaches_the_work_it_sent_back_which_enter_opens_as_it_was() {
+    use stacked::refs::{Attached, To, Work};
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    let n = answered_in_review(&db, &mut app, "Still too loud.");
+    // A reference of the comment's own: the work's is numbered after it.
+    Db::edit(&db, |d| {
+        let n = d.note(&n.change, &n.id).unwrap().clone();
+        d.set_note(Note { attached: vec![Attached { n: 1, to: To::Link("https://example.com/a".into()) }], ..n }).map(|_| ())
+    })
+    .unwrap();
+    app.refresh();
+    let from = Db::load(&db).unwrap().head("s").unwrap().0;
+    send_back_via(&mut app, "change patch", "high");
+    assert_eq!(app.status, "sent back to the agent (may change the code): 1 comment to ask again");
+    // Your turn headed as the one that sent it back, its text as it was; the
+    // work attached, by its run, the agent's turn it answered with, what it
+    // held and the state the stack was on.
+    let d = Db::load(&db).unwrap();
+    let note = d.note(&n.change, &n.id).unwrap().clone();
+    let turns = stacked::thread::thread_turns(&note.text);
+    assert_eq!(turns.iter().map(|t| t.body.as_str()).collect::<Vec<_>>(), ["why so loud?", "Quieter now.", "Still too loud."]);
+    assert_eq!(turns[2].sent, Some(stacked::thread::Sent { n: 2, pull: false }));
+    let work = Work {
+        run: "run-agent".into(),
+        turn: Some(2),
+        what: "a change of patch 1, 1 reply".into(),
+        from: Some(from),
+        pull: false,
+    };
+    assert_eq!(note.attached[1], Attached { n: 2, to: To::Work(work.clone()) });
+    assert_eq!(work.said(), "the agent's work of turn 2: a change of patch 1, 1 reply (run run-agent), sent back");
+    assert!(stacked::refs::named(&note, None).contains(&2) && stacked::refs::numbers(&note) == [1, 2]);
+    assert_eq!(stacked::thread::said_lines(&note.text).last().unwrap(), "you (sent back the agent's work, @r2): Still too loud.");
+    drop(d);
+    // The next round is told of it, a line with the run, what it held, the
+    // patches it changed and how to read them; and, a change, it may read
+    // them: given show and interdiff.
+    waiting(&mut app, &db, 1);
+    let d = Db::load(&db).unwrap();
+    let round = stacked::held::queue(&d, "s")[0].clone();
+    let prompt = stacked::ask::info(&round).unwrap().prompt;
+    assert!(prompt.contains("The user (sent back the agent's work, @r2): Still too loud."), "{prompt}");
+    assert!(prompt.contains("  r2: the agent's work of turn 2: a change of patch 1, 1 reply (run run-agent), sent back. The patches it changed, as it left them: patch 1 \"Bug 1 - shout two\", version "), "{prompt}");
+    assert!(prompt.contains(" export s --work run-agent`") && prompt.contains(" interdiff s P --work run-agent --from ID`"), "{prompt}");
+    drop(d);
+    let tools = given(&mut app, 1);
+    assert!(tools[0].contains(" show *)") && tools[0].contains(" interdiff *)"), "{tools:?}");
+    // Enter on it, or on the heading naming it: that work as it was, its
+    // stack diff with patch 1's interdiff, to read; Esc comes back.
+    for at in ["     ▎   r2 ⟲ the agent's work of turn 2: a change of", "     ▎ you (sent back the agent's work, @r2):"] {
+        keys(&mut app, &[KeyCode::Home]);
+        down_to(&mut app, at);
+        keys(&mut app, &[KeyCode::Enter]);
+        assert_eq!(app.screen, Screen::Text, "{at:?}: {}", app.status);
+        let t = app.text.as_ref().unwrap();
+        assert_eq!(t.title, "what the agent's work changed of the stack, as it was sent back: to read");
+        let texts = t.texts();
+        assert_eq!(texts[0], work.said());
+        assert!(texts.iter().any(|l| l.contains("+Two")) && texts.iter().any(|l| l.contains("Bug 1 - shout two")), "{texts:#?}");
+        keys(&mut app, &[KeyCode::Esc]);
+        assert_eq!(app.screen, Screen::Main);
+    }
+}
+
+#[test]
+fn work_that_changed_nothing_sent_back_opens_as_its_replies_and_stays_attached_while_named() {
+    use stacked::refs::To;
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let n = notes_of(&db, "s", 0).remove(0);
+    answered(&db, "run-answer", std::slice::from_ref(&n));
+    app.refresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    down_to_review(&mut app, "Seen: why so loud?");
+    choose(&mut app, "Reply to it");
+    save(&mut app, "Say more.");
+    send_back_via(&mut app, "change patch", "high");
+    assert_eq!(app.screen, Screen::Main);
+    let note = Db::load(&db).unwrap().note(&n.change, &n.id).unwrap().clone();
+    let Some(To::Work(w)) = note.attached.first().map(|a| a.to.clone()) else { panic!("{:?}", note.attached) };
+    assert_eq!((w.run.as_str(), w.turn), ("run-answer", Some(2)));
+    // Enter on it: its replies and the comment it opened, as they were.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to(&mut app, "     ▎   r1 ⟲ the agent's work of turn 2: ");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Text, "{}", app.status);
+    let t = app.text.as_ref().unwrap();
+    assert_eq!(t.title, "what the agent's work brought back, as it was sent back: to read");
+    assert!(t.texts().contains(&"  Seen: why so loud?".to_string()) && t.texts().contains(&"  And the title?".to_string()), "{:?}", t.texts());
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.screen, Screen::Main);
+    // Named by the heading of your turn, which it keeps written again: an
+    // edit of it detaches nothing.
+    let mut now = Note { text: stacked::thread::replace_last_turn(&note.text, "Say more, please.").unwrap(), ..note.clone() };
+    assert!(stacked::refs::settle(&note, &mut now, None).is_empty());
+    assert_eq!((now.attached.len(), stacked::thread::thread_turns(&now.text)[2].sent.map(|s| s.n)), (1, Some(1)));
+    waiting(&mut app, &db, 1);
+}
+
+#[test]
+fn work_sent_back_is_not_detached_while_the_heading_of_the_turn_that_sent_it_names_it() {
+    use stacked::refs::{Attached, To, Work};
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let n = notes_of(&db, "s", 0).remove(0);
+    let work = Work {
+        run: "run-gone".into(),
+        turn: Some(2),
+        what: "a change of patch 1".into(),
+        from: None,
+        pull: false,
+    };
+    let text = "why so loud?\n```agent change\nQuieter now.\n```\n```you sent 1\nFix this.\n```";
+    Db::edit(&db, |d| d.set_note(Note { text: text.into(), attached: vec![Attached { n: 1, to: To::Work(work) }], ..n.clone() }).map(|_| ())).unwrap();
+    app.refresh();
+    let screen = draw(&mut app);
+    assert!(screen.contains("▎ you (sent back the agent's work, @r1):") && screen.contains("▎   r1 ⟲ the agent's work of turn 2: a change of pa…"), "{screen}");
+    let row = app.rows.iter().find(|r| r.work.is_some()).unwrap();
+    assert_eq!(row.work.as_ref().unwrap().said(), "the agent's work of turn 2: a change of patch 1 (run run-gone), sent back");
+    // Its run gone from the database: nothing to show, said so.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to(&mut app, "     ▎   r1 ⟲");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.screen, app.status.as_str()), (Screen::Main, "run run-gone is no longer in the database: there is nothing to show"));
+    // Written again, the turn keeps its heading, which names it: Detach
+    // leaves it attached.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to(&mut app, "     ▎   Fix this.");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert!(matches!(&app.mode, Mode::Edit(_)), "{:?}", app.mode);
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Detach a reference…");
+    choose(&mut app, "r1 ⟲");
+    assert_eq!(app.status, "r1 is named in another turn of the comment: it stays attached");
+    let Mode::Edit(e) = &app.mode else { panic!("{:?}", app.mode) };
+    assert_eq!(e.attached.len(), 1);
+}
+
+#[test]
+fn a_thread_sent_back_before_the_work_was_attached_reads_as_it_did() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let n = notes_of(&db, "s", 0).remove(0);
+    // As older stacked left a send-back: your turn after the agent's, plain.
+    let text = "why so loud?\n```agent change\nQuieter now.\n```\nStill too loud.";
+    Db::edit(&db, |d| d.set_note(Note { text: text.into(), ..n.clone() }).map(|_| ())).unwrap();
+    app.refresh();
+    let note = notes_of(&db, "s", 0).remove(0);
+    assert_eq!(stacked::thread::render_thread(&stacked::thread::all_turns(&note.text)), text);
+    assert!(note.attached.is_empty() && stacked::thread::thread_turns(&note.text).iter().all(|t| t.sent.is_none()));
+    let screen = draw(&mut app);
+    assert!(screen.contains("▎ you:") && !screen.contains("sent back") && !screen.contains("⟲"), "{screen}");
 }
 
 #[test]
@@ -26802,7 +26971,8 @@ fn a_reply_on_a_tool_the_agent_could_not_use_sends_the_work_back_with_it() {
     send_back_via(&mut app, "change patch", "high");
     assert!(app.status.starts_with("sent back to the agent (may change the code): 1 comment to ask again"), "{}", app.status);
     let thread = thread_of(&db, "where is Foo?");
-    assert!(thread.ends_with("On the tools you could not use:\n- `Bash(searchfox-cli *)`: still refused. Use rg as you did."), "{thread}");
+    let last = stacked::thread::thread_turns(&thread).pop().unwrap();
+    assert!(last.body.ends_with("On the tools you could not use:\n- `Bash(searchfox-cli *)`: still refused. Use rg as you did.") && last.sent.is_some(), "{thread}");
     waiting(&mut app, &db, 1);
 }
 

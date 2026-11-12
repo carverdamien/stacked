@@ -124,7 +124,9 @@ then `Attach a reference…`, lists `Lines of a file…`, `A web link…` and
 the stack's comments, those closed after those open. Lines are written as
 a `refs` line says them, `a.txt:120-140,200-210 @2` (no lines, `a.txt @2`,
 the whole file; `@0` the base; no `@`, the whole stack); for a comment on a
-line, they start with its file, as its patch leaves it. A web link is
+line, they start with its file, as its patch leaves it. A fourth kind,
+the agent's work sent back, only a send-back attaches (What the agent
+brings back waits for your review). A web link is
 written whole on a line of its own, as lines are, `https://example.com/a/b`:
 only an address that starts with `https://` or `http://` and names a site
 is taken, and the status line says why another is not. Attach a web link
@@ -138,7 +140,9 @@ the editor, those attached meanwhile with them; else in the editor, under
 the text), and under the comment once it is saved, a line each: `r1 ↗
 patch 2 · a.txt: TWO · "why so loud?"`, `r2 ⇢ a.txt:2-3 · as patch 1 leaves
 it`, `r3 ⇗ https://example.com/a/b` (a link too long for the pane is cut
-there, its start kept). Enter on a comment's goes to that comment (closed,
+there, its start kept), `r4 ⟲ the agent's work of turn 2: a change of
+patch 15 (run 1794482155769), sent back` (cut the same way). Enter on a
+comment's goes to that comment (closed,
 it opens as it was); on lines, it previews them; on a link, it shows the
 link whole in a box, and Enter there opens it in your browser, with the
 program `$STACKED_OPEN` names, given the link as its one argument; else as
@@ -146,11 +150,21 @@ the system opens links, which the `open` crate knows: with `open` on
 macOS, and elsewhere with `xdg-open`, else gio's, gnome-open or KDE's, the
 first there is. The status line says what was opened, or why it could not
 be. StackED and `stacked web` open it the same way, on the machine stacked
-runs on. A mention
+runs on. Enter on work sent back opens it as it was when it was sent back,
+to read, with nothing to mark, Esc coming back: work that changed the
+stack, its stack diff from the state the stack was on then to the stack
+the work made, each changed patch's interdiff in the view `1` sets, as the
+review's right pane draws it (`what the agent's work changed of the
+stack, as it was sent back: to read`); work that changed nothing of it,
+its replies and the comments it opened, as they were (`what the agent's
+work brought back, as it was sent back: to read`). The run's work stays in
+the database, so it reads so after later rounds too; a run no longer
+there, the status line says so. A mention
 naming no reference attached is drawn in the warning colour, and the agent
 is not asked until it names one: the menu says why, and `stacked send`
 refuses it. `Detach a reference…` takes one off, but not one that another
-turn of the comment names. The references stay with the comment as its
+turn of the comment names, nor work sent back while the turn that sent it
+stands, written again or not: its heading names it. The references stay with the comment as its
 turns change, and go with it to the agent each time it is asked: each
 comment as it stands, said open or closed (closed, as it was last), each
 file's lines as the version says, each link as it is, which the agent is

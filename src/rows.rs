@@ -107,6 +107,9 @@ pub struct Row {
     /// A web link a reference points at, whole, under the comment: Enter
     /// shows it, and Enter again opens it in the browser.
     pub link: Option<String>,
+    /// Work sent back, by its run, a reference points at, under the
+    /// comment: Enter opens it, as it was sent back, to read.
+    pub work: Option<crate::refs::Work>,
     /// The numbers of the comment's references its text names on this
     /// line: Enter goes to the one, or picks among them.
     pub names: Vec<usize>,
@@ -531,9 +534,13 @@ pub fn comment_rows(n: &Note, width: usize, deco: &Deco) -> Vec<Row> {
             ..r
         };
         // Folded where it is longer than the pane, as an edit's may be.
+        // A turn of yours that sent work back names the reference to it in
+        // its heading: Enter there opens it, as on a line naming it.
+        let heading: Vec<usize> = t.sent.map(|s| s.n).filter(|k| nums.contains(k)).into_iter().collect();
         for piece in crate::paint::wrap(&format!("{name}:"), width.saturating_sub(7).max(20)) {
             out.push(Row {
                 who: true,
+                names: heading.clone(),
                 ..of(row(Kind::Comment, format!("     {BAR} {piece}"), false))
             });
         }
@@ -566,6 +573,7 @@ pub fn comment_rows(n: &Note, width: usize, deco: &Deco) -> Vec<Row> {
     let attached = n.attached.iter().filter_map(|a| Some((None, By::You, format!("{} ", a.name()), a.pointer()?)));
     let pointed = refs.into_iter().map(|(i, author, p)| (Some(i), author, p.n.map_or(String::new(), |k| format!("r{k} ")), p.to));
     for (turn, author, name, p) in attached.collect::<Vec<_>>().into_iter().chain(pointed) {
+        let mut work = None;
         let (said, reference, points, link) = match p {
             crate::refs::Pointer::Lines(r) => (format!("{name}⇢ {}", r.said()), Some(r), None, None),
             crate::refs::Pointer::Comment { change, id } => {
@@ -574,6 +582,12 @@ pub fn comment_rows(n: &Note, width: usize, deco: &Deco) -> Vec<Row> {
             }
             // Cut to the pane, its start kept: the site, then the page.
             crate::refs::Pointer::Link(url) => (cut(&format!("{name}⇗ {url}"), width.saturating_sub(9)), None, None, Some(url)),
+            // Cut to the pane as a link is, its start kept.
+            crate::refs::Pointer::Work(w) => {
+                let said = cut(&format!("{name}{} {}", crate::refs::WORK_MARK, w.said()), width.saturating_sub(9));
+                work = Some(w);
+                (said, None, None, None)
+            }
         };
         out.push(Row {
             turn,
@@ -582,6 +596,7 @@ pub fn comment_rows(n: &Note, width: usize, deco: &Deco) -> Vec<Row> {
             reference,
             points,
             link,
+            work,
             ..row(Kind::Comment, format!("     {BAR}   {said}"), false)
         });
     }

@@ -248,6 +248,48 @@ pub enum Pointer {
     Lines(Ref),
     Comment { change: String, id: String },
     Link(String),
+    /// The agent's work, by its run, as it was when it was sent back.
+    Work(Work),
+}
+
+/// Work that was sent back, by its run, as the reference a send-back
+/// attaches to each comment that goes back says it: the turn of the
+/// agent's in that thread the work answered with (counted from 1, as
+/// `stacked comments` counts turns), if it answered there; what the work
+/// held, as its review said it (`a change of patch 15`, `1 reply`); the
+/// state the stack was on as it was sent back, which its stack diff is
+/// drawn from; and whether it was a pull's. Kept in the database as the
+/// run's work is, it reads after later rounds too.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Work {
+    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<usize>,
+    pub what: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pull: bool,
+}
+
+/// What a reference to work sent back has before what it says: `⟲`.
+pub const WORK_MARK: &str = "⟲";
+
+impl Work {
+    /// Whose work it is, said: `the agent's work`, `the pull's work`.
+    pub fn whose(&self) -> &'static str {
+        match self.pull {
+            true => "the pull's work",
+            false => "the agent's work",
+        }
+    }
+
+    /// As its line says it, after its name and `⟲`: `the agent's work of
+    /// turn 2: a change of patch 15 (run 1794482155769), sent back`.
+    pub fn said(&self) -> String {
+        let turn = self.turn.map_or(String::new(), |k| format!(" of turn {k}"));
+        format!("{}{turn}: {} (run {}), sent back", self.whose(), self.what, self.run)
+    }
 }
 
 impl Pointer {
@@ -258,6 +300,7 @@ impl Pointer {
             Pointer::Lines(r) => r.line(),
             Pointer::Comment { change, id } => serde_json::json!({"change": change, "id": id}).to_string(),
             Pointer::Link(url) => url.clone(),
+            Pointer::Work(w) => serde_json::json!({ "work": w }).to_string(),
         }
     }
 
@@ -267,6 +310,9 @@ impl Pointer {
         let line = line.trim();
         if line.starts_with('{') {
             let v: Value = serde_json::from_str(line).ok()?;
+            if let Some(w) = v.get("work") {
+                return serde_json::from_value(w.clone()).ok().map(Pointer::Work);
+            }
             return Some(Pointer::Comment {
                 change: v.get("change")?.as_str()?.to_string(),
                 id: v.get("id")?.as_str()?.to_string(),
@@ -425,15 +471,18 @@ pub fn split(body: &str) -> (String, Vec<Pointing>) {
 }
 
 /// What a reference you attach to a comment points at: another comment of
-/// the stack, lines of a file, as a `refs` line says them, or a page of the
-/// web, by its link, whole. Kept as `"comment"`, `"lines"` or `"link"`:
-/// what comments saved before links were kept still reads.
+/// the stack, lines of a file, as a `refs` line says them, a page of the
+/// web, by its link, whole, or work sent back, by its run, which a
+/// send-back attaches and no one else. Kept as `"comment"`, `"lines"`,
+/// `"link"` or `"work"`: what comments saved before links were kept still
+/// reads.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum To {
     Comment { change: String, id: String },
     Lines(String),
     Link(String),
+    Work(Work),
 }
 
 /// A reference you attach to a comment: its number, which `@r1` names, and
@@ -456,7 +505,7 @@ impl Attached {
     pub fn lines(&self) -> Option<Ref> {
         match &self.to {
             To::Lines(l) => Ref::parse(l),
-            To::Comment { .. } | To::Link(_) => None,
+            To::Comment { .. } | To::Link(_) | To::Work(_) => None,
         }
     }
 
@@ -469,6 +518,7 @@ impl Attached {
             }),
             To::Lines(_) => self.lines().map(Pointer::Lines),
             To::Link(url) => link(url).ok().map(Pointer::Link),
+            To::Work(w) => Some(Pointer::Work(w.clone())),
         }
     }
 }
@@ -607,7 +657,7 @@ pub fn pointed(n: &Note) -> Vec<(String, String)> {
         .iter()
         .filter_map(|a| match &a.to {
             To::Comment { change, id } => Some((change.clone(), id.clone())),
-            To::Lines(_) | To::Link(_) => None,
+            To::Lines(_) | To::Link(_) | To::Work(_) => None,
         })
         .collect();
     for t in crate::thread::thread_turns(&n.text) {
@@ -673,13 +723,16 @@ fn named_in(text: &str, ns: &[usize], out: &mut BTreeSet<usize>) {
 }
 
 /// The numbers the mentions of comment `n` name: those in its turns that
-/// stand, whoever wrote them, and in `waiting`, the agent's reply waiting
-/// for review, which goes in once accepted.
+/// stand, whoever wrote them, the heading of a turn of yours that sent
+/// work back naming the reference to that work (`Turn::sent`), and in
+/// `waiting`, the agent's reply waiting for review, which goes in once
+/// accepted.
 pub fn named(n: &Note, waiting: Option<&str>) -> BTreeSet<usize> {
     let ns = numbers(n);
     let mut out = BTreeSet::new();
     for t in crate::thread::thread_turns(&n.text) {
         named_in(&t.body, &ns, &mut out);
+        out.extend(t.sent.map(|s| s.n));
     }
     if let Some(w) = waiting {
         named_in(w, &ns, &mut out);
@@ -1259,6 +1312,7 @@ mod tests {
             effort: None,
             model: None,
             stack: None,
+            sent: None,
         };
         // The agent's reply, deleted the first way, names r1 and points at
         // a comment, r2.
@@ -1456,6 +1510,40 @@ mod tests {
         };
         assert_eq!(settle(&was, &mut now, None), [2]);
         assert_eq!((now.attached.clone(), numbers(&now), next_of(&now)), (vec![link(1)], vec![1, 3], 4));
+    }
+
+    #[test]
+    fn work_sent_back_is_named_by_the_heading_of_the_turn_that_sent_it_and_goes_only_with_it() {
+        use crate::thread::{Role, all_turns, append_turn, render_thread, replace_last_turn, rewind};
+        let work = Work {
+            run: "123".into(),
+            turn: Some(2),
+            what: "a change of patch 1".into(),
+            from: Some(4),
+            pull: false,
+        };
+        // Its block line and back, never read as lines nor a comment.
+        let p = Pointer::Work(work.clone());
+        assert_eq!(Pointer::parse(&p.line()), Some(p.clone()));
+        // Your last turn headed as sending it back: its heading names r2.
+        let text = append_turn("Why?", Role::Agent, "Quieter now.", Some("change"));
+        let mut turns = all_turns(&append_turn(&text, Role::You, "Fix this.", None));
+        turns[2].sent = Some(crate::thread::Sent { n: 2, pull: false });
+        let was = Note {
+            text: render_thread(&turns),
+            attached: vec![Attached { n: 1, to: To::Link("https://example.com/1".into()) }, Attached { n: 2, to: To::Work(work) }],
+            ..Default::default()
+        };
+        assert!(was.text.ends_with("```you sent 2\nFix this.\n```"), "{}", was.text);
+        assert_eq!(all_turns(&was.text)[2].sent.map(|s| s.n), Some(2));
+        assert_eq!((numbers(&was), named(&was, None).into_iter().collect::<Vec<_>>()), (vec![1, 2], vec![2]));
+        // Written again, the turn keeps its heading: nothing is detached.
+        let mut now = Note { text: replace_last_turn(&was.text, "Fix this, please.").unwrap(), ..was.clone() };
+        assert!(settle(&was, &mut now, None).is_empty());
+        // Rewound from it, it goes with it.
+        let mut now = Note { text: rewind(&was.text, 2, "Thanks.").unwrap(), ..was.clone() };
+        assert_eq!(settle(&was, &mut now, None), [2]);
+        assert_eq!(next_of(&now), 3);
     }
 
     #[test]

@@ -393,8 +393,9 @@ sent.
 
 What each kind of ask may use is stacked's to give and yours to add to.
 stacked always gives each what it needs: a change, git's history commands and git's that only read,
-the commands that read, and its own `stacked fits` and `stacked export`,
-none of which reaches the network, so that a change cannot touch a remote
+the commands that read, and its own `stacked fits`, `stacked export`,
+`stacked show` and `stacked interdiff` (to read the work a reference
+names, below), none of which reaches the network, so that a change cannot touch a remote
 (below), and the checkout's linter, when it has one, to run on the files
 it changes (Linting, below); an answer, and a try push's selection,
 `Read`, `Grep`, `Glob`, `LS`, the commands that only read and git's that
@@ -470,6 +471,19 @@ them, but one it named whose last mention the edit took away (Writing
 comments, above). A turn deleted by stacked's first way of deleting one
 counts nowhere: its references are not the comment's (not shown, not
 listed in $EDITOR, not told the agent), and its mentions name nothing.
+
+Work sent back that a comment has as a reference (What the agent brings
+back waits for your review) goes to any agent asked about that comment,
+among its references, as a line: the run, what the work held, the patches
+it changed by their places and version ids (`patch 1 "Bug 1 - shout two",
+version 1a2b3c4d, from version 5e6f7a8b`, a patch it added, a patch it
+dropped), and how to read it, not the diff itself: `stacked export NAME
+--work RUN`, the stack it made, and `stacked interdiff NAME P --work RUN
+--from ID`, what it changed of a patch (`--work` reads P in the stack that
+work makes). The thread says the turn that sent it back so too (`The user
+(sent back the agent's work, @r3): …`). Asks that change the stack, a
+change and an experiment, are given `stacked show` and `stacked
+interdiff` for it; answers have them already.
 
 An ask goes now, or later, as in self-review's batch: the dialog's Ask
 Now, or its Ask Later, each time, as nothing of it is kept. Asked later, a

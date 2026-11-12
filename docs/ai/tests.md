@@ -2535,7 +2535,21 @@ twice, a reference detached by hand or gone with its turn; and a web link
 read from its `refs` line and never as a path, kept in the database while
 the comments saved before read as they did, given by the agent as
 `{"url"}` only when it is of the web, named and detached as any
-reference, and opened by the program that opens links, or said why not.
+reference, and opened by the program that opens links, or said why not;
+the heading of a turn of yours that sent work back naming its reference,
+so that an edit of the turn detaches nothing.
+The editor's tests send work back from its review, the comment's turn
+headed `you (sent back the agent's work, @r2)` and the `⟲` reference
+numbered after the comment's own, which `@r2` names; Enter on it, and on
+the heading, opening a change's stack diff to read, and a reply-only
+work's replies, Esc coming back, and a run no longer there said so; the
+reference not detached while the turn naming it stands, written again or
+not; the next round's prompt (the stand-in) holding its line with the run
+and the two commands, the round given show and interdiff; and a thread
+sent back before, unchanged. The command line's: `stacked comments`
+listing it after `stacked review --send-back`, and `stacked export
+--work` and `stacked interdiff --work --from` reading it. Experiments, as
+changes, are given show and interdiff.
 The tests in
 `diff.rs` show each line's numbers on each side, git's
 `\ No newline at end of file` counting on neither (under the old side's

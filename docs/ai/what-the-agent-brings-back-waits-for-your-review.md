@@ -530,7 +530,22 @@ under the permission says what the one set does with the work, and how
 many comments go back (`1 comment goes back to the agent.`).
 
 A permission that changes the stack, `change patch` or `change stack`,
-sends the work back. The work is rejected, its change not applied; its
+sends the work back. Each comment that goes back says so: your turn there,
+the last, is headed as the one that sent the work back (`you (sent back
+the agent's work, @r3):`), its text as you wrote it, and the work is
+attached to the comment as a reference of its own kind, numbered after the
+comment's own (`r3 ⟲ the agent's work of turn 2: a change of patch 15 (run
+1794482155769), sent back`): the agent's turn in that thread the work
+answered with, counted as `stacked comments` counts turns (none said when
+it did not answer there), and what the work held, as its review said it.
+Enter on it, or on the heading, opens that work as it was (Writing
+comments). A pull's change sent back attaches it to the comment that
+hands its conflicts over, as `the pull's work` (`you (sent back the
+pull's work, @r1):`). `stacked review --send-back` does the same, and
+`stacked comments` lists it. A turn that sent work back already, its
+comment going back again with nothing new from you, is left as it is; a
+follow-up, which leaves the work waiting, attaches nothing; and nothing is
+added to a send-back of before. The work is rejected, its change not applied; its
 replies go in their threads, your answers after them, and the comments it
 opened go as you marked them. Then the comments it was asked about whose
 last word is yours, and what you wrote in its review, are asked again, in

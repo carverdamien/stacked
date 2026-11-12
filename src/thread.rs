@@ -126,7 +126,52 @@ pub struct Turn {
     /// was asked on, by its rev, whose age its heading says while the stack
     /// has changed since. None for another ask's, and for one of before.
     pub stack: Option<usize>,
+    /// Yours, written as you sent the agent's work back with it: the
+    /// reference that send-back attached to the comment, which its heading
+    /// names (`you (sent back the agent's work, @r3)`). None for any other.
+    pub sent: Option<Sent>,
 }
+
+/// What the heading of a turn of yours that sent work back names: the
+/// reference to that work, by its number, and whether it was a pull's.
+/// Its fence says it, after `you`: `sent` and the number, then `pull` for
+/// a pull's (```you sent 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    pub n: usize,
+    pub pull: bool,
+}
+
+impl Sent {
+    /// As the turn is headed, after `you`: `sent back the agent's work, @r3`.
+    pub fn said(&self) -> String {
+        let whose = if self.pull { "the pull's work" } else { "the agent's work" };
+        format!("sent back {whose}, @r{}", self.n)
+    }
+
+    /// What the fence of its turn says after `you`: `sent 3`, `sent 3 pull`.
+    fn tag(&self) -> String {
+        match self.pull {
+            true => format!("{SENT} {} pull", self.n),
+            false => format!("{SENT} {}", self.n),
+        }
+    }
+
+    /// What the fence of a turn of yours says after `you`, `tag`, read.
+    fn of_tag(tag: &str) -> Option<Sent> {
+        let words: Vec<&str> = tag.split_whitespace().collect();
+        let (n, pull) = match words.as_slice() {
+            [w, n] if *w == SENT => (n, false),
+            [w, n, p] if *w == SENT && *p == "pull" => (n, true),
+            _ => return None,
+        };
+        Some(Sent { n: n.parse().ok().filter(|&n| n > 0)?, pull })
+    }
+}
+
+/// The word after `you` on the fence of a turn of yours that sent work
+/// back, before the number of the reference to it (```you sent 3).
+pub const SENT: &str = "sent";
 
 impl Turn {
     /// Turn `i` of its thread, said: `your comment`, `the agent's reply`,
@@ -358,6 +403,10 @@ fn closed(role: Role, tag: &str, deleted: bool, body: &[&str]) -> Turn {
         }
     }
     let (tag, redacted, edit, anew) = marks;
+    let sent = match role {
+        Role::You if !deleted => Sent::of_tag(tag),
+        _ => None,
+    };
     Turn {
         role,
         body: lines.join("\n").trim().to_string(),
@@ -369,6 +418,7 @@ fn closed(role: Role, tag: &str, deleted: bool, body: &[&str]) -> Turn {
         effort: at.effort,
         model: at.model,
         stack,
+        sent,
     }
 }
 
@@ -454,6 +504,7 @@ pub fn all_turns(text: &str) -> Vec<Turn> {
                 effort: None,
                 model: None,
                 stack: None,
+                sent: None,
             });
         }
         mine.clear();
@@ -493,13 +544,17 @@ pub fn all_turns(text: &str) -> Vec<Turn> {
 }
 
 /// Who said turn `t`, as the editor heads it and a thread read as lines
-/// says it: `you`, `agent`, a reviewer's name (`ann`); the agent's, its run
+/// says it: `you`, a turn of yours that sent work back with it `you (sent
+/// back the agent's work, @r3)`, `agent`, a reviewer's name (`ann`); the agent's, its run
 /// asked at an effort, `agent(max)`; a reviewer's edit by what it edits
 /// (`ann's edit of the comment that said "Hi Da"`); either `(redacted)`
 /// once an edit replaces it.
 pub fn said_by(t: &Turn) -> String {
     match t.role {
-        Role::You => "you".into(),
+        Role::You => match t.sent {
+            Some(s) => format!("you ({})", s.said()),
+            None => "you".into(),
+        },
         Role::Agent => agent_at(&t.agent_asked()),
         Role::Reviewer if t.edit.is_some() => t.name(1),
         Role::Reviewer => {
@@ -557,6 +612,9 @@ pub fn render_thread(turns: &[Turn]) -> String {
                 return format!("{DELETED_OPEN} {who}{tag}\n{}\n{FENCE_CLOSE}", quoted.join("\n"));
             }
             let open = match t.role {
+                // Sent work back with it: fenced, its fence naming the
+                // reference to that work.
+                Role::You if t.sent.is_some() => return fenced(&format!("{} {}", word(YOU_OPEN), t.sent.map(|s| s.tag()).unwrap_or_default()), &t.body),
                 Role::You => return yours(&t.body),
                 Role::Agent => word(AGENT_OPEN),
                 Role::Reviewer => word(REVIEWER_OPEN),
@@ -631,6 +689,7 @@ fn appended(text: &str, role: Role, body: &str, tag: Option<&str>, at: &At, stac
         effort: at.effort.clone(),
         model: at.model.clone(),
         stack,
+        sent: None,
     });
     render_thread(&turns)
 }
@@ -697,6 +756,7 @@ pub fn rewind(text: &str, k: usize, body: &str) -> Option<String> {
         effort: None,
         model: None,
         stack: None,
+        sent: None,
     });
     Some(render_thread(&turns))
 }

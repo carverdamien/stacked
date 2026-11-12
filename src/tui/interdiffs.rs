@@ -1138,12 +1138,16 @@ impl App {
                 let (now, next) = self.review_stacks()?;
                 self.stacks_why(&[(Some(&now), super::reviewing::AS_IT_IS.0), (Some(&next), super::reviewing::AS_IT_IS.1)])
             }
-            Screen::Text => match self.text.as_ref()?.inter.as_ref()?.of {
+            Screen::Text => match &self.text.as_ref()?.inter.as_ref()?.of {
                 #[cfg(feature = "moz-phab")]
                 Inter::Differs => self.differs_why(),
                 Inter::Changed(rev) => {
-                    let s = self.db.node(rev).ok()?;
-                    self.stacks_why(&[(node(s.parent), &at(s.parent)), (Some(s), &at(Some(rev)))])
+                    let s = self.db.node(*rev).ok()?;
+                    self.stacks_why(&[(node(s.parent), &at(s.parent)), (Some(s), &at(Some(*rev)))])
+                }
+                Inter::Work(w) => {
+                    let (before, after) = self.work_stacks(w)?;
+                    self.stacks_why(&[(Some(&before), super::reviewing::AS_IT_IS.0), (Some(&after), super::reviewing::AS_IT_IS.1)])
                 }
             },
             _ => None,

@@ -286,13 +286,17 @@ enum Cmd {
     /// Every version of a patch, oldest first.
     Versions { name: String, patch: String },
     /// What changed between two versions of a patch: by default, the one in
-    /// the stack and the one before it.
+    /// the stack and the one before it. With `--work RUN`, the patch is of
+    /// the stack that landed work makes, sent back or not.
     Interdiff {
         name: String,
         patch: String,
         /// The older version's id.
         #[arg(long)]
         from: Option<String>,
+        /// Of the stack landed work RUN makes.
+        #[arg(long)]
+        work: Option<String>,
     },
     /// Comment on a stack, on one of its patches as a whole, or on a line
     /// of one. Its short id is printed, for `send` and `reply`. Where a
@@ -854,6 +858,7 @@ fn attached_line(db: &Db, name: &str, a: &stacked::refs::Attached) -> String {
         },
         stacked::refs::To::Lines(l) => format!("{} ⇢ {}", a.name(), a.lines().map_or(l.clone(), |r| r.said())),
         stacked::refs::To::Link(url) => format!("{} ⇗ {url}", a.name()),
+        stacked::refs::To::Work(w) => format!("{} {} {}", a.name(), stacked::refs::WORK_MARK, w.said()),
     }
 }
 
@@ -1286,10 +1291,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 println!("{mark} {}\t{}", &v.id[..8], v.title());
             }
         }
-        Cmd::Interdiff { name, patch, from } => {
+        Cmd::Interdiff { name, patch, from, work } => {
             let db = Db::load(path)?;
-            let s = db.stack(&name)?;
-            let new = db.patch(&s.patches[db.resolve(s, &patch)?]);
+            let s = stack_of(&db, &name, None, work.as_deref())?;
+            let new = db.patch(&s.patches[db.resolve(&s, &patch)?]);
             let old = match from {
                 Some(f) => db.find_patch(&f)?,
                 None => match ops::previous(&db, new) {
