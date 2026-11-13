@@ -862,7 +862,14 @@ its ends, what was closed here scrolled as ↑↓ scroll it); over the
 patches while a patch is moved, the patch going under the mouse; each as
 far as its ends and no further; the patches past HEAD's line among them
 a line at a time, as a mouse's notches come in the browser, as far as
-notches of several lines and pages go; the middle compact, over the side
+notches of several lines and pages go; the middle and both views of the
+review's pane on the right (the stack diff, an entry picked, and a patch
+as the work leaves it), each as high, turned as far, stopping where one
+rule says (`wheel::scrolled`, its own unit tests in `wheel.rs`: as far as
+the last line on the bottom line, free until a key, else what must stay
+in sight brought there with the least move, or a third down), held down
+past the end with their last line on the bottom line, and a key bringing
+the cursor, or the entry picked, back into sight; the middle compact, over the side
 that ends first, to the other side's end; by pages too, a page the middle's height
 less a line; nothing out of a box open, over the middle while a patch is
 moved, nor over the top bar or the bottom line; after a key, ↑↓ where

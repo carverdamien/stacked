@@ -99,6 +99,59 @@ pub(super) fn moved(top: usize, n: isize, last: usize) -> usize {
     top.saturating_add_signed(n).min(last)
 }
 
+/// What a pane's draw keeps in sight of its lines, unless the wheel left
+/// its view free: nothing; lines `start..end` (a row, a row and the box of
+/// the comment being written under it, an entry picked), brought into
+/// sight with the least move, their first line rather than their last if
+/// they are longer than the pane; or the same, once out of sight, brought
+/// a third of the way down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Sight {
+    Nothing,
+    Span(std::ops::Range<usize>),
+    Third(std::ops::Range<usize>),
+}
+
+impl Sight {
+    /// Line `at` alone.
+    pub(super) fn row(at: usize) -> Sight {
+        Sight::Span(at..at + 1)
+    }
+}
+
+/// The top of a pane `rows` high over `lines` lines, its top at `top`:
+/// once the wheel turned `turned` (`wheeled`), and then, unless the view
+/// is `free`, what must stay in sight in it (`in_sight`). The one way the
+/// middle, the review's pane on the right and the like scroll: what is
+/// pinned over the lines, or a box taking rows of the pane, is given as
+/// rows less.
+pub(super) fn scrolled(rows: usize, lines: usize, top: usize, turned: Option<isize>, free: bool, sight: &Sight) -> usize {
+    let top = wheeled(rows, lines, top, turned);
+    if free { top } else { in_sight(rows, top, sight) }
+}
+
+/// The top of a pane `rows` high over `lines` lines once the wheel turned
+/// `turned` lines from `top`: no further than the first line on the top
+/// line, and the last line on the bottom line, where the arrows stop.
+pub(super) fn wheeled(rows: usize, lines: usize, top: usize, turned: Option<isize>) -> usize {
+    match turned {
+        Some(n) => moved(top, n, lines.saturating_sub(rows)),
+        None => top,
+    }
+}
+
+/// The top of a pane `rows` high, its top at `top`, for `sight` to be in
+/// it, as `Sight` says.
+pub(super) fn in_sight(rows: usize, top: usize, sight: &Sight) -> usize {
+    match sight {
+        Sight::Nothing => top,
+        Sight::Span(s) if s.start < top => s.start,
+        Sight::Span(s) if s.end > top + rows => s.end.saturating_sub(rows).min(s.start),
+        Sight::Third(s) if s.start < top || s.end > top + rows => s.start.saturating_sub(rows / 3).max(s.end.saturating_sub(rows)).min(s.start),
+        Sight::Span(_) | Sight::Third(_) => top,
+    }
+}
+
 impl App {
     /// The wheel turned `turned` over the cell `at` of the screen, if it is
     /// over one. While the mouse is in use (`mouse`), the place drawn there
@@ -253,5 +306,47 @@ impl App {
         if w > 0 && h > 0 {
             self.scrolls_in(Rect::new(area.x + x as u16, area.y + y as u16, w as u16, h as u16), place);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wheel_stops_with_the_last_line_on_the_bottom_line() {
+        assert_eq!(wheeled(10, 30, 0, Some(5)), 5);
+        assert_eq!(wheeled(10, 30, 15, Some(100)), 20);
+        assert_eq!(wheeled(10, 30, 15, Some(-100)), 0);
+        assert_eq!(wheeled(10, 6, 0, Some(3)), 0);
+        assert_eq!(wheeled(10, 30, 7, None), 7);
+    }
+
+    #[test]
+    fn free_the_view_stays_where_the_wheel_left_it() {
+        assert_eq!(scrolled(10, 30, 0, Some(15), true, &Sight::row(2)), 15);
+        assert_eq!(scrolled(10, 30, 15, None, true, &Sight::row(2)), 15);
+    }
+
+    #[test]
+    fn else_what_must_stay_in_sight_comes_with_the_least_move() {
+        // Below: on the bottom line; above: on the top line; in sight: kept.
+        assert_eq!(scrolled(10, 30, 0, Some(15), false, &Sight::row(2)), 2);
+        assert_eq!(scrolled(10, 30, 0, None, false, &Sight::row(14)), 5);
+        assert_eq!(scrolled(10, 30, 3, None, false, &Sight::row(8)), 3);
+        assert_eq!(in_sight(10, 0, &Sight::Span(12..15)), 5);
+        assert_eq!(in_sight(10, 20, &Sight::Nothing), 20);
+        // Longer than the pane: its first line on the top line.
+        assert_eq!(in_sight(10, 0, &Sight::Span(12..40)), 12);
+        assert_eq!(in_sight(10, 30, &Sight::Span(12..40)), 12);
+    }
+
+    #[test]
+    fn a_third_down_once_out_of_sight() {
+        assert_eq!(in_sight(9, 0, &Sight::Third(20..21)), 17);
+        assert_eq!(in_sight(9, 30, &Sight::Third(20..21)), 17);
+        assert_eq!(in_sight(9, 15, &Sight::Third(20..21)), 15);
+        // With a box under it, as low as the box fits.
+        assert_eq!(in_sight(9, 0, &Sight::Third(20..28)), 19);
     }
 }

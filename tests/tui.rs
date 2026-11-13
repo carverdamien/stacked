@@ -1058,6 +1058,121 @@ fn the_wheel_scrolls_the_review_s_pane_on_the_right_the_cursor_staying_on_its_li
     assert_eq!(right(&draw_sized(&mut app, 120, 10)), before);
 }
 
+/// The lines of a pane that `shown` reads off the screen, one under the
+/// other, as the wheel turns down over `over` a line at a time from where
+/// the pane is until it moves no more: every line from there, and how many
+/// lines it moved.
+fn wheeled_to_its_end(app: &mut App, over: (u16, u16), shown: impl Fn(&mut App) -> Vec<String>) -> (Vec<String>, usize) {
+    let (mut all, mut moves, mut was) = (vec![], 0, shown(app));
+    loop {
+        wheel(app, over, 1);
+        let now = shown(app);
+        if now == was {
+            break;
+        }
+        all.push(was[0].clone());
+        (moves, was) = (moves + 1, now);
+        assert!(moves < 500, "the wheel never stops");
+    }
+    all.extend(was);
+    (all, moves)
+}
+
+/// The line of the review's pane on the right, on a screen 120 columns
+/// wide and `h` rows high, under its title, that the cursor is on: the
+/// row, or the first line of the entry picked. None out of sight.
+fn review_cursor_at(app: &mut App, h: u16) -> Option<u16> {
+    let mut buf = Buffer::empty(Rect::new(0, 0, 120, h));
+    app.draw(&mut buf);
+    (2..h - 1).find(|&y| buf[(49, y)].modifier.contains(ratatui::style::Modifier::REVERSED))
+}
+
+#[test]
+fn the_wheel_scrolls_the_middle_and_both_views_of_the_review_s_pane_on_the_right_alike() {
+    // Each 6 lines high: the middle on a screen of 8 lines, the review's
+    // pane on the right, under its title, on a screen of 9. Turned `k`
+    // lines down from its first line, each pane's top goes as far as the
+    // shared rule says: `k` lines, the last line on the bottom line at
+    // most.
+    let rows = 6;
+    let rule = |k: usize, lines: usize| k.min(lines - rows);
+    // The middle, on patch 1: its title pinned once scrolled past, a row
+    // less of the pane for its lines, as far as its end too.
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    draw_sized(&mut app, 120, 8);
+    let over = (MIDDLE as u16 + 2, 3);
+    app.hover(over.0, over.1);
+    draw_sized(&mut app, 120, 8);
+    assert!(!app.on_stack);
+    let n = app.rows.len();
+    assert!(n > rows + 3, "{n}");
+    wheel(&mut app, over, -100);
+    draw_sized(&mut app, 120, 8);
+    assert_eq!(app.top, 0);
+    wheel(&mut app, over, 3);
+    draw_sized(&mut app, 120, 8);
+    assert_eq!(app.top, rule(3, n));
+    // Held down past its end: its last line on the bottom line, no further.
+    for _ in 0..2 {
+        wheel(&mut app, over, 100);
+        let screen = draw_sized(&mut app, 120, 8);
+        assert_eq!(app.top, rule(100, n) + 1);
+        assert_eq!(line_at(&screen, MIDDLE, 88, rows), app.rows[n - 1].text.trim_end(), "{screen}");
+    }
+    // A key: the cursor in sight.
+    key(&mut app, KeyCode::Up);
+    draw_sized(&mut app, 120, 8);
+    assert!((app.top..app.top + rows - 1).contains(&app.cursor), "{} {}", app.top, app.cursor);
+
+    // The review's pane on the right: the stack diff looked at closer, an
+    // entry picked; then patch 1 as the work leaves it, the cursor on a row.
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let note = notes_of(&db, "s", 0).remove(0);
+    agent_changed_to(&db, "run-agent", &note, Some("Bug 1 - say two\n"));
+    app.refresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "modify  1 Bug 1 - say two");
+    keys(&mut app, &[KeyCode::Right]);
+    let right = |app: &mut App| {
+        let screen = draw_sized(app, 120, 9);
+        // Its lines, without the scroll bar in its last column.
+        (2..2 + rows).map(|y| line_at(&screen, 49, 70, y)).collect::<Vec<_>>()
+    };
+    let over = (60, 4);
+    for view in ["the stack diff", "the patch"] {
+        if view == "the patch" {
+            keys(&mut app, &[KeyCode::Enter]);
+            assert!(draw_sized(&mut app, 120, 9).contains(" patch 1 as the work leaves it"));
+        }
+        app.hover(over.0, over.1);
+        wheel(&mut app, over, -100);
+        let first = right(&mut app);
+        let (all, moves) = wheeled_to_its_end(&mut app, over, right);
+        // Its last line on the bottom line, not at the top of the pane.
+        assert_eq!(moves, rule(100, all.len()), "{view}: {all:#?}");
+        assert!(moves > 3 && !all[all.len() - 1].is_empty(), "{view}: {all:#?}");
+        wheel(&mut app, over, 100);
+        assert_eq!(right(&mut app), all[moves..], "{view}");
+        wheel(&mut app, over, -100);
+        assert_eq!(right(&mut app), first, "{view}");
+        wheel(&mut app, over, 3);
+        assert_eq!(right(&mut app), all[rule(3, all.len())..][..rows], "{view}");
+        // Scrolled away from what the cursor is on, a key brings it back
+        // into sight.
+        wheel(&mut app, over, 100);
+        assert_eq!(review_cursor_at(&mut app, 9), None, "{view}: {:#?}", right(&mut app));
+        key(&mut app, KeyCode::Down);
+        assert!(review_cursor_at(&mut app, 9).is_some(), "{view}: {:#?}", right(&mut app));
+    }
+}
+
 #[test]
 fn the_click_that_acts_as_enter_on_a_review_line_does_what_enter_does_the_right_pane_brought_back_to_its_comment() {
     // The review of a change that replied to a comment: its lines, from the

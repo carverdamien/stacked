@@ -90,7 +90,7 @@ mod scrollbar;
 use scrollbar::Shown;
 mod wheel;
 pub use wheel::Turned;
-use wheel::{Wheeled, moved};
+use wheel::{Sight, Wheeled, moved};
 mod drag;
 
 fn by_style(by: Option<&By>) -> Style {
@@ -12924,34 +12924,26 @@ impl App {
                 if let Some((j, y)) = keep {
                     self.top = top_for(j, y, pinned);
                 }
-                if let Some(n) = turned {
-                    let mut last = self.rows.len().saturating_sub(h);
-                    if pinned(last) {
-                        last = (self.rows.len() + 1).saturating_sub(h);
-                    }
-                    self.top = moved(self.top, n, last);
-                }
-                // The anchor, a third down, and the box under it, in sight.
-                if let Some(a) = anchor
-                    && (a < self.top || a + 1 + gap > self.top + h)
-                {
-                    self.top = a.saturating_sub(h / 3).max((a + 1 + gap).saturating_sub(h)).min(a);
-                }
-                if anchor.is_none() && !free {
-                    if self.cursor < self.top {
-                        self.top = self.cursor;
-                    } else if self.cursor >= self.top + h {
-                        self.top = self.cursor + 1 - h;
-                    }
-                }
+                // As the review's pane scrolls (`wheel::scrolled`): the
+                // title pinned at the end taking a row of the pane there.
+                let end = self.rows.len().saturating_sub(h);
+                self.top = wheel::wheeled(h - pinned(end) as usize, self.rows.len(), self.top, turned);
+                // The anchor, a third down, and the box under it, in sight;
+                // else the cursor, unless free.
+                let sight = match anchor {
+                    Some(a) => Sight::Third(a..a + 1 + gap),
+                    None if free => Sight::Nothing,
+                    None => Sight::row(self.cursor),
+                };
+                self.top = wheel::in_sight(h, self.top, &sight);
                 // Pinned, the title leaves the rows a line less: the cursor,
                 // or the anchor and its box, in it.
                 if pinned(self.top) {
-                    match anchor {
-                        Some(a) if a + 1 + gap > self.top + h - 1 => self.top = (a + 2 + gap).saturating_sub(h).min(a),
-                        None if !free && self.cursor + 1 >= self.top + h => self.top = self.cursor + 2 - h,
-                        _ => {}
-                    }
+                    let sight = match sight {
+                        Sight::Third(s) => Sight::Span(s),
+                        s => s,
+                    };
+                    self.top = wheel::in_sight(h - 1, self.top, &sight);
                 }
                 shown = Shown { top: self.top, rows: h - pinned(self.top) as usize, all: self.rows.len() };
                 let mut y = 0;
@@ -12985,22 +12977,12 @@ impl App {
                 {
                     top = top_for(k, y, pinned);
                 }
-                if let Some(n) = turned {
-                    let mut last = lines.len().saturating_sub(h);
-                    if pinned(last) {
-                        last = (lines.len() + 1).saturating_sub(h);
-                    }
-                    top = moved(top, n, last);
-                }
-                if anchor.is_some() || !free {
-                    if cur < top {
-                        top = cur;
-                    } else if cur + 1 + gap > top + h {
-                        top = (cur + 1 + gap).saturating_sub(h).min(cur);
-                    }
-                    if pinned(top) && cur + 2 + gap > top + h {
-                        top = (cur + 2 + gap).saturating_sub(h).min(cur);
-                    }
+                let end = lines.len().saturating_sub(h);
+                top = wheel::wheeled(h - pinned(end) as usize, lines.len(), top, turned);
+                let sight = if anchor.is_some() || !free { Sight::Span(cur..cur + 1 + gap) } else { Sight::Nothing };
+                top = wheel::in_sight(h, top, &sight);
+                if pinned(top) {
+                    top = wheel::in_sight(h - 1, top, &sight);
                 }
                 self.top = lines.get(top).map_or(0, split_row);
                 shown = Shown { top, rows: h - pinned(top) as usize, all: lines.len() };

@@ -77,7 +77,9 @@ The wheel scrolls what is under the mouse while the mouse is in use: from
 the mouse going over another cell, or a click, until the next key, a key
 typed into a comment too. The view of the pane or of the box under the
 mouse moves by the lines the wheel turned, a line for each notch, and
-stops at its first and its last lines, where the arrows stop it. In
+stops at its first and its last lines, where the arrows stop it: its
+last line on its bottom line at most. The middle and the review's pane
+on the right, in both its views, scroll by the one rule. In
 Firefox, each notch of a mouse's wheel is a line, whatever the lines
 Firefox says for it; a turn said in pixels, a trackpad's and any wheel's
 in Chrome and Safari, is a line for each 40 pixels. Where the
