@@ -300,6 +300,39 @@ is built leaves this file in the commit that builds it.
       sampled (macOS `sample`), costs nothing new; a test counts the calls
       of `view::note_keys` per key (none).
 
+16. **Ask Agent: Enter on a dropdown's value goes on to the next line**
+    (2026-11-17: "In Ask Agent, setting a dropdown value with ENTER should
+    move the cursor to the next dropdown.").
+    - **Today** (`docs/ai/asking-the-agent.md`, `src/tui/ask_dialog.rs`):
+      Enter on a line opens the list of its options under it; Enter on an
+      option picks it and closes the list, the dialog's cursor staying on
+      that line (Permission, Model, Effort, then the buttons).
+    - **The change:** Enter picking an option moves the cursor on to the
+      next line (Permission to Model, Model to Effort, Effort to the
+      buttons, on Ask Now), as filling the dialog goes; ← → setting a value
+      in place, and Esc closing the list, stay as they are. In every dialog
+      built from the same lines (the send-back dialog's too), and in the web
+      and StackED alike.
+    - **To settle:** whether a line already set is skipped (Enter on
+      Permission, the model set already, going on to Effort), and where the
+      cursor goes from the last line (the first button, or the first that is
+      not grayed).
+
+17. **`stacked --version` says the commit it was built from** (2026-11-17:
+    "Add stacked --version showing commit hash").
+    - **Today:** `#[command(version)]` (`src/main.rs`) prints Cargo's
+      version alone, `stacked 0.1.0`, the same for every build, so which
+      build runs cannot be told (asked on 2026-11-13: which `stacked` the
+      user runs, after many merges).
+    - **The change:** the version says the commit too, e.g.
+      `stacked 0.1.0 (f6494fe, 2026-11-10)`, and `+dirty` when built from a
+      tree with changes; read by `build.rs` from git as it builds
+      (`cargo:rustc-env`), and nothing when git cannot say (a build from a
+      tarball): the Cargo version alone, as now. The Configure screen and
+      `stacked web`'s page could show it too.
+    - **To settle:** whether the date is the commit's or the build's, and
+      whether the Configure screen shows it.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
