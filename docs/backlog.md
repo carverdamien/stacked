@@ -380,12 +380,19 @@ is built leaves this file in the commit that builds it.
       revision's diff it was written against, if Phabricator says it).
       Nothing new is shown in the editor. The agent's prompt says it of
       each turn of the transcript where it differs from the stack the agent
-      works on: `you, on the stack 3 edits ago:`, `you, on another version
-      of the stack:`, counted along the tree of edits as the heading counts.
+      works on, by the exact rev, so that the agent can read that stack
+      with stacked's commands (2026-11-17: "Shouldn't we give exact stack
+      version numbers? So the agent can use the numbers with stacked
+      subcommands?"): `you, on @52164, 3 edits ago:`, `you, on @52164,
+      another version of the stack:` (the count along the tree of edits, as
+      the heading counts, kept beside the rev), the prompt saying once that
+      `stacked export NAME --rev N` prints the stack at rev N and `stacked
+      show NAME P --rev N` a patch of it. The agent's own turns are told the
+      same way, from the rev their fence already holds.
     - **To settle:** a turn edited later (the stack it was first written on,
       or the edit's); turns written before this (nothing recorded: said as
-      nothing); and whether the agent is also given the stack itself
-      (`stacked export NAME --rev N`) for a turn on another version.
+      nothing). Every kind of ask may already run `export` and `show` with
+      `--rev`.
 
 ## Parked
 
