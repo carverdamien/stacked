@@ -333,6 +333,35 @@ is built leaves this file in the commit that builds it.
     - **To settle:** whether the date is the commit's or the build's, and
       whether the Configure screen shows it.
 
+18. **A comment written in a review: sent back, or saved for later**
+    (2026-11-17: "In review, when I open a comment, I should be able to
+    toggle between "send back" or "save". So I can reused them later
+    without sending to agent.").
+    - **Today** (`docs/ai/what-the-agent-brings-back-waits-for-your-review.md`):
+      whatever you write in the review of the agent's work goes back to the
+      agent with that work: listed under `what you wrote, to send back`,
+      and its presence makes the review a send-back (closing it refuses:
+      "you wrote in its review: it is not accepted nor rejected, but sent
+      back to the agent"). `Take it back` undoes it: a comment you opened
+      is closed, one the ask was about put back as it was. There is no way
+      to keep a comment written there as an ordinary comment, open, for
+      later.
+    - **The change:** each comment written in the review (opened there, or
+      a turn of yours in a thread there) is marked `send back` or `save`,
+      toggled on its line in the review's list (Space's menu, and Enter's
+      or a click's as the list's other marks are); `send back` as today;
+      `save`: it stays an ordinary open comment, on its line, not sent with
+      the work, so the review can be accepted or rejected with it, and it
+      is asked about later as any comment. The list shows the two apart
+      (`what you wrote, to send back` and `what you wrote, saved`).
+    - **To settle:** the default when a comment is written (send back, as
+      today); a saved comment on a patch the work adds, which the stack
+      holds only once the work is accepted (closed with the patch if the
+      work is rejected, as To build 15 would); a saved answer to the
+      agent's reply (it goes into the thread with the reply once accepted,
+      without asking again); and whether `Take it back` stays beside the
+      toggle.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
