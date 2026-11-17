@@ -362,6 +362,31 @@ is built leaves this file in the commit that builds it.
       without asking again); and whether `Take it back` stays beside the
       toggle.
 
+19. **Every turn records the stack it was written on, and the agent is told**
+    (2026-11-17: "replies should record on which version of the stack they
+    were made. No need to display to the user for now. I think it's worth
+    passing that info to the agent.").
+    - **Today:** an agent's turn records the stack it was asked on in its
+      fence (```` ````agent answer model … stack 41640 ````), which the
+      thread's heading reads (`agent(max), on the stack 2 edits ago:`,
+      `docs/ai/asking-the-agent.md`). A turn of yours, a reviewer's reply
+      pulled from Phabricator, and an answer to an agent's reply record
+      nothing: the agent cannot tell that a turn was written on an older
+      version of the stack than the one it works on.
+    - **The change:** every turn written records the stack it was written
+      on (its rev, as the agent's turns do, in the turn's fence): yours,
+      written in the editor, in a review, from the command line; a
+      reviewer's pulled reply (the stack the pull was made on, or the
+      revision's diff it was written against, if Phabricator says it).
+      Nothing new is shown in the editor. The agent's prompt says it of
+      each turn of the transcript where it differs from the stack the agent
+      works on: `you, on the stack 3 edits ago:`, `you, on another version
+      of the stack:`, counted along the tree of edits as the heading counts.
+    - **To settle:** a turn edited later (the stack it was first written on,
+      or the edit's); turns written before this (nothing recorded: said as
+      nothing); and whether the agent is also given the stack itself
+      (`stacked export NAME --rev N`) for a turn on another version.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
