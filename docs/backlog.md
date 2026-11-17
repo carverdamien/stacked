@@ -400,6 +400,30 @@ is built leaves this file in the commit that builds it.
     (`diff::commit_key`): its `○` rows, and the commits that are its
     patches, from the lines of HEAD's interdiff that are theirs.
 
+22. **HEAD's interdiff: the choices taken as it was built** (a84cd86,
+    2026-11-17: "Backlog the choice to make"). Each as built, to keep or
+    change:
+    - **Enter and a second click on HEAD's line** go into the middle; HEAD's
+      menu is on Space alone (`Move HEAD…`, `Comment on this commit…`).
+    - **A commit HEAD alone has, matched to a patch:** by a commit recorded
+      as a version of that patch, else by the same title, else counted as
+      added. The title is a guess: two commits titled alike, or a patch
+      retitled, could pair a commit with the wrong patch. To settle: keep
+      the title, or match only by what is recorded and by code.
+    - **At most 50 of HEAD's own commits** are read, a line saying how many
+      more there are. To settle: the limit, and whether it is a setting.
+    - **`Comment on this commit…`** writes under the header of HEAD's
+      interdiff, not under HEAD's line in the patches pane.
+    - **In the views of the change** (Compare: the code), a comment is
+      anchored to the nearest line of the interdiff, as the other interdiff
+      screens map the change's lines to it.
+    - **The commit's standing told to the agent** is worked out in the
+      stack's repository (`s.repo`), not in the checkout stacked runs in.
+    - **An older gap kept:** `look_at_head` asked while a look at HEAD is
+      under way gets that look's result, not a fresh one; the tests settle
+      first. To settle: whether a look asked meanwhile starts another once
+      that one ends.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
