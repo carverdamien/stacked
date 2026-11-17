@@ -802,6 +802,33 @@ impl Note {
         self.change.starts_with(STACK)
     }
 
+    /// The commit of your checkout it is on, when it is on one rather than
+    /// on a patch or the stack itself (`diff::commit_key`): one of the
+    /// stack's own comments.
+    pub fn on_commit(&self) -> Option<&str> {
+        crate::diff::commit_of(&self.line).filter(|_| self.on_stack()).map(|(sha, _)| sha)
+    }
+
+    /// Where on its commit of your checkout it is, said, if it is on one,
+    /// HEAD's commit being `head`: `HEAD 810f54d` while that commit is
+    /// HEAD's, else the commit's full hash, `commit 810f54d…`; then, on a
+    /// line of the stack diff to it, the line, after its file if it is in
+    /// one: `HEAD 810f54d, a.txt: + TWO`.
+    pub fn commit_said(&self, head: Option<&str>) -> Option<String> {
+        let sha = self.on_commit()?;
+        let mut out = match head == Some(sha) {
+            true => format!("HEAD {}", &sha[..7.min(sha.len())]),
+            false => format!("commit {sha}"),
+        };
+        if crate::diff::commit_of(&self.line).is_some_and(|(_, line)| line.is_some()) {
+            out += &match self.file.is_empty() {
+                true => format!(", {}", self.preview),
+                false => format!(", {}: {}", self.file, self.preview),
+            };
+        }
+        Some(out)
+    }
+
     /// Where on its patch it is, said: `a.txt: TWO`, its file and line; on
     /// a file's name, `a.txt, as a whole`.
     pub fn where_said(&self) -> String {

@@ -46,6 +46,10 @@ impl On {
     }
 }
 
+/// Where patch `i` of a stack diff's stack is on its base (`On`), or why it
+/// cannot be read there (`patches_changes`).
+pub(super) type OnOf<'a> = &'a dyn Fn(usize) -> std::result::Result<On, String>;
+
 /// The view of the code a view of the change is: unified, side by side, or
 /// side by side and compact.
 pub(super) fn code_view(v: InterLayout) -> Layout {
@@ -550,17 +554,35 @@ impl App {
     /// their places, nearest each line of it (`Near`). None while the view
     /// drawn is not one of the change.
     pub(super) fn stack_changes(&self, diff: &[Diffed], (before, after): (Option<&Stack>, Option<&Stack>), names: [&str; 2], v: InterLayout) -> HashMap<usize, (Changed, Near)> {
+        let (Some(before), Some(after)) = (before, after) else { return HashMap::new() };
+        let patches = |s: &Stack| -> Vec<&Patch> { s.patches.iter().map(|id| self.db.patch(id)).collect() };
+        let old_on = |i: usize| self.on_stack(before, i, names[0]);
+        let new_on = |i: usize| self.on_stack(after, i, names[1]);
+        self.patches_changes(diff, (&patches(before), &patches(after)), (&old_on, &new_on), names, v)
+    }
+
+    /// As `stack_changes`, of the stack diff `diff` from the patches `old`
+    /// to `new`, whatever holds them (`history::patches_diff`), patch `i`
+    /// of each on its base as `on` says, the old's then the new one's.
+    pub(super) fn patches_changes(
+        &self,
+        diff: &[Diffed],
+        (old, new): (&[&Patch], &[&Patch]),
+        on: (OnOf, OnOf),
+        names: [&str; 2],
+        v: InterLayout,
+    ) -> HashMap<usize, (Changed, Near)> {
         let mut out = HashMap::new();
-        let (Some(before), Some(after), true) = (before, after, v.change()) else { return out };
+        if !v.change() {
+            return out;
+        }
         for (k, d) in diff.iter().enumerate() {
             let Diffed::Patch { at, changed: true, .. } = d else { continue };
-            let Some(new_id) = after.patches.get(at.wrapping_sub(1)) else { continue };
-            let new = self.db.patch(new_id);
-            let Some(i) = before.patches.iter().position(|id| self.db.patch(id).change == new.change) else { continue };
-            let old = self.db.patch(&before.patches[i]);
+            let Some(next) = new.get(at.wrapping_sub(1)) else { continue };
+            let Some(i) = old.iter().position(|p| p.change == next.change) else { continue };
             let code: Vec<&InterLine> = diff[k + 1..].iter().map_while(|d| if let Diffed::Code(l) = d { Some(l) } else { None }).collect();
-            let near = Near::new(&crate::ops::code_places(&code, old, new), k + 1, k);
-            let changed = self.changed(self.on_stack(before, i, names[0]), self.on_stack(after, at - 1, names[1]), names);
+            let near = Near::new(&crate::ops::code_places(&code, old[i], next), k + 1, k);
+            let changed = self.changed(on.0(i), on.1(at - 1), names);
             out.insert(k, (changed, near));
         }
         out

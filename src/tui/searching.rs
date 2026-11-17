@@ -367,7 +367,7 @@ impl App {
                         .stack(&name)
                         .map(|s| s.patches.iter().map(|id| self.db.patch(id).title().to_string()).collect())
                         .unwrap_or_default();
-                    stack_rows(&format!("the stack {name}"), &titles, &[n], w, &deco)
+                    stack_rows(&format!("the stack {name}"), &titles, &[n], w, &deco, self.head_here().map(|h| h.commit.as_str()))
                 } else {
                     match self.patch_of(change) {
                         Some(p) => patch_rows(p, &[n], w, &deco),

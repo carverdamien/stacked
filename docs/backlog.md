@@ -394,43 +394,11 @@ is built leaves this file in the commit that builds it.
       nothing). Every kind of ask may already run `export` and `show` with
       `--rev`.
 
-20. **HEAD's interdiff in the middle, and comments on HEAD's commit, asked
-    about** (2026-11-17: "I want to be able to put a comment on HEAD
-    anchored to the commit hash. Then, when I "Ask Agent", the agents also
-    knows about this context. With edit permission, I can, for example
-    reconcile the stack with HEAD."; "When the cursor is on HEAD, the main
-    view show the interdiff between HEAD and the stack").
-    - **The middle on HEAD's line:** with the cursor on `▶ HEAD …` in the
-      patches pane, the middle shows a stack diff from the stack to HEAD,
-      HEAD's commits since the base read as a stack, drawn as History's
-      stack diff between two stacks, in the view `1` sets: a commit that is
-      its patch (by the recorded commit or its code, `head::on_stack`) one
-      line, its ≠ or ! said; a commit whose code differs, the patch's
-      interdiff against it; a commit HEAD alone has (a `○` row), its diff,
-      as a patch added; a patch HEAD has not (HEAD below the top, or
-      forked), as one removed. Worked out away from the screen with HEAD's
-      check (`check_head`), kept by the key that check already uses
-      (the stack's rev, HEAD's commits), nothing on the draw path.
-    - **Comments:** on HEAD's line (`Comment on this commit…` in its menu)
-      and on the lines of that view, anchored to HEAD's commit hash as it
-      is then; for now only HEAD's commit, any commit of HEAD later. The
-      comment is the stack's, listed as `HEAD 810f54d · "…"`; HEAD moving
-      later does not move it. A comment whose commit is no longer in HEAD's
-      history (a rebase, a reset), or not in this repository (another
-      clone), stays, its full hash shown so that it can be found.
-    - **Asked about:** answer only, change stack or experiment (no change
-      patch: it is on no patch). The agent is told the commit's full hash,
-      subject and author, how it stands against the stack (on the stack
-      after patch N, HEAD's own, HEAD forked at the base with K commits of
-      its own), read once as it is asked, and that `git show SHA` and `git
-      log BASE..SHA` read it in its worktree (they share the repository's
-      objects); no diff copied in. With change stack, reconciling the stack
-      with HEAD (taking HEAD's own commits as patches, or the stack's
-      patches as HEAD has them) is an ordinary change, landing for review.
-    - **Kept as it is:** `Reconcile with HEAD`, stacked's own, which uses
-      no agent.
-    - **Later:** comments on any commit of HEAD, not only HEAD's own (its
-      `○` rows, the commits that are its patches).
+21. **Comments on any commit of HEAD** (2026-11-17, the "later" of the
+    comments on HEAD's commit, built since): a comment on any commit of
+    HEAD, not only HEAD's own, anchored to that commit's hash as HEAD's is
+    (`diff::commit_key`): its `○` rows, and the commits that are its
+    patches, from the lines of HEAD's interdiff that are theirs.
 
 ## Parked
 

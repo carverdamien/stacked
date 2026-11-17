@@ -84,7 +84,7 @@ impl App {
     fn place_of(&self, subject: &str) -> Option<String> {
         match subject {
             "" => None,
-            s if s.starts_with("stack:") => Some(s.to_string()),
+            s if s.starts_with("stack:") || s.starts_with("head:") => Some(s.to_string()),
             id => Some(self.db.patch(id).change.clone()),
         }
     }

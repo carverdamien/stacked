@@ -666,7 +666,9 @@ impl App {
     /// again, as its own menu has them.
     fn written_ways(&self, t: &Target) -> (bool, bool) {
         let patch = match t {
-            Target::Patch(_) | Target::Line { .. } => true,
+            Target::Patch(_) => true,
+            // But one on HEAD's commit, the stack's.
+            Target::Line { change, .. } => *change != stack_change(&self.stack),
             Target::Reply { change, .. } | Target::Edit { change, .. } | Target::Turn { change, .. } | Target::Rewind { change, .. } => {
                 *change != stack_change(&self.stack)
             }

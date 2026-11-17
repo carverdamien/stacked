@@ -62,6 +62,7 @@ pub mod configure;
 pub use configure::{Column, Configuring, Host, Tested};
 pub mod finding;
 pub use finding::Find;
+mod head_interdiff;
 pub mod head_why;
 pub use head_why::HeadWhy;
 mod interdiffs;
@@ -108,6 +109,13 @@ fn by_style(by: Option<&By>) -> Style {
 /// (`on_cursor`), but what changed in a line almost the same as its pair
 /// keeps its own.
 pub(crate) fn row_parts(row: &Row, selected: bool) -> Vec<(String, Style)> {
+    // A line of HEAD's interdiff, as a screen of interdiffs draws it.
+    if let Some(parts) = &row.drawn {
+        return match selected {
+            true => on_cursor_parts(parts),
+            false => parts.clone(),
+        };
+    }
     let st = row_style(row);
     // A line of a message compared with the other version's: as an
     // interdiff draws it, its lead (its sign, or `↪` on a piece after the
@@ -1479,6 +1487,10 @@ pub enum Action {
     Lint,
     CommentStack,
     CommentPatch,
+    /// A comment on HEAD's commit as a whole, from HEAD's line.
+    CommentHead,
+    /// Into HEAD's interdiff, in the middle, from HEAD's line.
+    ReadHead,
     CommentLine,
     Reply,
     CommentInEditor,
@@ -1822,6 +1834,8 @@ fn about(action: &Action) -> String {
         }
         Action::CommentStack => "create a comment on the stack, for the agent to work on the whole stack".into(),
         Action::CommentPatch => "create a comment on this patch as a whole".into(),
+        Action::CommentHead => "create a comment on HEAD's commit as a whole: it stays on that commit, by its hash, whatever HEAD does since".into(),
+        Action::ReadHead => "read HEAD's interdiff, the stack diff from the stack to HEAD, in the middle, where Enter on a line comments on it".into(),
         Action::CommentLine => "create a comment on this line".into(),
         Action::Reply => "reply to this comment".into(),
         Action::CommentInEditor => "write it in $EDITOR".into(),
@@ -2869,6 +2883,7 @@ enum Done {
         clean: Option<bool>,
         moves: usize,
         changes: usize,
+        diff: Option<Arc<HeadDiff>>,
     },
     /// What the view of why Move HEAD does not move HEAD reads of the
     /// checkout, for HEAD as it was then: or what was wrong.
@@ -2927,6 +2942,44 @@ struct HeadSeen {
     changes: usize,
     when: Instant,
     stale: bool,
+    /// The stack diff from the stack to HEAD, HEAD on the stack's base.
+    diff: Option<Arc<HeadDiff>>,
+}
+
+/// The stack diff from the stack to HEAD, HEAD's commits since the stack's
+/// base read as a stack (`head::as_stack`, `head::stack_diff`), for the
+/// middle to draw on HEAD's line: worked out away from the screen, with
+/// HEAD's check (`check_head`), and kept by what it was worked out from,
+/// the stack's rev, how many commits the database recorded as patches, and
+/// HEAD's commit; worked out again only once one of them is other. With
+/// the key of each of its lines, for a comment on it
+/// (`history::line_keys`). Or why HEAD's commits could not be read.
+#[derive(Debug)]
+struct HeadDiff {
+    rev: Option<usize>,
+    changes: usize,
+    commit: String,
+    read: std::result::Result<HeadStack, String>,
+}
+
+/// HEAD read as a stack, the stack diff to it, and the key of each of its
+/// lines, its file and what it reads (`history::line_keys`).
+type HeadStack = (crate::head::AsStack, Vec<Diffed>, Vec<(String, String, String)>);
+
+impl HeadDiff {
+    /// Of HEAD `h`, against stack `s` of `patches`, the commits recorded as
+    /// them `recorded`, at `rev` with `changes` commits recorded.
+    fn of(h: &crate::head::Head, s: &Stack, patches: &[&Patch], recorded: &crate::head::Recorded, (rev, changes): (Option<usize>, usize)) -> HeadDiff {
+        let read = crate::head::as_stack(h, s.base.as_deref().unwrap_or_default(), patches, recorded)
+            .map_err(|e| e.0)
+            .and_then(|a| a.ok_or_else(|| "HEAD is not on the stack's base".to_string()))
+            .map(|a| {
+                let diff = crate::head::stack_diff(&a, patches);
+                let keys = crate::history::line_keys(&diff);
+                (a, diff, keys)
+            });
+        HeadDiff { rev, changes, commit: h.commit.clone(), read }
+    }
 }
 
 /// The work done away from the screen, each in a thread of its own, so the
@@ -3401,15 +3454,23 @@ impl App {
         // In a review, whether the checkout is clean too: HEAD in sync with
         // the stack may follow it as the review closes.
         let (review, n) = (self.reviewing.is_some(), s.patches.len());
+        // The stack diff to HEAD worked out last, kept while HEAD's commit,
+        // the stack and the commits recorded are as they were.
+        let kept = self.head.as_ref().filter(|h| h.name == self.stack).and_then(|h| h.diff.clone()).filter(|d| d.rev == rev && d.changes == changes);
         self.bg.heading = true;
         self.spawn(move || {
-            let head = crate::head::of_stack(&s, &patches.iter().collect::<Vec<_>>(), &recorded, &here).ok().flatten();
+            let refs: Vec<&Patch> = patches.iter().collect();
+            let head = crate::head::of_stack(&s, &refs, &recorded, &here).ok().flatten();
             // Not known to be clean, it is not.
             let clean = head
                 .as_ref()
                 .filter(|h| review && h.in_sync(n))
                 .map(|h| !crate::git::unfinished_tracked(&h.dir).unwrap_or(true));
-            Done::Head { name, rev, head, clean, moves, changes }
+            let diff = head.as_ref().filter(|h| matches!(h.at, crate::head::At::Stack(_))).map(|h| match kept.filter(|d| d.commit == h.commit && d.read.is_ok()) {
+                Some(d) => d,
+                None => Arc::new(HeadDiff::of(h, &s, &refs, &recorded, (rev, changes))),
+            });
+            Done::Head { name, rev, head, clean, moves, changes, diff }
         });
     }
 
@@ -3587,7 +3648,7 @@ impl App {
         if self.reconcile_drop_item().is_some() {
             out.push("Reconcile with HEAD waits its turn: Drop the waiting reconcile with HEAD…, in HEAD's menu, takes it out of the queue, as if it was never asked.".into());
         }
-        out.push("Press Enter or Space for HEAD's menu, with Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".into());
+        out.push("The middle shows HEAD's interdiff: the stack diff from the stack to HEAD, HEAD's commits since the stack's base read as a stack. Press Enter or → to go into it, where Enter on a line writes a comment on it; Space for HEAD's menu, with Comment on this commit…, Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".into());
         out
     }
 
@@ -3712,7 +3773,7 @@ impl App {
                     Err(e) => self.status = format!("the agents' worktrees could not be made ahead: {e}"),
                 }
             }
-            Done::Head { name, rev, head, clean, moves, changes } => {
+            Done::Head { name, rev, head, clean, moves, changes, diff } => {
                 self.bg.heading = false;
                 self.head = Some(HeadSeen {
                     name,
@@ -3723,6 +3784,7 @@ impl App {
                     changes,
                     when: Instant::now(),
                     stale: false,
+                    diff,
                 });
                 // Looked at before a move of HEAD ended: looked at again, at
                 // once.
@@ -4090,8 +4152,19 @@ impl App {
     /// The patch the middle pane is on, when it is on a patch rather than
     /// on the stack.
     fn shown_patch(&self) -> Option<&Patch> {
-        let id = self.patch_id().filter(|_| !self.on_stack)?;
+        let id = self.patch_id().filter(|_| !self.no_patch())?;
         Some(self.db.patch(&id))
+    }
+
+    /// Whether the middle shows no patch: the stack's own view, or HEAD's
+    /// interdiff (`on_head`).
+    fn no_patch(&self) -> bool {
+        self.on_stack || self.on_head()
+    }
+
+    /// HEAD's commit while the middle shows HEAD's interdiff.
+    fn head_shown(&self) -> Option<&str> {
+        self.head_here().filter(|_| self.on_head()).map(|h| h.commit.as_str())
     }
 
     fn patch_count(&self) -> usize {
@@ -4107,7 +4180,7 @@ impl App {
     /// The change the middle pane's comments are on: the stack's own when
     /// the cursor is on the stack, else the selected patch's.
     pub fn subject_change(&self) -> Option<String> {
-        if self.on_stack {
+        if self.no_patch() {
             self.current().map(|_| stack_change(&self.stack))
         } else {
             self.patch_id().map(|id| self.db.patch(&id).change.clone())
@@ -4118,6 +4191,9 @@ impl App {
     /// count, said: `patch 3`, the patch picked, or `the stack's own
     /// comments`.
     fn counted_on(&self) -> String {
+        if self.head_shown().is_some() {
+            return "the comments on HEAD's commit".into();
+        }
         match self.subject_change() {
             Some(c) if c != stack_change(&self.stack) => format!("patch {}", self.sel + 1),
             _ => "the stack's own comments".into(),
@@ -4128,11 +4204,17 @@ impl App {
     /// stack's own oldest first, or the patch's.
     fn subject_notes(&self) -> Vec<Note> {
         let Some(change) = self.subject_change() else { return vec![] };
-        let mut notes: Vec<Note> = self.db.notes(&change).into_iter().cloned().collect();
-        if self.on_stack {
+        let mut notes: Vec<Note> = self.db.notes(&change).into_iter().filter(|n| self.on_subject(n)).cloned().collect();
+        if self.no_patch() {
             notes.sort_by_key(|n| self.db.note_first(&n.change, &n.id).unwrap_or(0));
         }
         notes
+    }
+
+    /// Whether `n`, of the middle's change, is of what it shows: while it
+    /// shows HEAD's interdiff, one on HEAD's commit alone.
+    fn on_subject(&self, n: &Note) -> bool {
+        self.head_shown().is_none_or(|sha| n.on_commit() == Some(sha))
     }
 
     /// Whether `n` is on a line its patch's version in the stack lacks.
@@ -4141,7 +4223,7 @@ impl App {
     }
 
     fn line_keys(&self) -> HashSet<String> {
-        match (self.on_stack, self.patch_id()) {
+        match (self.no_patch(), self.patch_id()) {
             (false, Some(id)) => note_keys(self.db.patch(&id)),
             _ => HashSet::new(),
         }
@@ -4169,7 +4251,8 @@ impl App {
     /// The comments the middle pane would show that were closed: each as it
     /// was last, with the rev that deleted it.
     fn closed(&self) -> Vec<(usize, Note)> {
-        self.subject_change().map(|c| self.db.deleted_notes(&self.stack, &c)).unwrap_or_default()
+        let closed = self.subject_change().map(|c| self.db.deleted_notes(&self.stack, &c)).unwrap_or_default();
+        closed.into_iter().filter(|(_, n)| self.on_subject(n)).collect()
     }
 
     /// How many of the middle pane's comments each filter would show.
@@ -4286,6 +4369,8 @@ impl App {
         };
         let subject = if self.on_stack {
             format!("stack:{}", self.stack)
+        } else if let Some(sha) = self.head_shown() {
+            format!("head:{}:{sha}", self.stack)
         } else {
             self.patch_id().unwrap_or_default()
         };
@@ -4301,7 +4386,7 @@ impl App {
         // Each file whole, once read (`3`); its hunks meanwhile.
         let whole = self.whole_here();
         let whole_said = match &whole {
-            None if self.whole_files && !self.on_stack => "reading",
+            None if self.whole_files && !self.no_patch() => "reading",
             None => "",
             Some(Ok(_)) => "whole",
             Some(Err(_)) => "unread",
@@ -4313,8 +4398,11 @@ impl App {
         let line = self.line_key();
         #[cfg(not(feature = "moz-phab"))]
         let line = "";
+        // HEAD's interdiff, as it is drawn: its view, and what of it was
+        // read, the changes of its patches too.
+        let head = self.head_drawn_key();
         let want = format!(
-            "{subject}\0{width}\0{}\0{streams}\0{:?}\0{stream}\0{}\0{}\0{:?}\0{:?}\0{whole_said}\0{line}",
+            "{subject}\0{width}\0{}\0{streams}\0{:?}\0{stream}\0{}\0{}\0{:?}\0{:?}\0{whole_said}\0{line}\0{head}",
             self.db.changes(),
             self.show,
             self.body_h,
@@ -4332,7 +4420,7 @@ impl App {
         }
         let refs: Vec<&Note> = notes.iter().collect();
         let mut deco = self.deco(&notes);
-        if self.reading && !self.on_stack {
+        if self.reading && !self.no_patch() {
             deco.read = self.shown_patch().map(|p| crate::progress::read_keys(&self.db, p));
             deco.whitespace = self.cfg.view.whitespace_needs_review;
         }
@@ -4356,10 +4444,12 @@ impl App {
                     let base = s.base.as_deref().map_or(String::new(), |b| format!(" on {}", &b[..12.min(b.len())]));
                     let about = format!("the stack {} · {} patch{}{base}", self.stack, s.patches.len(), if s.patches.len() == 1 { "" } else { "es" });
                     let titles: Vec<String> = s.patches.iter().map(|id| self.db.patch(id).title().to_string()).collect();
-                    stack_rows(&about, &titles, &refs, width, &deco)
+                    stack_rows(&about, &titles, &refs, width, &deco, self.head_here().map(|h| h.commit.as_str()))
                 }
                 None => vec![],
             }
+        } else if self.head_shown().is_some() {
+            self.head_rows(width, &refs, &deco)
         } else {
             match self.patch_id() {
                 // The Phabricator line over the message, first.
@@ -4572,10 +4662,15 @@ impl App {
     /// Goes to the selected comment in the middle pane: its first row a
     /// third of the way down, the cursor on it.
     fn go_to_note(&mut self) {
-        if let Some(&(row, _)) = self.notes().get(self.note_sel) {
+        if let Some((row, id)) = self.notes().get(self.note_sel).cloned() {
             self.cursor = row;
             self.top = row.saturating_sub(self.body_h / 3);
             self.focus = Focus::Diff;
+            // On a commit that is not HEAD's: which, to find it.
+            let head = self.head_here().map(|h| h.commit.clone());
+            if let Some(sha) = self.subject_change().and_then(|c| self.db.note(&c, &id)).and_then(Note::on_commit).filter(|sha| head.as_deref() != Some(*sha)) {
+                self.status = format!("This comment is on commit {sha}, which is not HEAD now.");
+            }
         }
     }
 
@@ -5235,7 +5330,13 @@ impl App {
             Screen::Review => self.review_row().is_some_and(|(_, _, r)| r.kind == Kind::File),
             _ => self.focus == Focus::Diff && self.rows.get(self.cursor).is_some_and(|r| r.kind == Kind::File),
         };
+        // HEAD's interdiff's header, or one of its lines.
+        let commit = (self.screen == Screen::Main && self.focus == Focus::Diff)
+            .then(|| crate::diff::commit_of(self.rows.get(self.cursor)?.key.as_deref()?).map(|(_, line)| line.is_some()))
+            .flatten();
         match action {
+            Action::CommentLine if commit == Some(false) => "create a comment on HEAD's commit as a whole: it stays on that commit, by its hash, whatever HEAD does since".into(),
+            Action::CommentLine if commit == Some(true) => "create a comment on this line of HEAD's interdiff: it stays on HEAD's commit as it is now, by its hash, and on this line".into(),
             Action::CommentLine if on_file => "create a comment on this file, as a whole".into(),
             Action::Open if self.file_on().is_some() => "read this file".into(),
             // An operation of a change, in its review: on its own.
@@ -5295,6 +5396,18 @@ impl App {
                 ),
             },
             _ => about(action),
+        }
+    }
+
+    /// A comment written on the line of key `key` of `change`, in `file`,
+    /// reading `preview`, in pane `pane`: yours on the line already, what you
+    /// said last written again, or added to, if the last word is yours;
+    /// else a reply.
+    fn comment_on(&mut self, (change, key, file, preview): (String, String, String, String), pane: Focus) {
+        match self.db.note(&change, &key).map(|n| last_mine(&n.text).is_some()) {
+            Some(true) => self.edit_mine(change, key, pane),
+            Some(false) => self.write(Target::Reply { change, id: key }, pane, ""),
+            None => self.write(Target::Line { change, key, file, preview }, pane, ""),
         }
     }
 
@@ -5670,6 +5783,9 @@ impl App {
         // the cursor is in, as `/` does.
         if self.screen == Screen::Main {
             match k.code {
+                // HEAD's interdiff: 1 and 3 as on the screens of interdiffs,
+                // below.
+                KeyCode::Char('1' | '3') if self.head_shown().is_some() => {}
                 // As self-review's `/`: the search of the middle.
                 KeyCode::Char('/') => {
                     self.open_find();
@@ -6111,7 +6227,7 @@ impl App {
     fn drawn_layout(&self, w: usize) -> Layout {
         match self.layout {
             Layout::Halves => Layout::Unified,
-            l if self.on_stack || (l != Layout::Unified && w < self.cfg.view.split_width) => Layout::Unified,
+            l if self.no_patch() || (l != Layout::Unified && w < self.cfg.view.split_width) => Layout::Unified,
             l => l,
         }
     }
@@ -6295,7 +6411,7 @@ impl App {
     /// split in two, with the room it needs, on a patch (the stack's own
     /// view is one).
     fn halves_drawn(&self) -> bool {
-        self.halves.is_some() && !self.on_stack && self.screen == Screen::Main && self.middle_w >= self.cfg.view.split_width
+        self.halves.is_some() && !self.no_patch() && self.screen == Screen::Main && self.middle_w >= self.cfg.view.split_width
     }
 
     /// Whether the cursor is in the right half of the middle split in two.
@@ -6385,7 +6501,7 @@ impl App {
     /// read (the status says so as it starts), and when the hunks are
     /// shown. Read once for each patch, away from the screen.
     fn whole_here(&mut self) -> Option<crate::whole::Read> {
-        if !self.whole_files || self.on_stack {
+        if !self.whole_files || self.no_patch() {
             return None;
         }
         let key = self.blocks_key()?;
@@ -6417,7 +6533,7 @@ impl App {
     /// Whether the files of the patch the middle shows are being read, to
     /// show each whole.
     fn whole_reading(&self) -> bool {
-        self.whole_files && !self.on_stack && self.blocks_key().is_some_and(|k| self.wholes.going(&k))
+        self.whole_files && !self.no_patch() && self.blocks_key().is_some_and(|k| self.wholes.going(&k))
     }
 
     /// Waits for the files being read to show whole, and for the changes
@@ -6457,7 +6573,7 @@ impl App {
         self.reading
             && self.screen == Screen::Main
             && self.focus == Focus::Diff
-            && !self.on_stack
+            && !self.no_patch()
             && !self.on_banner
             && self.patch_id().is_some()
             && !self.on_comment_row()
@@ -6683,7 +6799,7 @@ impl App {
     /// The file and line (from 1) of the code the middle's cursor is on, as
     /// the patch leaves it: a line of a diff, a hunk's header, a file's.
     fn code_place(&self) -> Option<(String, usize)> {
-        if self.on_stack {
+        if self.no_patch() {
             return None;
         }
         code_of(self.rows.get(self.cursor)?)
@@ -6691,7 +6807,7 @@ impl App {
 
     /// The line (from 1) of the patch's mail the middle's cursor is on.
     fn mail_place(&self) -> Option<usize> {
-        if self.on_stack {
+        if self.no_patch() {
             return None;
         }
         let p = self.db.patch(&self.patch_id()?);
@@ -6704,7 +6820,8 @@ impl App {
             return None;
         }
         match self.focus {
-            Focus::List if self.on_stack || self.on_head() => None,
+            Focus::List if self.on_head() => Some(Action::ReadHead),
+            Focus::List if self.on_stack => None,
             Focus::List => (self.patch_count() > 0).then_some(Action::Open),
             Focus::Notes if self.notes_head => None,
             Focus::Notes => (!self.notes().is_empty()).then_some(Action::GoToNote),
@@ -7236,6 +7353,10 @@ impl App {
                         }
                         out.extend(self.sync_help());
                     }
+                    Focus::Diff if self.head_shown().is_some() => {
+                        out.push("This is HEAD's interdiff: the stack diff from the stack to HEAD, drawn as History… draws one. Press Enter on a line to write a comment on it, and on its header for a comment on HEAD's commit as a whole: each stays on that commit, by its hash, whatever HEAD does since. Press ← to go back to HEAD's line.".into());
+                        out.push(self.arrows_help());
+                    }
                     Focus::Diff => out.push(self.arrows_help()),
                     // Listing nothing: where ← goes, and whether the pane
                     // goes with it.
@@ -7250,12 +7371,17 @@ impl App {
                     ),
                 }
                 let whole = self.whole_help();
-                out.push(if self.reading {
-                    format!("Press 1 to pick the view of the code: {VIEWS}; 2 to comment rather than read; {whole}.")
+                if self.head_shown().is_some() {
+                    // HEAD's interdiff: the views of the interdiffs.
+                    out.extend(self.inter_help());
                 } else {
-                    format!("Press 1 to pick the view of the code: {VIEWS}; 2 to read: to mark the code read, a block at a time; {whole}.")
-                });
-                out.push(THREE_KEYS.into());
+                    out.push(if self.reading {
+                        format!("Press 1 to pick the view of the code: {VIEWS}; 2 to comment rather than read; {whole}.")
+                    } else {
+                        format!("Press 1 to pick the view of the code: {VIEWS}; 2 to read: to mark the code read, a block at a time; {whole}.")
+                    });
+                    out.push(THREE_KEYS.into());
+                }
                 out.extend(self.view_help());
                 if let Some(why) = self.read_only() {
                     out.push(format!("This stack is {why}. Comments can still be added."));
@@ -7452,7 +7578,7 @@ impl App {
     /// meanwhile, and how the room is made; split in two, what each half
     /// has of its own. A stack has no sides, nor halves.
     fn view_help(&self) -> Option<String> {
-        if self.on_stack || !self.layout.wide() {
+        if self.no_patch() || !self.layout.wide() {
             return None;
         }
         if !self.sides_fit() {
@@ -8257,6 +8383,7 @@ impl App {
             // it would not move HEAD.
             (Screen::Main, Focus::List) if self.on_head() => {
                 title = self.head_here().map_or("HEAD".into(), |h| format!("HEAD {}", h.on()));
+                items.push(Item::new("Comment on this commit…", Action::CommentHead));
                 items.push(Item::new("Move HEAD…", Action::MoveHead(None)));
                 items.push(Item::new("Reconcile with HEAD", Action::Reconcile).when(self.reconcile_why().is_none()));
                 reconcile_why = self.reconcile_why();
@@ -8382,17 +8509,27 @@ impl App {
                     if self.commentable().is_some() {
                         // A file's name: the file as a whole.
                         let file = self.rows.get(self.cursor).is_some_and(|r| r.kind == Kind::File);
+                        // HEAD's interdiff's header: HEAD's commit as a whole.
+                        let commit = self.rows.get(self.cursor).and_then(|r| crate::diff::commit_of(r.key.as_deref()?)).is_some_and(|(_, line)| line.is_none());
                         let preview = self.rows.get(self.cursor).and_then(|r| r.preview.clone()).unwrap_or_default();
-                        title = if file { format!("file: {preview}") } else { format!("line: {preview}") };
+                        title = match (commit, file) {
+                            (true, _) => format!("commit: {preview}"),
+                            (false, true) => format!("file: {preview}"),
+                            (false, false) => format!("line: {preview}"),
+                        };
                         let choices = self.write_choices(Action::CommentLine, Action::CommentInEditor);
-                        let label = if file { "Comment on this file" } else { "Comment on this line" };
+                        let label = match (commit, file) {
+                            (true, _) => "Comment on this commit",
+                            (false, true) => "Comment on this file",
+                            (false, false) => "Comment on this line",
+                        };
                         items.push(Item::new(label, Action::CommentLine).with(choices));
                     }
                     // A line of the message: each of its links, to open in
                     // your browser.
                     items.extend(self.link_items());
                     // Edited by hand, where the cursor is.
-                    if self.focus == Focus::Diff && !self.on_stack && self.patch_id().is_some() {
+                    if self.focus == Focus::Diff && !self.no_patch() && self.patch_id().is_some() {
                         items.push(Item::line());
                         if let Some((file, _)) = self.code_place() {
                             let short = file.rsplit('/').next().unwrap_or(&file).to_string();
@@ -8867,6 +9004,23 @@ impl App {
                 }
             },
             Action::CommentStack => self.write(Target::Stack, Focus::List, ""),
+            // Written under the header of HEAD's interdiff, as Enter there
+            // writes it.
+            Action::CommentHead => {
+                if let Some(h) = self.head_here() {
+                    let (key, preview) = (crate::diff::commit_key(&h.commit), head_interdiff::head_said(h));
+                    (self.screen, self.focus, self.cursor) = (Screen::Main, Focus::Diff, 0);
+                    self.comment_on((stack_change(&self.stack), key, String::new(), preview), Focus::Diff);
+                }
+            }
+            Action::ReadHead => {
+                self.screen = Screen::Main;
+                self.focus = Focus::Diff;
+                // From its header, the interdiff's first line.
+                if self.cursor == 0 {
+                    self.cursor = self.rows.iter().position(|r| r.drawn.is_some()).unwrap_or(0);
+                }
+            }
             Action::CommentPatch => {
                 if let Some(id) = self.patch_id() {
                     let change = self.db.patch(&id).change.clone();
@@ -8881,15 +9035,8 @@ impl App {
                 }
             }
             Action::CommentLine => {
-                if let Some((change, key, file, preview)) = self.commentable() {
-                    // Yours on the line already: what you said last written
-                    // again, or added to, if the last word is yours; else a
-                    // reply.
-                    match self.db.note(&change, &key).map(|n| last_mine(&n.text).is_some()) {
-                        Some(true) => self.edit_mine(change, key, Focus::Diff),
-                        Some(false) => self.write(Target::Reply { change, id: key }, Focus::Diff, ""),
-                        None => self.write(Target::Line { change, key, file, preview }, Focus::Diff, ""),
-                    }
+                if let Some(line) = self.commentable() {
+                    self.comment_on(line, Focus::Diff);
                 }
             }
             Action::Reply => {
@@ -10593,7 +10740,11 @@ impl App {
     /// first row.
     fn go_to(&mut self, change: &str, id: &str) {
         self.screen = Screen::Main;
-        if change == stack_change(&self.stack) {
+        // On HEAD's commit: HEAD's interdiff, where it is under its line.
+        let head = self.head_here().map(|h| h.commit.clone());
+        if change == stack_change(&self.stack) && head.is_some() && self.db.note(change, id).and_then(Note::on_commit) == head.as_deref() {
+            self.pick_head_row();
+        } else if change == stack_change(&self.stack) {
             self.on_stack = true;
         } else if let Some(at) = self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == change)) {
             self.on_stack = false;
@@ -10729,7 +10880,7 @@ impl App {
     /// The line of the patch's message the middle's cursor is on, as it is
     /// written.
     fn middle_message_line(&self) -> Option<String> {
-        if self.on_banner || self.on_stack || self.focus != Focus::Diff {
+        if self.on_banner || self.no_patch() || self.focus != Focus::Diff {
             return None;
         }
         let row = self.rows.get(self.cursor).filter(|r| r.kind == Kind::Msg && r.note.is_none())?;
@@ -11861,6 +12012,7 @@ impl App {
         };
         let at = match n.about {
             Some(rev) => format!("history @{rev}"),
+            None if n.on_commit().is_some() => n.commit_said(self.head_here().map(|h| h.commit.as_str())).unwrap_or_default(),
             None if n.on_stack() => "the stack".to_string(),
             None => n.where_said(),
         };
@@ -11895,7 +12047,7 @@ impl App {
                 }
                 // With the patches out of sight, which one this is; with the
                 // comments, how many there are.
-                if !self.list.shown() && self.screen == Screen::Main && !s.patches.is_empty() && !self.on_stack {
+                if !self.list.shown() && self.screen == Screen::Main && !s.patches.is_empty() && !self.no_patch() {
                     text += &format!(" · patch {} of {}", self.sel + 1, s.patches.len());
                 }
                 let notes = self.subject_notes().len();
@@ -11908,12 +12060,12 @@ impl App {
                         // Of the changed lines that need reading, a line
                         // folded once.
                         let changed = self.rows.iter().filter(|r| matches!(r.kind, Kind::Add | Kind::Del | Kind::Msg) && !r.free && !r.cont).count();
-                        if !self.on_stack && changed > 0 {
+                        if !self.no_patch() && changed > 0 {
                             let read = self.rows.iter().filter(|r| r.read && !r.free && !r.cont).count();
                             text += &format!(" {read}/{changed}");
                         }
                     }
-                    if self.layout != Layout::Unified && !self.on_stack {
+                    if self.layout != Layout::Unified && !self.no_patch() {
                         text += &format!(" · {}", self.layout.label());
                         if self.compact_drawn() {
                             text += &format!(" {}", self.compact.scroll.mark());
@@ -11923,7 +12075,7 @@ impl App {
                             text += ": too narrow";
                         }
                     }
-                    if self.whole_files && !self.on_stack {
+                    if self.whole_files && !self.no_patch() {
                         text += if self.whole_reading() { " · whole files: reading…" } else { " · whole files" };
                     }
                 }
@@ -12067,6 +12219,8 @@ impl App {
                 let open = self.open_hint();
                 let delete = self.delete_hint().map_or(String::new(), |d| format!("{d} · "));
                 let keys = match (self.screen, self.reading, self.whole_files) {
+                    // HEAD's interdiff: the view of its interdiffs.
+                    (Screen::Main, ..) if self.head_shown().is_some() => self.inter_keys(),
                     (Screen::Main, false, false) => "1: view · 2: read · 3: whole · ".into(),
                     (Screen::Main, false, true) => "1: view · 2: read · 3: hunks · ".into(),
                     (Screen::Main, true, false) => "1: view · 2: comment · 3: whole · ".into(),
@@ -12098,7 +12252,7 @@ impl App {
             return format!("enter: review {} · ", self.reply_said(run, *k));
         }
         match (self.screen, action) {
-            (Screen::Main, Some(Action::Open)) => "enter: read it · ",
+            (Screen::Main, Some(Action::Open | Action::ReadHead)) => "enter: read it · ",
             (Screen::Main, Some(Action::GoToNote)) => "enter: go to it · ",
             (Screen::Main, Some(Action::Reply)) => "enter: reply · ",
             (Screen::Main, Some(Action::EditMine)) => "enter: edit it · ",
@@ -12859,7 +13013,7 @@ impl App {
         self.mid_h = h;
         let layout = self.drawn_layout(w);
         let half = w.saturating_sub(3) / 2;
-        let margin = if self.reading && !self.on_stack { MARGIN_W } else { 0 };
+        let margin = if self.reading && !self.no_patch() { MARGIN_W } else { 0 };
         let fold = match layout {
             Layout::Unified => w,
             _ => half,
@@ -12904,7 +13058,7 @@ impl App {
         let lit = |i: usize, app: &App| i == app.cursor && (app.drawing_beside || (app.focus != Focus::List && !app.on_banner));
         // A patch's title, its message's first line: on the first line of
         // the middle once it is scrolled past, the rows under it.
-        let title = if self.on_stack { None } else { self.rows.iter().position(|r| r.msg_at == Some(0) && r.note.is_none()) };
+        let title = if self.no_patch() { None } else { self.rows.iter().position(|r| r.msg_at == Some(0) && r.note.is_none()) };
         // Scrolled by the wheel: its view moved by the lines it turned, as
         // far as its last row on the bottom line, where the arrows stop it.
         // Until the next key, the view then stays where the wheel left it:
@@ -13973,6 +14127,9 @@ pub fn where_was(db: &Db, name: &str, m: &crate::db::Moved) -> String {
 pub fn where_on(db: &Db, name: &str, n: &Note) -> String {
     if n.about.is_some() {
         return format!("the history, {}", n.preview);
+    }
+    if let Some(said) = n.commit_said(None) {
+        return said;
     }
     if n.on_stack() {
         return "the stack".into();

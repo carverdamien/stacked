@@ -2254,7 +2254,7 @@ fn head_s_row_dragged_moves_head_as_move_head_does_and_puts_it_down_where_it_is_
     let screen = draw(&mut app);
     let (head, one) = (in_patches(&screen, "▶ HEAD"), in_patches(&screen, "Bug 1 - shout two"));
     // A press on HEAD's row, let go where it was pressed: the click it is,
-    // HEAD's row picked; again, HEAD's menu.
+    // HEAD's row picked; again, as Enter, into HEAD's interdiff.
     app.hover(head.0, head.1);
     assert_eq!(app.down(head.0, head.1), Effect::None);
     assert!(!app.on_head(), "held, not clicked yet");
@@ -2263,7 +2263,7 @@ fn head_s_row_dragged_moves_head_as_move_head_does_and_puts_it_down_where_it_is_
     draw(&mut app);
     app.down(head.0, head.1);
     app.up(Some(head));
-    assert!(menu_title(&app).starts_with("HEAD"), "{}", menu_title(&app));
+    assert!(app.on_head() && app.focus == Focus::Diff && app.mode == Mode::Normal, "{:?}", app.mode);
     keys(&mut app, &[KeyCode::Esc]);
     // Pressed there, then dragged onto patch 1: HEAD moved as Move HEAD…
     // moves it, under patch 1, as the mouse over it places it; over the
@@ -8486,7 +8486,7 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
     // grayed.
     keys(&mut app, &[KeyCode::Down]);
     assert!(app.on_head());
-    assert!(app.hint().starts_with("enter or space: menu") && app.hint().ends_with("?: why HEAD is locked below patch 2"), "{}", app.hint());
+    assert!(app.hint().starts_with("enter: read it · space: menu") && app.hint().ends_with("?: why HEAD is locked below patch 2"), "{}", app.hint());
     assert_eq!(
         said(&mut app)[..8],
         [
@@ -8497,15 +8497,16 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
             "HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's, the commit of patch 1 has a message other than the stack's and the commit of patch 2 names D34, which the patch does not name: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it.".to_string(),
             "Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.".to_string(),
             "Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".to_string(),
-            "Press Enter or Space for HEAD's menu, with Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".to_string(),
+            "The middle shows HEAD's interdiff: the stack diff from the stack to HEAD, HEAD's commits since the stack's base read as a stack. Press Enter or → to go into it, where Enter on a line writes a comment on it; Space for HEAD's menu, with Comment on this commit…, Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".to_string(),
         ]
     );
-    keys(&mut app, &[KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Char(' ')]);
     assert_eq!(menu_title(&app), format!("HEAD {h}"));
     assert_eq!(offered(&app, "Move HEAD…"), Some(true));
     assert!(!menu_note(&app).contains("Move HEAD"), "{}", menu_note(&app));
     keys(&mut app, &[KeyCode::Esc]);
-    // Delete does nothing there; a click on it picks it, a second its menu.
+    // Delete does nothing there; a click on it picks it, a second goes
+    // into HEAD's interdiff, as Enter does; ← back on it, its menu.
     keys(&mut app, &[KeyCode::Delete]);
     assert_eq!((app.mode.clone(), app.status.as_str()), (Mode::Normal, ""));
     keys(&mut app, &[KeyCode::Home]);
@@ -8514,6 +8515,8 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
     app.click(x + 3, y, false);
     assert!(app.on_head());
     app.click(x + 3, y, false);
+    assert!(app.on_head() && app.focus == Focus::Diff, "{:?}", app.focus);
+    keys(&mut app, &[KeyCode::Left, KeyCode::Char(' ')]);
     assert_eq!(menu_title(&app), format!("HEAD {h}"));
     // Move HEAD…, chosen there: a line for each thing that keeps it from
     // moving HEAD, each kind under its title.
@@ -9918,8 +9921,8 @@ fn a_commit_above_the_stack_is_shown_whole_with_what_to_do_so_that_move_head_mov
     let pointer = "Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.";
     assert!(lines.iter().any(|l| l == pointer), "{lines:?}");
     keys(&mut app, &[KeyCode::Esc, KeyCode::Char(' ')]);
-    assert_eq!(items(&app)[0], ("Move HEAD…".to_string(), true));
-    keys(&mut app, &[KeyCode::Char('?')]);
+    assert_eq!(items(&app)[1], ("Move HEAD…".to_string(), true));
+    keys(&mut app, &[KeyCode::Down, KeyCode::Char('?')]);
     let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
     assert!(
         lines[0].starts_with("Press Enter to see why Move HEAD does not move HEAD of your checkout from where HEAD is, and what you can do in your checkout so that Move HEAD can move HEAD: a view of its own"),
@@ -10514,7 +10517,7 @@ fn rejected_a_reconcile_changes_nothing_and_its_comment_says_what_to_run_from_th
     while !app.on_head() {
         keys(&mut app, &[KeyCode::Down]);
     }
-    keys(&mut app, &[KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Char(' ')]);
     assert_eq!(offered(&app, "Reconcile with HEAD"), Some(true));
     choose(&mut app, "Reconcile with HEAD");
     app.settle();
@@ -10699,7 +10702,7 @@ fn a_reconcile_waiting_its_turn_is_dropped_once_asked_from_its_banner_line_head_
     let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
     let said = "Reconcile with HEAD waits its turn: Drop the waiting reconcile with HEAD…, in HEAD's menu, takes it out of the queue, as if it was never asked.";
     assert!(lines.iter().any(|l| l == said), "{lines:?}");
-    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Char(' ')]);
     assert_eq!((offered(&app, "Reconcile with HEAD"), offered(&app, "Drop the waiting reconcile with HEAD…")), (Some(false), Some(true)));
     choose(&mut app, "Drop the waiting reconcile with HEAD…");
     assert_eq!((asked(&app), menu_note(&app)), (confirm.clone(), note.to_string()));
@@ -10787,7 +10790,7 @@ fn reconcile_with_head_is_grayed_with_no_commit_marked() {
     while !app.on_head() {
         keys(&mut app, &[KeyCode::Down]);
     }
-    keys(&mut app, &[KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Char(' ')]);
     assert_eq!(offered(&app, "Reconcile with HEAD"), Some(false));
     assert!(menu_note(&app).contains("Reconcile with HEAD is grayed: no commit of HEAD's is marked: each has its patch's message."), "{}", menu_note(&app));
     assert_eq!(
@@ -31599,4 +31602,262 @@ fn the_removal_of_the_worktrees_made_ahead_leaves_one_kept_for_you_or_locked_by_
     stacked::ask::precreate(&db, "s", &["agent"], None).unwrap();
     assert!(!Path::new(&agent).exists());
     assert_eq!(lock_of(&src, &agent).as_deref(), Some("mine"));
+}
+
+/// HEAD looked at again, its stack diff worked out meanwhile, and the
+/// middle drawn: its rows, a line each, their ends trimmed.
+fn middle_after_head(app: &mut App) -> Vec<String> {
+    app.look_at_head();
+    app.settle();
+    draw(app);
+    app.rows.iter().map(|r| r.text.trim_end().to_string()).collect()
+}
+
+/// Of the middle's rows on HEAD's line, those that show a line of the
+/// stack diff from the stack to HEAD, its key theirs: a line each.
+fn head_lines(app: &mut App) -> Vec<String> {
+    draw(app);
+    app.rows.iter().filter(|r| r.drawn.is_some() && r.key.is_some() && !r.cont).map(|r| r.text.trim_end().to_string()).collect()
+}
+
+/// Patch `k` (from 0) of stack `s` of `db` given a new version, its `+N`
+/// line `+N` changed to `to`, as an edit of the stack.
+fn new_diff(db: &Path, k: usize, to: &str) {
+    Db::edit(db, |d| {
+        let mut patches = d.stack("s")?.patches.clone();
+        let old = d.patch(&patches[k]).clone();
+        let draft = stacked::mbox::Draft { diff: old.diff.replace(&format!("+{}", k + 1), &format!("+{to}")), ..stacked::mbox::Draft::from(&old) };
+        patches[k] = d.add_patch(stacked::ops::revise(&old, draft))?;
+        d.set_stack("s", patches, "edit").map(|_| ())
+    })
+    .unwrap();
+}
+
+#[test]
+fn on_head_s_line_the_middle_draws_the_stack_diff_from_the_stack_to_head_as_history_draws_one() {
+    let (_tmp, db, src) = four();
+    let mut app = open_in(&db, &src);
+    to_head_row(&mut app);
+    let sha = rev_in(&src, "HEAD");
+    // In sync: each commit its patch, a line each.
+    let rows = middle_after_head(&mut app);
+    assert_eq!(rows[0], format!(" HEAD on main at {}: the stack diff from the stack to HEAD", &sha[..12]), "{rows:#?}");
+    assert_eq!(head_lines(&mut app), [" nothing changed", "  1   Bug 1 - part 1", "  2   Bug 2 - part 2", "  3   Bug 3 - part 3", "  4   Bug 4 - part 4"]);
+    // Drawn, and gone over, with no git run: from what HEAD's check stored.
+    let runs = stacked::git::runs_on_this_thread();
+    keys(&mut app, &[KeyCode::Enter, KeyCode::Down, KeyCode::Down, KeyCode::Up, KeyCode::Char('1')]);
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Left]);
+    draw(&mut app);
+    assert_eq!(stacked::git::runs_on_this_thread(), runs, "git ran as HEAD's interdiff was drawn");
+    assert!(app.on_head() && app.focus == Focus::List);
+    // Patch 2 given new code in stacked, HEAD with the old: its interdiff
+    // against the commit, the commits above it their patches still.
+    new_diff(&db, 1, "two");
+    app.refresh();
+    middle_after_head(&mut app);
+    let drawn = head_lines(&mut app);
+    assert!(drawn.contains(&"  2 ~ Bug 2 - part 2".to_string()), "{drawn:#?}");
+    assert!(drawn.iter().any(|l| l.ends_with("-+two")) && drawn.iter().any(|l| l.ends_with("++2")), "{drawn:#?}");
+    assert!(drawn.contains(&"  3   Bug 3 - part 3".to_string()) && drawn.contains(&"  4   Bug 4 - part 4".to_string()), "{drawn:#?}");
+    // The same two stacks in History…: the edit undone, its record goes
+    // from the stack to what HEAD has, and draws the same lines.
+    stacked(&src, &db, &["undo", "s"]);
+    app.refresh();
+    app.settle();
+    let d = Db::load(&db).unwrap();
+    let e = stacked::history::entries(&d, "s").into_iter().next().unwrap();
+    let mut history = stacked::history::stack_diff(&d, e.from, e.to, true);
+    history.retain(|d| !matches!(d, stacked::history::Diffed::Made | stacked::history::Diffed::Deleted));
+    let said: Vec<String> = history.iter().map(|d| format!(" {}", d.text().trim_end())).collect();
+    assert_eq!(drawn, said);
+    keys(&mut app, &[KeyCode::Home]);
+    choose(&mut app, "History…");
+    draw(&mut app);
+    let shown: Vec<String> = app.hist_rows.iter().map(|p| p.iter().map(|(t, _)| t.as_str()).collect::<String>().trim_end().to_string()).collect();
+    let mut rest = shown.iter();
+    assert!(said.iter().all(|l| rest.any(|s| s == l)), "{said:#?} not drawn so in {shown:#?}");
+    keys(&mut app, &[KeyCode::Esc]);
+    // A commit with its patch's diff and another message: its patch, its
+    // mark said.
+    git(&src, &["commit", "-q", "--amend", "-m", "Bug 4 - other words"]);
+    to_head_row(&mut app);
+    middle_after_head(&mut app);
+    assert!(head_lines(&mut app).contains(&"  4 ≠ Bug 4 - part 4".to_string()), "{:#?}", head_lines(&mut app));
+    // A commit of HEAD's own: a patch added.
+    own(&src, &["Mine"]);
+    middle_after_head(&mut app);
+    assert!(head_lines(&mut app).contains(&"  5 + Mine".to_string()), "{:#?}", head_lines(&mut app));
+    // HEAD below the top: the patches it has not, dropped.
+    git(&src, &["checkout", "-q", "--detach", "main~3"]);
+    to_head_row(&mut app);
+    middle_after_head(&mut app);
+    assert_eq!(head_lines(&mut app)[2..], ["    − Bug 3 - part 3, was 3", "    − Bug 4 - part 4, was 4"], "{:#?}", head_lines(&mut app));
+    // On another base: said, naming both commits; no stack diff.
+    git(&src, &["checkout", "-q", "--orphan", "lone"]);
+    git(&src, &["commit", "-qm", "Lone"]);
+    let lone = rev_in(&src, "HEAD");
+    to_head_row(&mut app);
+    let rows = middle_after_head(&mut app).join(" ");
+    let base = d.stack("s").unwrap().base.clone().unwrap();
+    assert!(rows.contains("HEAD is on another base than the stack.") && rows.contains(&lone[..12]) && rows.contains(&base[..12]), "{rows}");
+    assert!(head_lines(&mut app).is_empty());
+}
+
+#[test]
+fn on_head_s_line_the_keys_do_what_they_do_on_a_patch_s_diff() {
+    let (_tmp, db, src) = four();
+    new_diff(&db, 1, "two");
+    let mut app = open_in(&db, &src);
+    // A patch's diff: Enter goes into it, ↓↑ a line at a time, ← back to
+    // the patch, Esc too.
+    keys(&mut app, &[KeyCode::Home, KeyCode::Down]);
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.focus, Focus::Diff);
+    let was = app.cursor;
+    keys(&mut app, &[KeyCode::Down]);
+    assert_eq!(app.cursor, was + 1);
+    keys(&mut app, &[KeyCode::Up, KeyCode::Left]);
+    assert_eq!((app.focus, app.sel, app.on_head()), (Focus::List, 0, false));
+    // HEAD's: the same, from its line, back there; → as Enter.
+    to_head_row(&mut app);
+    draw(&mut app);
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.focus, Focus::Diff);
+    assert!(app.on_head(), "still on HEAD's line");
+    let first = app.rows.iter().position(|r| r.drawn.is_some()).unwrap();
+    assert_eq!(app.cursor, first, "on the interdiff's first line");
+    keys(&mut app, &[KeyCode::Down]);
+    assert_eq!(app.cursor, first + 1);
+    keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
+    assert_eq!(app.cursor, 0, "on its header");
+    keys(&mut app, &[KeyCode::Left]);
+    assert!(app.on_head() && app.focus == Focus::List);
+    keys(&mut app, &[KeyCode::Right]);
+    assert!(app.on_head() && app.focus == Focus::Diff);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(app.on_head() && app.focus == Focus::List);
+    // Space on its line: its menu, a comment on its commit beside Move
+    // HEAD.
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
+    assert_eq!(labels[..2], ["Comment on this commit…".to_string(), "Move HEAD…".into()], "{labels:?}");
+    keys(&mut app, &[KeyCode::Esc]);
+    // 1 there and in it: the views of the interdiffs, as on History….
+    keys(&mut app, &[KeyCode::Char('1')]);
+    assert!(matches!(app.mode, Mode::Views(_)), "{:?}", app.mode);
+    keys(&mut app, &[KeyCode::Esc]);
+    keys(&mut app, &[KeyCode::Enter, KeyCode::Char('1')]);
+    assert!(matches!(app.mode, Mode::Views(_)), "{:?}", app.mode);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(app.hint().contains("1: view"), "{}", app.hint());
+    // Side by side: the interdiff drawn so, its keys as they were.
+    let before = head_lines(&mut app).len();
+    app.inter = InterLayout::Sides;
+    let sides = head_lines(&mut app);
+    assert!(sides.iter().any(|l| l.contains("+two") && l.contains("+2")), "{sides:#?}");
+    assert!(sides.len() < before, "{sides:#?}");
+    app.inter = InterLayout::Interdiff;
+    // The mouse: a click on a line of it puts the cursor there.
+    let screen = draw(&mut app);
+    let (x, y) = at(&screen, "2 ~ Bug 2 - part 2");
+    app.click(x, y, false);
+    assert_eq!(app.focus, Focus::Diff);
+    assert!(app.rows[app.cursor].text.contains("2 ~ Bug 2 - part 2"), "{}", app.rows[app.cursor].text);
+}
+
+#[test]
+fn a_comment_on_head_s_commit_or_a_line_of_its_interdiff_stays_on_that_commit() {
+    let (_tmp, db, src) = four();
+    new_diff(&db, 1, "two");
+    let mut app = open_in(&db, &src);
+    let sha = rev_in(&src, "HEAD");
+    to_head_row(&mut app);
+    middle_after_head(&mut app);
+    // Enter on a line: a comment of the stack's, on HEAD's commit and the
+    // line.
+    keys(&mut app, &[KeyCode::Enter]);
+    down_to(&mut app, "  2 ~ Bug 2");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "Why two?");
+    // On the header: HEAD's commit as a whole.
+    keys(&mut app, &[KeyCode::Home]);
+    assert_eq!(app.cursor, 0);
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "Rebase this.");
+    let d = Db::load(&db).unwrap();
+    let notes: Vec<Note> = d.notes(&stack_change("s")).into_iter().cloned().collect();
+    let on = |text: &str| notes.iter().find(|n| n.text.contains(text)).cloned().unwrap_or_else(|| panic!("no {text:?} in {notes:#?}"));
+    let (line, whole) = (on("Why two?"), on("Rebase this."));
+    assert_eq!(whole.line, stacked::diff::commit_key(&sha));
+    assert_eq!(whole.on_commit(), Some(sha.as_str()));
+    let (at, key) = stacked::diff::commit_of(&line.line).unwrap();
+    assert_eq!(at, sha);
+    assert_eq!(key.unwrap(), stacked::diff::line_key("stack diff", "", '~', "Bug 2 - part 2", 1));
+    // Under their lines, while HEAD is that commit; in the comments pane,
+    // as on HEAD's commit.
+    let rows = middle_after_head(&mut app);
+    let below = |text: &str| rows.iter().position(|r| r.contains(text)).unwrap();
+    assert!(rows[below(" HEAD on main") + 1..below("  1   Bug 1")].iter().any(|r| r.contains("Rebase this.")), "{rows:#?}");
+    assert!(rows[below("  2 ~ Bug 2") + 1..].iter().take(4).any(|r| r.contains("Why two?")), "{rows:#?}");
+    assert_eq!(app.notes().len(), 2);
+    let screen = draw(&mut app);
+    let short = format!("HEAD {}", &sha[..7]);
+    assert!(screen.contains(&short), "{screen}");
+    // The ask dialog: to answer, change the stack or experiment; on no
+    // patch, nor built and tested.
+    keys(&mut app, &[KeyCode::Right]);
+    assert_eq!(app.focus, Focus::Notes);
+    choose(&mut app, "Ask agent…");
+    assert_eq!(dialog(&app).permission_labels(), ["answer only", "change stack", "experiment"]);
+    keys(&mut app, &[KeyCode::Esc]);
+    // HEAD moved: the comments stay, on the commit; the middle no longer
+    // shows them, the stack's comments list them by its full hash.
+    git(&src, &["checkout", "-q", "--detach", "main~1"]);
+    to_head_row(&mut app);
+    let rows = middle_after_head(&mut app);
+    assert!(!rows.iter().any(|r| r.contains("Why two?") || r.contains("Rebase this.")), "{rows:#?}");
+    assert!(app.notes().is_empty());
+    keys(&mut app, &[KeyCode::Home]);
+    let screen = draw(&mut app);
+    assert!(app.rows.iter().any(|r| r.text.contains(&format!("on commit {sha}"))), "{:#?}", app.rows.iter().map(|r| &r.text).collect::<Vec<_>>());
+    keys(&mut app, &[KeyCode::Right, KeyCode::Right]);
+    assert_eq!(app.focus, Focus::Notes, "{screen}");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.status, format!("This comment is on commit {sha}, which is not HEAD now."));
+    // `stacked comments` lists them with the hash.
+    let listed = stacked(&src, &db, &["comments", "s"]);
+    assert!(listed.contains(&format!("commit {sha}")), "{listed}");
+}
+
+#[test]
+fn a_comment_on_head_s_commit_asked_to_change_the_stack_tells_the_agent_of_the_commit() {
+    let (_tmp, db, src) = four();
+    own(&src, &["Mine"]);
+    let mut app = open_in(&db, &src);
+    let sha = rev_in(&src, "HEAD");
+    let base = rev_in(&src, "main~5");
+    to_head_row(&mut app);
+    middle_after_head(&mut app);
+    choose(&mut app, "Comment on this commit…");
+    typed(&mut app, "Take Mine into the stack.");
+    keys(&mut app, &[KeyCode::Esc]);
+    ask_now(&mut app, "Ask agent…", "change stack");
+    let found = |app: &mut App| app.db.runs().into_iter().filter_map(stacked::ask::info).find(|i| !i.prompt.is_empty());
+    let i = until(&mut app, |app| {
+        app.refresh();
+        found(app)
+    }, |app| format!("never started\n{}", draw(app)));
+    assert_eq!(i.way, stacked::db::Way::Change);
+    let prompt = i.prompt;
+    for said in [
+        format!("on commit {sha} of the user's checkout, HEAD's when it was written, as a whole"),
+        format!("{sha} ([c1]): \"Mine\", by"),
+        "a commit of its own, not the stack's: forked from the stack after patch 4, with 1 commit of its own up to it".to_string(),
+        "`git show SHA`".to_string(),
+        format!("`git log {base}..SHA`"),
+    ] {
+        assert!(prompt.contains(&said), "{said:?} in {prompt}");
+    }
 }

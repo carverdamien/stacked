@@ -288,7 +288,11 @@ shows where that checkout's HEAD is against the stack (`▶ HEAD main`). A
 commit whose message differs from its patch's is marked `≠`; one that
 names another Phabricator revision than its patch is marked `!`, and HEAD
 never moves below it. `Reconcile with HEAD` takes those messages into the
-stack, as an edit for your review.
+stack, as an edit for your review. With the cursor on HEAD's line, the
+middle shows how HEAD differs from the stack, as a stack diff from the
+stack to HEAD; Enter on one of its lines, or `Comment on this commit…` in
+HEAD's menu, writes a comment on HEAD's commit, which stays on that commit
+by its hash, and which you can ask the agent about as any comment.
 
 `Move HEAD…` detaches HEAD at the stack's base, with the patches up to the
 one you pick applied as commits, and leaves the branch it was on where it

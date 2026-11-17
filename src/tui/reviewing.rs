@@ -2364,7 +2364,7 @@ impl App {
         let rows = if n.on_stack() {
             let Ok(s) = self.db.stack(&r.stack) else { return (said, vec![], 0..0) };
             let titles: Vec<String> = s.patches.iter().map(|id| self.db.patch(id).title().to_string()).collect();
-            stack_rows(&format!("the stack {}", r.stack), &titles, &[n], w, &deco)
+            stack_rows(&format!("the stack {}", r.stack), &titles, &[n], w, &deco, self.head_here().map(|h| h.commit.as_str()))
         } else {
             // On a patch of the stack; or on one the work adds, as the work
             // makes it (the linter's patch on top); or on one neither holds,

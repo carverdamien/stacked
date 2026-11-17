@@ -490,9 +490,10 @@ pub fn sendable(n: &Note) -> bool {
 }
 
 /// Whether `n` may be sent to build and test: a comment on the stack, or on
-/// a patch as a whole (its title), not on a line.
+/// a patch as a whole (its title), not on a line; nor one on a commit of
+/// your checkout, which is on no patch.
 pub fn can_test(db: &Db, n: &Note) -> bool {
-    n.on_stack()
+    (n.on_stack() && n.on_commit().is_none())
         || (n.file == MSG_PATH
             && db.latest_version(&n.change).is_some_and(|p| title_key(p) == n.line))
 }
@@ -2318,6 +2319,19 @@ fn place(db: &Db, s: &Stack, n: &Note) -> String {
     if let Some(rev) = n.about {
         return format!("on the stack's history, about @{rev} ({})", n.preview);
     }
+    if let Some(sha) = n.on_commit() {
+        return match crate::diff::commit_of(&n.line).and_then(|(_, line)| line) {
+            None => format!("on commit {sha} of the user's checkout, HEAD's when it was written, as a whole"),
+            Some(_) if n.file.is_empty() => format!(
+                "on commit {sha} of the user's checkout, HEAD's when it was written: on the line `{}` of the stack diff from the stack to it",
+                n.preview
+            ),
+            Some(_) => format!(
+                "on commit {sha} of the user's checkout, HEAD's when it was written: on the line `{}`, in {}, of the stack diff from the stack to it",
+                n.preview, n.file
+            ),
+        };
+    }
     if n.on_stack() {
         return match &n.moved {
             Some(m) => format!("on the stack (moved there from {})", where_was(db, s, m)),
@@ -2348,6 +2362,42 @@ fn where_was(db: &Db, s: &Stack, m: &Moved) -> String {
         true => format!("{at}, the file {} as a whole", m.file),
         false => format!("{at}, {} line `{}`", m.file, m.preview),
     }
+}
+
+/// For comments on a commit of the user's checkout (`Note::on_commit`):
+/// each commit, read once as the ask starts, in the stack's repository,
+/// whose objects the worktrees share: its full hash, its subject and its
+/// author, and how it stands against the stack, as HEAD would there
+/// (`head::standing`); then the git commands that read it in the worktree.
+/// No diff of it copied in. Nothing for other comments.
+fn commits_part(db: &Db, i: &Info, s: &Stack, repo: &Path) -> String {
+    let mut on: Vec<(String, Vec<String>)> = Vec::new();
+    for sh in &i.notes {
+        let Some(sha) = db.note(&sh.change, &sh.id).and_then(Note::on_commit) else { continue };
+        match on.iter_mut().find(|(c, _)| c == sha) {
+            Some((_, labels)) => labels.push(format!("[{}]", sh.label)),
+            None => on.push((sha.to_string(), vec![format!("[{}]", sh.label)])),
+        }
+    }
+    if on.is_empty() {
+        return String::new();
+    }
+    let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
+    let recorded = crate::head::Recorded::of(db, &patches);
+    let base = &i.base;
+    let mut p = String::from("\nThe commits of the user's checkout that comments are on, each by its full hash:\n");
+    for (sha, labels) in &on {
+        let labels = labels.join(", ");
+        p.push_str(&match crate::head::standing(repo, base, sha, &patches, &recorded) {
+            Some((subject, author, at)) => format!("  {sha} ({labels}): \"{subject}\", by {author}. Against the stack, it is {at}.\n"),
+            None => format!("  {sha} ({labels}): this repository does not have it; it may be a commit of another clone.\n"),
+        });
+    }
+    p.push_str(&format!(
+        "Your worktree shares this repository's objects: there, `git show SHA` shows such a commit, its message and its diff, \
+         and `git log {base}..SHA` lists the commits from the stack's base up to it. Nothing of them is copied here: read them so.\n"
+    ));
+    p
 }
 
 /// For comments on the stack's history: the history, oldest first, and
@@ -2808,7 +2858,7 @@ fn brought(db: &Db, i: &Info, was: &str, name: &str, cmd: &str, replies: bool) -
 /// `curl` says it is let run curl; a change, that it may run the
 /// checkout's linter, `linter`, its command, if it is given it.
 #[allow(clippy::too_many_arguments)]
-fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, curl: bool, linter: Option<&str>) -> String {
+fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, curl: bool, linter: Option<&str>, commits: &str) -> String {
     let web = if curl { READ_THE_WEB } else { READ_WITH_TOOLS };
     let lint = linter.map(linter_told).unwrap_or_default();
     // How it answers: as structured output, which claude checks against
@@ -3044,6 +3094,7 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
         p.push_str(&format!("(The references you attach to your reply to it are numbered from r{} on.)\n", crate::refs::next_of(n)));
     }
     p.push_str(&history_part(db, i, s, cmd));
+    p.push_str(commits);
     p.push_str(&match i.way {
         Way::Change => match i.scope {
             Scope::Stack => format!(
@@ -4037,7 +4088,9 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     }
     // Told of the linter it is given, by its command.
     let lints = linter.rule().and(linter.command());
-    i.prompt = prompt(&db, &i, &s, &cmd, id, agent.schema, curl, lints);
+    // The commits of your checkout the comments are on, read once, now.
+    let commits = commits_part(&db, &i, &s, &repo);
+    i.prompt = prompt(&db, &i, &s, &cmd, id, agent.schema, curl, lints, &commits);
     // A change to the stack rewrites what is below HEAD with a plan it
     // writes, which a plain `git rebase -i` takes: claude refuses a command
     // that sets an editor. Its plan's folder is kept in the run, to remove

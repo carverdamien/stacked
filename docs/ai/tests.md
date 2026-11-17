@@ -325,6 +325,21 @@ would not move HEAD, and taken once stacked has put HEAD on the stack; in
 pid P started T` while the editor runs and unlocked once the edit landed,
 refused with why while locked by hand, the editor never opened, and taken
 once that lock is a stale one of stacked's),
+HEAD's interdiff in the middle on HEAD's line (each commit its patch a
+line, its mark said; a patch's new code its interdiff against HEAD's old
+commit, the same lines as History… draws for the same two stacks; a
+commit of HEAD's own added; the patches HEAD lacks dropped; HEAD on
+another base said, naming both commits), drawn and gone over with no git
+run, its keys a patch's diff's (Enter, → and a second click into it, the
+cursor on its first line, ↑↓, ← and Esc back to HEAD's line, Space on
+HEAD's line its menu, `1` the dialog of the views of the interdiffs, side
+by side drawn so), comments on HEAD's commit and on a line of HEAD's
+interdiff keyed by the hash and the line, under their lines and in the
+comments pane, asked to answer, change the stack or experiment only,
+listed by the full hash once HEAD moved and said so by Enter there and by
+`stacked comments`, and the prompt of one asked to change the stack
+saying the commit's hash, subject, author and standing and the two git
+commands that read it,
 `stacked head` listing the patches whose message differs from its
 commit's, with moz-phab what each side names when they differ by the
 Differential Revision, then why `--to` would be refused, the flags that

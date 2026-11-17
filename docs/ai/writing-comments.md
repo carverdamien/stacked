@@ -59,7 +59,33 @@ menu), a reply under its comment, in the middle or in the comments pane. A
 comment on a file stays on it as long as the patch changes the file, and is
 said to be on it as a whole (`patch 1 · a.txt, as a whole`); the agent is
 told so, and one it opens with no line (`"line": ""`) is on its file as a
-whole too. In the middle, a reply goes under the last
+whole too.
+
+A comment on HEAD's commit is one of the stack's own comments, anchored
+to the commit HEAD is at when it is written, by its hash: on the commit as
+a whole (Enter on the header of HEAD's interdiff, The editor, above, or
+`Comment on this commit…` in the menu of HEAD's line, which writes it
+there too), or on a line of HEAD's interdiff (Enter on it), written under
+it, by the hash and that line's key, as a line of a
+patch is keyed: the file it is in, its sign, its text and how many lines
+before it in that file read the same (`diff::line_key`), a patch's line
+by its title. It is stored as any comment, its key a form of its own
+beside the line's and the file's (`diff::commit_key`,
+`diff::commit_line_key`); older databases hold none. While HEAD is that
+commit, it shows under its line of HEAD's interdiff, or under its header,
+and the comments pane lists it with the others, `HEAD 810f54d`, or
+`HEAD 810f54d, Bug 2 - part 2` on a line; the stack's own comments list it
+too, a line over it saying the commit (`on HEAD 810f54d`). HEAD moving
+does not move it: once HEAD is another commit (moved, rebased, reset), or
+in a clone that does not have the commit, it stays, shown among the
+stack's own comments alone, by the commit's full hash (`on commit
+810f54d6c5b4…`), and Enter on it in the comments pane says so (`This
+comment is on commit 810f54d6c5b4…, which is not HEAD now.`). `stacked
+comments` lists it by the full hash, `commit 810f54d6c5b4…`, and `stacked
+send` sends it as any comment. Only HEAD's own commit takes one, not the
+other commits of HEAD.
+
+In the middle, a reply goes under the last
 turn of the comment, its references under the box (a turn written again
 goes in its place, the turns after it under the box), so that the last
 reply and the references are in sight both. If the agent starts on the

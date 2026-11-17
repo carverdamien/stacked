@@ -68,6 +68,17 @@ impl Recorded {
         )
     }
 
+    /// The patch of `patches` that commit `sha` is recorded as, or as
+    /// another version of whose change, whatever that version's diff: the
+    /// patch the commit is a version of, its code the same or not.
+    pub fn version_of<'a>(&self, sha: &str, patches: &[&'a Patch]) -> Option<&'a Patch> {
+        patches.iter().copied().find(|p| {
+            self.0
+                .get(&p.id)
+                .is_some_and(|(own, versions)| own.iter().any(|c| c == sha) || versions.iter().any(|(c, _)| c == sha))
+        })
+    }
+
     /// The commits that are patch `p`: those recorded as another version
     /// of its change with the same diff (reworded, its author another),
     /// which differ from it by their message alone, as a commit marked `≠`
@@ -377,6 +388,139 @@ pub fn of_stack(s: &Stack, patches: &[&Patch], recorded: &Recorded, here: &Path)
     Ok(Some(locate(&dir, &base, patches, recorded)?))
 }
 
+/// HEAD's commits since the stack's base read as a stack, for the stack
+/// diff from the stack to HEAD that the middle draws on HEAD's line
+/// (`as_stack`): each commit a patch, bottom first. A commit that is its
+/// patch (`on_stack`) is the stack's patch itself, its mark kept; a commit
+/// HEAD alone has, a patch made of it (`git format-patch`), of the change
+/// of the patch it is a version of when it is recorded as one
+/// (`Recorded::version_of`), else of the patch of the same title not taken
+/// yet, else of a change of its own: so that the stack diff tells a patch
+/// whose code differs from its commit by its interdiff, and a commit only
+/// HEAD has as a patch added.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AsStack {
+    /// The commit of the stack's base, as the checkout has it.
+    pub base: String,
+    /// HEAD's commits, bottom first: each one's patch, its commit and the
+    /// commit under it, its first parent.
+    pub patches: Vec<Patch>,
+    pub commits: Vec<String>,
+    pub parents: Vec<String>,
+    /// Of those, the places (from 0) whose commit is marked, and the mark
+    /// as the patches pane draws it (`Mark::sign`).
+    pub marks: Vec<(usize, &'static str)>,
+    /// How many of HEAD's own commits are past the first `READ`, and left
+    /// out.
+    pub left_out: usize,
+}
+
+/// How many of the commits HEAD alone has are read as patches for the
+/// stack diff to HEAD (`AsStack`): the first, from the bottom.
+pub const READ: usize = 50;
+
+/// The change of a patch made of commit `sha` that no patch of the stack is
+/// a version of (`AsStack`): of its own.
+pub fn own_change(sha: &str) -> String {
+    format!("head:{sha}")
+}
+
+/// HEAD `h` read as a stack against the stack of `patches` on `base`, the
+/// commits recorded as them `recorded` (`AsStack`): in three git commands
+/// at most. None when HEAD is not on the stack's base.
+pub fn as_stack(h: &Head, base: &str, patches: &[&Patch], recorded: &Recorded) -> Result<Option<AsStack>> {
+    let At::Stack(on) = &h.at else { return Ok(None) };
+    let mut out = AsStack {
+        base: git::rev_parse(&h.dir, base)?,
+        ..AsStack::default()
+    };
+    let mut below = out.base.clone();
+    for (k, sha) in on.commits.iter().enumerate() {
+        out.patches.push(patches[k].clone());
+        out.commits.push(sha.clone());
+        out.parents.push(std::mem::replace(&mut below, sha.clone()));
+    }
+    out.marks = on.marks.iter().map(|(k, _, m)| (*k, m.sign())).collect();
+    let read = &on.above[..on.above.len().min(READ)];
+    out.left_out = on.above.len() - read.len();
+    let Some(last) = read.last() else { return Ok(Some(out)) };
+    let range = format!("{below}..{last}");
+    // Each commit's first parent; a merge, which no mail is made of, left
+    // out.
+    let parents: HashMap<String, String> = git(&h.dir, &["rev-list", "--parents", &range])?
+        .lines()
+        .filter_map(|l| {
+            let mut shas = l.split_whitespace();
+            Some((shas.next()?.to_string(), shas.next()?.to_string()))
+        })
+        .collect();
+    let (mail, _) = git::format_patch(&h.dir, &range)?;
+    let drafts = if mail.trim().is_empty() { vec![] } else { crate::mbox::parse_mbox(&mail)? };
+    let mut taken: HashSet<String> = out.patches.iter().map(|p| p.change.clone()).collect();
+    for d in drafts {
+        let Some(sha) = d.commit.clone() else { continue };
+        let theirs = recorded
+            .version_of(&sha, patches)
+            .or_else(|| patches.iter().copied().find(|p| p.title() == d.title() && !taken.contains(&p.change)))
+            .filter(|p| !taken.contains(&p.change));
+        let change = theirs.map_or_else(|| own_change(&sha), |p| p.change.clone());
+        taken.insert(change.clone());
+        // Its patch's message and diff: the patch itself, on another parent.
+        out.patches.push(match theirs {
+            Some(p) if p.message == d.message && p.diff == d.diff => p.clone(),
+            _ => Patch::new(change, d.author, d.date, d.message, d.diff),
+        });
+        out.parents.push(parents.get(&sha).cloned().unwrap_or_else(|| below.clone()));
+        below = sha.clone();
+        out.commits.push(sha);
+    }
+    Ok(Some(out))
+}
+
+/// The stack diff from the stack of `patches` to HEAD read as a stack,
+/// `a` (`history::patches_diff`), what changed in each new version under
+/// it: a commit that is its patch one line, its mark said in the place of
+/// none (`Diffed::Patch::mark`).
+pub fn stack_diff(a: &AsStack, patches: &[&Patch]) -> Vec<crate::history::Diffed> {
+    let heads: Vec<&Patch> = a.patches.iter().collect();
+    let mut diff = crate::history::patches_diff(vec![], patches, &heads, true);
+    for d in &mut diff {
+        if let crate::history::Diffed::Patch { at, added: false, changed: false, was: None, mark, .. } = d {
+            *mark = a.marks.iter().find(|(k, _)| k + 1 == *at).map(|(_, m)| *m);
+        }
+    }
+    diff
+}
+
+/// Commit `sha` of the repository at `dir` as an ask's prompt says it: its
+/// subject and author, and where it stands against the stack of `patches`
+/// on `base`, the commits recorded as them `recorded`, as HEAD would stand
+/// there (`on_stack`); none when the repository does not have it. Read in
+/// three git commands at most.
+pub fn standing(dir: &Path, base: &str, sha: &str, patches: &[&Patch], recorded: &Recorded) -> Option<(String, String, String)> {
+    let said = git(dir, &["log", "-1", "--no-show-signature", "--format=%s%x00%an <%ae>", &format!("{sha}^{{commit}}"), "--"]).ok()?;
+    let (subject, author) = said.trim_end().split_once('\0')?;
+    let at = match at_commit(dir, base, sha, patches, recorded) {
+        Err(e) => format!("not placed against the stack: {}", e.0),
+        Ok(At::Elsewhere) => "on another base than the stack's: the stack's base is not below it".to_string(),
+        Ok(At::Stack(on)) => {
+            let after = match on.commits.len() {
+                0 => "at the stack's base".to_string(),
+                n => format!("after patch {n}"),
+            };
+            match on.above.len() {
+                0 if on.commits.is_empty() => "the stack's base itself".to_string(),
+                0 => format!("on the stack: the commit of patch {}, the patches up to it its commits", on.commits.len()),
+                k => format!(
+                    "a commit of its own, not the stack's: forked from the stack {after}, with {k} commit{} of its own up to it",
+                    if k == 1 { "" } else { "s" }
+                ),
+            }
+        }
+    };
+    Some((subject.to_string(), author.to_string(), at))
+}
+
 /// Where HEAD is in the checkout at `here` on stack `name` of `db`, and
 /// what Move HEAD may do from there: none if `here` is no checkout of the
 /// stack's repository.
@@ -394,11 +538,18 @@ fn locate(dir: &Path, base: &str, patches: &[&Patch], recorded: &Recorded) -> Re
         git::Head::Branch(b) => Some(b),
         git::Head::Commit(_) => None,
     };
-    let at = match git::rev_parse(dir, base) {
-        Ok(base) => on_stack(dir, &base, &commit, patches, recorded)?,
-        Err(_) => At::Elsewhere,
-    };
+    let at = at_commit(dir, base, &commit, patches, recorded)?;
     Ok(Head { dir: dir.to_path_buf(), branch, commit, at })
+}
+
+/// Where commit `commit` of the checkout at `dir` is against the stack of
+/// `patches` on `base`, as HEAD would be there (`on_stack`): on another
+/// base when the checkout cannot read the base.
+fn at_commit(dir: &Path, base: &str, commit: &str, patches: &[&Patch], recorded: &Recorded) -> Result<At> {
+    match git::rev_parse(dir, base) {
+        Ok(base) => on_stack(dir, &base, commit, patches, recorded),
+        Err(_) => Ok(At::Elsewhere),
+    }
 }
 
 /// HEAD at commit `head` against the stack of `patches` on commit `base`,

@@ -273,6 +273,23 @@ and Ask Now and Ask Later are grayed while none can be.
   General, “…”. Patch 3's title keeps bug 1234567.` (`file_bug`). `stacked review` lists the draft (`bug`)
   but opens no form; only the editor's review does.
 
+A comment on HEAD's commit (Writing comments, above) is on no patch: it
+is asked to answer only, to change the stack, or as an experiment, never
+to change a patch, nor to build and test, nor for a try push. The prompt
+says, of each commit such comments are on, read once as the ask starts, in
+the stack's repository: its full hash, its subject and its author, and how
+it stands against the stack, as HEAD would stand there (`head::standing`):
+on the stack, the commit of patch N; a commit of its own, forked from the
+stack after patch N, or at its base, with K commits of its own up to it;
+the stack's base itself; on another base; or that the repository does not
+have it, as a commit of another clone. It says that in the worktree, which
+shares the repository's objects, `git show SHA` shows the commit and `git
+log BASE..SHA` lists the commits from the stack's base up to it; no diff
+of it is copied in. With change stack, reconciling the stack with HEAD
+(HEAD's own commits taken as patches, or the patches made as HEAD has
+them) is an ordinary change, landing for your review. `Reconcile with
+HEAD` (The editor, above) stays stacked's own, with no agent.
+
 The model the agent works on an ask with is the dialog's second line, by
 its full id, as claude's `--model` takes it, in this order, weakest to
 strongest as the efforts run low to max: `claude-haiku-5-5`,

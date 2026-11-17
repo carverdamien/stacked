@@ -1096,7 +1096,7 @@ impl App {
     }
 
     /// Whether the screen shows interdiffs, for 1 to pick their view: the
-    /// versions of a patch, History…, the review of what landed while its
+    /// versions of a patch, History…, the middle on HEAD's line, the review of what landed while its
     /// right pane shows the stack diff of its change, and what differs from
     /// Phabricator or what an edit changed, on a screen of its own; and the
     /// review of a submit, while it shows code, as what differs from
@@ -1104,6 +1104,8 @@ impl App {
     pub(super) fn inter_screen(&self) -> bool {
         match self.screen {
             Screen::Versions | Screen::History => true,
+            // HEAD's interdiff, in the middle.
+            Screen::Main => self.head_shown().is_some(),
             Screen::Review => self.review_on_diff(),
             Screen::Text => self.text.as_ref().is_some_and(|t| t.inter.is_some()),
             #[cfg(feature = "moz-phab")]
@@ -1596,7 +1598,7 @@ mod tests {
         assert_eq!(said(&stops[..1]), [beside(0, "v2", 20, "v3")]);
         // A stack diff: said once, over its first interdiff, the patches'
         // lines as ever.
-        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: false, was: None };
+        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: false, was: None, mark: None };
         let mut diff = vec![patch(1)];
         diff.extend(all[2..].iter().cloned().map(Diffed::Code));
         diff.push(patch(2));
@@ -1866,7 +1868,7 @@ mod tests {
         }
         // In a stack diff, under its patch's line, whatever the view, what
         // is left out said once over the first interdiff.
-        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: true, was: None };
+        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: true, was: None, mark: None };
         let mut diff = vec![patch(1)];
         diff.extend(all[2..].iter().cloned().map(Diffed::Code));
         diff.push(patch(2));

@@ -79,11 +79,45 @@ The stack's patches are `●`, every one of them, its rows as ever; the
 commits HEAD alone has are `○`, by their subject, three rows at most, the
 third `… 5 more commits` when there are more; and HEAD's line comes after
 HEAD's branch. The cursor goes over the `○` rows: they are drawn only.
-HEAD's line itself is a line the cursor stops on: its menu (Enter, Space)
-has `Move HEAD…`, and `?` there says where HEAD is, its marks, where it is
-locked, and which of Move HEAD's cases applies (`HEAD is as stacked left
-it: Move HEAD replaces it with the stack as it is now.`), or why none does,
-and then that `Move HEAD…` shows why, and what you can do (below).
+HEAD's line itself is a line the cursor stops on: its menu (Space) has
+`Comment on this commit…` and `Move HEAD…`, and `?` there says where HEAD
+is, its marks, where it is locked, and which of Move HEAD's cases applies
+(`HEAD is as stacked left it: Move HEAD replaces it with the stack as it
+is now.`), or why none does, and then that `Move HEAD…` shows why, and
+what you can do (below).
+
+With the cursor on HEAD's line, the middle shows HEAD's interdiff: the
+stack diff from the stack to HEAD, HEAD's commits since the stack's base
+read as a stack, drawn as History… draws the stack diff between two stacks
+(History, below), in the view of the interdiffs `1` sets, each file of a
+change whole with `3`, under a header saying where HEAD is (`HEAD on main
+at 810f54d6c5b4: the stack diff from the stack to HEAD`). A commit that is
+its patch is the patch's line as it was, its mark in the place of none
+(`  4 ≠ Bug 4 - part 4`); a commit whose code is not its patch's, the
+patch's interdiff against the commit, under the patch's line marked `~`:
+a commit recorded as another version of the patch's change (the patch
+edited in stacked since HEAD was put there), else one with the patch's
+title (the commit amended outside stacked); a commit HEAD alone has (a `○`
+row), a patch added, `+`; a patch HEAD has not (HEAD below the top, or
+forked), one dropped, `−`. Of the commits HEAD alone has, the first 50
+are read, and a line says how many more there are. HEAD on another base,
+there is no stack diff: the middle says that HEAD is on another base than
+the stack, naming HEAD's commit and the stack's base, and a comment on its
+header is still on HEAD's commit. It is worked out away from the screen as
+HEAD is looked at, again only once HEAD's commit, the stack or the commits
+recorded as patches change, and drawn from what was stored: neither
+drawing it nor its keys run git; meanwhile, the middle says that HEAD's
+commits are being read. Its keys are a patch's diff's: Enter or → on
+HEAD's line goes into it, the cursor on its first line; ↑↓ go line by
+line; Enter on a line writes a comment on it, and on its header a comment
+on HEAD's commit as a whole (Writing comments, below); `1` opens the
+dialog of the views of the interdiffs, as on the screens of interdiffs,
+and `3`, in a view of the change, shows each file of it whole; ← goes back
+to HEAD's line, and Esc to the banner, as everywhere in the main view, or
+back to HEAD's line without one. In the browser and in StackED, the mouse
+as on a patch's diff: a click on HEAD's line picks it, a second goes into
+HEAD's interdiff as Enter does, a click on a line of it puts the cursor
+there, and the wheel scrolls it.
 On a patch marked, `?` says first what its mark means, what it locks or
 grays, and how it clears; the bottom line says only that it does (`?: what
 the ! on patch 2 means`). With more patches than the pane has room for,
@@ -888,7 +922,8 @@ the help then names those:
   sight, on its last line, in every view.
 - On a screen that shows interdiffs, `1` opens the dialog of their
   views, titled `the view of the interdiffs`: on the versions of a patch;
-  History…, on its history and on its stack diff; the review of what
+  History…, on its history and on its stack diff; the main screen while
+  the middle shows HEAD's interdiff (the cursor on HEAD's line, or in it); the review of what
   landed, while its right pane shows the stack diff of its change (the
   cursor on its stack operations, or in the stack diff), not on a comment
   nor on a patch looked at closer; the screens of what an edit changed

@@ -136,6 +136,10 @@ pub struct Row {
     /// nor a read mark; Space there shows what differs, on a screen of its
     /// own.
     pub phab: bool,
+    /// A line drawn as it is given, each part in its own style, `text`
+    /// what it reads: a line of the stack diff from the stack to HEAD, as
+    /// the screens of interdiffs draw it (`commit_rows`).
+    pub drawn: Option<Vec<(String, ratatui::style::Style)>>,
 }
 
 impl Row {
@@ -671,12 +675,51 @@ fn hunk_line(fd: &crate::diff::FileDiff, hunk: &crate::diff::Hunk, l: &crate::di
 /// last piece. Its files as their hunks; or, once `deco` has them read,
 /// each whole, its hunks' lines in their place and the lines in no hunk
 /// between them, but a file too long, or one not text, as its hunks.
-pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<Row> {
-    let mut on: HashMap<&str, Vec<&Note>> = HashMap::new();
-    for n in notes {
-        on.entry(n.line.as_str()).or_default().push(n);
+/// The comments of what the middle draws, by the key of the line each is
+/// on, to put under that line as its rows are built (`put`); then those
+/// whose line is not there, after all of them (`gone`).
+struct Under<'a> {
+    on: HashMap<&'a str, Vec<&'a Note>>,
+    placed: HashSet<&'a str>,
+}
+
+impl<'a> Under<'a> {
+    fn new(notes: &[&'a Note]) -> Under<'a> {
+        let mut on: HashMap<&str, Vec<&Note>> = HashMap::new();
+        for n in notes {
+            on.entry(n.line.as_str()).or_default().push(n);
+        }
+        Under { on, placed: HashSet::new() }
     }
-    let mut placed: HashSet<&str> = HashSet::new();
+
+    /// The comments on the line of key `key`, under it, but those put
+    /// under a line before.
+    fn put(&mut self, rows: &mut Vec<Row>, key: Option<&str>, width: usize, deco: &Deco) {
+        let Some(ns) = key.and_then(|k| self.on.get(k)) else { return };
+        for n in ns {
+            if self.placed.insert(n.id.as_str()) {
+                rows.extend(comment_rows(n, width, deco));
+            }
+        }
+    }
+
+    /// Of `notes`, those put under no line, under a heading, `heading`, each
+    /// after what it says of where it was, `was`.
+    fn gone(&self, rows: &mut Vec<Row>, notes: &[&Note], (heading, was): (&str, &dyn Fn(&Note) -> String), width: usize, deco: &Deco) {
+        let gone: Vec<&&Note> = notes.iter().filter(|n| !self.placed.contains(n.id.as_str())).collect();
+        if gone.is_empty() {
+            return;
+        }
+        rows.push(Row::new(Kind::File, heading));
+        for n in gone {
+            rows.push(Row::new(Kind::Meta, format!("   {}", was(n))));
+            rows.extend(comment_rows(n, width, deco));
+        }
+    }
+}
+
+pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<Row> {
+    let mut under = Under::new(notes);
     let mut rows = Vec::new();
     let mut line = |rows: &mut Vec<Row>, row: Row| {
         let key = row.key.clone();
@@ -702,14 +745,7 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
             rows.push(Row { text, cont: k > 0, words, ..row.clone() });
             at += n;
         }
-        if let Some(k) = key
-            && let Some(ns) = on.get(k.as_str())
-        {
-            for n in ns {
-                placed.insert(n.id.as_str());
-                rows.extend(comment_rows(n, width, deco));
-            }
-        }
+        under.put(rows, key.as_deref(), width, deco);
     };
     let keys = message_keys(p);
     // Reading: the message's lines are read as the diff's changed lines
@@ -859,24 +895,72 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
         }
         rows.push(Row::new(Kind::Blank, ""));
     }
-    let gone: Vec<&&Note> = notes.iter().filter(|n| !placed.contains(n.id.as_str())).collect();
-    if !gone.is_empty() {
-        rows.push(Row::new(Kind::File, "comments on lines this version does not have"));
-        for n in gone {
-            let was = match crate::diff::is_file_key(&n.line) {
-                true => format!("   {}, as a whole", n.file),
-                false => format!("   {}: {}", n.file, n.preview),
-            };
-            rows.push(Row::new(Kind::Meta, was));
-            rows.extend(comment_rows(n, width, deco));
+    under.gone(&mut rows, notes, ("comments on lines this version does not have", &|n: &Note| n.where_said()), width, deco);
+    rows
+}
+
+/// A line of the stack diff from the stack to a commit of your checkout,
+/// HEAD's, as the middle draws it (`commit_rows`): its parts, each in its
+/// style, as the screens of interdiffs draw them; a piece of a line too
+/// wide, after its first (`cont`); and, on a line a comment can be on, its
+/// key (`diff::commit_line_key`), the file it is in, if any, and what it
+/// reads, to say where the comment is; and the keys of every line of the
+/// stack diff it shows, two side by side, the comments on any of them
+/// under it, where no line before showed them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawn {
+    pub parts: Vec<(String, ratatui::style::Style)>,
+    pub cont: bool,
+    pub key: Option<String>,
+    pub file: String,
+    pub preview: String,
+    pub shows: Vec<String>,
+}
+
+/// The rows of the stack diff from the stack to a commit of your checkout,
+/// HEAD's read as a stack: its header, `head`, its text, its key
+/// (`diff::commit_key`) and what a comment on it says it is on, a comment
+/// on it being on the commit as a whole;
+/// then its lines as they are drawn, `lines`, the comments of `notes`
+/// under their lines, as under a patch's (`patch_rows`), and those whose
+/// line it does not have at the end, under a heading saying so.
+pub fn commit_rows((head, key, preview): (&str, &str, &str), lines: &[Drawn], notes: &[&Note], width: usize, deco: &Deco) -> Vec<Row> {
+    let mut under = Under::new(notes);
+    let mut rows = vec![Row {
+        key: Some(key.to_string()),
+        preview: Some(preview.chars().take(80).collect()),
+        ..Row::new(Kind::File, head)
+    }];
+    under.put(&mut rows, Some(key), width, deco);
+    for (k, d) in lines.iter().enumerate() {
+        rows.push(Row {
+            key: d.key.clone(),
+            path: Some(d.file.clone()).filter(|f| !f.is_empty()),
+            preview: d.key.as_ref().map(|_| d.preview.clone()),
+            cont: d.cont,
+            drawn: Some(d.parts.clone()),
+            ..Row::new(if d.key.is_some() { Kind::Ctx } else { Kind::Meta }, d.parts.iter().map(|(t, _)| t.as_str()).collect::<String>())
+        });
+        // A line folded: its comments under its last piece.
+        if !lines.get(k + 1).is_some_and(|next| next.cont) {
+            for key in &d.shows {
+                under.put(&mut rows, Some(key), width, deco);
+            }
         }
     }
+    rows.push(Row::new(Kind::Blank, ""));
+    let was = |n: &Note| match n.file.is_empty() {
+        true => n.preview.clone(),
+        false => format!("{}: {}", n.file, n.preview),
+    };
+    under.gone(&mut rows, notes, ("comments on lines this stack diff does not have", &was), width, deco);
     rows
 }
 
 /// The rows of the stack as a whole: what it is, its patches, then its own
-/// comments, as many as `notes`.
-pub fn stack_rows(about: &str, titles: &[String], notes: &[&Note], width: usize, deco: &Deco) -> Vec<Row> {
+/// comments, as many as `notes`, each on a commit of your checkout said on
+/// a line over it, HEAD's commit being `head` (`Note::commit_said`).
+pub fn stack_rows(about: &str, titles: &[String], notes: &[&Note], width: usize, deco: &Deco, head: Option<&str>) -> Vec<Row> {
     let mut rows = vec![Row::new(Kind::File, about)];
     for (i, t) in titles.iter().enumerate() {
         rows.push(Row::new(Kind::Meta, format!("  {:>2} {t}", i + 1)));
@@ -890,6 +974,9 @@ pub fn stack_rows(about: &str, titles: &[String], notes: &[&Note], width: usize,
     for n in notes {
         if n.about.is_some() {
             rows.push(Row::new(Kind::Meta, format!("   about {}", n.preview)));
+        }
+        if let Some(said) = n.commit_said(head) {
+            rows.push(Row::new(Kind::Meta, format!("   on {said}")));
         }
         rows.extend(comment_rows(n, width, deco));
     }
@@ -1440,6 +1527,9 @@ pub enum Place {
     Diff { at: usize, piece: usize },
     /// Piece `piece` of line `new_no` of file `path`, which is in no hunk.
     Outside { path: String, new_no: usize, piece: usize },
+    /// Piece `piece` of the first line drawn with key `key`, of a stack
+    /// diff to a commit (`commit_rows`), however it is drawn.
+    Keyed { key: String, piece: usize },
     /// The message's header, the first row; the first row of the stack's.
     Message,
     /// Row `k` of the Phabricator line over the message, from 0: the line,
@@ -1477,7 +1567,7 @@ fn part_order(part: (bool, bool, Option<usize>)) -> (u8, usize) {
 
 /// Whether row `r` is at a place of its own.
 fn placed(r: &Row) -> bool {
-    r.note.is_some() || r.msg_at.is_some() || r.diff_at.is_some() || r.outside || r.phab || (r.kind == Kind::File && r.path.as_deref() == Some(MSG_PATH))
+    (r.drawn.is_some() && r.key.is_some()) || r.note.is_some() || r.msg_at.is_some() || r.diff_at.is_some() || r.outside || r.phab || (r.kind == Kind::File && r.path.as_deref() == Some(MSG_PATH))
 }
 
 /// Whether row `i` of `rows` leads the comment under it, saying what it is
@@ -1514,6 +1604,10 @@ pub fn place(rows: &[Row], i: usize) -> Place {
     }
     if r.phab {
         return Place::Phab(rows[..i].iter().filter(|x| x.phab).count());
+    }
+    if let (Some(_), Some(key)) = (&r.drawn, &r.key) {
+        let first = rows[..=i].iter().rposition(|x| x.key.as_ref() == Some(key) && !x.cont).unwrap_or(i);
+        return Place::Keyed { key: key.clone(), piece: i - first };
     }
     if placed(r) {
         return Place::Message;
@@ -1591,6 +1685,7 @@ pub fn found(rows: &[Row], at: &Place) -> Option<(usize, Option<Moved>)> {
                 return Some((near.or_else(name).unwrap_or(0), Some(moved)));
             }
         }
+        Place::Keyed { key, piece } => piece_of(rows.iter().position(|r| r.drawn.is_some() && r.key.as_ref() == Some(key) && r.note.is_none())?, *piece),
         // The stack's rows have no message: their first row.
         Place::Message => rows.iter().position(|r| r.kind == Kind::File && r.path.as_deref() == Some(MSG_PATH)).unwrap_or(0),
         // What differs hidden again: the line's last row.

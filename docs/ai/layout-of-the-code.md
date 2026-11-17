@@ -62,6 +62,9 @@
   operations accepted leave.
 - `head.rs`: where HEAD of your checkout is against a stack, its commits
   marked, and HEAD moved along it, only as stacked left it or with no mark;
+  HEAD's commits read as a stack, and the stack diff to it (`as_stack`,
+  `stack_diff`); where a commit stands against the stack, for an ask's
+  prompt (`standing`);
   what the view of why Move HEAD does not move HEAD reads of the checkout.
 - `reconcile.rs`: Reconcile with HEAD, the commits' messages taken into the
   stack, queued and reviewed as an edit is.
@@ -240,6 +243,10 @@
   line of it;
   `tui/head_why.rs`, the view of why Move HEAD does not
   move HEAD, and what you can do in your checkout so that it can;
+  `tui/head_interdiff.rs`, HEAD's interdiff, which the middle shows on
+  HEAD's line: the stack diff to HEAD that HEAD's check worked out, drawn
+  as History… draws a stack diff, its lines rows of the middle keyed on
+  HEAD's commit (`rows::commit_rows`);
   `tui/configure.rs`, the Configure screen, which the button `< stacked >`
   of the top bar and the end of every menu open: every setting, what the
   global file and the local file give it and what is in effect, each

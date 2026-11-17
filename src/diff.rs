@@ -103,6 +103,34 @@ pub fn is_file_key(key: &str) -> bool {
     key.ends_with("\0file") && key.matches('\0').count() == 2
 }
 
+/// What begins the key of a comment on a commit of your checkout, rather
+/// than on a line of a patch (`commit_key`).
+const COMMIT: &str = "commit\0";
+
+/// Anchor for a comment on commit `sha` of your checkout, HEAD's when it is
+/// written, as a whole: the commit's hash alone, so that it stays on that
+/// commit whatever HEAD does since.
+pub fn commit_key(sha: &str) -> String {
+    format!("{COMMIT}{sha}")
+}
+
+/// Anchor for a comment on a line of the stack diff from the stack to
+/// commit `sha` (HEAD's, read as a stack): the commit's hash, then the
+/// line's own key, `line`, as `line_key` makes one.
+pub fn commit_line_key(sha: &str, line: &str) -> String {
+    format!("{COMMIT}{sha}\0{line}")
+}
+
+/// Of a key `commit_key` or `commit_line_key` made, the commit, and the
+/// line's own key for one on a line; none for any other key.
+pub fn commit_of(key: &str) -> Option<(&str, Option<&str>)> {
+    let rest = key.strip_prefix(COMMIT)?;
+    Some(match rest.split_once('\0') {
+        Some((sha, line)) => (sha, Some(line)),
+        None => (rest, None),
+    })
+}
+
 /// Content-based id for the "reviewed" mark, from the hunk's +/- lines.
 pub fn hunk_key(mode: &str, path: &str, signature: &str, ordinal: usize) -> String {
     format!("{mode}\0{path}\0{ordinal}\0{}", sha1_12(signature))

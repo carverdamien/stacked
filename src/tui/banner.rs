@@ -75,6 +75,9 @@ fn comment_of(db: &crate::db::Db, name: &str, n: &Note) -> String {
     if let Some(rev) = n.about {
         return format!("the comment on @{rev}");
     }
+    if let Some(sha) = n.on_commit() {
+        return format!("the comment on commit {}", &sha[..12.min(sha.len())]);
+    }
     if n.on_stack() {
         return "the stack's comment".into();
     }

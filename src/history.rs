@@ -200,7 +200,9 @@ pub enum Diffed {
     /// message alone changed, `reworded`), moved from `was`, or as it was.
     /// A new version told with what changed in it says whether its diff
     /// and the old one's are on two bases (`ops::other_bases`), as when a
-    /// patch below it changed: `rebased`.
+    /// patch below it changed: `rebased`. As it was, its commit in your
+    /// checkout may be marked, in the stack diff from the stack to HEAD
+    /// (`head::AsStack`): `mark`, `≠` or `!`, as the patches pane draws it.
     Patch {
         at: usize,
         title: String,
@@ -209,6 +211,7 @@ pub enum Diffed {
         reworded: bool,
         rebased: bool,
         was: Option<usize>,
+        mark: Option<&'static str>,
     },
     /// Patch `was` (from 1) of the stack before, not in the one after.
     Dropped { was: usize, title: String },
@@ -234,16 +237,17 @@ impl Diffed {
                 added,
                 changed,
                 was,
+                mark,
                 ..
             } => {
                 let mark = if *added {
-                    '+'
+                    "+"
                 } else if *changed {
-                    '~'
+                    "~"
                 } else if was.is_some() {
-                    '↕'
+                    "↕"
                 } else {
-                    ' '
+                    mark.unwrap_or(" ")
                 };
                 let was = was.map_or(String::new(), |w| format!(", was {w}"));
                 format!("{at:>2} {mark} {title}{was}")
@@ -284,6 +288,13 @@ pub fn stack_diff(db: &Db, from: Option<usize>, to: Option<usize>, code: bool) -
 /// As `stack_diff`, from stack `before` to `after`, either of them one that
 /// is not in the database: what accepting the agent's change would make.
 pub fn stacks_diff(db: &Db, before: Option<&Stack>, after: Option<&Stack>, code: bool) -> Vec<Diffed> {
+    let patches = |s: Option<&Stack>| -> Vec<&Patch> { s.map_or(vec![], |s| s.patches.iter().map(|id| db.patch(id)).collect()) };
+    patches_diff(whole_diff(before, after), &patches(before), &patches(after), code)
+}
+
+/// What a stack diff from stack `before` to `after` says of the whole: made,
+/// deleted, a new base, a new repository.
+fn whole_diff(before: Option<&Stack>, after: Option<&Stack>) -> Vec<Diffed> {
     let mut out = Vec::new();
     match (before, after) {
         (None, Some(_)) => out.push(Diffed::Made),
@@ -307,8 +318,17 @@ pub fn stacks_diff(db: &Db, before: Option<&Stack>, after: Option<&Stack>, code:
         }
         (None, None) => {}
     }
-    let patches = |s: Option<&Stack>| -> Vec<&Patch> { s.map_or(vec![], |s| s.patches.iter().map(|id| db.patch(id)).collect()) };
-    let (old, new) = (patches(before), patches(after));
+    out
+}
+
+/// The stack diff of stacks of patches `old` and `new`, each bottom first,
+/// whatever holds them, a stack of the database or HEAD's commits read as
+/// one (`head::AsStack`): the patches after, each marked with how it came
+/// from those before, those dropped where they were; with `code`, under
+/// each new version what changed in it; after `whole`, what is said of the
+/// whole first. `Same` first when nothing changed.
+pub fn patches_diff(whole: Vec<Diffed>, old: &[&Patch], new: &[&Patch], code: bool) -> Vec<Diffed> {
+    let mut out = whole;
     let olds: Vec<&str> = old.iter().map(|p| p.change.as_str()).collect();
     let news: Vec<&str> = new.iter().map(|p| p.change.as_str()).collect();
     for op in similar::capture_diff_slices(similar::Algorithm::Myers, &olds, &news) {
@@ -358,8 +378,48 @@ fn put(out: &mut Vec<Diffed>, j: usize, p: &Patch, old: Option<&Patch>, was: Opt
         reworded,
         rebased: old.is_some_and(|o| !lines.is_empty() && !crate::ops::one_base(&lines, &o.diff, &p.diff)),
         was: was.map(|i| i + 1),
+        mark: None,
     });
     out.extend(lines.into_iter().map(Diffed::Code));
+}
+
+/// Each line of stack diff `diff` as a comment on it is keyed, as a line
+/// of a patch is (`diff::line_key`): the file it is in, if any, its sign,
+/// what it reads and how many lines before it in that file read the same,
+/// so that a comment stays on its line however the diff is drawn; with
+/// the file, and what it reads, to say where the comment is. A patch's
+/// line by its title and how it came (added, dropped, a new version, as it
+/// was), whatever its place; a line of an interdiff by the file of its
+/// mail it is under, none in the mail's message and headers.
+pub fn line_keys(diff: &[Diffed]) -> Vec<(String, String, String)> {
+    let mut seen: std::collections::HashMap<(String, char, String), usize> = std::collections::HashMap::new();
+    let mut file = String::new();
+    diff.iter()
+        .map(|d| {
+            let (sign, text) = match d {
+                Diffed::Code(l) => {
+                    let mail = l.text.get(1..).unwrap_or_default();
+                    if let Some(rest) = mail.strip_prefix("diff --git ") {
+                        file = crate::diff::header_path(rest);
+                    }
+                    (l.text.chars().next().unwrap_or(' '), l.text.clone())
+                }
+                Diffed::Patch { title, added, changed, .. } => {
+                    file.clear();
+                    (if *added { '+' } else if *changed { '~' } else { ' ' }, title.clone())
+                }
+                Diffed::Dropped { title, .. } => {
+                    file.clear();
+                    ('-', title.clone())
+                }
+                d => (' ', d.text()),
+            };
+            let n = seen.entry((file.clone(), sign, text.clone())).or_default();
+            *n += 1;
+            let key = crate::diff::line_key("stack diff", &file, sign, &text, *n);
+            (file.clone(), key, text.trim().chars().take(80).collect())
+        })
+        .collect()
 }
 
 /// A stack diff in short: how many patches were added, dropped, given a
