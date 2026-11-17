@@ -424,6 +424,42 @@ is built leaves this file in the commit that builds it.
       first. To settle: whether a look asked meanwhile starts another once
       that one ends.
 
+23. **Bug: closing a comment closes, with it, one an agent is answering**
+    (2026-11-17, found on the user's bug-2084854: run
+    1794929850679-10510-651 landed "the agent brought nothing back").
+    - **What happened:** an answer-only ask about comment
+      `agent:1793790992788-57923-8:0` (patch 21, `xpcom/docs/logging.md`)
+      was running. At 16:38:06 the user closed the stack comment
+      `s1793790992486-57923-6`, whose answer had opened `:0` on 11-04;
+      closing an asking comment closes the comments its answer opened
+      ("closes it and them"), so `:0` was closed too. The agent landed at
+      16:38:16 with a reply; every comment it was asked about being closed,
+      its reply was not held, and it said nothing came back. A comment an
+      agent works on is locked (its Reply and edits wait for the agent),
+      but closing it through the comment that opened it went past that.
+    - **The fix:** closing an asking comment closes the comments its
+      answer opened but those an agent is working on: they stay open,
+      locked, and the status line says why (`1 comment the agent is
+      answering stays open`). Check every other path that closes comments
+      in bulk (a review's closing, the closing related comments, a pull)
+      for the same gap.
+    - **To settle:** that, or refusing the close until the agent lands.
+
+24. **An agent's answer given twice, the last one empty** (2026-11-17,
+    found on the user's bug-2084854: run 1794929716980-10510-645 landed
+    "the agent brought nothing back").
+    - **What happened:** the agent called `StructuredOutput` with a full
+      reply to `c1`, then, with nothing between, again with
+      `{"replies": {}}`; claude's result is the last call, so stacked read
+      nothing. The reply is only in the run's transcript (`Runs…`).
+    - **The fix:** when the last answer an agent hands over is empty and an
+      earlier one of the same run held replies (or comments it opened),
+      stacked takes the earlier one, and the run's summary says so (`the
+      agent's last answer was empty: its answer before it is taken`).
+      Only an empty last answer is passed over, never one that differs.
+    - **To settle:** whether the agent's prompt should also say to hand
+      its answer over once.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
