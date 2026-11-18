@@ -91,5 +91,10 @@ its tests. A new section is a new file, listed here in its place.
 - [Tests](tests.md): the full check of a change, how the tests keep off
   the network and your files, their stand-ins,
   `STACKED_TEST_CHECKPOINTS=1`, and what each test shows.
+- [Lessons](lessons.md): rules working on stacked has taught, each with
+  the change that taught it: nothing slow on a key or a redraw, one piece
+  of code for one behaviour, the agent never writes what git makes, the
+  macOS gate, tests that wait for what they check, and finding what lost
+  work.
 - [Not done yet](not-done-yet.md): what stacked does not do yet.
 - [License](license.md): MIT.
