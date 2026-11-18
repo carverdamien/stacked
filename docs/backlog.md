@@ -455,6 +455,31 @@ is built leaves this file in the commit that builds it.
     - **To settle:** whether the agent's prompt should also say to hand
       its answer over once.
 
+25. **Questions left open on what was merged, 2026-11-12 to 2026-11-17:**
+    - **The review's arrow keys past the end** (e03460a, one scroll for the
+      middle and the review's pane): the wheel over the review's part view
+      now stops with the last line on the bottom line, as in the middle,
+      but ↓ there still goes on until the last line is at the top of the
+      pane (`scroll.min(view.len() - 1)` kept for the arrows). To settle:
+      the arrows stop at the bottom line too, or stay.
+    - **The submit review's Esc menu** (5ea689a): with code to show, it has
+      `Accept sending to Phabricator`, `Reject sending to Phabricator`,
+      `Go back`, then a separator and `The view of the code…`. To settle:
+      exactly the three items, the view of the code reached otherwise
+      (`1`), or as it is.
+    - **`stacked config --unset demo.seen`** (7fda1d2, the tour removed)
+      leaves an empty `[demo]` header in the settings file. To settle:
+      remove the header too, or leave it.
+    - **A blank diff or interdiff** (2026-11-12: "Instead of showing a blank
+      content, put a message to explain that the content is being
+      generated. For diff and interdiff."): diffs and interdiffs are
+      computed as they are drawn; only the views of the change (Compare:
+      the code) read their files away from the screen, and they say so
+      (`Reading the files of both versions…`). Where the user saw a blank
+      one is not known yet (the middle, the review's pane, an interdiff
+      screen, the web or StackED alone): find it first, then say what is
+      being worked out there, or fix what draws nothing.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
