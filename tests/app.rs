@@ -1043,7 +1043,7 @@ fn the_bundle_is_made_as_macos_reads_an_app_and_made_again() {
     assert_eq!(std::fs::read_dir(&pictures).unwrap().count(), 10, "16 to 512 points, each twice as dense too");
     let copy = contents.join("MacOS/stacked");
     let version = ok(stacked_at(&copy, &home).arg("--version"));
-    assert_eq!(version.trim(), format!("stacked {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(version.trim(), format!("stacked {}", stacked::VERSION));
     // Not by the stacked in it, which it would remove before copying.
     let out = stacked_at(&copy, &home).args(["app", "--bundle"]).arg(tmp.path()).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr);

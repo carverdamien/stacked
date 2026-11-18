@@ -167,6 +167,9 @@
   works it out as it starts (nowhere, in the tests' own processes), the
   files of before moved into it, and where `stacked web` keeps the token
   of its address, beside the state.
+- `syslog.rs`, `build.rs`: the system's log, told each time the editor
+  opens which stacked opens it (`VERSION`: Cargo's version, and the commit
+  `build.rs` reads from git as it builds), and from which program.
 - `state.rs`: the databases opened last, by StackED and by stacked's
   editor, StackED's windows to open again, and the searches of the middle,
   kept between runs under a lock.

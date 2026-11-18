@@ -65,6 +65,30 @@ sudo apt install libx11-xcb1 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0 \
   libdbus-1-3 xdg-desktop-portal xdg-desktop-portal-gtk zenity fonts-dejavu-core
 ```
 
+## Which build runs
+
+`stacked --version` says the commit a build is built from, with its date,
+e.g. `stacked 0.1.0 (f6494fe, 2026-11-10)`. The build reads both from git.
+`+dirty` after the hash says that `src`, `web`, `build.rs`, `Cargo.toml`
+or `Cargo.lock` had changes that were not committed. A build that git
+cannot say anything about (from a tarball, or without git) says Cargo's
+version alone.
+
+Each time the editor opens, in a terminal, in a browser or in StackED,
+stacked tells the system's log its version, where it opens, and the path
+of the program that runs. A build that worked can then be found again, to
+build and run it instead (`git checkout f6494fe`, then `cargo install
+--path .`). stacked tells the log with `syslog(3)`, as a notice:
+
+```sh
+# macOS: the unified log (Console.app shows it too)
+log show --last 7d --style compact --predicate 'process == "stacked" AND eventMessage BEGINSWITH "stacked "'
+# Linux: journald, else the syslog daemon's files
+journalctl -t stacked --since -7d
+```
+
+In zsh, `log` is a builtin of the shell, so type `/usr/bin/log` there.
+
 ## Completion in zsh
 
 `stacked completions zsh` prints stacked's completion for zsh. Keep it

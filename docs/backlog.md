@@ -318,20 +318,15 @@ is built leaves this file in the commit that builds it.
       cursor goes from the last line (the first button, or the first that is
       not grayed).
 
-17. **`stacked --version` says the commit it was built from** (2026-11-17:
-    "Add stacked --version showing commit hash").
-    - **Today:** `#[command(version)]` (`src/main.rs`) prints Cargo's
-      version alone, `stacked 0.1.0`, the same for every build, so which
-      build runs cannot be told (asked on 2026-11-13: which `stacked` the
-      user runs, after many merges).
-    - **The change:** the version says the commit too, e.g.
-      `stacked 0.1.0 (f6494fe, 2026-11-10)`, and `+dirty` when built from a
-      tree with changes; read by `build.rs` from git as it builds
-      (`cargo:rustc-env`), and nothing when git cannot say (a build from a
-      tarball): the Cargo version alone, as now. The Configure screen and
-      `stacked web`'s page could show it too.
-    - **To settle:** whether the date is the commit's or the build's, and
-      whether the Configure screen shows it.
+17. **The version shown in the Configure screen and `stacked web`'s page**
+    (2026-11-17: "Add stacked --version showing commit hash").
+    - **Today:** `stacked --version` says the commit and its date
+      (`stacked::VERSION`, read by `build.rs`), and the system's log is told
+      it each time the editor opens (`src/syslog.rs`). The commit's date is
+      used, not the build's: two builds of one commit say the same.
+    - **The change:** the Configure screen and `stacked web`'s page could
+      show it too.
+    - **To settle:** whether the Configure screen shows it.
 
 18. **A comment written in a review: sent back, or saved for later**
     (2026-11-17: "In review, when I open a comment, I should be able to

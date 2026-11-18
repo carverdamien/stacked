@@ -1,3 +1,7 @@
+//! The version `stacked --version` says, and the system's log is told as
+//! the editor opens: Cargo's, with the commit it is built from, as git says
+//! it (`STACKED_VERSION`).
+//!
 //! With the `web` feature, on by default: the browser's half of `stacked
 //! web`, web/client.rs, compiled to wasm for the server to hand out. It has
 //! no dependencies: rustc alone builds it, for Rust's wasm32-unknown-unknown
@@ -12,6 +16,7 @@ use std::process::Command;
 const WASM: &str = "wasm32-unknown-unknown";
 
 fn main() {
+    version();
     println!("cargo::rerun-if-changed=web/client.rs");
     if std::env::var_os("CARGO_FEATURE_WEB").is_none() {
         return;
@@ -66,4 +71,58 @@ fn without_web() -> String {
     } else {
         format!("`--no-default-features --features {}`", kept.join(","))
     }
+}
+
+/// What is built from: the files `+dirty` is said of when they differ from
+/// the commit, and whose change runs this script again.
+const BUILT_FROM: [&str; 5] = ["src", "web", "build.rs", "Cargo.toml", "Cargo.lock"];
+
+/// `STACKED_VERSION`: Cargo's version, then the commit's short hash and its
+/// date, and `+dirty` when what is built from has changes not committed,
+/// e.g. `0.1.0 (f6494fe+dirty, 2026-11-10)`. Cargo's version alone when git
+/// cannot say (a build from a tarball, git missing).
+fn version() {
+    let cargo = std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
+    let version = match commit() {
+        Some((hash, date, dirty)) => format!("{cargo} ({hash}{}, {date})", if dirty { "+dirty" } else { "" }),
+        None => cargo,
+    };
+    println!("cargo::rustc-env=STACKED_VERSION={version}");
+    for path in BUILT_FROM {
+        println!("cargo::rerun-if-changed={path}");
+    }
+    // A commit, a checkout or a change staged moves HEAD, the branch's ref
+    // or the index, which git names (a worktree's are not under ./.git).
+    let mut moved = vec!["HEAD".to_string(), "index".to_string(), "packed-refs".to_string()];
+    moved.extend(git(&["symbolic-ref", "-q", "HEAD"]));
+    for name in moved {
+        if let Some(path) = git(&["rev-parse", "--git-path", &name]) {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+}
+
+/// HEAD's short hash, its commit's date (`2026-11-10`), and whether what is
+/// built from differs from it; none outside a git checkout.
+fn commit() -> Option<(String, String, bool)> {
+    // Not the commit of a checkout stacked's folder is only inside (a
+    // crate unpacked under a home folder kept in git).
+    let top = std::fs::canonicalize(git(&["rev-parse", "--show-toplevel"])?).ok()?;
+    let here = std::fs::canonicalize(std::env::var_os("CARGO_MANIFEST_DIR")?).ok()?;
+    if top != here {
+        return None;
+    }
+    let line = git(&["log", "-1", "--format=%h %cs"])?;
+    let (hash, date) = line.split_once(' ')?;
+    let mut status = vec!["status", "--porcelain", "--"];
+    status.extend(BUILT_FROM);
+    let dirty = !git(&status)?.is_empty();
+    Some((hash.to_string(), date.to_string(), dirty))
+}
+
+/// What git says to `args` in the package's folder, trimmed; none when git
+/// is missing or fails.
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }

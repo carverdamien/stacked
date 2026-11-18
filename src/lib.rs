@@ -7,6 +7,11 @@
 // Keys join their parts with NUL, so "\00" in a key is NUL then "0".
 #![allow(clippy::octal_escapes)]
 
+/// stacked's version, with the commit it is built from as git said it to
+/// `build.rs`: `0.1.0 (f6494fe, 2026-11-10)`, `+dirty` after the hash when
+/// built with changes not committed; `0.1.0` alone when git could not say.
+pub const VERSION: &str = env!("STACKED_VERSION");
+
 #[cfg(feature = "app")]
 pub mod app;
 pub mod ask;
@@ -62,6 +67,7 @@ pub mod setup;
 pub mod state;
 #[cfg(feature = "moz-phab")]
 pub mod submit;
+pub mod syslog;
 pub mod thread;
 pub mod todo;
 pub mod tree;

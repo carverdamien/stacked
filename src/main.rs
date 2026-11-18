@@ -19,7 +19,7 @@ use stacked::{git, tree};
 /// appended to. Your checkout is not touched unless you ask: every ask of the agent
 /// runs in a worktree of its own.
 #[derive(Parser)]
-#[command(version)]
+#[command(version = stacked::VERSION)]
 struct Cli {
     /// The database: else $STACKED_FILE, else the settings' `file`, else
     /// ./stacked.jsonl.
@@ -998,6 +998,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 eprintln!("stacked: {why}");
             }
             stacked::web::catch_signals();
+            stacked::syslog::opens(stacked::syslog::Front::Browser);
             // Where it is said as it serves, with the token kept for the
             // next launch, or once the tab of the launch before came back or
             // did not.
@@ -1010,7 +1011,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             eprintln!("stacked: {}", made.said);
         }
         #[cfg(feature = "app")]
-        Cmd::App { bundle: None } => stacked::app::run(path)?,
+        Cmd::App { bundle: None } => {
+            stacked::syslog::opens(stacked::syslog::Front::Window);
+            stacked::app::run(path)?
+        }
         Cmd::Plan { plan, todo } => {
             let text = std::fs::read_to_string(&plan)
                 .map_err(|e| Error(format!("no plan in {}: {e}; write it there first", plan.display())))?;
@@ -2177,6 +2181,7 @@ fn opened_as_app() {
     let named = std::env::var_os("STACKED_FILE").map(PathBuf::from).or(settings.file);
     // No terminal for $EDITOR: a terminal window of its own for it.
     bundle::set_no_terminal();
+    stacked::syslog::opens(stacked::syslog::Front::Window);
     if let Err(e) = stacked::app::dock(named, said) {
         stacked::app::alert(&e.0);
         std::process::exit(1);
@@ -2248,7 +2253,10 @@ fn main() {
         }
     }
     let res = match cli.cmd {
-        Some(Cmd::Open { .. }) | None => stacked::tui::run(&path),
+        Some(Cmd::Open { .. }) | None => {
+            stacked::syslog::opens(stacked::syslog::Front::Terminal);
+            stacked::tui::run(&path)
+        }
         Some(cmd) => run(&path, cmd),
     };
     if let Err(e) = res {
