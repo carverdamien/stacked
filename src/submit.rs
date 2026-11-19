@@ -356,8 +356,8 @@ pub fn title_in_work(t: &str) -> bool {
 
 /// The title of commit title `first` as moz-phab writes it (`wip_title`),
 /// `WIP: ` first only when `theirs`, the revision's title, has it: what a
-/// submit sends a revision that is not in work, and how the Phabricator
-/// line compares the title of any revision.
+/// submit sends any revision Phabricator has, in work or not, and how the
+/// Phabricator line compares the title of any revision.
 pub fn title_against(first: &str, theirs: &str) -> String {
     let wip = wip_title(first).title;
     match title_in_work(theirs) {
@@ -370,7 +370,7 @@ pub fn title_against(first: &str, theirs: &str) -> String {
 /// found them, and as patch `p` would send them, as a submit reads them
 /// (`wip_title`, `summary_of`, the lines naming a revision left out of
 /// both): its title `WIP: ` first, or not, as the revision's is
-/// (`title_against`, which a submit to a revision not in work sends). None
+/// (`title_against`, which a submit sends). None
 /// when they are the same to the letter, the white space at their end
 /// aside, as a submit compares them before it sends them: where their lines
 /// wrap too, as that is what lands, so that a message wrapped again since it
@@ -1249,12 +1249,13 @@ fn sendable(p: &Patch, n: usize) -> Result<(), String> {
 /// in work, the patch must be one Phabricator can be sent (`sendable`), as
 /// for a new one (`prepare` checks that first). Where a new diff is made,
 /// its repository, as the database holds it, else as `read` reads it, by
-/// its PHID or its callsign (`repository_for`). A revision open but not in
-/// work gets the title, the summary, the bug and the parent alone: its
-/// title `WIP: ` first only if it has it (`title_against`), its latest diff
-/// left as it is, of whatever version, so that neither its repository nor
-/// the patch's files are looked at; and so does a revision in work whose
-/// latest diff is the patch as it is, which gets no new diff.
+/// its PHID or its callsign (`repository_for`). The title has `WIP: `
+/// first for a new revision; for one Phabricator has, in work or not, only
+/// if its title has it (`title_against`). A revision open but not in work
+/// gets the title, the summary, the bug and the parent alone, its latest
+/// diff left as it is, of whatever version, so that neither its repository
+/// nor the patch's files are looked at; and so does a revision in work
+/// whose latest diff is the patch as it is, which gets no new diff.
 fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut dyn FnMut(&str, &str) -> Result<Repository, String>) -> Result<Prepared, String> {
     let p = db.patch(&s.patches[at]);
     let n = at + 1;
@@ -1301,8 +1302,8 @@ fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut 
     let in_work = revision.as_ref().is_none_or(Remote::in_work);
     let new_diff = in_work && known.as_ref().is_none_or(|k| !k.current);
     let title = match &revision {
-        Some(r) if !in_work => title_against(p.title(), &r.title),
-        _ => titled.title,
+        Some(r) => title_against(p.title(), &r.title),
+        None => titled.title,
     };
     let parent = parent(db, s, at, revision.as_ref());
     let submitted = named.as_ref().and_then(|(_, link)| db.submitted_unread(link));
@@ -2433,6 +2434,20 @@ mod tests {
         fake.calls.clear();
         assert!(prepared(&db, 0, &mut fake).unwrap().revision.is_none());
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
+    }
+
+    #[test]
+    fn a_revision_in_work_whose_title_has_no_wip_is_sent_none() {
+        // Its title, WIP taken off on Phabricator, or kept, each older.
+        for status in ["changes-planned", "draft"] {
+            for (theirs, sent) in [("Bug 3 - an older title", "Bug 3 - three r=alice"), ("wip Bug 3 - an older title", "WIP: Bug 3 - three r=alice")] {
+                let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three r=alice\n\n{LINK}/D13")]);
+                let mut fake = Fake::default().with(13, status, &diff_of(&db, 2), theirs);
+                let (ready, _) = submit(&db, 2, &mut fake);
+                assert_eq!(ready.unwrap().title, sent, "{status} {theirs}");
+                assert_eq!(fake.revisions[&13].title, sent, "{status} {theirs}");
+            }
+        }
     }
 
     #[test]

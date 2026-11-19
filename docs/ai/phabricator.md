@@ -787,8 +787,11 @@ else: a new diff of the patch (differential.creatediff), unless the latest
 diff is the patch as it is, then its commit's author, message, parent and
 tree (differential.setdiffproperty, `local:commits`); then one edit
 (differential.revision.edit) that holds every transaction, as moz-phab's
-`edit_revision` makes it: the title (`WIP: ` and the patch's first line,
-its reviewers and its bug written as moz-phab writes them), the summary
+`edit_revision` makes it: the title (the patch's first line, its
+reviewers and its bug written as moz-phab writes them, with `WIP: ` first
+for a new revision, and for one Phabricator has only when its title has
+it now, in work or not, so that a revision you took `WIP` off of keeps
+it off), the summary
 (the rest of the message, without the line naming the revision) and the
 bug (`Bug 123` in the title), where they differ from what is stored; the
 new diff; the parent, the revision of the patch below, when it is open or landed
@@ -845,9 +848,9 @@ editor, above): `Update D123 on Phabricator: its title and summary`,
 `Update D123 on Phabricator: its parent`, or `Update D123 on Phabricator:
 its title, summary and parent`. It sends no new diff, as only a revision
 in work gets one, and no status, so the revision stays as it is. The
-title is written as a submit in work writes it, but for `WIP: `, which
-goes first only when the revision's title has it now, as the Phabricator
-line compares it; it goes with the summary, the bug and the parent, the
+title is written as a submit in work writes it, `WIP: ` first only when
+the revision's title has it now, as the Phabricator line compares it; it
+goes with the summary, the bug and the parent, the
 parent by the same rule as a submit in work's, where they differ, in one
 edit (differential.revision.edit), one write. As a submit in work, it
 reads and changes no reviewers: those the title names stay in it, written
