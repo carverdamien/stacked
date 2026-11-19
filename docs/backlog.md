@@ -509,6 +509,48 @@ is built leaves this file in the commit that builds it.
       the file, as in `Block`, or nothing); and whether the top bar says the
       mode (`reading 5/11 · line`).
 
+27. **Closing a review goes back to the main view at once, the close made
+    away from the screen** (2026-11-19: "I've also notice delays when
+    closing a review." … "Could close bring me back directly to main
+    view?").
+    - **Today:** the close is made on the screen's thread
+      (`review_closed`, `src/tui/reviewing.rs`): `Db::edit` around
+      `held::close`, under the database's exclusive lock, then HEAD
+      following the stack, the try push started, the bug's form, the build
+      stopped; the review is left only after. Two waits come of it. While a
+      job lands, the close waits for the landing to give the lock back
+      (seconds on Firefox: d723ab4 keeps the screen's reads from waiting on
+      it, but a write must). And accepting a change runs git inside the
+      close: replayed on three closes of bug-2094031's stack, 280 to 500 ms
+      and 11 git runs in `held::close`, against about 50 ms in all for an
+      answer's review, which runs no git. A change accepted in part is
+      checked away from the screen first (`check_closing`), the review
+      staying open meanwhile; closing from the banner (`reject_work`) keeps
+      the main screen.
+    - **The change:** close leaves the review for the main view as it is
+      pressed, the status line saying the review is closing. What the close
+      needs of the screen is worked out there (the change taken, HEAD to
+      follow, the try push's tasks and the check of its base, the bug's
+      draft, the builds to stop); then, on another thread, the check of the
+      stack the operations accepted leave, when it takes the change in part,
+      and the write, as one job. What follows a close is done as it lands.
+      The in-flight closes are a list (`bg.closing`, today one check, which
+      another close replaces), and `settle` waits for them; a review being
+      closed does not open again, nor close again from the banner, until it
+      lands. Refused or failed, nothing changes: the status line says why,
+      the marks are saved (`held::save`, as Save does) for the review in
+      the banner to go on from them, and a close refused for patches that
+      should not change asks in the dialog over the main view, then closes
+      again once accept is typed.
+    - **To settle:** whether the banner shows a review being closed (its
+      line marked, or left out until it lands); whether a failed close
+      brings the review back open rather than leaving it in the banner;
+      whether the try push's base check, which runs git, moves off the
+      screen too, the review then not staying open for it; and the tests:
+      about 110 in `tests/tui.rs` close a review from its menu and check
+      what it did at once, and each would wait for the close to land
+      (`settle`).
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
