@@ -3086,7 +3086,7 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
     for sh in &i.notes {
         let Some(n) = db.note(&sh.change, &sh.id) else { continue };
         let text = match &review {
-            Some((h, taken)) => h.thread_but(&n.change, &n.id, &n.text, taken),
+            Some((h, taken)) => h.thread_but(db, &s.name, &n.change, &n.id, &n.text, taken),
             None => n.text.clone(),
         };
         p.push_str(&format!("\n[{}] {}:\n{}\n", sh.label, place(db, s, n), transcript(&text)));
@@ -3270,7 +3270,8 @@ fn answer_schema(i: &Info, s: &Stack) -> Value {
 /// How a comment names a patch (`patch_refs`), as the agent is told it.
 const PATCH_MENTIONS: &str = " In what a comment says, @p2 names patch 2 of the stack, from the bottom, as the stack \
 is now; and @p2@s120 names a patch that has left the stack: patch 2 of the stack as it was before @120 of its \
-history took it out.";
+history took it out. You may name a patch so too, by its number in the stack you read; stacked numbers it \
+again as the stack is when your reply goes in.";
 
 const REFS: &str = " To point at the code you mean, in the stack or out of it, anything you write \
 there may be an object instead of a string, {\"text\": what you write, \"refs\": [...]}, and a \
@@ -4735,6 +4736,8 @@ fn held_replies(db: &Db, i: &Info, replies: &Map<String, Value>) -> Vec<crate::h
                 effort: i.effort,
                 model: i.model.clone(),
                 asked_on: asked_on(db, i),
+                // A round or a follow-up reads that work's stack.
+                read_on: i.on.is_none().then_some(i.from),
                 ..Default::default()
             })
         })

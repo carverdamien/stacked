@@ -234,8 +234,15 @@ naming one goes to that patch, at the top of its message; on one that
 left, to that record in the stack's history; naming several (patches or
 references), it asks which. Mentions in code (`` `@p2` ``) are drawn as
 code, but are written again all the same. The agent is told what `@p2`
-and `@p2@s120` name. A reply the agent writes is not translated: its
-`@p2` is read as the stack is when the reply goes in.
+and `@p2@s120` name, and that it may name patches so, by their numbers
+in the stack it read. When its reply goes in, and in the review that
+shows it as it would be in its thread, each `@p` it wrote is numbered as
+the stack is then: from the stack its run read, each record that moved
+the stack since taken in turn, a patch gone named as left at the record
+that took it out, `@p2@s120` (`Db::named_since`, `Reply::filed`). A
+round or a follow-up asked from the review of work reads that work's
+stack, which is no state of the stack yet: its reply goes in as it is, as
+a reviewer's does.
 
 A reply written in $EDITOR (`Reply`, or `Comment on this line` on a line
 that has a comment) opens under the conversation it answers, each turn a

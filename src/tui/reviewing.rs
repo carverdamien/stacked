@@ -1215,7 +1215,7 @@ impl App {
                 .into_iter()
                 .filter(|n| self.review_shows(n))
                 .map(|n| Note {
-                    text: h.thread_but(&n.change, &n.id, &n.text, &taken),
+                    text: h.thread_but(&self.db, &r.stack, &n.change, &n.id, &n.text, &taken),
                     ..n.clone()
                 })
                 .collect();
@@ -2318,7 +2318,7 @@ impl App {
                         };
                         // After the replies before it there, a follow-up's.
                         let taken = self.db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
-                        let text = h.thread_upto(k, &n.text, &taken);
+                        let text = h.thread_upto(&self.db, &r.stack, k, &n.text, &taken);
                         let said = if closed {
                             format!(" {}, as it would be in its thread: accepting it reopens the comment", closed_said(rp))
                         } else if rp.is_anew() {
@@ -2417,7 +2417,7 @@ impl App {
                 };
                 let taken = self.db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
                 let n = Note {
-                    text: h.thread_upto(*k, &n.text, &taken),
+                    text: h.thread_upto(&self.db, &r.stack, *k, &n.text, &taken),
                     ..n.clone()
                 };
                 self.comment_view(r, &n, " your answer, after the work's reply, as it would be in its thread".into(), w)
@@ -2482,7 +2482,7 @@ impl App {
                 };
                 let taken = self.db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
                 let n = Note {
-                    text: h.thread_upto(*k, &n.text, &taken),
+                    text: h.thread_upto(&self.db, &r.stack, *k, &n.text, &taken),
                     ..n.clone()
                 };
                 self.comment_view(r, &n, format!(" {}, as it would be in its thread: to read", crate::held::FOUND), w)
@@ -2585,7 +2585,7 @@ impl App {
                     .filter(|_| going == Going::Waiting)
                     .and_then(|h| h.replies.iter().find(|rp| rp.change == n.change && rp.id == n.id));
                 let n = match reply {
-                    Some(rp) => Note { text: rp.after(&n.text), ..n },
+                    Some(rp) => Note { text: rp.filed(&self.db, &self.stack).after(&n.text), ..n },
                     None => n,
                 };
                 self.comment_view(r, &n, said, w)

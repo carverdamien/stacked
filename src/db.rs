@@ -3268,6 +3268,41 @@ impl Db {
         Some(self.patch(before.patches.get(n.checked_sub(1)?)?).change.clone())
     }
 
+    /// The records of `revs` that moved `name`, each with the changes of
+    /// the stack it took it to, bottom first: none, deleted.
+    fn moves(&self, name: &str, revs: impl Iterator<Item = usize>) -> Vec<(usize, Vec<String>)> {
+        revs.filter_map(|rev| Some((rev, self.moved_to(name, rev)?.map(|s| self.changes_of(s)).unwrap_or_default()))).collect()
+    }
+
+    /// `text`, written as the stack `name` was on held the changes `was`,
+    /// the patches it names as each of `steps` (`moves`) takes the stack in
+    /// turn (`patch_refs::renumbered`).
+    fn renumbered(&self, name: &str, text: &str, was: Vec<String>, steps: &[(usize, Vec<String>)]) -> String {
+        let (mut text, mut before) = (text.to_string(), was);
+        for (rev, now) in steps {
+            text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.left_at(name, left, k)));
+            before = now.clone();
+        }
+        text
+    }
+
+    /// `text`, what the agent wrote reading the stack at `from`, a stack
+    /// of `name`, the patches it names as the stack `name` is on as saved:
+    /// each record saved since `from` that moved it taken in turn, a patch
+    /// gone named as left at the record that took it out, `@p2@s120`.
+    /// Those not saved yet, the save takes in (`renumber`). As it is when
+    /// it names none, or `from` is no stack of `name`.
+    pub fn named_since(&self, name: &str, from: usize, text: &str) -> String {
+        if crate::patch_refs::mentions(text).is_empty() {
+            return text.to_string();
+        }
+        let Some(s) = self.node(from).ok().filter(|s| s.name == name) else {
+            return text.to_string();
+        };
+        let steps = self.moves(name, from + 1..=self.saved);
+        self.renumbered(name, text, self.changes_of(s), &steps)
+    }
+
     /// Writes again each comment that names a patch, `@p2`, of a stack the
     /// records not saved yet moved: its numbers those of the stack now,
     /// each record that moved it taken in turn, a patch gone named as left
@@ -3278,26 +3313,14 @@ impl Db {
         let moving = std::mem::take(&mut self.moving);
         for (name, was) in moving {
             let own = stack_change(&name);
-            // Each record that moved it, with the stack it took it to.
-            let mut steps: Vec<(usize, Vec<String>)> = Vec::new();
             let was = was.unwrap_or_default();
+            let steps = self.moves(&name, self.saved + 1..=self.records.len());
             let mut ever: Vec<String> = was.clone();
-            for rev in self.saved + 1..=self.records.len() {
-                if let Some(to) = self.moved_to(&name, rev) {
-                    let now = to.map(|s| self.changes_of(s)).unwrap_or_default();
-                    ever.extend(now.iter().cloned());
-                    steps.push((rev, now));
-                }
-            }
+            ever.extend(steps.iter().flat_map(|(_, now)| now.iter().cloned()));
             let keys: Vec<(String, String)> = self.patch_named.iter().filter(|(c, _)| *c == own || ever.contains(c)).cloned().collect();
             for (change, id) in keys {
                 let Some(n) = self.note(&change, &id).cloned() else { continue };
-                let mut text = n.text.clone();
-                let mut before = was.clone();
-                for (rev, now) in &steps {
-                    text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.left_at(&name, left, k)));
-                    before = now.clone();
-                }
+                let text = self.renumbered(&name, &n.text, was.clone(), &steps);
                 if text != n.text {
                     self.push(Record::Comment(Note { text, ..n }))?;
                 }

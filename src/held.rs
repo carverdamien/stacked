@@ -319,6 +319,12 @@ pub struct Reply {
     /// waiting for your review makes, which is no state of the stack yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_on: Option<usize>,
+    /// The agent's: the stack its run read, by its rev, whose patches what
+    /// it says names (`@p2`): filed, they are named as the stack is then
+    /// (`Db::named_since`). None for a reviewer's, one of before, and one
+    /// asked on work's stack, which is no state of the stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_on: Option<usize>,
     /// To read, not to mark: a build and test's, asked as a follow-up from
     /// the review of the work it came into, which shows it with what that
     /// build and test found. Filed in its thread as the review closes,
@@ -357,6 +363,16 @@ impl Reply {
         match &self.answer {
             Some(a) => append_turn(&text, Role::You, a, None),
             None => text,
+        }
+    }
+
+    /// As it goes into its thread on stack `name`: the agent's, the
+    /// patches it names as the stack is now (`Db::named_since`), from the
+    /// stack its run read; a reviewer's, as it is.
+    pub fn filed(&self, db: &Db, name: &str) -> std::borrow::Cow<'_, Reply> {
+        match self.read_on.filter(|_| self.reviewer.is_none()) {
+            Some(from) => std::borrow::Cow::Owned(Reply { text: db.named_since(name, from, &self.text), ..self.clone() }),
+            None => std::borrow::Cow::Borrowed(self),
         }
     }
 
@@ -637,23 +653,23 @@ impl Held {
         self.replies.get(k).is_some_and(|rp| self.replies_to(&rp.change, &rp.id).last() == Some(&k))
     }
 
-    /// Thread `text` of comment (change, id) as it would be once its replies
-    /// held here are in it, but those `taken` already, which it holds: each
+    /// Thread `text` of comment (change, id), of stack `name`, as it would
+    /// be once its replies held here are in it (`Reply::filed`), but those `taken` already, which it holds: each
     /// in turn, and your answer after each.
-    pub fn thread_but(&self, change: &str, id: &str, text: &str, taken: &[usize]) -> String {
-        self.replies_to(change, id).into_iter().filter(|k| !taken.contains(k)).fold(text.to_string(), |t, k| self.replies[k].after(&t))
+    pub fn thread_but(&self, db: &Db, name: &str, change: &str, id: &str, text: &str, taken: &[usize]) -> String {
+        self.replies_to(change, id).into_iter().filter(|k| !taken.contains(k)).fold(text.to_string(), |t, k| self.replies[k].filed(db, name).after(&t))
     }
 
     /// Thread `text` of the comment reply `k` is to as it would be once
     /// that reply is in it: after the replies before it there, but those
     /// `taken` already, each with your answer after it.
-    pub fn thread_upto(&self, k: usize, text: &str, taken: &[usize]) -> String {
+    pub fn thread_upto(&self, db: &Db, name: &str, k: usize, text: &str, taken: &[usize]) -> String {
         let Some(rp) = self.replies.get(k) else { return text.to_string() };
         self.replies_to(&rp.change, &rp.id)
             .into_iter()
             .take_while(|&j| j <= k)
             .filter(|j| !taken.contains(j))
-            .fold(text.to_string(), |t, j| self.replies[j].after(&t))
+            .fold(text.to_string(), |t, j| self.replies[j].filed(db, name).after(&t))
     }
 
     /// The comments its follow-ups were asked about.
@@ -950,6 +966,7 @@ fn apply_reply(db: &mut Db, name: &str, rp: &Reply) -> Result<bool> {
         remote.extend(rp.remote.clone());
         // The agent's answer ends a failed ask; a reviewer's reply does not.
         let failed = if rp.reviewer.is_some() { n.failed.clone() } else { None };
+        let rp = &rp.filed(db, name);
         n = Note {
             text: rp.after(&n.text),
             remote,
@@ -1187,7 +1204,7 @@ pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashS
         }
         let Some(n) = db.note(&at.0, &at.1) else { continue };
         let would = Note {
-            text: h.thread_but(&n.change, &n.id, &n.text, &taken),
+            text: h.thread_but(db, &r.stack, &n.change, &n.id, &n.text, &taken),
             queued: queued(n),
             ..n.clone()
         };
@@ -2519,7 +2536,7 @@ mod tests {
             // Your answer went with it: a later reply follows, and answered
             // it; the thread as it would be has each in turn.
             assert_eq!((h.last_reply(0), h.last_reply(1), answered(&h, &HashSet::new())), (false, true, vec![]));
-            let thread: Vec<String> = all_turns(&h.thread_but("c", "n", "Loud?", &[])).into_iter().map(|t| t.body).collect();
+            let thread: Vec<String> = all_turns(&h.thread_but(&Db::from_bytes(Path::new("db.jsonl"), b"").unwrap(), "s", "c", "n", "Loud?", &[])).into_iter().map(|t| t.body).collect();
             assert_eq!(thread, ["Loud?", "Seen.", "Why?", "Because."]);
             // A build and test's: its reply to read, not a part, and what it
             // found of each patch with the follow-up.
@@ -2742,6 +2759,39 @@ mod tests {
         // Accepted, reopened from it.
         assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(), "1 reply accepted; 1 comment reopened");
         assert!(Db::load(&path).unwrap().note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
+    }
+
+    #[test]
+    fn the_patches_the_agent_names_are_numbered_as_the_stack_is_once_its_reply_goes_in() {
+        use crate::db::{Patch, Record, Stack};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("db.jsonl");
+        let patches: Vec<Patch> = ["a", "b", "c"].iter().map(|c| Patch::new(c.to_string(), None, None, format!("{c}\n"), String::new())).collect();
+        let stack = |patches: Vec<String>, parent: Option<usize>| Record::Stack(Stack { name: "s".into(), patches, base: None, repo: None, parent, op: "edit".into(), time: 0 });
+        let ids: Vec<String> = patches.iter().map(|p| p.id.clone()).collect();
+        let mut recs: Vec<Record> = patches.into_iter().map(Record::Patch).collect();
+        recs.push(stack(ids.clone(), None));
+        let change = crate::db::stack_change("s");
+        recs.push(Record::Comment(Note { change: change.clone(), id: "n".into(), text: "which?".into(), ..Default::default() }));
+        Db::append(&path, &recs).unwrap();
+        // The agent read the stack as it was then.
+        let read = Db::load(&path).unwrap().head("s").unwrap().0;
+        // Since: b dropped, c moved to the bottom.
+        Db::append(&path, &[stack(vec![ids[2].clone(), ids[0].clone()], Some(read))]).unwrap();
+        let dropped = Db::load(&path).unwrap().end_rev();
+        let said = "@p1, @p2 and @p3.";
+        let agent = Reply { change: change.clone(), id: "n".into(), text: said.into(), tag: "answer".into(), read_on: Some(read), ..Default::default() };
+        Db::edit(&path, |db| apply_reply(db, "s", &agent).map(|_| ())).unwrap();
+        let last = |path: &Path| all_turns(&Db::load(path).unwrap().note(&change, "n").unwrap().text).last().unwrap().body.clone();
+        assert_eq!(last(&path), format!("@p2, @p2@s{dropped} and @p1."));
+        // A reviewer's, as it is.
+        let ann = Reply { text: said.into(), reviewer: Some("ann".into()), read_on: Some(read), ..agent.clone() };
+        Db::edit(&path, |db| apply_reply(db, "s", &ann).map(|_| ())).unwrap();
+        assert_eq!(last(&path), said);
+        // On the stack as it is, as it is.
+        let now = Reply { read_on: Some(dropped), ..agent };
+        Db::edit(&path, |db| apply_reply(db, "s", &now).map(|_| ())).unwrap();
+        assert_eq!(last(&path), said);
     }
 
     #[test]
