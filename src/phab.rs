@@ -20,10 +20,28 @@ use crate::db::{Comments, Db, Seen, Stack, State};
 use crate::submit::{Below, Parent};
 use crate::view::{NoteLine, fold};
 
-/// A Conduit endpoint and the token for it.
+/// A Conduit endpoint and the token for it, and what makes its calls.
 pub struct Conduit {
     pub api: String,
     token: String,
+    by: By,
+}
+
+/// What makes the calls of a `Conduit`, as `reviews.conduit` says: curl;
+/// or moz-phab's own Python, in a worktree of the stack's own, taken and
+/// locked for as long as the `Conduit` is held (`moz_phab::take`).
+enum By {
+    Curl,
+    MozPhab { python: std::path::PathBuf, worktree: crate::moz_phab::Worktree },
+}
+
+/// Where the calls of a `Conduit` are made for: the stack named `stack`
+/// of the database at `db`. moz-phab's Python makes them in one of that
+/// stack's answer-only worktrees; curl, anywhere.
+#[derive(Clone, Copy)]
+pub struct For<'a> {
+    pub db: &'a Path,
+    pub stack: &'a str,
 }
 
 /// What a call of Conduit came to, when not to its result: Phabricator
@@ -67,8 +85,27 @@ fn arcrc(path: &Path) -> Option<Value> {
 impl Conduit {
     /// The endpoint for `url` (a revision's link), with its token: the
     /// settings', for their Phabricator, else the arcrc's; there, the host
-    /// `url` names, else the settings' Phabricator, else the only one.
-    pub fn for_url(url: Option<&str>) -> Result<Conduit, String> {
+    /// `url` names, else the settings' Phabricator, else the only one. Its
+    /// calls made as `reviews.conduit` says, for stack `place` (`For`):
+    /// with moz-phab, its Python found and a worktree of that stack's taken
+    /// first.
+    pub fn for_url(url: Option<&str>, place: For) -> Result<Conduit, String> {
+        let (api, token) = Conduit::endpoint(url)?;
+        let cfg = &crate::config::get().reviews;
+        let by = match cfg.conduit {
+            crate::config::Transport::Curl => By::Curl,
+            crate::config::Transport::MozPhab => {
+                let python = crate::moz_phab::python(&cfg.moz_phab)?;
+                let worktree = crate::moz_phab::take(place.db, place.stack)
+                    .map_err(|e| format!("no worktree of stack {} for moz-phab's calls of Conduit: {e}", place.stack))?;
+                By::MozPhab { python, worktree }
+            }
+        };
+        Ok(Conduit { api, token, by })
+    }
+
+    /// As `for_url`, the endpoint and its token alone.
+    fn endpoint(url: Option<&str>) -> Result<(String, String), String> {
         let cfg = &crate::config::get().reviews;
         let host_of = |u: &str| {
             u.split("://")
@@ -81,10 +118,7 @@ impl Conduit {
         if let (Some(token), Some(base)) = (&cfg.token, &cfg.url)
             && want == mine
         {
-            return Ok(Conduit {
-                api: format!("{base}/api/"),
-                token: token.clone(),
-            });
+            return Ok((format!("{base}/api/"), token.clone()));
         }
         let rc_path = cfg.arcrc.display().to_string();
         let rc = arcrc(&cfg.arcrc).ok_or(format!("no {rc_path}: log in with moz-phab (or arc) first"))?;
@@ -110,15 +144,16 @@ impl Conduit {
         if !api.ends_with('/') {
             api.push('/');
         }
-        Ok(Conduit {
-            api,
-            token: token.into(),
-        })
+        Ok((api, token.into()))
     }
 
-    /// Calls a Conduit method, by curl (`request`); its `result`.
+    /// Calls a Conduit method, by curl (`request`), or by moz-phab's Python
+    /// in its worktree (`moz_phab::call`); its `result`.
     pub fn call(&self, method: &str, params: Value) -> Result<Value, Error> {
-        request(Command::new("curl"), &self.api, &self.token, method, params)
+        match &self.by {
+            By::Curl => request(Command::new("curl"), &self.api, &self.token, method, params),
+            By::MozPhab { python, worktree } => crate::moz_phab::call(python, &worktree.at, &self.api, &self.token, method, params),
+        }
     }
 }
 
@@ -824,13 +859,14 @@ fn searched_by_phid(call: &mut Call, phids: &[String]) -> Result<HashMap<String,
 /// made after it.
 pub fn read_pull(
     db: &Path,
+    stack: &str,
     wants: &Wants,
     known: &dyn Fn(&str, &str) -> Option<bool>,
     stored: &dyn Fn(&str, u64) -> Option<String>,
     say: &mut dyn FnMut(&str, usize, usize),
 ) -> Result<PullRead, Error> {
     let Some((_, first)) = wants.asked.first() else { return Ok(PullRead::default()) };
-    calling(db, first, |call| pull_over(call, wants, known, stored, say))
+    calling(For { db, stack }, first, |call| pull_over(call, wants, known, stored, say))
 }
 
 /// As `read_pull`, Conduit called with `call`.
@@ -1465,7 +1501,8 @@ const NOT_REACHED: &str = "Phabricator is not reached from a process that keeps 
 /// for that Phabricator, never from a process that keeps nothing. Should
 /// `f` fail once a call was turned away, that is what went wrong, of its
 /// own kind (`Error::TurnedAway`), whatever `f` makes of it.
-fn calling<T>(db: &Path, link: &str, f: impl FnOnce(&mut Call) -> Result<T, String>) -> Result<T, Error> {
+fn calling<T>(place: For, link: &str, f: impl FnOnce(&mut Call) -> Result<T, String>) -> Result<T, Error> {
+    let db = place.db;
     let mut away: Option<Error> = None;
     let done = {
         // What went wrong, as `f` takes it; a call turned away, kept.
@@ -1482,7 +1519,7 @@ fn calling<T>(db: &Path, link: &str, f: impl FnOnce(&mut Call) -> Result<T, Stri
             }
             None if crate::home::get().dir == Path::new(crate::home::NOWHERE) => return Err(Error::Said(NOT_REACHED.into())),
             None => {
-                let conduit = Conduit::for_url(Some(link))?;
+                let conduit = Conduit::for_url(Some(link), place)?;
                 f(&mut |m, v| conduit.call(m, v).map_err(&mut told))
             }
         }
@@ -1503,11 +1540,11 @@ type Reach<'a> = dyn FnMut(&str, &mut dyn FnMut(&mut Call) -> Result<(), String>
 /// one is; else over Conduit, with the token for that Phabricator, never
 /// from a process that keeps nothing. What is wrong, said, when a search
 /// fails: Phabricator turning this machine away, as such.
-pub fn statuses(db: &Path, revisions: &[(String, String)]) -> Result<HashMap<String, Searched>, Error> {
+pub fn statuses(db: &Path, stack: &str, revisions: &[(String, String)]) -> Result<HashMap<String, Searched>, Error> {
     if status_stand_in(db).is_none() && crate::home::get().dir == Path::new(crate::home::NOWHERE) {
         return Err(Error::Said(NOT_REACHED.into()));
     }
-    statuses_by(&mut |link, f| calling(db, link, f), revisions)
+    statuses_by(&mut |link, f| calling(For { db, stack }, link, f), revisions)
 }
 
 /// As `statuses`, each Phabricator reached with `reach`.
@@ -1540,8 +1577,8 @@ fn statuses_by(reach: &mut Reach, revisions: &[(String, String)]) -> Result<Hash
 /// read, else over Conduit; never from a process that keeps nothing. What
 /// is wrong, said, when a call fails, Phabricator turning this machine away
 /// as such: no call is made after it.
-pub fn latests(db: &Path, wanted: &[Wanted], got: &mut dyn FnMut(&str, Latest)) -> Result<(), Error> {
-    latests_by(&mut |link, f| calling(db, link, f), wanted, got)
+pub fn latests(db: &Path, stack: &str, wanted: &[Wanted], got: &mut dyn FnMut(&str, Latest)) -> Result<(), Error> {
+    latests_by(&mut |link, f| calling(For { db, stack }, link, f), wanted, got)
 }
 
 /// As `latests`, each Phabricator reached with `reach`.
@@ -1748,7 +1785,7 @@ fn store(db: &mut Db, named: &[(String, String)], found: &HashMap<String, Search
 /// nothing stored, what went wrong, Phabricator turning this machine away
 /// as such.
 pub fn fetch_latest(db: &Path, name: &str, only: Option<&[String]>) -> Result<String, Error> {
-    fetch_by(db, name, only, &mut |link, f| calling(db, link, f))
+    fetch_by(db, name, only, &mut |link, f| calling(For { db, stack: name }, link, f))
 }
 
 /// As `fetch_latest`, the revisions at the links `only` gives alone, every
@@ -2176,7 +2213,7 @@ mod tests {
             })),
         );
         let wants = Wants { asked: vec![("D12".into(), "https://p.example/D12".into())], held: vec!["https://p.example/D11".into()], up: None };
-        assert_eq!(read_pull(&db, &wants, &|_, _| None, &|_, _| None, &mut |_, _, _| {}), Err(Error::TurnedAway));
+        assert_eq!(read_pull(&db, "s", &wants, &|_, _| None, &|_, _| None, &mut |_, _, _| {}), Err(Error::TurnedAway));
         statuses_stand_in(&db, None);
     }
 
@@ -2429,7 +2466,7 @@ mod tests {
         // The tests' own process keeps nothing: with no stand-in for the
         // database, Phabricator is not reached, and the editor reads none.
         assert!(!statuses_read(&db));
-        assert_eq!(statuses(&db, &revisions), Err(Error::Said("Phabricator is not reached from a process that keeps nothing, as the tests' own".to_string())));
+        assert_eq!(statuses(&db, "s", &revisions), Err(Error::Said("Phabricator is not reached from a process that keeps nothing, as the tests' own".to_string())));
         let searched = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = searched.clone();
         statuses_stand_in(
@@ -2444,7 +2481,7 @@ mod tests {
             })),
         );
         assert!(statuses_read(&db) && !statuses_read(&other), "for that database alone");
-        let found = statuses(&db, &revisions).unwrap();
+        let found = statuses(&db, "s", &revisions).unwrap();
         assert_eq!(*searched.lock().unwrap(), [json!([11, 12]), json!([11])], "one search for each Phabricator");
         let by_link = |l: &str| found.get(l).map(|s| s.status);
         assert_eq!(
@@ -2725,7 +2762,7 @@ mod tests {
         let all = [wanted(11, false, None), b, wanted(12, false, None)];
         // The tests' own process keeps nothing: with no stand-in, none read.
         let nowhere = "Phabricator is not reached from a process that keeps nothing, as the tests' own";
-        assert_eq!(latests(&db, &all, &mut |_, _| panic!("nothing read")), Err(Error::Said(nowhere.to_string())));
+        assert_eq!(latests(&db, "s", &all, &mut |_, _| panic!("nothing read")), Err(Error::Said(nowhere.to_string())));
         let edges = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = edges.clone();
         statuses_stand_in(
@@ -2746,7 +2783,7 @@ mod tests {
             })),
         );
         let mut got = Vec::new();
-        latests(&db, &all, &mut |link, _| got.push(link.to_string())).unwrap();
+        latests(&db, "s", &all, &mut |link, _| got.push(link.to_string())).unwrap();
         assert_eq!(*edges.lock().unwrap(), [json!(["PHID-DREV-11", "PHID-DREV-12"]), json!(["PHID-DREV-21"])], "one read for each Phabricator");
         assert_eq!(got, ["https://p.example/D11", "https://p.example/D12", "https://b.example/D21"]);
         statuses_stand_in(&db, None);
@@ -3068,15 +3105,15 @@ mod tests {
             })),
         );
         let revisions = [("D11".to_string(), "https://p.example/D11".to_string())];
-        assert_eq!(statuses(&db, &revisions), Err(Error::TurnedAway));
+        assert_eq!(statuses(&db, "s", &revisions), Err(Error::TurnedAway));
         // The lines' read, though its calls take what went wrong as text,
         // stopped at its first call.
         let all = [wanted(11, false, None)];
-        assert_eq!(latests(&db, &all, &mut |_, _| panic!("nothing read")), Err(Error::TurnedAway));
+        assert_eq!(latests(&db, "s", &all, &mut |_, _| panic!("nothing read")), Err(Error::TurnedAway));
         assert_eq!(*asked.lock().unwrap(), ["differential.revision.search", "edge.search"]);
         // Another error is said as it was.
         statuses_stand_in(&db, Some(Box::new(|m, _| Err(format!("{m}: Phabricator is down").into()))));
-        assert_eq!(statuses(&db, &revisions), Err(Error::Said("differential.revision.search: Phabricator is down".into())));
+        assert_eq!(statuses(&db, "s", &revisions), Err(Error::Said("differential.revision.search: Phabricator is down".into())));
         statuses_stand_in(&db, None);
     }
 }

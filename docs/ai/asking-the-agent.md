@@ -550,7 +550,11 @@ process that pushes, and the worktree for pushes a try push's selection
 lists the tasks in by the process that lists them; an edit by hand in
 `.stacked/NAME/user` locks it `stacked: run edit-by-hand, stack NAME, pid
 P started T` by the stacked that edits, for as long as the edit holds it,
-until it lands or is dropped (Editing a patch by hand). The lock is given
+until it lands or is dropped (Editing a patch by hand); and, with
+`reviews.conduit = "moz-phab"`, the calls of Conduit lock the first free
+answer-only worktree `stacked: run moz-phab, stack NAME, pid P started T`
+by the process that calls, for as long as they are made (Phabricator,
+below). The lock is given
 up (`git worktree unlock`) when the job lands, fails, is stopped or is
 found dead; unless the workspace is then kept for you (below). An ask
 dropped, its guess wrong, keeps its lock until its agent is gone, when the

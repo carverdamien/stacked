@@ -43,6 +43,8 @@ pub mod lint;
 pub mod markdown;
 pub mod mbox;
 pub mod messages;
+#[cfg(feature = "moz-phab")]
+pub mod moz_phab;
 pub mod operations;
 pub mod ops;
 pub mod paint;

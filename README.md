@@ -371,7 +371,10 @@ letting go there, moves your checkout's HEAD there, as `Move HEAD…` does.
 
 With the `moz-phab` feature, stacked reads the revision each patch's
 `Differential Revision:` trailer names, over Conduit, with the token
-moz-phab (or arc) keeps in `~/.arcrc`; curl makes the calls.
+moz-phab (or arc) keeps in `~/.arcrc`; curl makes the calls, or, with
+`reviews.conduit = "moz-phab"` in the settings, moz-phab's own Python, in
+one of the stack's answer-only worktrees, for a Phabricator that turns
+curl away.
 
 stacked reads Phabricator only when you ask, never by itself:
 `Fetch the latest from Phabricator`, in the stack's `Phabricator` menu or

@@ -78,6 +78,13 @@
   has, to open in your browser: its web links, markdown's too, and, with
   the `moz-phab` feature, the bugs it names and the revision its trailer
   names.
+- `moz_phab.rs`: the calls of Conduit made by moz-phab's own Python, with
+  `reviews.conduit = "moz-phab"`: its Python found from the moz-phab
+  program's first lines, each call run by a helper it is given with `-I`,
+  the call on its standard input, and the stack's answer-only worktree it
+  runs in taken under the launch lock and locked until the calls are done;
+  built with the `moz-phab` feature. `phab::Conduit` makes its calls by it
+  or by curl.
 - `review.rs`, `phab.rs`, `submit.rs`: Phabricator, built with the
   `moz-phab` feature (on by default): a pull, of a stack, of one patch's
   revision or into a new stack, queued as an edit as it is asked, read

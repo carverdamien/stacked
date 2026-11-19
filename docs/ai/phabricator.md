@@ -22,6 +22,38 @@ Phabricator answered it (The editor, above): a status other than 200, a
 page that is not JSON, or its turning away the requests of this machine
 (HTTP 429).
 
+With `reviews.conduit = "moz-phab"` (Settings, above), every call of Conduit, a
+fetch's, a pull's and a submit's, is made by moz-phab's own Python rather
+than curl, with moz-phab's code for Conduit
+(`mozphab.conduit.ConduitAPI.call`): Phabricator then sees moz-phab's
+requests, its user agent (`MozPhab/2.20.0`) and its retries (moz-phab
+tries a call that only reads three times, a 429 too, and one that writes
+once), where it turns curl's away. The Python is the one that runs the
+moz-phab program (`reviews.moz_phab`, `moz-phab` as `PATH` finds it), as
+its first lines name it: a `#!` line's, or, after `#!/bin/sh`, the line
+pip writes for an interpreter whose path holds a space, as pipx installs
+moz-phab (`'''exec' '/…/venvs/mozphab/bin/python' "$0" "$@"`); none named,
+nothing is called, and the bottom line says so (`stacked cannot tell which
+Python runs /…/moz-phab: its first lines name none`). It is run with `-I`,
+the call (the endpoint, the token, the method and its parameters) on its
+standard input, never on its command line; the endpoint and the token are
+the ones stacked finds for the revision's link, as for curl. moz-phab
+works in a repository: the calls run in a worktree of the stack's own, the
+first of its answer-only worktrees (`.stacked/NAME/answer-only-agent`,
+`-2`…) that git does not report as locked and no running ask is in, taken
+under the launch lock as an ask takes one, made at the stack's base when
+it is not there yet, and locked `stacked: run moz-phab, stack NAME, pid P
+started T` by the process that calls, for as long as the fetch, the pull's
+read or the submit's work or send calls (Asking the agent, above); then
+the lock is given up. Nothing is written in it, nor moved: an agent's work
+left unfinished there stays as it is, and no branch is made. What went
+wrong is said as for curl: a 429 as Phabricator turning this machine
+away, another status as `Phabricator answered HTTP 502` (moz-phab keeps no
+page of it), `Phabricator answered with a page that is not JSON`,
+Conduit's own error as it gives it, and anything else as moz-phab's Python
+said it (`moz-phab finds no repository it can use in /…: Failed to
+determine Phabricator URL (missing .arcconfig?)`).
+
 Its run is written the moment it is asked, and it is queued then, as an
 edit of the agent's is (Asking the agent, above): it holds its place in
 the queue from then on, the edits asked after it waiting for it. It goes

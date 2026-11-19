@@ -431,6 +431,30 @@ pub struct Reviews {
     /// The Bugzilla that a bug a commit message names (`Bug 123`) is
     /// opened on, in the browser.
     pub bugzilla: String,
+    /// What makes each call of Conduit: curl, or moz-phab's own Python.
+    pub conduit: Transport,
+    /// The moz-phab program, whose Python makes the calls of Conduit when
+    /// `conduit` says so: as `PATH` finds it, unless a path is given.
+    pub moz_phab: PathBuf,
+}
+
+/// What makes each call of Conduit: curl, as stacked always made them; or
+/// moz-phab's own Python, with moz-phab's code for Conduit, in a worktree
+/// of the stack's own (`phab::Conduit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Transport {
+    #[default]
+    Curl,
+    MozPhab,
+}
+
+impl Transport {
+    pub fn name(self) -> &'static str {
+        match self {
+            Transport::Curl => "curl",
+            Transport::MozPhab => "moz-phab",
+        }
+    }
 }
 
 /// The Bugzilla a bug is opened on unless the settings say otherwise.
@@ -714,6 +738,8 @@ impl Default for Config {
                 token: None,
                 trailer: "Differential Revision".into(),
                 bugzilla: BUGZILLA.into(),
+                conduit: Transport::Curl,
+                moz_phab: PathBuf::from("moz-phab"),
             },
             view: View::default(),
             colors: Colors::default(),
@@ -810,6 +836,8 @@ struct WrittenReviews {
     token: Option<String>,
     trailer: Option<String>,
     bugzilla: Option<String>,
+    conduit: Option<String>,
+    moz_phab: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -1002,6 +1030,16 @@ impl Config {
                 Ok(_) => c.reviews.bugzilla = b,
                 Err(_) => wrong.push(format!("reviews.bugzilla: {b:?} is not a web link to a site, https://… or http://…")),
             }
+        }
+        if let Some(t) = w.reviews.conduit {
+            match t.as_str() {
+                "curl" => c.reviews.conduit = Transport::Curl,
+                "moz-phab" => c.reviews.conduit = Transport::MozPhab,
+                _ => wrong.push(format!("reviews.conduit: {t:?} is neither \"curl\" nor \"moz-phab\"")),
+            }
+        }
+        if let Some(m) = w.reviews.moz_phab {
+            c.reviews.moz_phab = expand(&m);
         }
         let v = w.view;
         if let Some(l) = v.layout {
@@ -1334,6 +1372,13 @@ impl Config {
             out.push_str(&format!("trailer = {}\n", q(&self.reviews.trailer)));
             out.push_str("# The Bugzilla that a bug a commit message names (Bug 123) is opened on, in your browser.\n");
             out.push_str(&format!("bugzilla = {}\n", q(&self.reviews.bugzilla)));
+            out.push_str(
+                "# What makes each call of Phabricator's API: \"curl\", or \"moz-phab\", moz-phab's own Python,\n\
+                 # run in the stack's answer-only worktree.\n",
+            );
+            out.push_str(&format!("conduit = {}\n", q(self.reviews.conduit.name())));
+            out.push_str("# The moz-phab program whose Python makes the calls with conduit = \"moz-phab\".\n");
+            out.push_str(&format!("moz_phab = {}\n", path(&self.reviews.moz_phab)));
         }
         let v = &self.view;
         out.push_str(
@@ -1537,6 +1582,8 @@ const SETTINGS: &[(&str, Kind)] = &[
     ("reviews.token", Kind::Text),
     ("reviews.trailer", Kind::Text),
     ("reviews.bugzilla", Kind::Text),
+    ("reviews.conduit", Kind::Text),
+    ("reviews.moz_phab", Kind::Text),
     ("view.layout", Kind::Text),
     ("view.interdiff", Kind::Text),
     ("view.interdiff_lines", Kind::Text),
@@ -1705,6 +1752,8 @@ pub fn value_of(c: &Config, key: &str) -> Result<Vec<String>, String> {
         "reviews.token" => opt(&c.reviews.token),
         "reviews.trailer" => vec![c.reviews.trailer.clone()],
         "reviews.bugzilla" => vec![c.reviews.bugzilla.clone()],
+        "reviews.conduit" => vec![c.reviews.conduit.name().into()],
+        "reviews.moz_phab" => vec![c.reviews.moz_phab.display().to_string()],
         "view.layout" => vec![c.view.layout.name().into()],
         "view.interdiff" => vec![c.view.interdiff.name().into()],
         "view.interdiff_lines" => vec![c.view.interdiff_lines.name().into()],
@@ -2271,6 +2320,7 @@ pub fn given(key: &str) -> Result<Given, String> {
         (Kind::Model, _) => Given::OneOf(&crate::db::Model::IDS),
         (Kind::Effort, _) => Given::OneOf(&crate::db::Effort::NAMES),
         (Kind::Text, "reviews.source") => Given::OneOf(&["phabricator", "none"]),
+        (Kind::Text, "reviews.conduit") => Given::OneOf(&["curl", "moz-phab"]),
         (Kind::Text, "view.layout") => Given::OneOf(&["unified", "side-by-side", "compact", "unified-split"]),
         (Kind::Text, "view.interdiff") => {
             Given::OneOf(&["interdiff", "columns", "side-by-side", "change-unified", "change-side-by-side", "change-compact"])
@@ -2463,6 +2513,20 @@ mod tests {
         assert!(e.contains("view.layout") && e.contains("nothing written"), "{e}");
         assert!(set(&path, "keys.menu", &vals(&["ctrl-nothing-at-all"])).unwrap_err().contains("keys.menu"));
         assert_eq!(read(), before);
+    }
+
+    #[test]
+    fn the_calls_of_conduit_are_made_by_curl_unless_moz_phab_is_set() {
+        let c = Config::default();
+        assert_eq!((c.reviews.conduit, c.reviews.moz_phab.as_path()), (Transport::Curl, Path::new("moz-phab")));
+        let (c, wrong) = Config::parse("[reviews]\nconduit = \"moz-phab\"\nmoz_phab = \"~/bin/moz-phab\"\n").unwrap();
+        assert!(wrong.is_empty(), "{wrong:?}");
+        assert_eq!((c.reviews.conduit, c.reviews.moz_phab.clone()), (Transport::MozPhab, home().join("bin/moz-phab")));
+        assert_eq!(value_of(&c, "reviews.conduit"), Ok(vec!["moz-phab".to_string()]));
+        let (c, wrong) = Config::parse("[reviews]\nconduit = \"wget\"\n").unwrap();
+        assert_eq!(c.reviews.conduit, Transport::Curl, "what is wrong keeps its default");
+        assert_eq!(wrong, ["reviews.conduit: \"wget\" is neither \"curl\" nor \"moz-phab\""]);
+        assert_eq!(Config::default().render().contains("\nconduit = \"curl\"\n"), cfg!(feature = "moz-phab"));
     }
 
     #[test]

@@ -62,16 +62,17 @@ enum Via {
 
 impl Via {
     /// Phabricator at `url` (a revision's link, or the checkout's
-    /// `phabricator.uri`), else the settings'. Never from a process that
-    /// keeps nothing, as the tests' own: there, only a stand-in answers.
-    fn to(url: Option<&str>) -> Result<Via, String> {
+    /// `phabricator.uri`), else the settings', called for stack `place`
+    /// (`phab::For`). Never from a process that keeps nothing, as the
+    /// tests' own: there, only a stand-in answers.
+    fn to(url: Option<&str>, place: crate::phab::For) -> Result<Via, String> {
         if STAND_IN.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
             return Ok(Via::StandIn);
         }
         if crate::home::get().dir == Path::new(crate::home::NOWHERE) {
             return Err("Phabricator is not reached from a process that keeps nothing, as the tests' own".into());
         }
-        crate::phab::Conduit::for_url(url).map(Via::Conduit)
+        crate::phab::Conduit::for_url(url, place).map(Via::Conduit)
     }
 
     fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -1303,7 +1304,7 @@ pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
     }
     let arc = arcconfig(Path::new(s.repo.as_deref().unwrap_or_default()));
     let from = named.as_ref().map(|(_, l)| l.clone()).or_else(|| arc.uri.clone());
-    let via = Via::to(from.as_deref()).map_err(|e| format!("{e}, so nothing was sent."))?;
+    let via = Via::to(from.as_deref(), crate::phab::For { db: path, stack: name }).map_err(|e| format!("{e}, so nothing was sent."))?;
     let url = base_url(named.as_ref().map(|(_, l)| l.as_str()), &arc, &via);
     let mut call = |m: &str, v: Value| via.call(m, v);
     let mut out = prepare_over(path, &db, &s, at, &url, &arc, &mut call)?;
@@ -1903,7 +1904,7 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
 /// looked at in the checkout at `here`, nothing read of Phabricator first:
 /// what came of it, said.
 pub fn send(path: &Path, p: &Prepared, here: &Path) -> String {
-    let via = match Via::to(p.from.as_deref()) {
+    let via = match Via::to(p.from.as_deref(), crate::phab::For { db: path, stack: &p.stack }) {
         Ok(v) => v,
         Err(e) => return format!("Nothing was sent: {e}."),
     };

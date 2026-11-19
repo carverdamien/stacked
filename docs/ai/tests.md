@@ -2664,7 +2664,21 @@ said with the first line of its page, cut short, or that the page is
 empty, as a page that is not JSON is; Conduit's own error and curl's said
 as before; and curl itself, to a server on the loopback, sending the
 token in the form of its request, and saying a 429, a gateway's error page
-and Conduit's answer. Those in `review.rs` show the comments not
+and Conduit's answer. Those in `moz_phab.rs` show the Python of moz-phab
+read from the first lines of the program, pipx's `#!/bin/sh` and `'''exec'`
+line with a space in its path, a `#!` line, `env`'s, and none, said; a
+program not found said; moz-phab's Python, a stand-in, given `-I`, `-c`
+and the helper alone on its command line, the token and the call on its
+standard input, run in the worktree; a 429 said as Phabricator turning
+this machine away, another status, a page not JSON, Conduit's error and
+anything else said as curl's calls say them, and the Python failing said
+with the last line it wrote; the helper itself run by a Python 3 of the
+machine (when it has one) against a stand-in for moz-phab's package,
+calling Conduit with stacked's endpoint and token and saying what it
+raised; and the first free answer-only worktree of the stack taken, made
+at the stack's base and locked as moz-phab's, the next taken while it is
+held, given back once the calls are done, and one locked by anyone passed
+over, its lock left. Those in `review.rs` show the comments not
 pulled yet counted from the comments open, the threads by their ids and
 the pulls waiting: those filed or waiting not counted, one edited since
 it was filed counted as edited, one filed without its suggested edit and

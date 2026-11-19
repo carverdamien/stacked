@@ -906,7 +906,7 @@ fn read_and_store(db_path: &Path, asked: &Reading, say: &mut dyn FnMut(Pulling))
         Some(_) => None,
         None => Some(db.stack(&asked.stack)?.clone()),
     };
-    let read = read_with(db_path, &db, s.as_ref(), &asked.wants, say)?;
+    let read = read_with(db_path, &db, &asked.stack, s.as_ref(), &asked.wants, say)?;
     // A new stack's: the commit it goes on.
     let on = match &asked.new {
         Some((rev, repo)) => Some(new_base(&db, &read, rev, repo)?),
@@ -1061,19 +1061,19 @@ fn held_where(db: &Db, d: &str, named: &dyn Fn(&str, &str) -> bool) -> Option<St
 }
 
 /// What a pull reads of Phabricator for stack `s` (none for a new stack),
-/// as `wants` asks (`phab::read_pull`), the database at `db_path` read as
+/// named `name`, as `wants` asks (`phab::read_pull`), the database at `db_path` read as
 /// `db`: whether a revision's raw diff is a version of the patch that names
 /// it, which stacked knows (`submit::known`), and the raw diffs stored, not
 /// read again. What went wrong, said; Phabricator turning this machine away
 /// said plainly.
-fn read_with(db_path: &Path, db: &Db, s: Option<&Stack>, wants: &Wants, say: &mut dyn FnMut(Pulling)) -> Result<PullRead> {
+fn read_with(db_path: &Path, db: &Db, name: &str, s: Option<&Stack>, wants: &Wants, say: &mut dyn FnMut(Pulling)) -> Result<PullRead> {
     let at = |link: &str| s.and_then(|s| s.patches.iter().position(|id| phab::revision_of(&db.patch(id).message).is_some_and(|(_, l)| l == link)));
     let known = |link: &str, raw: &str| -> Option<bool> {
         let s = s?;
         Some(crate::submit::known(db, s, at(link)?, raw).is_some())
     };
     let stored = |link: &str, id: u64| db.raw_diff(link, id).map(String::from);
-    phab::read_pull(db_path, wants, &known, &stored, &mut |d, k, n| say(Pulling::Reading { rev: d.into(), at: k, of: n })).map_err(|e| Error(e.to_string()))
+    phab::read_pull(db_path, name, wants, &known, &stored, &mut |d, k, n| say(Pulling::Reading { rev: d.into(), at: k, of: n })).map_err(|e| Error(e.to_string()))
 }
 
 /// From `ask::launch`, under the launch lock, its turn come (`ask::claim`):

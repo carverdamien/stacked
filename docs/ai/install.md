@@ -26,7 +26,7 @@ revisions, their new versions, parents and those stacked on top, and the
 reviews, a new stack pulled from a revision, the latest of them fetched
 and stored, and a patch submitted to it as work in progress, over Conduit with
 the token moz-phab (or arc) keeps,
-which `curl` calls. With it, the reading mode
+which `curl` calls, or moz-phab's own Python (`reviews.conduit`). With it, the reading mode
 takes the trailer moz-phab writes in a message as an empty line, which
 needs no reading (Reading). Built without it, stacked has none of it, but
 reads a database that holds reviews pulled.

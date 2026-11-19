@@ -247,7 +247,11 @@ settings:
   `url` instead; `trailer`, the trailer naming a revision
   (`Differential Revision`); `bugzilla`, the Bugzilla that a bug a commit
   message names opens on in your browser (`https://bugzilla.mozilla.org`;
-  one that is not a web link to a site keeps it, and is said).
+  one that is not a web link to a site keeps it, and is said); `conduit`,
+  what makes each call of Conduit: `"curl"` unless set, or `"moz-phab"`,
+  moz-phab's own Python, in one of the stack's answer-only worktrees
+  (Phabricator, below); `moz_phab`, the moz-phab program whose Python that
+  is (`moz-phab`, as `PATH` finds it, unless set; `~/` taken as your home).
 - `[view]`: `layout` at the start (`unified`, `side-by-side`, `compact`,
   `unified-split`); `interdiff`, the view every interdiff starts in, on
   every screen that shows one (The editor, above): `"interdiff"`, a sign
