@@ -1489,13 +1489,32 @@ impl Drop for Reading {
 /// The shared lock on `f`, the file at `path`, for this thread's read of
 /// it (`Reading`).
 fn reading(f: &File, path: &Path) -> Result<Reading> {
+    Ok(reading_as(f, path, true)?.expect("waited for"))
+}
+
+/// `reading`, waiting for the lock or not (`wait`): None, when not, as a
+/// writer holds it.
+fn reading_as(f: &File, path: &Path, wait: bool) -> Result<Option<Reading>> {
     if holds_lock() {
-        return Ok(Reading(None));
+        return Ok(Some(Reading(None)));
     }
     let io = |e: std::io::Error| Error(format!("{}: cannot lock to read: {e}", path.display()));
     let copy = f.try_clone().map_err(io)?;
-    flock(&copy, libc::LOCK_SH).map_err(io)?;
-    Ok(Reading(Some(copy)))
+    match flock(&copy, if wait { libc::LOCK_SH } else { libc::LOCK_SH | libc::LOCK_NB }) {
+        Ok(()) => Ok(Some(Reading(Some(copy)))),
+        Err(e) if !wait && e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+        Err(e) => Err(io(e)),
+    }
+}
+
+/// The file a read opened (`open_read_as`).
+enum Opened {
+    /// There is no file.
+    Gone,
+    /// A writer holds the lock, and the read would not wait.
+    Busy,
+    /// The file, and the shared lock on it.
+    Open(File, Reading),
 }
 
 /// Opens the file at `path` to read it, and takes its shared lock
@@ -1503,17 +1522,26 @@ fn reading(f: &File, path: &Path) -> Result<Reading> {
 /// (another renamed over it meanwhile, an older file written again) opens
 /// that one, as `open_locked` does. None when there is no file.
 fn open_read(path: &Path) -> Result<Option<(File, Reading)>> {
+    match open_read_as(path, true)? {
+        Opened::Open(f, held) => Ok(Some((f, held))),
+        Opened::Gone => Ok(None),
+        Opened::Busy => unreachable!("waited for"),
+    }
+}
+
+/// `open_read`, waiting for the lock or not (`wait`).
+fn open_read_as(path: &Path, wait: bool) -> Result<Opened> {
     let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
     for _ in 0..1000 {
         let f = match File::open(path) {
             Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Opened::Gone),
             Err(e) => return Err(io(e)),
         };
-        let held = reading(&f, path)?;
+        let Some(held) = reading_as(&f, path, wait)? else { return Ok(Opened::Busy) };
         let meta = f.metadata().map_err(io)?;
         if std::fs::metadata(path).is_ok_and(|m| (m.dev(), m.ino()) == (meta.dev(), meta.ino())) {
-            return Ok(Some((f, held)));
+            return Ok(Opened::Open(f, held));
         }
     }
     err(format!("{}: renamed over again and again while it was read", path.display()))
@@ -2054,17 +2082,35 @@ impl Db {
     /// Reads what was appended since: the file only grows, so only the new
     /// bytes, and the line that was cut short again. Whether there was any.
     pub fn catch_up(&mut self) -> Result<bool> {
+        Ok(self.catch_up_with(true)?.unwrap_or(false))
+    }
+
+    /// As `catch_up`, unless a writer holds the lock: then nothing is read,
+    /// and None says so, for the screen to read it at its next look rather
+    /// than wait (a landing holds the lock while it files what the agent
+    /// did, the stack checked to apply).
+    pub fn catch_up_unless_busy(&mut self) -> Result<Option<bool>> {
+        self.catch_up_with(false)
+    }
+
+    /// `catch_up`, waiting for the lock, or not (`wait`): None, when not, as
+    /// a writer holds it.
+    fn catch_up_with(&mut self, wait: bool) -> Result<Option<bool>> {
         self.promote();
         let path = self.path.clone();
         let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
         // Read under its lock, shared: what was appended is read whole.
-        let Some((mut f, held)) = open_read(&self.path)? else {
+        let (mut f, held) = match open_read_as(&self.path, wait)? {
+            Opened::Busy => return Ok(None),
+            Opened::Open(f, held) => (f, held),
             // Gone: an empty database.
-            if self.len == 0 {
-                return Ok(false);
+            Opened::Gone => {
+                if self.len == 0 {
+                    return Ok(Some(false));
+                }
+                *self = Db::load(&self.path)?;
+                return Ok(Some(true));
             }
-            *self = Db::load(&self.path)?;
-            return Ok(true);
         };
         let meta = f.metadata().map_err(io)?;
         let ino = (meta.dev(), meta.ino());
@@ -2074,11 +2120,11 @@ impl Db {
         if self.ino.is_some_and(|i| i != ino) || meta.len() < self.len {
             drop(held);
             *self = Db::load(&self.path)?;
-            return Ok(true);
+            return Ok(Some(true));
         }
         self.ino = Some(ino);
         if meta.len() == self.len {
-            return Ok(false);
+            return Ok(Some(false));
         }
         if self.torn {
             self.untear();
@@ -2089,7 +2135,7 @@ impl Db {
         f.read_to_end(&mut bytes).map_err(io)?;
         drop(held);
         self.read(&bytes)?;
-        Ok(true)
+        Ok(Some(true))
     }
 
     /// Appends `recs` to the file at `path` under its lock, without reading

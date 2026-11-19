@@ -5441,7 +5441,7 @@ impl App {
         let polled = self.poll();
         let len = Db::file_len(&self.path);
         if len != self.db.bytes_read() || polled {
-            self.reload();
+            self.reload_unless_busy();
         }
         self.check_head();
         self.check_kept();
@@ -5469,10 +5469,30 @@ impl App {
     /// Reads what was appended: what an edit just wrote, or another
     /// process.
     fn reload(&mut self) {
+        self.reload_with(true);
+    }
+
+    /// As `reload`, but not while another process holds the database's
+    /// lock: a landing holds it while it files what the agent did (the
+    /// stack checked to apply, git asked of its worktree), seconds on a big
+    /// repository, and the screen would wait on it, keys and all. What it
+    /// writes is read at the next look, the file then still longer than
+    /// what was read. For the looks of `refresh`; after an edit of its own,
+    /// the screen waits (`reload`), to show what it wrote.
+    fn reload_unless_busy(&mut self) {
+        self.reload_with(false);
+    }
+
+    /// `reload`, waiting for the database's lock or not (`wait`).
+    fn reload_with(&mut self, wait: bool) {
         // The line of the review the cursor is on, should what lands move
         // that line.
         let reviewed = self.review_line_key();
-        if let Err(e) = self.db.catch_up() {
+        let read = match wait {
+            true => self.db.catch_up().map(Some),
+            false => self.db.catch_up_unless_busy(),
+        };
+        if let Err(e) = read {
             self.status = e.0;
         }
         // The dialog that kills from an ask's claude, read again: its

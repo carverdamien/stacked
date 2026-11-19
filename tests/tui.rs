@@ -223,6 +223,28 @@ fn until<T>(app: &mut App, mut there: impl FnMut(&mut App) -> Option<T>, never: 
     }
 }
 
+/// What the editor reads at its look before the screen is drawn, as the
+/// tests read it: `refresh`, which reads nothing while another holds the
+/// database's lock (an ask's stand-in landing, the editor's own work away
+/// from the screen), so looked again until the editor has read the file to
+/// its end, as it is once that lock is given back.
+trait Fresh {
+    fn fresh(&mut self);
+}
+
+impl Fresh for App {
+    fn fresh(&mut self) {
+        self.refresh();
+        if self.db.bytes_read() != Db::file_len(&self.path) {
+            until(
+                self,
+                |a| (a.db.bytes_read() == Db::file_len(&a.path)).then_some(()),
+                |a| format!("the editor read {} bytes of {}", a.db.bytes_read(), Db::file_len(&a.path)),
+            );
+        }
+    }
+}
+
 /// Draws the screen; what it shows, and where the terminal's cursor is.
 fn draw_at(app: &mut App) -> (String, Option<(u16, u16)>) {
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
@@ -361,7 +383,7 @@ fn accept_landed(app: &mut App, db: &Path) {
         Ok(())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
 }
 
 /// What History…'s first pane, the history, shows: two fifths of the
@@ -517,7 +539,7 @@ fn a_click_picks_and_a_second_does_as_enter() {
     // Lists too: History…'s second record (the import, a move after it),
     // picked, then gone to, in the tree.
     Db::edit(&db, |d| stacked::ops::move_patch(d, "s", 1, 0).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Left, KeyCode::Home]);
     choose(&mut app, "History…");
     let screen = draw(&mut app);
@@ -1034,7 +1056,7 @@ fn the_wheel_scrolls_the_review_s_pane_on_the_right_the_cursor_staying_on_its_li
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // On a screen of 10 lines: the list on the left, 48 columns; on the
@@ -1135,7 +1157,7 @@ fn the_wheel_scrolls_the_middle_and_both_views_of_the_review_s_pane_on_the_right
     save(&mut app, "why so loud?");
     let note = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &note, Some("Bug 1 - say two\n"));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     keys(&mut app, &[KeyCode::Home]);
     down_to_review(&mut app, "modify  1 Bug 1 - say two");
@@ -1190,7 +1212,7 @@ fn the_click_that_acts_as_enter_on_a_review_line_does_what_enter_does_the_right_
         save(&mut app, "why so loud?");
         let n = notes_of(&db, "s", 0).remove(0);
         agent_changed(&db, "run-agent", &n);
-        app.refresh();
+        app.fresh();
         keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
         assert_eq!(app.screen, Screen::Review);
         (tmp, app)
@@ -1254,7 +1276,7 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_picks_nothing_as_over_the_p
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_added(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // The list on the left, 48 columns; on the right, from column 49, what
@@ -1674,7 +1696,7 @@ fn the_wheel_scrolls_a_reference_s_preview_and_nothing_out_of_it() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     down_to(&mut app, "     ▎   ⇢ a.txt:3");
     keys(&mut app, &[KeyCode::Enter]);
@@ -2087,7 +2109,7 @@ fn the_review_s_pane_on_the_right_a_transcript_and_the_middle_in_each_view_draw_
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // The review, on a screen of 10 lines: the cursor in its list, the pane
@@ -2166,7 +2188,7 @@ fn the_comment_written_and_a_reference_s_preview_taller_than_their_boxes_draw_th
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     down_to(&mut app, "     ▎   ⇢ a.txt:3");
     keys(&mut app, &[KeyCode::Enter]);
@@ -2350,12 +2372,12 @@ fn head_dragged_and_let_go_below_its_last_commit_marked_is_said_why_as_a_click_t
     keys(&mut app, &[KeyCode::Enter]);
     app.settle();
     reword(&db, 1, &format!("Bug 2 - add b\n\n{trailer}"), None);
-    app.refresh();
+    app.fresh();
     choose(&mut app, "Move HEAD…");
     keys(&mut app, &[KeyCode::End, KeyCode::Enter]);
     app.settle();
     reword(&db, 1, "Bug 2 - add b", None);
-    app.refresh();
+    app.fresh();
     app.look_at_head();
     app.settle();
     let lock = "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name";
@@ -4380,7 +4402,7 @@ fn the_three_keys_combine_each_view_of_the_code_commenting_or_reading_the_hunks_
         .collect();
     assert_eq!(below.len(), 5, "+bee, -see, -sea, -dee 15, +DEE 15");
     Db::edit(&db, |d| d.mark_read(&change, below)).unwrap();
-    app.refresh();
+    app.fresh();
     // The patches hidden: two sides fit beside the comments.
     keys(&mut app, &[KeyCode::Left, KeyCode::Left, KeyCode::Left]);
     let mut y = cursor_line_y(&mut app);
@@ -5342,7 +5364,7 @@ fn reading_the_column_of_what_is_read_keeps_its_place_as_lines_are_marked_read()
     // get, `9/10` and `39/40`, in the room they had.
     read_first(&db, 1, 9);
     read_first(&db, 2, 39);
-    app.refresh();
+    app.fresh();
     want[1] = "  2 Deprecate naming prefixes       9/10";
     want[2] = "  3 Log the consoles' module  [1]  39/40";
     let rows = pane_rows(&mut app, 160, 12);
@@ -5352,7 +5374,7 @@ fn reading_the_column_of_what_is_read_keeps_its_place_as_lines_are_marked_read()
     // width, the comments theirs, the titles their room.
     read_first(&db, 1, 10);
     read_first(&db, 2, 40);
-    app.refresh();
+    app.fresh();
     want[1] = "  2 Deprecate naming prefixes          ✓";
     want[2] = "  3 Log the consoles' module  [1]      ✓";
     let rows = pane_rows(&mut app, 160, 12);
@@ -5374,7 +5396,7 @@ fn reading_with_no_comment_open_on_any_patch_there_is_no_column_for_comments() {
     // A comment on patch 1: the column of the comments comes, on every line,
     // blank on patch 2's, two cells before what is read.
     stacked(&src, &db, &["comment", "s", "--patch", "1", "Why?"]);
-    app.refresh();
+    app.fresh();
     let rows = pane_rows(&mut app, 160, 12);
     assert_eq!(rows[..2], ["  1 Name the MOZ_LOG module    [1]   0/5", "  2 Deprecate naming prefixes       3/10"], "{rows:#?}");
     // The agent's answer the last word of it, the comment is open no longer:
@@ -5385,7 +5407,7 @@ fn reading_with_no_comment_open_on_any_patch_there_is_no_column_for_comments() {
         d.set_note(Note { text: append_turn(&n.text, Role::Agent, "Because.", Some("answer")), ..n })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let rows = pane_rows(&mut app, 160, 12);
     assert_eq!(rows[..2], alone, "{rows:#?}");
 }
@@ -5556,7 +5578,7 @@ fn the_comments_pane_listing_nothing_says_why_and_one_listing_closed_comments_is
     let why = format!("The filter shows the closed comments, and the stack has none of its own: {pick}");
     assert_eq!(notes_pane_words(&draw(&mut app)), format!("closed · nothing listed {why}"));
     stack_note(&db, "s-c1", "Make it better.");
-    app.refresh();
+    app.fresh();
     filter_to(&mut app, "  to review");
     let why = format!("The filter shows the comments to review, and hides the stack's only comment of its own: {pick}");
     assert_eq!(notes_pane_words(&draw(&mut app)), format!("to review · nothing listed {why}"));
@@ -5814,7 +5836,7 @@ fn a_line_after_no_newline_at_end_of_file_is_opened_and_gone_to_at_its_number() 
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     down_to(&mut app, "     ▎   ⇢ f.txt:3 ");
     keys(&mut app, &[KeyCode::Enter]);
@@ -5906,7 +5928,7 @@ fn references_attached_to_a_comment_are_named_in_it_and_asking_waits_for_what_it
     assert_eq!(app.rows[app.cursor].note.as_deref(), Some(a.id.as_str()), "{}", app.rows[app.cursor].text);
     // Closed, it stays attached, said so; Enter reads it as it was.
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..a.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     let said: Vec<&str> = app.rows.iter().map(|r| r.text.as_str()).filter(|t| t.contains(" ↗ ")).collect();
     assert_eq!(said, ["     ▎   r1 ↗ patch 1 · a.txt: TWO · \"why so loud?\" · closed"]);
@@ -5963,7 +5985,7 @@ fn mentions_in_a_thread_are_links_to_what_they_name_the_agents_numbered_too() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     let row = |app: &App, text: &str| app.rows.iter().find(|r| r.text.contains(text)).cloned().unwrap_or_else(|| panic!("no {text:?}"));
     assert_eq!(row(&app, "Same as @r1?").names, [1]);
@@ -6054,7 +6076,7 @@ fn what_is_written_in_editor_is_in_its_place_in_the_conversation_its_references_
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // $EDITOR as the tests have it: what it opens and where kept, and a
     // line written where the cursor is.
     let seen = Rc::new(RefCell::new(Vec::<(String, Option<usize>)>::new()));
@@ -6178,7 +6200,7 @@ fn the_editor_in_the_middle_goes_between_the_last_reply_and_the_references() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // Where each is drawn in the middle, top to bottom: the last reply, the
     // editor's top, the references, these once on the screen.
     let order = |app: &mut App| {
@@ -6249,7 +6271,7 @@ fn a_thread_with_references(db: &Path) -> (Editor, Note) {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     (app, b)
 }
 
@@ -6273,7 +6295,7 @@ fn the_agent_s_stream_goes_between_the_last_reply_and_the_references() {
     // the references.
     changing(&db, &b.change, &b.id, serde_json::json!({"patch": b.change}));
     agent_writes(&db, &["Reading the patch."]);
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     keys(&mut app, &[KeyCode::End]);
     let screen = draw(&mut app);
@@ -6296,7 +6318,7 @@ fn the_agent_s_stream_goes_between_the_last_reply_and_the_references() {
     // The stream growing over it, the cursor stays on it, and Enter still
     // previews it.
     agent_writes(&db, &["Looking at a.txt.", "Seen."]);
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(app.rows[app.cursor].text.starts_with("     ▎   r2 ⇢ a.txt:2"), "{}", app.rows[app.cursor].text);
     assert!(screen.contains("⋯ Reading the patch.") && screen.contains("⋯ Looking at a.txt.") && screen.contains("⋯ Seen."), "{screen}");
@@ -6314,7 +6336,7 @@ fn the_agent_s_stream_goes_between_the_last_reply_and_the_references() {
     // comment.
     down_to(&mut app, "     ⋯ Looking at a.txt.");
     agent_writes(&db, &["Done."]);
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     assert!(app.rows[app.cursor].stream && app.rows[app.cursor].note.as_deref() == Some(b.id.as_str()), "{}", app.rows[app.cursor].text);
     Db::edit(&db, |d| {
@@ -6322,7 +6344,7 @@ fn the_agent_s_stream_goes_between_the_last_reply_and_the_references() {
         d.add_run(stacked::db::Run { state: stacked::db::RunState::Done, ..r }).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     assert!(!app.rows.iter().any(|r| r.stream), "the stream is gone");
     assert_eq!(app.rows[app.cursor].text, "     ▎   Which one?");
@@ -6339,7 +6361,7 @@ fn the_editor_on_a_comment_the_agent_is_at_goes_over_its_stream() {
     choose_as(&mut app, "Reply", "here");
     changing(&db, &b.change, &b.id, serde_json::json!({"patch": b.change}));
     agent_writes(&db, &["Reading the patch."]);
-    app.refresh();
+    app.fresh();
     assert!(matches!(&app.mode, Mode::Edit(e) if matches!(e.target, stacked::tui::Target::Reply { .. })), "{:?}", app.mode);
     let screen = draw(&mut app);
     let y = |text: &str| at(&screen, text).1;
@@ -6355,13 +6377,13 @@ fn the_editor_on_a_comment_the_agent_is_at_goes_over_its_stream() {
         d.add_run(stacked::db::Run { state: stacked::db::RunState::Done, ..r }).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Home]);
     down_to(&mut app, "     ▎   As @r2 shows.");
     choose_as(&mut app, "Edit the agent's reply", "here");
     changing(&db, &b.change, &b.id, serde_json::json!({"patch": b.change}));
     agent_writes(&db, &["Reading it again."]);
-    app.refresh();
+    app.fresh();
     assert!(matches!(&app.mode, Mode::Edit(e) if matches!(e.target, stacked::tui::Target::Turn { turn: 1, .. })), "{:?}", app.mode);
     let screen = draw(&mut app);
     let y = |text: &str| at(&screen, text).1;
@@ -6412,7 +6434,7 @@ fn a_reference_no_longer_named_is_detached_by_a_rewind_or_an_edit() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let all = ["r2 ⇢ a.txt:2-3 · as patch 1 leaves it", "r3 ⇢ a.txt:2 · as patch 1 leaves it", "r4 ⇢ b.txt · as patch 2 leaves it"];
     assert_eq!(references_under(&mut app).len(), 5);
     // Rewound from your reply, the only turn naming r1 and r5: both are
@@ -6506,7 +6528,7 @@ fn a_turn_written_again_keeps_its_references_but_those_no_longer_named_and_a_del
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // The deleted reply's reference is shown nowhere, and is not the
     // comment's.
     let three = ["r1 ⇢ a.txt:2 · as patch 1 leaves it", "r2 ⇢ a.txt:3 · as patch 1 leaves it", "r3 ⇢ b.txt · as patch 2 leaves it"];
@@ -6747,7 +6769,7 @@ fn every_open_comment_of_the_stack_is_closed_at_once_once_asked() {
         .map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // On the stack's menu: asked first, how many said, keeping them open
     // picked.
     keys(&mut app, &[KeyCode::Home]);
@@ -7391,7 +7413,7 @@ fn with_links_answered(mine: impl FnOnce(&str) -> String, answer: impl FnOnce(&s
     let n = notes_of(&db, "s", 0).remove(0);
     let text = append_turn(&n.text, Role::Agent, &answer(&here), Some("answer"));
     Db::edit(&db, |d| d.set_note(Note { text, ..n.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Home]);
     down_to(&mut app, "   └ comment");
     (tmp, db, app, here)
@@ -7529,7 +7551,7 @@ fn in_the_comments_pane_the_line_said_under_a_comment_opens_its_links_from_its_m
     let n = notes_of(&db, "s", 0).remove(0);
     let text = append_turn(&n.text, Role::You, &format!("```\n{}\n```", link("code")), None);
     Db::edit(&db, |d| d.set_note(Note { text, ..n.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Right, KeyCode::Right]);
     assert_eq!((app.focus, app.comments), (Focus::Notes, Pane::Expanded));
     let screen = draw(&mut app);
@@ -7632,7 +7654,7 @@ fn what_you_said_last_may_be_written_again() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert!(!items(&app).iter().any(|(l, _)| l.starts_with("Edit your")), "{:?}", items(&app));
     keys(&mut app, &[KeyCode::Esc]);
@@ -7676,7 +7698,7 @@ fn what_you_said_last_may_be_written_again() {
         .unwrap();
     };
     wait(&db);
-    app.refresh();
+    app.fresh();
     choose_as(&mut app, "Edit your reply", "here");
     assert!(notes_of(&db, "s", 0)[0].queued.is_none(), "off the queue meanwhile");
     typed(&mut app, ", please");
@@ -7688,7 +7710,7 @@ fn what_you_said_last_may_be_written_again() {
     // The edit thrown away, it goes back on, and is asked as it was.
     let held = hold(&db);
     wait(&db);
-    app.refresh();
+    app.fresh();
     choose_as(&mut app, "Edit your reply", "here");
     typed(&mut app, " now");
     keys(&mut app, &[KeyCode::Esc]);
@@ -7735,7 +7757,7 @@ fn a_turn_is_drawn_in_its_author_s_colour_what_they_said_in_the_terminal_s() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
     app.draw(&mut buf);
     let screen = (0..buf.area.height)
@@ -7791,7 +7813,7 @@ fn esc_asks_what_to_do_with_a_comment_unless_nothing_would_be_done() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     down_to(&mut app, "     ▎ agent:");
     choose_as(&mut app, "Edit the agent's reply", "here");
     assert_eq!(app.hint(), "enter: a new line · esc: close");
@@ -7855,7 +7877,7 @@ fn while_the_agent_starts_one_line_says_what_it_runs() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     changing(&db, &n.change, &n.id, serde_json::json!({"patch": n.change}));
-    app.refresh();
+    app.fresh();
     assert!(draw(&mut app).contains("⋯ the agent is starting…"));
     // Each command run to start it, as it runs: one line, the last.
     let event = |e: serde_json::Value| {
@@ -7863,17 +7885,17 @@ fn while_the_agent_starts_one_line_says_what_it_runs() {
     };
     let step = |text: &str| event(serde_json::json!({"type": "stacked", "text": text}));
     step("git worktree add --detach /tmp/stacked-run-changing 1234567890ab");
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("⋯ starting: git worktree add --detach /tmp/stacked-r │"), "cut where the line ends:\n{screen}");
     step("git am --keep-non-patch, 1 patch");
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("⋯ starting: git am --keep-non-patch, 1 patch"), "{screen}");
     assert_eq!(screen.matches("⋯ ").count(), 1, "one line:\n{screen}");
     // Once the agent writes, what it writes.
     event(serde_json::json!({"type": "system", "subtype": "init", "model": "m"}));
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("⋯ ● session started · m") && !screen.contains("is starting"), "{screen}");
 }
@@ -7888,7 +7910,7 @@ fn while_the_agent_changes_the_stack_it_is_not_edited_by_hand_nor_its_comment_wr
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     changing(&db, &n.change, &n.id, serde_json::json!({"patch": n.change}));
-    app.refresh();
+    app.fresh();
     // Its comment is read, not written on: its reply is to what it was asked.
     keys(&mut app, &[KeyCode::Down, KeyCode::Char(' ')]);
     let all = items(&app);
@@ -7924,7 +7946,7 @@ fn while_the_agent_changes_the_stack_it_is_not_edited_by_hand_nor_its_comment_wr
         .map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert!(items(&app).contains(&("Drop this patch…".into(), true)), "{:?}", items(&app));
 }
@@ -8030,7 +8052,7 @@ fn a_comment_is_read_as_markdown() {
     let reply = "It is **on purpose**:\n- `TWO` stands out\n- see [bug 1](https://b/1)\n```\n  let x = 1;\n```\n| a | b |\n|---|---|\n| 1 | `2` |";
     let text = append_turn(&n.text, Role::Agent, reply, Some("answer"));
     Db::edit(&db, |d| d.set_note(Note { text, ..n.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
     app.draw(&mut buf);
     let screen = (0..30).map(|y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>()).collect::<Vec<_>>().join("\n");
@@ -8064,7 +8086,7 @@ fn the_patches_pane_says_where_head_is_in_the_checkout() {
     let (_tmp, db, src) = setup();
     let mut app = open(&db).unwrap();
     // Run elsewhere than a checkout of the stack's repository: no HEAD.
-    app.refresh();
+    app.fresh();
     app.settle();
     assert!(!draw(&mut app).contains("▶ HEAD"));
     // On the branch the stack was imported from: after its top.
@@ -8213,7 +8235,7 @@ fn head_forked_from_the_stack_is_drawn_as_a_graph_its_own_commits_drawn_only() {
         d.set_stack("s", patches, "edit").map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let h = format!("│▶ HEAD {}", short(&src));
     assert_eq!(
         pane_after_head(&mut app),
@@ -8380,21 +8402,21 @@ fn a_commit_not_recorded_is_its_patch_by_the_diff_git_writes_of_it_and_a_patch_n
     // of before, the same diff, is it still, marked `≠`.
     git(&src, &["checkout", "-q", "--detach", &one]);
     stacked(&src, &db, &["head", "s", "--to", "2"]);
-    app.refresh();
+    app.fresh();
     assert_eq!(pane_after_head(&mut app), on(&src));
     reword(&db, 1, "Bug 2 - part two", None);
-    app.refresh();
+    app.fresh();
     assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "  1 Bug 1 - part 1", "≠ 2 Bug 2 - part two", &h(&src)]);
     // Move HEAD, as stacked left HEAD there, makes it again of the patch.
     stacked(&src, &db, &["head", "s", "--to", "2"]);
-    app.refresh();
+    app.fresh();
     assert_eq!(pane_after_head(&mut app), [" ≡ s · 2 patches", "  1 Bug 1 - part 1", "  2 Bug 2 - part two", &h(&src)]);
     // Its code edited in the stack: no commit is it, HEAD's own.
     let d = Db::load(&db).unwrap();
     let diff = d.patch(&d.stack("s").unwrap().patches[1]).diff.replace("+c", "+see");
     drop(d);
     reword(&db, 1, "Bug 2 - part two", Some(&diff));
-    app.refresh();
+    app.fresh();
     let pane = pane_after_head(&mut app);
     assert!(pane.iter().any(|r| r.ends_with("○ Bug 2 - part two")) && pane.iter().any(|r| r.ends_with("● 2 Bug 2 - part two")), "{pane:#?}");
 }
@@ -8566,7 +8588,7 @@ fn heads_row_says_which_case_of_move_head_applies() {
     keys(&mut app, &[KeyCode::Up, KeyCode::Enter]);
     app.settle();
     reword(&db, 0, "Bug 1 - reworded", None);
-    app.refresh();
+    app.fresh();
     app.look_at_head();
     app.settle();
     let lines = head_said(&mut app);
@@ -9481,13 +9503,13 @@ fn the_patches_pane_never_shows_past_the_end_of_a_stack_that_loses_patches() {
     // Patches 15 to 20 gone: the cursor on 14, the last, on the last line,
     // the pane full.
     keep_first(&db, 14);
-    app.refresh();
+    app.fresh();
     let rows = shown(&mut app);
     assert_eq!(app.sel, 13);
     assert_eq!((row_of(&rows, 6), row_of(&rows, 14)), (Some(0), Some(8)), "{rows:#?}");
     // All but five gone: all of them, from the top.
     keep_first(&db, 5);
-    app.refresh();
+    app.fresh();
     let rows = shown(&mut app);
     assert_eq!(app.sel, 4);
     assert_eq!((row_of(&rows, 1), row_of(&rows, 5)), (Some(0), Some(4)), "{rows:#?}");
@@ -9684,7 +9706,7 @@ fn head_is_moved_along_the_stack_only_once_enter_leaves_the_mode() {
     };
     let row = |screen: &str, text: &str| at(screen, text).1;
     // Not a checkout of the stack's repository: nothing to move.
-    app.refresh();
+    app.fresh();
     app.settle();
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert!(!items(&app).iter().any(|(l, _)| l == "Move HEAD…"), "{:?}", items(&app));
@@ -9847,13 +9869,13 @@ fn heads_place_is_never_below_its_last_commit_that_names_a_revision_its_patch_do
     keys(&mut app, &[KeyCode::Enter]);
     app.settle();
     reword(&db, 1, &format!("Bug 2 - add b\n\n{trailer}"), None);
-    app.refresh();
+    app.fresh();
     choose(&mut app, "Move HEAD…");
     keys(&mut app, &[KeyCode::End, KeyCode::Enter]);
     app.settle();
     assert_eq!(app.status, "HEAD is at patch 2 of s, detached");
     reword(&db, 1, "Bug 2 - add b", None);
-    app.refresh();
+    app.fresh();
     app.look_at_head();
     app.settle();
     let lock = "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name";
@@ -10372,7 +10394,7 @@ fn this_checkout_is_grayed_for_edits_by_hand_while_move_head_would_not_move_head
     keys(&mut app, &[KeyCode::Esc, KeyCode::Esc]);
     // Picked before, as the stack's menus kept it: refused, and why said.
     Db::edit(&db, |d| d.set_choice("s", "edit", "pwd")).unwrap();
-    app.refresh();
+    app.fresh();
     key(&mut app, KeyCode::Char(' '));
     let e = choose(&mut app, "Edit a.txt here in $EDITOR");
     let err = app.effect(e).unwrap_err().0;
@@ -10441,7 +10463,7 @@ fn reconcile_with_head_takes_the_commits_messages_into_the_stack_once_accepted()
     // the banner, among the edits. Not asked again meanwhile.
     choose(&mut app, "Reconcile with HEAD");
     app.settle();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains(" ⟳ 1 reconcile with HEAD waits for your review · the next: a change of patch 1, reconciled with HEAD"), "{screen}");
     assert_eq!(patch_message(&db, 0), "Bug 1 - shout two\n\nBecause.", "nothing changed yet");
@@ -10521,7 +10543,7 @@ fn rejected_a_reconcile_changes_nothing_and_its_comment_says_what_to_run_from_th
     assert_eq!(offered(&app, "Reconcile with HEAD"), Some(true));
     choose(&mut app, "Reconcile with HEAD");
     app.settle();
-    app.refresh();
+    app.fresh();
     // An edit asked while it waits for review waits too, until it is
     // reviewed, accepted or rejected.
     let edit = stack_note(&db, "s-c2", "Make it shorter.");
@@ -10576,7 +10598,7 @@ fn reconcile_with_head_waits_its_turn_as_an_edit_and_the_edits_after_it_wait_for
     on_patch(&mut app, 0);
     choose(&mut app, "Reconcile with HEAD");
     app.settle();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("Reconcile with HEAD waits its turn"), "{screen}");
     keys(&mut app, &[KeyCode::Esc]);
@@ -10600,10 +10622,10 @@ fn reconcile_with_head_waits_its_turn_as_an_edit_and_the_edits_after_it_wait_for
     // The agent's change lands: the reconcile is made, going on from it,
     // guessing it is accepted, reviewed after it; the edit still waits.
     held(&db, "run-changing", &change, &id, "Better now.", true);
-    app.refresh();
+    app.fresh();
     app.launch();
     app.settle();
-    app.refresh();
+    app.fresh();
     let d = Db::load(&db).unwrap();
     let r = stacked::reconcile::pending(&d, "s").cloned().expect("a reconcile");
     assert_eq!((r.state, r.reconcile.as_ref().and_then(|j| j.after.clone())), (RunState::Done, Some("run-changing".into())));
@@ -10643,7 +10665,7 @@ fn a_reconcile_going_on_from_work_rejected_is_made_again_from_the_stack_as_it_is
     on_patch(&mut app, 0);
     choose(&mut app, "Reconcile with HEAD");
     app.settle();
-    app.refresh();
+    app.fresh();
     let first = stacked::reconcile::pending(&Db::load(&db).unwrap(), "s").map(|r| r.id.clone()).unwrap();
     let d = Db::load(&db).unwrap();
     assert_eq!(stacked::ask::guessing(&d, d.run(&first).unwrap()).as_deref(), Some(hand.as_str()));
@@ -10684,7 +10706,7 @@ fn a_reconcile_waiting_its_turn_is_dropped_once_asked_from_its_banner_line_head_
     let edit = stack_note(&db, "s-c2", "Make it shorter.");
     let waits = stacked::ask::send(&db, "s", std::slice::from_ref(&edit), Way::Change, false, None, Effort::High).unwrap();
     assert_eq!(waits.as_deref(), Some("once the reconcile with HEAD before it is made and you have reviewed it"));
-    app.refresh();
+    app.fresh();
     let run = stacked::reconcile::pending(&Db::load(&db).unwrap(), "s").map(|r| r.id.clone()).unwrap();
     let confirm = (
         "drop the reconcile with HEAD that waits its turn? Nothing was changed yet".to_string(),
@@ -10836,7 +10858,7 @@ fn a_commit_message_that_differs_holds_back_nothing_and_none_of_it_goes_into_the
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     held(&db, "run-answer", &n.change, &n.id, "It is a shout.", false);
-    app.refresh();
+    app.fresh();
     // The banner says what waits, and nothing of the messages.
     let screen = draw(&mut app);
     let banner = screen.lines().nth(1).unwrap_or_default();
@@ -10970,7 +10992,7 @@ fn the_agent_s_reply_waits_for_review_and_enter_takes_it() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     held(&db, "run-answer", &n.change, &n.id, "It is a shout.", false);
-    app.refresh();
+    app.fresh();
     // Its line says so, and nothing is written on it before it is taken.
     keys(&mut app, &[KeyCode::Down]);
     let screen = draw(&mut app);
@@ -10998,7 +11020,7 @@ fn the_agent_s_reply_waits_for_review_and_enter_takes_it() {
     // A reply going with a change of the stack is reviewed with it; the
     // stack is not edited by hand meanwhile.
     held(&db, "run-change", &n.change, &n.id, "Changed it.", true);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Char(' ')]);
     let all = items(&app);
     assert!(all.contains(&("Review the agent's work…".into(), true)) && !all.iter().any(|(l, _)| l.starts_with("Accept")), "{all:?}");
@@ -11038,7 +11060,7 @@ fn replies_taken_with_enter_close_their_work_s_review_once_none_is_left() {
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // One taken with Enter on its comment: in its thread. The other reply
     // is what is left of the work, on the banner.
     keys(&mut app, &[KeyCode::Down]);
@@ -11077,7 +11099,7 @@ fn a_reply_that_goes_with_comments_the_agent_opened_is_reviewed_with_them() {
     save(&mut app, "why so loud?");
     // An answer replying to the comment, and opening one of its own.
     answered(&db, "run-1", &notes_of(&db, "s", 0));
-    app.refresh();
+    app.fresh();
     // Not taken at once: its menu has no Accept, and Enter opens the
     // review of the work, on the reply.
     keys(&mut app, &[KeyCode::Down, KeyCode::Char(' ')]);
@@ -11125,7 +11147,7 @@ fn a_reply_of_work_going_on_from_an_edit_under_review_waits_for_that_edit() {
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // On the second comment, its reply is not taken at once: its menu has
     // no Accept, and Enter says to review the edit first.
     keys(&mut app, &[KeyCode::Down, KeyCode::Char(' ')]);
@@ -11169,7 +11191,7 @@ fn work_that_brought_nothing_back_is_reviewed_for_the_comment_it_was_asked_about
         .map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(
         screen.contains("⟳ 1 landed ask waits for your review · the next: 1 asking comment to close or keep, nothing brought back"),
@@ -11250,7 +11272,7 @@ fn landed_work_is_reviewed_from_the_banner_part_by_part() {
     })
     .unwrap();
     stacked::held::work_out(&db, "run-review").unwrap();
-    app.refresh();
+    app.fresh();
     // The banner says what waits. Esc goes to it from the middle, open, a
     // line for what landed; Esc again comes back where the cursor was.
     let screen = draw(&mut app);
@@ -11447,7 +11469,7 @@ fn the_stack_operations_say_how_the_change_is_marked_each_operation_after_its_ma
     })
     .unwrap();
     stacked::held::work_out(&db, "run-agent").unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Each operation in its kind's colour, after its own mark and a space,
@@ -11846,7 +11868,7 @@ fn a_change_accepted_in_part_drops_the_work_that_went_on_from_it_and_asks_it_aga
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Home, KeyCode::Enter]);
     assert_eq!(app.reviewing.as_ref().map(|rv| rv.run.as_str()), Some("run-five"));
     down_to_review(&mut app, "modify  3");
@@ -12132,7 +12154,7 @@ fn work_with_nothing_stored_of_what_each_operation_needs_is_reviewed_whole_says_
         failed: Some("the stack s is read-only".into()),
         ..Default::default()
     }));
-    app.refresh();
+    app.fresh();
     let pane = review_pane(&mut app).join(" ");
     assert!(
         pane.contains("What each operation needs could not be worked out when this work landed, so its change is accepted or rejected as a whole: the stack s is read-only."),
@@ -12332,7 +12354,7 @@ fn any_turn_is_written_again_and_the_conversation_rewound() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // On the agent's turn, the menu writes it again, or rewinds the
     // conversation from your comment above it.
     down_to(&mut app, "     ▎ agent:");
@@ -12399,7 +12421,7 @@ fn any_turn_is_written_again_and_the_conversation_rewound() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Home]);
     down_to(&mut app, "     ▎   Because.");
     // In $EDITOR, from your reply above, the third turn.
@@ -12449,7 +12471,7 @@ fn a_comment_is_collapsed_by_hand_to_one_quiet_line() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Down]);
     draw(&mut app);
     let rows = app.rows.len();
@@ -12615,7 +12637,7 @@ fn filter_comments_is_on_a_patch_s_menu_and_both_headers_each_counting_what_the_
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // The filter's menu, from the menu open where the cursor is: its title,
     // and its first two choices.
     fn filter(app: &mut App) -> (String, Vec<String>) {
@@ -12743,14 +12765,14 @@ fn a_stream_read_in_place_folds_as_its_landing_is_read_though_first_read_cut_sho
     let (cut, rest) = line.as_bytes().split_at(line.len() / 2);
     let add = |bytes: &[u8]| std::fs::File::options().append(true).open(&db).unwrap().write_all(bytes).unwrap();
     add(cut);
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(matches!(app.mode, Mode::Stream { .. }), "{:?}", app.mode);
     assert!(screen.contains("the agent works on 1 ask") && !screen.contains("landed ask"), "{screen}");
     // Read whole: the step that reads it folds the stream, as the banner
     // says what landed, never one before the other.
     add(rest);
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("⟳ 1 landed ask waits for your review"), "{screen}");
     assert_eq!(app.mode, Mode::Normal);
@@ -12885,7 +12907,7 @@ fn the_kill_dialog_closed_with_esc_kills_nothing() {
     keys(&mut app, &[KeyCode::Esc]);
     assert!(!matches!(app.mode, Mode::Menu(_)), "{:?}", app.mode);
     std::thread::sleep(std::time::Duration::from_millis(300));
-    app.refresh();
+    app.fresh();
     assert!(command_of(sleep).starts_with("sleep 300"), "the sleep still runs");
     assert_eq!(Db::load(&db).unwrap().run(&run).unwrap().state, stacked::db::RunState::Started);
     // Let go, it lands done all the same.
@@ -12999,7 +13021,7 @@ fn an_ask_whose_agent_is_gone_without_landing_lands_at_the_next_look() {
     eventually(|| state_of(pid).starts_with('Z').then_some(()), || format!("never a zombie: {}", state_of(pid)));
     asked_in(&db, "run-gone", &said("why so loud?"), gone.id());
     asked_in(&db, "run-zombie", &said("and this?"), zombie.0.id());
-    app.refresh();
+    app.fresh();
     // The next look lands both, as killed.
     app.launch();
     app.settle();
@@ -13077,7 +13099,7 @@ fn the_screen_never_waits_on_the_agent() {
     assert!(screen.contains("agent ●1"), "{screen}");
     // A stack made by someone else is checked away from the screen too.
     Db::edit(&db, |d| stacked::ops::drop_patches(d, "s", &[1]).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     assert!(app.working(), "the new stack is checked elsewhere");
     assert!(draw(&mut app).contains("· checking…"));
     app.settle();
@@ -13136,7 +13158,7 @@ fn redrawing_does_not_slow_as_the_agent_writes() {
     for k in 0..40 {
         Db::append(&db, &(0..50).map(|n| line(20_000 + k * 50 + n)).collect::<Vec<_>>()).unwrap();
         let t = ran();
-        app.refresh();
+        app.fresh();
         draw(&mut app);
         slowest = slowest.max(ran() - t);
     }
@@ -13559,7 +13581,7 @@ fn the_history_of_the_stack_its_patches_and_comments() {
         stacked::ops::replace(d, "s", 0, draft, "reword").map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Left]);
     choose(&mut app, "Versions of this patch…");
     assert_eq!(app.screen, Screen::Versions);
@@ -13607,7 +13629,7 @@ fn what_changed_between_versions_is_painted_as_words_in_interdiffs_and_stack_dif
         stacked::ops::replace(d, "s", 0, draft, "reword").map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     // The style of the cell `dx` after where `text` is on the screen.
     let style_of = |app: &mut App, text: &str, dx: usize| {
         let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
@@ -13714,7 +13736,7 @@ fn a_paragraph_the_agent_only_wraps_otherwise_is_no_change_in_its_review_and_a_c
     // The agent's work: Two for TWO, and the paragraph wrapped otherwise.
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, Some(REWRAPPED));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Home]);
@@ -13771,7 +13793,7 @@ fn a_paragraph_only_wrapped_otherwise_is_read_as_it_was_and_the_history_changes_
     // The agent's work, the paragraph wrapped otherwise, accepted.
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, Some(REWRAPPED));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Esc]);
@@ -14720,7 +14742,7 @@ fn in_the_review_of_what_landed_one_draws_its_stack_diff_s_interdiffs_in_each_vi
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, None);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Home]);
@@ -14863,7 +14885,7 @@ fn the_history_shows_each_change_as_a_stack_diff() {
         stacked::ops::replace(d, "s", 0, draft, "reword").map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Left]);
     choose(&mut app, "Drop this patch");
     choose(&mut app, "Drop it");
@@ -15051,7 +15073,7 @@ fn a_comment_older_stacked_promoted_to_the_stack_shows_where_it_came_from() {
     save(&mut app, "rename two everywhere");
     let n = notes_of(&db, "s", 0).remove(0);
     Db::edit(&db, |d| promoted_before(d, "s", &n, "patch 2 says two too")).unwrap();
-    app.refresh();
+    app.fresh();
     assert!(notes_of(&db, "s", 0).is_empty());
     keys(&mut app, &[KeyCode::Left, KeyCode::Home, KeyCode::Right]);
     down_to(&mut app, "   └ comment");
@@ -15228,7 +15250,7 @@ fn a_run_landing_shows_what_came_of_it() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     assert!(draw(&mut app).contains("the agent's change done: claude changed the stack, @9"));
 }
 
@@ -16092,7 +16114,7 @@ fn the_model_and_the_effort_the_agent_was_asked_with_are_shown_wherever_its_work
     save(&mut app, "Is it old?");
     let old = notes_of(&db, "s", 0).remove(0);
     Db::edit(&db, |d| d.set_note(Note { text: append_turn(&old.text, Role::Agent, "It is old.", Some("answer")), ..old.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     // Asked from the dialog to answer only, at max, the stand-in given
     // --effort max: it replies, and opens a comment of its own.
     answer_with(&db, &serde_json::json!({"replies": {"c1": "A shout."}, "comments": [{"patch": 1, "file": "a.txt", "side": "+", "line": "TWO", "text": "Softly?"}]}));
@@ -16600,7 +16622,7 @@ fn an_ask_that_waits_goes_with_the_model_and_at_the_effort_it_was_sent_with() {
             })
         })
         .unwrap();
-        app.refresh();
+        app.fresh();
         app.launch();
     }
     let mut all = efforts(&mut app, 3);
@@ -16629,7 +16651,7 @@ fn work_sent_back_goes_at_the_effort_its_dialog_sets() {
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Answered in its review, it goes back at the effort its dialog sets,
@@ -16851,7 +16873,7 @@ fn what_is_read_away_from_the_screen_mid_search_leaves_the_search_and_the_way_ba
     // the match picked.
     app.look_at_head();
     app.settle();
-    app.refresh();
+    app.fresh();
     let s = app.searching.as_ref().expect("the search still open");
     assert_eq!((app.screen, s.text.as_str(), s.found.len(), s.sel), (Screen::Search, "loud", 2, 1));
     assert!(draw(&mut app).contains("2 found"), "{}", draw(&mut app));
@@ -16989,12 +17011,12 @@ fn the_top_bar_says_what_is_left_to_review() {
     };
     // 2 lines read: 6 left of the 8.
     Db::append(&db, &[read(&one, 2, t0 + 600)]).unwrap();
-    app.refresh();
+    app.fresh();
     let bar = first(&mut app, 120);
     assert!(bar.ends_with("   6/8 lines to review "), "{bar}");
     // A line more, of the other patch.
     Db::append(&db, &[read(&two, 1, t0 + 1200)]).unwrap();
-    app.refresh();
+    app.fresh();
     let bar = first(&mut app, 120);
     assert!(bar.ends_with("   5/8 lines to review "), "{bar}");
     // A comment open.
@@ -17013,7 +17035,7 @@ fn the_top_bar_says_what_is_left_to_review() {
     Db::append(&db, &[read(&one, usize::MAX, t0 + 1800), read(&two, usize::MAX, t0 + 1800)]).unwrap();
     let n = notes_of(&db, "s", 0).into_iter().find(|n| n.text == "why so loud?").unwrap();
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..n })).unwrap();
-    app.refresh();
+    app.fresh();
     let bar = first(&mut app, 120);
     assert!(bar.ends_with("   nothing left to review "), "{bar}");
 }
@@ -17259,7 +17281,7 @@ fn with_work_landed_and_a_batch_the_banner_s_menu_has_all_of_it() {
     // The agent's answer to the first, landed.
     let n = notes_of(&db, "s", 0).into_iter().find(|n| n.text == "why so loud?").unwrap();
     held(&db, "run-answer", &n.change, &n.id, "It is a shout.", false);
-    app.refresh();
+    app.fresh();
     // On the banner: what landed on top, the batch under it.
     keys(&mut app, &[KeyCode::Esc]);
     let screen = draw(&mut app);
@@ -17418,7 +17440,7 @@ fn a_reference_the_agent_attached_is_a_line_under_the_comment_previewed_then_gon
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("⇢ a.txt:2 · as patch 1 leaves it") && screen.contains("⇢ a.txt:20-21 · as patch 1 leaves it"), "{screen}");
     assert!(screen.contains("⇢ b.txt · as patch 2 leaves it"), "{screen}");
@@ -17490,7 +17512,7 @@ fn leaving_a_review_picks_whether_the_asking_comment_closes_above_accept_and_rej
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Marked to close in the review: so the menu has it.
@@ -17750,7 +17772,7 @@ fn landed_work_is_edited_by_hand_from_its_review_in_its_place() {
     let n = notes_of(&db, "s", 0).into_iter().find(|n| n.text == "why so loud?").unwrap();
     // The agent's change of the stack, and its reply, landed.
     held(&db, "run-agent", &n.change, &n.id, "Quieter now.", true);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     down_to_review(&mut app, "Quieter now.");
@@ -17927,7 +17949,7 @@ fn what_you_wrote_in_a_review_is_in_its_list_to_see_write_again_or_take_back() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // A comment written in the review, on the line the work changed; and an
@@ -17990,7 +18012,7 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     let n = notes_of(&db, "s", 0).remove(0);
     agent_added(&db, "run-agent", &n);
     let added = added_change(&db, "run-agent");
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Enter on the line of the patch the work adds, in the stack diff: that
@@ -18074,7 +18096,7 @@ fn a_comment_on_a_patch_the_work_adds_closes_with_that_patch_rejected_and_stays_
             d.add_run(r).map(|_| ())
         })
         .unwrap();
-        app.refresh();
+        app.fresh();
         keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
         assert_eq!(app.screen, Screen::Review);
         // Beside the patch's operation, its comment and what becomes of it.
@@ -18131,7 +18153,7 @@ fn what_you_write_in_the_review_on_a_thread_the_agent_opened_goes_back_with_the_
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // In the patch as the work leaves it, Enter on that thread: what you said
@@ -18209,7 +18231,7 @@ fn a_reply_in_the_review_to_a_reviewer_s_comment_the_agent_was_asked_about_goes_
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     // Enter on her comment, in the patch as the work leaves it: a reply.
     keys(&mut app, &[KeyCode::Home]);
@@ -18265,7 +18287,7 @@ fn the_patch_in_a_review_has_the_comments_of_the_work_and_no_other() {
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Home]);
@@ -18311,7 +18333,7 @@ fn enter_on_a_line_of_the_interdiff_goes_to_that_line_of_the_patch() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, Some("Bug 1 - say two\n"));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // → on the patch's line: the stack diff, the cursor on the first line
@@ -18351,7 +18373,7 @@ fn keys_in_the_patch_looked_at_closer_go_from_the_line_enter_went_to_though_noth
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     keys(&mut app, &[KeyCode::Home]);
     down_to_review(&mut app, "modify  1 Bug 1");
@@ -18405,7 +18427,7 @@ fn reviewing_the_agent_s_change() -> (tempfile::TempDir, PathBuf, Editor, stacke
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     let d = Db::load(&db).unwrap();
@@ -18670,7 +18692,7 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // → on a line of the stack operations: the stack diff, the cursor on the
@@ -18777,7 +18799,7 @@ fn answered_in_review(db: &Path, app: &mut App, answer: &str) -> Note {
     save(app, "why so loud?");
     let n = notes_of(db, "s", 0).remove(0);
     agent_changed(db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     down_to_review(app, "Quieter now.");
@@ -18922,7 +18944,7 @@ fn a_send_back_heads_your_turn_and_attaches_the_work_it_sent_back_which_enter_op
         d.set_note(Note { attached: vec![Attached { n: 1, to: To::Link("https://example.com/a".into()) }], ..n }).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let from = Db::load(&db).unwrap().head("s").unwrap().0;
     send_back_via(&mut app, "change patch", "high");
     assert_eq!(app.status, "sent back to the agent (may change the code): 1 comment to ask again");
@@ -18987,7 +19009,7 @@ fn work_that_changed_nothing_sent_back_opens_as_its_replies_and_stays_attached_w
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     answered(&db, "run-answer", std::slice::from_ref(&n));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     down_to_review(&mut app, "Seen: why so loud?");
@@ -19035,7 +19057,7 @@ fn work_sent_back_is_not_detached_while_the_heading_of_the_turn_that_sent_it_nam
     };
     let text = "why so loud?\n```agent change\nQuieter now.\n```\n```you sent 1\nFix this.\n```";
     Db::edit(&db, |d| d.set_note(Note { text: text.into(), attached: vec![Attached { n: 1, to: To::Work(work) }], ..n.clone() }).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("▎ you (sent back the agent's work, @r1):") && screen.contains("▎   r1 ⟲ the agent's work of turn 2: a change of pa…"), "{screen}");
     let row = app.rows.iter().find(|r| r.work.is_some()).unwrap();
@@ -19071,7 +19093,7 @@ fn a_thread_sent_back_before_the_work_was_attached_reads_as_it_did() {
     // As older stacked left a send-back: your turn after the agent's, plain.
     let text = "why so loud?\n```agent change\nQuieter now.\n```\nStill too loud.";
     Db::edit(&db, |d| d.set_note(Note { text: text.into(), ..n.clone() }).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     let note = notes_of(&db, "s", 0).remove(0);
     assert_eq!(stacked::thread::render_thread(&stacked::thread::all_turns(&note.text)), text);
     assert!(note.attached.is_empty() && stacked::thread::thread_turns(&note.text).iter().all(|t| t.sent.is_none()));
@@ -19288,7 +19310,7 @@ fn the_comments_that_asked_are_kept_or_closed_from_the_top_of_the_review() {
     save(&mut app, "and this?");
     let notes = notes_of(&db, "s", 0);
     answered(&db, "run-1", &notes);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // On top, the comments that asked, each kept.
@@ -19347,7 +19369,7 @@ fn asked_twice() -> (tempfile::TempDir, Vec<Note>, Editor) {
     save(&mut app, "and this?");
     let notes = notes_of(&db, "s", 0);
     answered(&db, "run-1", &notes);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     (tmp, notes, app)
@@ -19465,7 +19487,7 @@ fn a_comment_where_one_was_closed_shows_it_dimmed_until_you_write() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Down]);
     assert!(app.rows[app.cursor].head);
     choose(&mut app, "Close this comment");
@@ -19532,7 +19554,7 @@ fn what_was_closed_here_taller_than_its_box_scrolls_to_its_end_and_only_then_say
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Down]);
     choose(&mut app, "Close this comment");
     choose(&mut app, "Close it");
@@ -19637,7 +19659,7 @@ fn the_review_marks_its_opened_comments_and_its_replies_apart() {
     keys(&mut app, &[KeyCode::Enter]);
     save(&mut app, "and this?");
     answered(&db, "run-1", &notes_of(&db, "s", 0));
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Char(' ')]);
@@ -19675,7 +19697,7 @@ fn the_banner_has_read_only_then_edits_then_comments_each_the_one_to_review_firs
         d.add_run(r).map(|_| ())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("3 landed asks wait for your review, 1 of them after an edit under review · the next: 1 reply"), "{screen}");
     keys(&mut app, &[KeyCode::Esc]);
@@ -19750,7 +19772,7 @@ fn landed_kinds(kinds: &[(&str, &str)], build: bool) -> (tempfile::TempDir, Path
         Ok(())
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     (tmp, db, app)
 }
 
@@ -19849,7 +19871,7 @@ fn rejecting_or_sending_back_says_first_the_edits_it_asks_again() {
 fn answers_before_an_edit(db: &Path, app: &mut App) -> (String, String) {
     let (change, id) = stack_note(db, "s-c1", "and the stack?");
     answer_landed(db, "run-landed", &change, &id, "It stacks.");
-    app.refresh();
+    app.fresh();
     keys(app, &[KeyCode::Right]);
     down_to(app, "+LINE 39");
     keys(app, &[KeyCode::Enter]);
@@ -20118,7 +20140,7 @@ fn the_heading_of_an_answer_says_how_many_edits_old_its_stack_is_while_its_threa
     // Each heading of the agent's turns, whole: one the pane's width wraps,
     // the model in it, joined with the rest of it on the rows under it.
     let headings = |app: &mut App| -> Vec<String> {
-        app.refresh();
+        app.fresh();
         draw(app);
         let rows = row_texts(app);
         let mut out = Vec::new();
@@ -20195,7 +20217,7 @@ fn accept_all_refuses_while_an_answer_made_on_the_stack_before_the_change_is_not
     );
     // Marked keep in the editor, the review saved: accepted, the answer
     // waiting for your review as it was.
-    app.refresh();
+    app.fresh();
     app.edited(stacked::ops::Edited::Landed { said: "edited a.txt in Bug 1 - shout two".into(), run: run.clone() }, None, None);
     down_to_review(&mut app, "landed · a.txt: LINE 39");
     keys(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
@@ -20219,7 +20241,7 @@ fn unchained_the_review_of_a_change_lists_no_answer_and_the_answers_go_on_as_the
     let n = notes_of(&db, "s", 0).remove(0);
     answer_landed(&db, "run-landed", &n.change, &n.id, "It shouts.");
     let run = hand_edit(&db, None);
-    app.refresh();
+    app.fresh();
     app.edited(stacked::ops::Edited::Landed { said: "edited a.txt in Bug 1 - shout two".into(), run }, None, None);
     let screen = draw(&mut app);
     assert!(!screen.contains("answers made on the stack before the change"), "{screen}");
@@ -20247,7 +20269,7 @@ fn right_in_a_review_goes_into_its_right_pane_then_makes_it_wide() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).into_iter().next().unwrap();
     held(&db, "run-1", &n.change, &n.id, "It is a shout.", true);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Into the pane on the right: the list beside it still.
@@ -20294,7 +20316,7 @@ fn what_a_pane_has_picked_shows_while_the_cursor_is_elsewhere() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).into_iter().next().unwrap();
     held(&db, "run-1", &n.change, &n.id, "It is a shout.", false);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter, KeyCode::Right]);
     assert_eq!(app.screen, Screen::Review);
     let c = cell(&mut app, "· a.txt: TWO · It is a shout.");
@@ -20451,7 +20473,7 @@ fn the_banner_tracks_the_open_comments_and_esc_goes_there_and_back() {
         })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("\n ● the agent works on 1 ask · 1 comment waits its turn · 2 open comments"), "one line:\n{screen}");
     // Esc goes to it, open: the comments, the most recently updated first,
@@ -20474,7 +20496,7 @@ fn the_banner_tracks_the_open_comments_and_esc_goes_there_and_back() {
         d.set_note(Note { text: format!("{}\nreally", n.text), ..n })
     })
     .unwrap();
-    app.refresh();
+    app.fresh();
     assert!(draw(&mut app).lines().nth(3).unwrap().contains("\"why so loud?\""));
     // The mouse going by does not close it, nor does it open it.
     app.hover(10, 8);
@@ -20803,7 +20825,7 @@ fn reviews_pulled_wait_in_the_banner_as_the_agent_s_work_does() {
     };
     // A pull: ann's comment waits for review, nothing filed yet.
     Db::edit(&db, |d| stacked::review::file(d, "s", "pull-1", 1, &pulled(vec![by_ann("c1", "Why shout?", None)]))).unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(
         screen.contains("⟳ 1 pull from Phabricator waits for your review · the next: 1 opened comment, pulled from Phabricator"),
@@ -20825,7 +20847,7 @@ fn reviews_pulled_wait_in_the_banner_as_the_agent_s_work_does() {
     // Pulled later, ann's reply to it waits, said on the comment; taken at
     // once from its menu, it is ann's turn of the thread.
     Db::edit(&db, |d| stacked::review::file(d, "s", "pull-2", 1, &pulled(vec![by_ann("c1", "Why shout?", None), by_ann("c2", "Still?", Some("c1"))]))).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Right, KeyCode::Home]);
     assert!(draw(&mut app).contains("ann's reply waits for your review"));
     down_to(&mut app, "   └ ann's comment");
@@ -20841,7 +20863,7 @@ fn reviews_pulled_wait_in_the_banner_as_the_agent_s_work_does() {
     };
     let still = by_ann("c2", "Still?", Some("c1"));
     Db::edit(&db, |d| stacked::review::file(d, "s", "pull-3", 1, &pulled(vec![edited("c1v2", "Why shout so?", &[("c1", "Why shout?")]), still.clone()]))).unwrap();
-    app.refresh();
+    app.fresh();
     assert!(draw(&mut app).contains("ann's edit waits for your review"));
     keys(&mut app, &[KeyCode::Home]);
     down_to(&mut app, "   └ ann's comment");
@@ -20857,7 +20879,7 @@ fn reviews_pulled_wait_in_the_banner_as_the_agent_s_work_does() {
     // would be.
     let again = edited("c1v3", "Why shout at all?", &[("c1v2", "Why shout so?"), ("c1", "Why shout?")]);
     Db::edit(&db, |d| stacked::review::file(d, "s", "pull-4", 1, &pulled(vec![again, still]))).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc]);
     assert!(draw(&mut app).contains("   ⟳ Review 1 edited comment, pulled from Phabricator"));
     keys(&mut app, &[KeyCode::Enter]);
@@ -20907,7 +20929,7 @@ fn a_reply_to_a_comment_you_closed_is_reviewed_with_it_as_it_was_and_reopens_it(
     })
     .unwrap();
     Db::edit(&db, |d| stacked::review::file(d, "s", "pull-2", 1, &pulled(vec![by_ann("c1", "Why shout?", None), by_ann("c2", "Still?", Some("c1"))]))).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // Its line says where the comment was, closed; on its right, the thread
@@ -21132,7 +21154,7 @@ fn delete_stops_the_agent_once_asked_on_its_comment_and_on_the_runs() {
     let said = |text: &str| notes.iter().find(|n| n.text == text).cloned().unwrap();
     let (mut one, mut two) = (Working::start(), Working::start());
     answering(&db, "run-one", &said("why so loud?"), &one);
-    app.refresh();
+    app.fresh();
     // On the comment the agent works on: asked first, as "Stop the
     // agent…", letting it run picked; Esc lets it run.
     keys(&mut app, &[KeyCode::Home]);
@@ -21158,7 +21180,7 @@ fn delete_stops_the_agent_once_asked_on_its_comment_and_on_the_runs() {
     assert!(app.hint().contains("delete: close it"), "{}", app.hint());
     // On the runs, a running ask's line: the same.
     answering(&db, "run-two", &said("and this?"), &two);
-    app.refresh();
+    app.fresh();
     choose(&mut app, "Runs");
     assert_eq!(app.screen, Screen::Runs);
     assert!(app.hint().contains("delete: stop it"), "{}", app.hint());
@@ -21208,7 +21230,7 @@ fn delete_takes_a_comment_back_from_the_queue_once_asked_its_comment_open_or_out
     // it back from the agent's queue…" does, rather than closed; Esc keeps it
     // in the queue.
     queue(Stage::Ready);
-    app.refresh();
+    app.fresh();
     assert!(app.hint().contains("delete: take it back from the queue"), "{}", app.hint());
     keys(&mut app, &[KeyCode::Char('?')]);
     let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
@@ -21236,7 +21258,7 @@ fn delete_takes_a_comment_back_from_the_queue_once_asked_its_comment_open_or_out
     assert!(n.queued.is_none() && n.text == "why so loud?", "off the queue, open as it was: {n:?}");
     // In the batch: taken out at once, as "Remove it from the batch".
     queue(Stage::Batch);
-    app.refresh();
+    app.fresh();
     assert!(app.hint().contains("delete: remove it from the batch"), "{}", app.hint());
     keys(&mut app, &[KeyCode::Backspace]);
     assert_eq!((app.mode.clone(), app.status.as_str()), (Mode::Normal, "taken out of the batch: it is not sent"));
@@ -21266,7 +21288,7 @@ fn an_edit_ask_waiting_its_turn_is_taken_back_once_asked_from_its_banner_line_an
     let both: Vec<(String, String)> = notes_of(&db, "s", 0).iter().map(|n| (n.change.clone(), n.id.clone())).collect();
     let waits = stacked::ask::send(&db, "s", &both, Way::Change, false, None, Effort::High).unwrap();
     assert_eq!(waits.as_deref(), Some("once the agent's change on the stack lands"));
-    app.refresh();
+    app.fresh();
     let of = |text: &str| notes_of(&db, "s", 0).into_iter().find(|n| n.text == text).unwrap();
     let loud = of("why so loud?");
     // On its line of the banner: Delete asks first, saying what is taken out
@@ -21341,7 +21363,7 @@ fn a_round_sent_back_waiting_its_turn_is_taken_back_once_asked_the_work_staying_
     let said = stacked::ask::send_back(&db, "s", "run-1", &Default::default(), None, None, None).unwrap();
     assert_eq!(said, "sent back to the agent (may change the code): 1 comment to ask again");
     let rev = Db::load(&db).unwrap().head("s").unwrap().0;
-    app.refresh();
+    app.fresh();
     assert_eq!(notes_of(&db, "s", 0)[0].queued.as_ref().and_then(|q| q.on.as_deref()), Some("run-1"));
     // Delete on its line of the banner asks first, saying what goes back to
     // the agent then, and what stays.
@@ -21441,7 +21463,7 @@ fn reading_a_comment_s_rows_have_the_keys_they_have_when_commenting() {
     // The agent answered: the last word is not yours, and Enter replies.
     let n = notes_of(&db, "s", 0).remove(0);
     Db::edit(&db, |d| d.set_note(Note { text: append_turn(&n.text, Role::Agent, "It is a shout.", Some("answer")), ..n })).unwrap();
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Char('2')]);
     app.wait_blocks();
     let read = |db: &Path| {
@@ -21894,7 +21916,7 @@ fn in_a_review_delete_rejects_closes_or_takes_back_as_its_menu_does() {
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed(&db, "run-agent", &n);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     // A comment written in the review, and an answer to the agent's reply.
@@ -22095,7 +22117,7 @@ fn long_thread(db: &Path, view: &str, whole_files: bool) -> (Editor, Note, Note)
         ..a
     };
     Db::edit(db, |d| d.set_note(a.clone())).unwrap();
-    app.refresh();
+    app.fresh();
     let b = notes_of(db, "s", 0).into_iter().find(|n| n.id == b.id).unwrap();
     if view != "Unified" {
         pick_view(&mut app, view);
@@ -22110,7 +22132,7 @@ fn long_thread(db: &Path, view: &str, whole_files: bool) -> (Editor, Note, Note)
 /// `n` open again as it was, as another process would reopen it.
 fn reopened(app: &mut App, db: &Path, n: &Note) {
     Db::edit(db, |d| d.set_note(n.clone())).unwrap();
-    app.refresh();
+    app.fresh();
     draw(app);
 }
 
@@ -22264,7 +22286,7 @@ fn split_in_two_a_comment_closed_takes_the_cursor_of_each_half_on_it_to_its_line
     // Closed by another process: the right half stays on its line, the
     // left one goes to the comment's.
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..b.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     assert_eq!(on_row(&app), " line 40");
     let left = app.other_half().unwrap();
@@ -22344,7 +22366,7 @@ fn a_comment_hidden_moved_away_or_closed_elsewhere_leaves_the_cursor_where_it_wa
     down_to(&mut app, "     ▎   Which one?");
     let mut y = cursor_line_y(&mut app);
     Db::edit(&db, |d| promoted_before(d, "s", &a, "patch 2 says two too")).unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(!app.on_stack && !screen.contains("why so loud?"), "{screen}");
     assert_eq!(on_row(&app), "     ▎   Which one?", "{screen}");
@@ -22353,7 +22375,7 @@ fn a_comment_hidden_moved_away_or_closed_elsewhere_leaves_the_cursor_where_it_wa
     // cursor on its line.
     down_to(&mut app, "     ▎   r2 ⇢");
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..b.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(!screen.contains("Which one?"), "{screen}");
     assert_eq!(on_row(&app), "+LINE 39", "{screen}");
@@ -22386,7 +22408,7 @@ fn a_comment_hidden_with_the_cursor_on_the_agent_s_stream_takes_it_to_its_line()
     let (mut app, b) = a_thread_with_references(&db);
     changing(&db, &b.change, &b.id, serde_json::json!({"patch": b.change}));
     agent_writes(&db, &["Reading the patch.", "Looking at a.txt."]);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Home]);
     down_to(&mut app, "     ⋯ Looking at a.txt.");
     assert!(app.rows[app.cursor].stream);
@@ -22455,7 +22477,7 @@ fn the_comments_pane_picks_the_next_comment_shown_once_its_own_is_closed() {
     assert_eq!(pane_pick(&app), three);
     let n = notes_of(&db, "s", 0).into_iter().find(|n| n.id == one).unwrap();
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..n })).unwrap();
-    app.refresh();
+    app.fresh();
     draw(&mut app);
     assert_eq!((pane_pick(&app), on_row(&app).as_str()), (three, " three"));
 }
@@ -22504,7 +22526,7 @@ fn on_the_stack_a_comment_closed_leaves_the_cursor_where_it_was_or_on_the_closes
     down_to(&mut app, "   2 Bug 2 - add b");
     let first = Db::load(&db).unwrap().stack_notes("s").into_iter().find(|n| n.id == "s0").cloned().unwrap();
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..first.clone() })).unwrap();
-    app.refresh();
+    app.fresh();
     let screen = draw(&mut app);
     assert!(screen.contains("no comments on the stack itself"), "{screen}");
     assert_eq!(on_row(&app), "   2 Bug 2 - add b", "{screen}");
@@ -23261,7 +23283,7 @@ fn a_submit_read_waits_in_the_banner_over_a_search_and_a_menu_its_line_opens_it_
     // Patch 1 changed since its read: its line gone, as the send would
     // refuse it.
     next_version(&db, 0, "Bug 1 - one, again", &patch_of(&db, 0).diff);
-    app.refresh();
+    app.fresh();
     assert!(submits(&app).is_empty(), "{:?}", app.banner_lines());
     // Read again, then dropped from the banner's menu: nothing sent.
     let writes = phab.lock().unwrap().writes().len();
@@ -23586,7 +23608,7 @@ fn a_latest_diff_of_the_patch_s_changes_with_more_context_and_its_files_reordere
         let mut app = open(&db).unwrap();
         fetched(&mut app);
         keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
-        app.refresh();
+        app.fresh();
         app.settle();
         assert_eq!(phab_line(&mut app).as_deref(), Some(in_sync));
         assert_eq!(pane_lines(&draw(&mut app))[2], "  3 [W]✓ Bug 3 - three");
@@ -23606,7 +23628,7 @@ fn a_latest_diff_of_the_patch_s_changes_with_more_context_and_its_files_reordere
     let mut app = open(&db).unwrap();
     fetched(&mut app);
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(phab_line(&mut app).as_deref(), Some(in_sync));
     assert_eq!(pane_lines(&draw(&mut app))[2], "  3 [W]✓ Bug 3 - three");
@@ -23638,7 +23660,7 @@ fn a_latest_diff_of_the_patch_s_changes_with_more_context_and_its_files_reordere
         *p = std::mem::take(&mut *p).with(15, "changes-planned", "WIP: Bug 3 - three", &reordered.replace("+LINE 20", "+Someone's 20"));
     }
     next_version(&db, 2, &format!("Bug 3 - three\n\n{LINK}15"), &patch_of(&db, 2).diff);
-    app.refresh();
+    app.fresh();
     fetched(&mut app);
     app.settle();
     assert_eq!(phab_line(&mut app).as_deref(), Some("Phabricator: D15 · Changes Planned · the diff differs · no new comments"));
@@ -24282,7 +24304,7 @@ fn each_revision_s_status_follows_its_patch_s_number_a_letter_listing_files_and_
     // Not fetched yet: no column, each title where it always was, however
     // long the editor goes on, nothing read by itself.
     assert_eq!(pane_lines(&draw(&mut app))[0], "  1 Bug 1 - one");
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(pane_lines(&draw(&mut app))[0], "  1 Bug 1 - one");
     assert!(phab.lock().unwrap().calls.is_empty(), "nothing read by itself");
@@ -24361,7 +24383,7 @@ fn the_stack_s_revisions_are_fetched_in_one_search_when_asked_and_not_again_unti
     let mut app = open(&db).unwrap();
     // Nothing read as the stack is shown, nor as the editor goes on.
     for _ in 0..3 {
-        app.refresh();
+        app.fresh();
         app.settle();
     }
     assert!(phab.lock().unwrap().calls.is_empty(), "nothing read by itself");
@@ -24372,7 +24394,7 @@ fn the_stack_s_revisions_are_fetched_in_one_search_when_asked_and_not_again_unti
     // of both, D11's first, at the bottom; none again as the editor goes
     // on.
     for _ in 0..3 {
-        app.refresh();
+        app.fresh();
         app.settle();
     }
     assert_eq!(phab.lock().unwrap().searched, [serde_json::json!([11, 12])]);
@@ -24392,7 +24414,7 @@ fn the_stack_s_revisions_are_fetched_in_one_search_when_asked_and_not_again_unti
     // Patch 3 names D13 now: nothing read for it, until it is fetched;
     // then all three, in one search.
     next_version(&db, 2, &format!("Bug 3 - three\n\n{LINK}13"), &patch_of(&db, 2).diff);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!((phab.lock().unwrap().searched.len(), pane_lines(&draw(&mut app))[2].as_str()), (1, "  3      Bug 3 - three"));
     fetched(&mut app);
@@ -24416,7 +24438,7 @@ fn a_submit_fetches_nothing_once_it_is_done_its_line_showing_what_was_fetched_be
     // In sync, as its Phabricator line says below: ✓.
     assert_eq!(pane_lines(&draw(&mut app))[2], "  3 [D]✓ Bug 3 - three");
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(phab_line(&mut app).as_deref(), Some("Phabricator: D13 · Draft · in sync · no new comments"));
     let comments_read = |phab: &std::sync::Arc<std::sync::Mutex<Phab>>| phab.lock().unwrap().calls.iter().filter(|(m, _)| m == "transaction.search").count();
@@ -24529,7 +24551,7 @@ fn a_submit_marks_its_revision_with_a_refresh_and_its_line_says_so_until_a_fetch
     drop(app);
     let mut again = open(&db).unwrap();
     for _ in 0..3 {
-        again.refresh();
+        again.fresh();
         again.settle();
     }
     assert_eq!(pane_lines(&draw(&mut again)), ["  1      Bug 1 - one", "  2 [R]✓ Bug 2 - two", "  3 [W]↻ Bug 3 - three"]);
@@ -24592,7 +24614,7 @@ fn a_new_revision_is_marked_with_a_refresh_and_no_letter_and_a_submit_s_fetch_fi
     // pull stores what it read after the submit, nothing new to review, and
     // ✓ again, Phabricator having what was sent.
     next_version(&db, 0, &format!("Bug 1 - one\n\nWhy.\n\n{LINK}124"), &patch_of(&db, 0).diff);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(pane_lines(&draw(&mut app))[0], "  1 [W]✗ Bug 1 - one");
     phab_choose(&mut app, "Submit to Phabricator as WIP");
@@ -24721,7 +24743,7 @@ fn the_review_of_a_submit_says_how_long_ago_what_it_shows_was_fetched_as_it_is_d
     // as the review stays open, a minute ago, worked out as it is drawn,
     // nothing written, nothing read.
     Db::append(&db, &[fetched_at(stacked::db::now() - 50)]).unwrap();
-    app.refresh();
+    app.fresh();
     phab_choose(&mut app, "Submit to Phabricator as WIP");
     app.settle();
     from_banner(&mut app);
@@ -24831,7 +24853,7 @@ fn no_status_is_read_or_shown_while_reviews_come_from_nowhere() {
     let phab = std::sync::Arc::new(std::sync::Mutex::new(Phab::default().with(11, "needs-review", "", "")));
     statuses_from(&db, &phab);
     let mut app = open_set(&db, |c| c.reviews.source = stacked::config::Source::None);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(pane_lines(&draw(&mut app)), ["  1 Bug 1 - one", "  2 Bug 2 - two", "  3 Bug 3 - three"]);
     assert!(phab.lock().unwrap().calls.is_empty(), "nothing asked of Phabricator");
@@ -24848,7 +24870,7 @@ fn no_status_is_read_or_shown_while_reviews_come_from_nowhere() {
 fn without_moz_phab_the_patches_pane_shows_no_status() {
     let (_tmp, db, _) = with_message(|_| "Bug 1 - one\n\nDifferential Revision: https://phabricator.example.com/D11".into());
     let mut app = open(&db).unwrap();
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(pane_lines(&draw(&mut app)), ["  1 Bug 1 - one"]);
     // Nor a Phabricator line over the message: its header first.
@@ -24972,7 +24994,7 @@ fn three_revisions() -> (tempfile::TempDir, PathBuf, Shared, Vec<String>) {
 #[cfg(feature = "moz-phab")]
 fn next_patch(app: &mut App) {
     keys(app, &[KeyCode::Down]);
-    app.refresh();
+    app.fresh();
     app.settle();
 }
 
@@ -25078,11 +25100,11 @@ fn the_phabricator_line_counts_against_the_patch_s_comments_those_pulled_waiting
         revisions: vec![stacked::phab::RevisionComments { revision: "D12".into(), source: change.clone(), comments: vec![c("c1", None), c("c2", Some("c1"))] }],
     };
     let run = Db::edit(&db, |d| stacked::review::file(d, "s", "pull-1", 3, &Ok(pulled.clone()))).unwrap();
-    app.refresh();
+    app.fresh();
     assert_eq!(line(&mut app), "no new comments");
     // Accepted, filed: none either.
     Db::edit(&db, |d| stacked::held::close(d, &run.id, &Default::default(), Some(true))).unwrap();
-    app.refresh();
+    app.fresh();
     assert_eq!(line(&mut app), "no new comments");
     assert_eq!(notes_of(&db, "s", 1).iter().map(|n| n.remote.clone()).collect::<Vec<_>>(), [vec!["c1".to_string(), "c2".to_string()]]);
     // On Phabricator, the second edited since it was filed, and answered:
@@ -25104,7 +25126,7 @@ fn the_phabricator_line_counts_against_the_patch_s_comments_those_pulled_waiting
     // them over.
     let n = notes_of(&db, "s", 1).remove(0);
     Db::edit(&db, |d| d.set_note(Note { text: String::new(), ..n })).unwrap();
-    app.refresh();
+    app.fresh();
     assert_eq!(line(&mut app), "no new comments");
     stacked::phab::statuses_stand_in(&db, None);
 }
@@ -25126,7 +25148,7 @@ fn no_phabricator_line_over_a_patch_naming_no_revision_nor_while_phabricator_is_
     assert_eq!(line_calls(&phab), read);
     // Reviews from nowhere: no line, and nothing read.
     let mut none = open_set(&db, |c| c.reviews.source = stacked::config::Source::None);
-    none.refresh();
+    none.fresh();
     none.settle();
     assert_eq!(phab_line(&mut none), None);
     assert_eq!(line_calls(&phab), read);
@@ -25134,7 +25156,7 @@ fn no_phabricator_line_over_a_patch_naming_no_revision_nor_while_phabricator_is_
     // no line either, though what was fetched is stored.
     stacked::phab::statuses_stand_in(&db, None);
     let mut app = open(&db).unwrap();
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(phab_line(&mut app), None);
 }
@@ -25328,7 +25350,7 @@ fn what_differs_is_offered_on_the_line_s_menu_and_the_patch_s_grayed_until_it_is
     next_version(&db, 2, &format!("Bug 3 - three\n\n{LINK}16"), &diffs[2]);
     fetched(&mut app);
     keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(phab_line(&mut app).as_deref(), Some("Phabricator: D16 · not found on Phabricator"));
     open_phab_menu(&mut app);
@@ -25571,7 +25593,7 @@ fn every_revision_is_fetched_in_a_few_calls_each_line_whole_at_once_and_read_aga
     // shown again.
     keys(&mut app, &[KeyCode::Up, KeyCode::Up]);
     for _ in 0..3 {
-        app.refresh();
+        app.fresh();
         app.settle();
     }
     assert_eq!(line_calls(&phab), first);
@@ -25782,7 +25804,7 @@ fn a_fetch_turned_away_says_so_plainly_and_leaves_what_is_stored_as_it_was() {
     assert_eq!(phab_line(&mut app).as_deref(), Some(in_sync));
     // Nothing waited out, nor asked by itself, as the editor goes on.
     for _ in 0..3 {
-        app.refresh();
+        app.fresh();
         app.settle();
     }
     assert_eq!(counts(&phab), (searched, read, 1));
@@ -25942,7 +25964,7 @@ fn what_is_fetched_is_stored_and_an_editor_opened_again_on_it_shows_it_reading_n
     let calls = phab.lock().unwrap().calls.len();
     let mut again = open(&db).unwrap();
     for _ in 0..3 {
-        again.refresh();
+        again.fresh();
         again.settle();
     }
     assert_eq!(pane_lines(&draw(&mut again)), pane);
@@ -25980,7 +26002,7 @@ fn the_line_says_how_long_ago_what_it_says_was_fetched_as_it_is_drawn() {
     // Fetched a day and a few hours ago: yesterday.
     d11_fetched(&db, &diffs[0], 30 * 3600);
     let mut app = open(&db).unwrap();
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!((phab_line(&mut app).as_deref(), phab_age(&mut app).as_deref()), (Some(line), Some("fetched yesterday")));
     assert_eq!(phab_line_whole(&mut app), Some(format!("{line} · fetched yesterday")));
@@ -25991,15 +26013,15 @@ fn the_line_says_how_long_ago_what_it_says_was_fetched_as_it_is_drawn() {
         Db::append(&db, &[stacked::db::Record::Fetched { links: vec!["https://phabricator.example.com/D11".into()], time: at }]).unwrap();
     };
     fetch(2 * 3600);
-    app.refresh();
+    app.fresh();
     assert_eq!(phab_age(&mut app).as_deref(), Some("fetched 2 hours ago"));
     fetch(180);
-    app.refresh();
+    app.fresh();
     assert_eq!(phab_age(&mut app).as_deref(), Some("fetched 3 minutes ago"));
     // Said again as it is drawn, though nothing is written: just now, then
     // a minute ago, as the minute goes by.
     fetch(50);
-    app.refresh();
+    app.fresh();
     assert_eq!(phab_age(&mut app).as_deref(), Some("fetched just now"));
     let bytes = std::fs::read(&db).unwrap();
     until(&mut app, |app| (phab_age(app).as_deref() == Some("fetched 1 minute ago")).then_some(()), |app| format!("still {:?}", phab_age(app)));
@@ -26300,7 +26322,7 @@ fn a_submit_fetches_what_it_lacks_first_stored_as_a_fetch_stores_it_and_a_pull_s
     // nothing of it written again, but when it was read.
     let run = Db::load(&db).unwrap().runs().into_iter().rev().find(|r| stacked::held::pulled(r)).map(|r| r.id.clone()).unwrap();
     Db::edit(&db, |d| stacked::held::close(d, &run, &Default::default(), Some(true))).unwrap();
-    app.refresh();
+    app.fresh();
     assert_eq!(patch_of(&db, 2).message, format!("Someone's title\n\nWhy, said again.\n\n{LINK}13"));
     let n = phab_records(&db);
     phab_choose(&mut app, "Pull D13 from Phabricator");
@@ -26375,7 +26397,7 @@ fn a_reordered_stack_s_parents_differ_what_differs_shows_them_first_and_a_submit
     // same: the parents alone differ, and nothing is read for it.
     let read = line_calls(&phab).len();
     Db::edit(&db, |d| stacked::ops::move_patch(d, "s", 2, 1).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(line_of(&mut app, 1).as_deref(), Some("Phabricator: D11 · Changes Planned · in sync · no new comments"));
     assert_eq!(line_of(&mut app, 2).as_deref(), Some("Phabricator: D13 · Changes Planned · the parent differs · no new comments"));
@@ -26548,7 +26570,7 @@ fn what_differs_with_the_parent_is_listed_plainly_the_view_showing_the_parent_fi
     // Patch 2 moved on top: D13 under it, on D12 where a submit sets D11,
     // its title an older one; D12 over D13, on D11, its diff otherwise.
     Db::edit(&db, |d| stacked::ops::move_patch(d, "s", 1, 2).map(|_| ())).unwrap();
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(line_of(&mut app, 2).as_deref(), Some("Phabricator: D13 · Accepted · the title or summary and the parent differ · no new comments"));
     assert_eq!(line_of(&mut app, 3).as_deref(), Some("Phabricator: D12 · Changes Planned · the diff and the parent differ · 2 new comments to pull"));
@@ -26724,7 +26746,7 @@ fn after_each_status_a_mark_says_whether_phabricator_has_that_exact_version_as_i
     // over it compared again, as they were.
     keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
     next_version(&db, 1, &messages[1], &diffs[1].replace("\n+2\n", "\n+II\n"));
-    app.refresh();
+    app.fresh();
     app.settle();
     assert_eq!(line_of(&mut app, 2).as_deref(), Some("Phabricator: D12 · Changes Planned · in sync · no new comments"));
     assert_eq!(under_header(&draw(&mut app))[1], "  2 [W]✓ Bug 2 - two");
@@ -27262,7 +27284,7 @@ fn pulled(db: &Path, asked: stacked::review::Asked) -> stacked::db::Result<stack
 /// drawn wide: its lines.
 #[cfg(feature = "moz-phab")]
 fn the_review(app: &mut App) -> String {
-    app.refresh();
+    app.fresh();
     keys(app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review, "{}", app.status);
     draw_sized(app, 240, 40)
@@ -27387,7 +27409,7 @@ fn where_phabricator_gives_no_suggested_edits_one_alone_is_counted_and_pulled_on
     let s1 = thread("phab:s1");
     assert_eq!((s1.file.as_str(), s1.line.clone(), s1.text.clone()), ("a.txt", on(3), fenced("reviewer ann", &suggestion("lines 3–5", 502))));
     assert_eq!((thread("phab:c1").line, notes_of(&db, "s", 0).len()), (on(2), 2), "the one removed not pulled");
-    app.refresh();
+    app.fresh();
     assert_eq!(count(&mut app), "no new comments");
     // Another, answering ann's comment: counted, and pulled into its thread.
     let s2 = inline(2, 1, Some("c1"), &[(505, "s2", "", false)]);
@@ -27412,7 +27434,7 @@ fn where_phabricator_gives_no_suggested_edits_one_alone_is_counted_and_pulled_on
     let said: Vec<String> = stacked::thread::all_turns(&thread("phab:s1").text).iter().enumerate().map(|(i, t)| t.name(i)).collect();
     assert_eq!(said, ["ann's comment (redacted)", "ann's edit of the comment that said \"ann suggested an edit to lines 3–5 here, which stacked cann…\""]);
     assert_eq!(notes_of(&db, "s", 0).len(), 2);
-    app.refresh();
+    app.fresh();
     assert_eq!(count(&mut app), "no new comments");
     stacked::phab::statuses_stand_in(&db, None);
 }
@@ -27531,7 +27553,7 @@ fn a_suggested_edit_phabricator_gives_is_pulled_as_a_diff_in_its_thread_and_a_co
     assert_eq!(thread("phab:e1").text, replaced("edit", "Fix it.", e1_now));
     let said: Vec<String> = stacked::thread::all_turns(&thread("phab:c1").text).iter().enumerate().map(|(i, t)| t.name(i)).collect();
     assert_eq!(said, ["ann's comment (redacted)", "ann's comment that said \"Shout less here.\", with its suggested edit"]);
-    app.refresh();
+    app.fresh();
     assert_eq!(count(&mut app), "no new comments");
     // A new one, on the old side: ann's edit of line 4 as it was before the
     // patch, which the patch removes, on that line; and her reply to it, by
@@ -27553,7 +27575,7 @@ fn a_suggested_edit_phabricator_gives_is_pulled_as_a_diff_in_its_thread_and_a_co
     close(&run.id);
     assert!(thread("phab:s2+suggestion").text.ends_with(&fenced("reviewer ann", "Either way.")));
     assert_eq!(notes_of(&db, "s", 0).len(), 4);
-    app.refresh();
+    app.fresh();
     assert_eq!(count(&mut app), "no new comments");
     // Drawn in its thread, a diff is a block of code, each line as it is,
     // its sign first: no list's bullet, no fence, nothing folded between
@@ -27952,7 +27974,7 @@ fn a_pull_waits_its_turn_as_an_edit_does_dropped_from_its_line_or_the_runs_else_
     assert_eq!(pulled(&db, stacked::review::Asked::Stack).unwrap_err().0, stacked::review::ONE_AT_A_TIME);
     // Its line of the banner, which says so; Enter there, its menu, what it
     // waits for; Delete, its drop, asked first.
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc]);
     let line = app.banner_lines().iter().position(|l| matches!(l, stacked::tui::BannerLine::Pull(_))).expect("its line");
     app.banner_sel = line;
@@ -27970,7 +27992,7 @@ fn a_pull_waits_its_turn_as_an_edit_does_dropped_from_its_line_or_the_runs_else_
     assert_eq!(app.status, stacked::review::DROPPED);
     // Pulled again: dropped from the runs, Delete on it there.
     assert_eq!(pulled(&db, stacked::review::Asked::Stack).unwrap().state, RunState::Started);
-    app.refresh();
+    app.fresh();
     app.screen = Screen::Runs;
     app.pick = 0;
     draw(&mut app);
@@ -28070,7 +28092,7 @@ fn pulling(db: &Path) -> std::thread::JoinHandle<stacked::db::Result<stacked::db
 /// refused, saying why.
 #[cfg(feature = "moz-phab")]
 fn not_by_hand(app: &mut App, src: &Path, db: &Path, why: &str) {
-    app.refresh();
+    app.fresh();
     app.screen = Screen::Main;
     (app.on_banner, app.focus, app.on_stack) = (false, Focus::List, true);
     draw(app);
@@ -28313,7 +28335,7 @@ fn a_pull_says_where_it_is_reading_waiting_its_turn_or_being_made_a_reconcile_as
     // The pull's line of the banner, open, the cursor on it; and the banner's
     // own line.
     let on_line = |app: &mut App| -> (String, String) {
-        app.refresh();
+        app.fresh();
         (app.screen, app.on_banner, app.focus) = (Screen::Main, false, Focus::List);
         keys(app, &[KeyCode::Esc]);
         let k = app.banner_lines().iter().position(|l| matches!(l, BannerLine::Pull(_))).expect("its line");
@@ -29209,7 +29231,7 @@ fn in_the_review_of_what_landed_its_stack_diff_is_drawn_as_the_change_of_each_pa
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, None);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     keys(&mut app, &[KeyCode::Home]);
     down_to_review(&mut app, "modify  1 Bug 1 - shout two");
@@ -29647,7 +29669,7 @@ fn in_the_review_of_what_landed_only_what_the_patches_changed_keeps_the_cursor_o
     save(&mut app, "why so loud?");
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, None);
-    app.refresh();
+    app.fresh();
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.screen, Screen::Review);
     keys(&mut app, &[KeyCode::Home]);
@@ -29772,7 +29794,7 @@ fn a_notice_tells_what_lands_for_review_or_fails_on_any_stack_and_nothing_of_wha
     let mut app = open(&db).unwrap();
     app.keep_notices();
     assert_eq!(app.stack, "s");
-    app.refresh();
+    app.fresh();
     let none = app.take_notices();
     assert!(none.is_empty(), "{none:?}");
     // They land.
@@ -29816,7 +29838,7 @@ fn a_notice_tells_what_lands_for_review_or_fails_on_any_stack_and_nothing_of_wha
         ]
     );
     // Taken: none left, and none until more lands.
-    app.refresh();
+    app.fresh();
     let none = app.take_notices();
     assert!(none.is_empty(), "{none:?}");
     // The follow-up's clicked: the review of the work it follows up open.
@@ -30372,7 +30394,7 @@ fn rejecting_what_is_left_of_work_from_the_banner_its_change_accepted_asks_first
     })
     .unwrap();
     stacked::held::work_out(&db, "run-1").unwrap();
-    app.refresh();
+    app.fresh();
     // Its change marked accepted in its review, its reply not, the marks
     // saved.
     keys(&mut app, &[KeyCode::Esc]);
@@ -30472,7 +30494,7 @@ fn agent_landed(app: &mut App, db: &Path, at: usize, line: &str, diffs: &[(usize
     })
     .unwrap();
     stacked::held::work_out(db, "run-1").unwrap();
-    app.refresh();
+    app.fresh();
     keys(app, &[KeyCode::Esc]);
     assert!(app.on_banner);
     keys(app, &[KeyCode::Enter]);
@@ -30794,7 +30816,7 @@ fn file_a_bug_is_offered_once_your_turn_says_bug_not_a_reviewer_s_nor_the_agent_
     };
     // A reviewer's turn says it, yours not: not offered.
     add(Role::Reviewer, "Agreed, but in a follow-up Bug, please.", Some("ann"));
-    app.refresh();
+    app.fresh();
     choose(&mut app, "Ask agent…");
     assert_eq!(dialog(&app).permission_labels(), ["answer only", "change patch", "change stack", "experiment"]);
     keys(&mut app, &[KeyCode::Esc]);
@@ -30802,7 +30824,7 @@ fn file_a_bug_is_offered_once_your_turn_says_bug_not_a_reviewer_s_nor_the_agent_
     // Your reply says it: offered, the last of the permissions, and the
     // comment may be sent so.
     add(Role::You, "Then file that follow-up bug.", None);
-    app.refresh();
+    app.fresh();
     choose(&mut app, "Ask agent…");
     assert_eq!(dialog(&app).permission_labels(), ["answer only", "change patch", "change stack", "experiment", "file a bug"]);
     let d = dialog(&app).clone();
@@ -31654,7 +31676,7 @@ fn on_head_s_line_the_middle_draws_the_stack_diff_from_the_stack_to_head_as_hist
     // Patch 2 given new code in stacked, HEAD with the old: its interdiff
     // against the commit, the commits above it their patches still.
     new_diff(&db, 1, "two");
-    app.refresh();
+    app.fresh();
     middle_after_head(&mut app);
     let drawn = head_lines(&mut app);
     assert!(drawn.contains(&"  2 ~ Bug 2 - part 2".to_string()), "{drawn:#?}");
@@ -31663,7 +31685,7 @@ fn on_head_s_line_the_middle_draws_the_stack_diff_from_the_stack_to_head_as_hist
     // The same two stacks in History…: the edit undone, its record goes
     // from the stack to what HEAD has, and draws the same lines.
     stacked(&src, &db, &["undo", "s"]);
-    app.refresh();
+    app.fresh();
     app.settle();
     let d = Db::load(&db).unwrap();
     let e = stacked::history::entries(&d, "s").into_iter().next().unwrap();
@@ -31846,7 +31868,7 @@ fn a_comment_on_head_s_commit_asked_to_change_the_stack_tells_the_agent_of_the_c
     ask_now(&mut app, "Ask agent…", "change stack");
     let found = |app: &mut App| app.db.runs().into_iter().filter_map(stacked::ask::info).find(|i| !i.prompt.is_empty());
     let i = until(&mut app, |app| {
-        app.refresh();
+        app.fresh();
         found(app)
     }, |app| format!("never started\n{}", draw(app)));
     assert_eq!(i.way, stacked::db::Way::Change);
@@ -31860,4 +31882,40 @@ fn a_comment_on_head_s_commit_asked_to_change_the_stack_tells_the_agent_of_the_c
     ] {
         assert!(prompt.contains(&said), "{said:?} in {prompt}");
     }
+}
+
+/// A writer holding the database's lock, as a landing holds it while it
+/// files what the agent did, does not hold the screen: the screen draws
+/// what it read, and reads what was written once the lock is given back.
+#[test]
+fn the_screen_does_not_wait_for_a_writer_holding_the_database_s_lock() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    draw(&mut app);
+    let name = app.stack.clone();
+    let rev = |d: &Db| d.head(&name).map(|(r, _)| r);
+    let before = rev(&app.db);
+    // The file longer than the screen read: a move written by another.
+    Db::edit(&db, |d| stacked::ops::move_patch(d, &name, 1, 0).map(|_| ())).unwrap();
+    // Another holds the lock, until told to give it back: then, or once
+    // the test has waited too long, as the screen waited on it.
+    let (held, holding) = std::sync::mpsc::channel();
+    let (give_back, told) = std::sync::mpsc::channel::<()>();
+    let path = db.clone();
+    let writer = std::thread::spawn(move || {
+        Db::edit(&path, |_| {
+            held.send(()).unwrap();
+            let _ = told.recv_timeout(PATIENCE);
+            Ok(())
+        })
+        .unwrap();
+    });
+    holding.recv().unwrap();
+    let started = std::time::Instant::now();
+    app.refresh();
+    draw(&mut app);
+    assert_eq!(rev(&app.db), before, "the screen read the move while another held the lock, after {:?}", started.elapsed());
+    give_back.send(()).unwrap();
+    writer.join().unwrap();
+    until(&mut app, |a| (rev(&a.db) != before).then_some(()), |a| format!("the move never read: the stack at {:?}", rev(&a.db)));
 }

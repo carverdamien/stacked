@@ -27,6 +27,19 @@ arrow key there and sample the process (macOS `sample PID 20 -file F`),
 and add a test that counts what must not run per key (`git::runs_on_this_thread`
 counts git runs per thread).
 
+The screen's own looks at the database never wait for its lock either:
+another process may hold it for seconds. `refresh` reads what was appended
+with `Db::catch_up_unless_busy`, which reads nothing while a writer holds
+the lock, and reads it at the next look. Only a reload after the screen's
+own edit waits (`reload`), to show what the edit wrote.
+
+Taught by the screen stalling as a job landed: `ask::file_landed` files
+under the database's lock, for a change git asked of its worktree and the
+stack checked to apply, seconds on Firefox, while `refresh` waited for the
+shared lock to read the records the agent's stream had appended. The test
+`the_screen_does_not_wait_for_a_writer_holding_the_database_s_lock` holds
+the lock from another thread.
+
 ## One piece of code for one behaviour
 
 What the user sees in several places, or what several places decide alike,
@@ -75,7 +88,8 @@ it.
 
 A test never sleeps a fixed time nor polls a fixed number of times: it waits
 for the condition itself with the suite's helpers (`until`, `eventually`,
-`wait_for`, `settle`, `landed`), on a deadline long enough for a loaded
+`wait_for`, `settle`, `landed`, and `fresh` for the editor's look, as
+`refresh` reads nothing while another holds the lock), on a deadline long enough for a loaded
 machine, failing with what it waited for and what it saw. A state that only
 lasts a moment (a lock held while a job runs) is checked while the job is
 held at work, not raced. A test found flaky is run many times under load

@@ -8,9 +8,11 @@
   from the database (its stacks, a stack's patches and comments, the
   agent's runs); and the function for zsh that `stacked completions zsh`
   prints.
-- `db.rs`: the file, its records and its lock; every write of a stack
-  guarded, refused as an error of its own kind when it changes patches that
-  should not change and were not confirmed for it (`edit_confirmed`).
+- `db.rs`: the file, its records and its lock, which the screen's looks
+  read under only when no writer holds it (`catch_up_unless_busy`); every
+  write of a stack guarded, refused as an error of its own kind when it
+  changes patches that should not change and were not confirmed for it
+  (`edit_confirmed`).
 - `protected.rs`: the patches that should not change, their revisions
   Accepted or Landed on Phabricator as last fetched (`protecting`, the one
   place that says which statuses); what changes one; those an edit by hand
