@@ -551,6 +551,39 @@ is built leaves this file in the commit that builds it.
       what it did at once, and each would wait for the close to land
       (`settle`).
 
+28. **Four tests that fail on macOS** (2026-11-19: "Backlog the four
+    failing tests too"). Seen while checking d723ab4: they fail as well on
+    1f22c32 and before, with the features `web,moz-phab,try-push`, on the
+    Mac. Not yet run on Linux.
+    - **In `tests/cli.rs`:**
+      `a_command_that_changes_a_patch_that_should_not_change_asks_on_a_terminal_and_refuses_off_one`
+      (line 5985) and
+      `the_agent_s_work_on_a_patch_under_one_that_should_not_change_is_taken_with_no_one_asked_and_its_work_on_that_patch_asks`
+      (line 6048). What the terminal shows comes back empty (`""`), even
+      the line saying why nothing changed. `stacked_on_terminal` gives the
+      child a pty from `openpty` as its stdin and stderr, and reads the
+      master side only after the child exited. The likely cause: on macOS,
+      once the last copy of the slave side is closed, a read of the master
+      fails (EIO) and what was written there is lost, where Linux still
+      gives it. If so, the fix is to read the master on another thread while
+      the child runs.
+    - **In `tests/tui.rs`:**
+      `the_stacked_button_opens_configure_which_shows_each_setting_in_each_file_and_in_effect`
+      (line 31153) and
+      `configure_writes_through_set_refuses_in_its_words_and_takes_out`
+      (line 31232). The local settings file comes back as
+      `/private/var/folders/…/src/.stacked/local.toml` where the test
+      expects `/var/folders/…`: on macOS, `/var` is a link to
+      `/private/var`, and the checkout's path is resolved (as git gives
+      it) while the test builds the expected path from the temporary
+      folder as named.
+    - **To settle:** for the pty tests, whether that is the cause (a read
+      while the child runs shows it); for Configure, whether the screen
+      should say the path as the checkout was named, or the tests should
+      compare resolved paths (`canonicalize` both); and whether the macOS
+      gate of `docs/ai/lessons.md` should run every suite, so that tests
+      failing only on the Mac are seen when they start.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
