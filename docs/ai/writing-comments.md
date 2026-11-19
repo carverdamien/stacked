@@ -218,6 +218,25 @@ lines previewed, or a link shown whole; naming several, it asks which.
 (Enter on such a line no longer opens your comment to write in: Enter on
 its line, or its menu, does.)
 
+A comment names a patch of the stack by its place, from the bottom:
+`@p2` is patch 2 (`src/patch_refs.rs`). The number stays true as the stack
+changes: when a save moves the stack's name to another stack (an edit, an
+undo, a redo, a stack picked from the tree, a delete), each comment of the
+stack that names a patch, on the stack or on one of its patches, is
+written again, each `@p` the number of the same patch, by its change, in
+the stack now. Its time is kept. A patch that has left the stack is
+named by its number then and by the record of the history that took it
+out, `@p2@s120`; once an undo brings it back, by its number again. The
+comments that name a patch are kept in the checkpoint, so that a save
+reads no other comment. In the thread, a `@p` is drawn as a link, and one
+past the patches of the stack in the warning colour. Enter on a line
+naming one goes to that patch, at the top of its message; on one that
+left, to that record in the stack's history; naming several (patches or
+references), it asks which. Mentions in code (`` `@p2` ``) are drawn as
+code, but are written again all the same. The agent is told what `@p2`
+and `@p2@s120` name. A reply the agent writes is not translated: its
+`@p2` is read as the stack is when the reply goes in.
+
 A reply written in $EDITOR (`Reply`, or `Comment on this line` on a line
 that has a comment) opens under the conversation it answers, each turn a
 line starting with `#` under who said it, the cursor on the line after the

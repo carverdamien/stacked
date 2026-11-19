@@ -3131,6 +3131,7 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
         Way::Bug => crate::bug::answer_said(end),
     });
     p.push_str(REFS);
+    p.push_str(PATCH_MENTIONS);
     p.push_str(&not_allowed(said));
     // What it was refused before and may use now, for this work.
     if !i.allowed.is_empty() {
@@ -3266,6 +3267,11 @@ fn answer_schema(i: &Info, s: &Stack) -> Value {
 
 /// What an ask is told of the references it may attach to what it writes:
 /// lines of a file, a comment of the stack, a web link, the stack first.
+/// How a comment names a patch (`patch_refs`), as the agent is told it.
+const PATCH_MENTIONS: &str = " In what a comment says, @p2 names patch 2 of the stack, from the bottom, as the stack \
+is now; and @p2@s120 names a patch that has left the stack: patch 2 of the stack as it was before @120 of its \
+history took it out.";
+
 const REFS: &str = " To point at the code you mean, in the stack or out of it, anything you write \
 there may be an object instead of a string, {\"text\": what you write, \"refs\": [...]}, and a \
 comment you open may have \"refs\" too: each {\"file\": its path, \"lines\": \"120-140,200-210\" \

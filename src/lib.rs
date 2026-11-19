@@ -49,6 +49,7 @@ pub mod operations;
 pub mod ops;
 pub mod paint;
 pub mod panes;
+pub mod patch_refs;
 #[cfg(feature = "moz-phab")]
 pub mod phab;
 pub mod procs;

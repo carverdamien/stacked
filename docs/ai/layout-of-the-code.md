@@ -150,6 +150,10 @@
   the lines broken where the text breaks them and again where they are too
   wide, a code block's lines keeping their spaces, a table's cells folded
   within their columns; and a comment said in a line, its markup left out.
+- `patch_refs.rs`: the patches a comment names by their place in the
+  stack, `@p2`, or as left at a record of its history, `@p2@s120`; and
+  what each says once the stack changes, which a save writes (`Db`'s
+  renumbering).
 - `refs.rs`: the references of comments: those the agent attaches to what
   it writes, in a `refs` block (lines of a file, as a patch, the base or
   the whole stack has it; another comment of the stack; a web link), and

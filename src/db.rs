@@ -83,8 +83,9 @@ const HEADER: usize = 128;
 /// reads or not, and takes no rev. No record's line starts so.
 const CHECKPOINT: &[u8] = b"{\"t\":\"checkpoint\",";
 
-/// The layout of a checkpoint: one of another is passed over.
-const STATE: u32 = 1;
+/// The layout of a checkpoint: one of another is passed over. 2: it keeps
+/// the comments that name a patch (`patch_named`).
+const STATE: u32 = 2;
 
 /// The least the file grows past the last checkpoint before a new one.
 const FLOOR: u64 = 256 * 1024;
@@ -172,6 +173,9 @@ struct Checkpoint {
     notes: Vec<(String, String, usize, usize)>,
     queued: Vec<(String, String, Queued)>,
     note_lines: Vec<(String, String, Vec<String>)>,
+    /// The comments that name a patch, `@p2`, by change and id: those a
+    /// stack's change writes again (`patch_refs`).
+    patch_named: Vec<(String, String)>,
     views: Vec<(String, usize)>,
     choices: Vec<(String, String, usize)>,
     /// Where stacked last left HEAD: the stack, the checkout, and the rev
@@ -1293,6 +1297,9 @@ pub struct Db {
     last_queued: HashMap<(String, String), Queued>,
     /// (change, comment id) to every line it was on.
     note_lines: HashMap<(String, String), Vec<String>>,
+    /// The comments whose latest record names a patch, `@p2`, by (change,
+    /// comment id): those a stack's change writes again (`patch_refs`).
+    patch_named: BTreeSet<(String, String)>,
     /// Stack name to the index of its latest view record.
     views: HashMap<String, usize>,
     /// (stack name, what the choice is of) to the index of its latest
@@ -1392,6 +1399,12 @@ pub struct Db {
     /// patches that should not change, none of them confirmed: what
     /// `edit_confirmed` gives back, as the error of its own kind it is.
     refused: Option<Box<crate::protected::Refused>>,
+    /// The changes of the stack each name was on before the first record
+    /// not saved yet that moved it, bottom first; none for no stack: what
+    /// the comments naming its patches said, renumbered as the save
+    /// writes them (`renumber`). Never read from the file, and kept as the
+    /// whole history is taken in.
+    moving: BTreeMap<String, Option<Vec<String>>>,
 }
 
 /// The database's lock, held until dropped.
@@ -1739,6 +1752,7 @@ impl Db {
         }
         self.last_queued = cp.queued.into_iter().map(|(c, i, q)| ((c, i), q)).collect();
         self.note_lines = cp.note_lines.into_iter().map(|(c, i, l)| ((c, i), l)).collect();
+        self.patch_named = cp.patch_named.into_iter().collect();
         for (stack, rev) in cp.views {
             let i = ix(rev)?;
             if !matches!(&self.records[i], Record::View { stack: s, .. } if *s == stack) {
@@ -1878,7 +1892,7 @@ impl Db {
             )*};
         }
         same!(len, lines, torn, torn_slot, tail, saved, version, fixed, changes, warnings, last_cp);
-        same!(patches, latest, heads, stacks, on, notes, note_first, last_queued, note_lines);
+        same!(patches, latest, heads, stacks, on, notes, note_first, last_queued, note_lines, patch_named);
         same!(views, choices, moved, commit_records, commits, patch_commits, change_commits, git_worktree_locked_cache, held_by, collapsed, reviews, marks, runs, run_order);
         same!(revisions, revision_comments, raw_diffs, fetched, repositories, submitted);
         if self.records.len() != whole.records.len() {
@@ -1941,6 +1955,7 @@ impl Db {
             note_first: HashMap::new(),
             last_queued: HashMap::new(),
             note_lines: HashMap::new(),
+            patch_named: BTreeSet::new(),
             views: HashMap::new(),
             choices: BTreeMap::new(),
             moved: BTreeMap::new(),
@@ -1981,6 +1996,7 @@ impl Db {
             warnings: Vec::new(),
             confirmed: BTreeSet::new(),
             refused: None,
+            moving: BTreeMap::new(),
         }
     }
 
@@ -2208,6 +2224,11 @@ impl Db {
                 if !lines.contains(&n.line) {
                     lines.push(n.line.clone());
                 }
+                if crate::patch_refs::mentions(&n.text).is_empty() {
+                    self.patch_named.remove(&key);
+                } else {
+                    self.patch_named.insert(key.clone());
+                }
                 self.notes.insert(key, at);
             }
             Record::Run(r) => {
@@ -2426,6 +2447,7 @@ impl Db {
 
     /// Appends the records added since the database was read.
     pub fn save(&mut self, lock: &mut Lock) -> Result<()> {
+        self.renumber()?;
         self.promote();
         if self.saved == self.records.len() {
             return Ok(());
@@ -2689,6 +2711,7 @@ impl Db {
             notes: self.notes.iter().map(|((c, id), i)| (c.clone(), id.clone(), i + 1, self.note_first[&(c.clone(), id.clone())] + 1)).collect(),
             queued,
             note_lines: sorted(self.note_lines.iter().map(|((c, i), l)| (c.clone(), i.clone(), l.clone())).collect()),
+            patch_named: self.patch_named.iter().cloned().collect(),
             views: sorted(self.views.iter().map(|(s, i)| (s.clone(), i + 1)).collect()),
             choices: self.choices.iter().map(|((s, o), i)| (s.clone(), o.clone(), i + 1)).collect(),
             moved: self.moved.iter().map(|((s, c), i)| (s.clone(), c.clone(), i + 1)).collect(),
@@ -2727,6 +2750,13 @@ impl Db {
     }
 
     fn push(&mut self, rec: Record) -> Result<usize> {
+        // A name moved: what its comments' numbers said, kept for the save.
+        if let Record::Stack(Stack { name, .. }) | Record::Head(Head { name, .. }) = &rec
+            && !self.moving.contains_key(name)
+        {
+            let was = self.head_changes(name);
+            self.moving.insert(name.clone(), was);
+        }
         if self.records.is_empty() {
             self.index(Record::Stacked { version: VERSION }, Pos::NONE)?;
             (self.version, self.fixed) = (VERSION, true);
@@ -2811,9 +2841,9 @@ impl Db {
     fn promote(&mut self) {
         if let Some(whole) = self.shadow.take() {
             let (src, ino) = (self.src.take(), self.ino);
-            let (confirmed, refused) = (std::mem::take(&mut self.confirmed), self.refused.take());
+            let (confirmed, refused, moving) = (std::mem::take(&mut self.confirmed), self.refused.take(), std::mem::take(&mut self.moving));
             *self = *whole;
-            (self.src, self.ino, self.confirmed, self.refused) = (src, ino, confirmed, refused);
+            (self.src, self.ino, self.confirmed, self.refused, self.moving) = (src, ino, confirmed, refused, moving);
         }
     }
 
@@ -3203,6 +3233,77 @@ impl Db {
             [] | [_] => err(format!("no patch {spec} in {}", stack.name)),
             _ => err(format!("patch {spec} is ambiguous in {}", stack.name)),
         }
+    }
+
+    /// The changes of the patches of the stack `name` is on, bottom first;
+    /// none when it is on none.
+    fn head_changes(&self, name: &str) -> Option<Vec<String>> {
+        Some(self.changes_of(self.head(name)?.1))
+    }
+
+    /// The changes of the patches of `s`, bottom first.
+    fn changes_of(&self, s: &Stack) -> Vec<String> {
+        s.patches.iter().map(|id| self.patch(id).change.clone()).collect()
+    }
+
+    /// Where the record at `rev`, one that moved `name`, took it: the
+    /// stack it made, or the one its head moved to; none, deleted. Not one
+    /// of `name`'s, it took it nowhere: no answer.
+    fn moved_to(&self, name: &str, rev: usize) -> Option<Option<&Stack>> {
+        match self.rev(rev)? {
+            Record::Stack(s) if s.name == name => Some(Some(s)),
+            Record::Head(h) if h.name == name => Some(h.rev.and_then(|r| self.node(r).ok())),
+            _ => None,
+        }
+    }
+
+    /// The change of patch `n` (from 1) of the stack `name` was on before
+    /// the record at `rev` moved it: the patch a comment names as one that
+    /// left the stack there, `@p2@s120`. None when `rev` did not move
+    /// `name`, or that stack had no such patch. Reads back from `rev`,
+    /// which may need the whole history.
+    pub fn left_at(&self, name: &str, rev: usize, n: usize) -> Option<String> {
+        self.moved_to(name, rev)?;
+        let before = (1..rev).rev().find_map(|r| self.moved_to(name, r))??;
+        Some(self.patch(before.patches.get(n.checked_sub(1)?)?).change.clone())
+    }
+
+    /// Writes again each comment that names a patch, `@p2`, of a stack the
+    /// records not saved yet moved: its numbers those of the stack now,
+    /// each record that moved it taken in turn, a patch gone named as left
+    /// at the record that took it out, `@p2@s120`, and one that left back
+    /// by its number again (`patch_refs`). A comment's latest record keeps
+    /// its time: what it says is the same.
+    fn renumber(&mut self) -> Result<()> {
+        let moving = std::mem::take(&mut self.moving);
+        for (name, was) in moving {
+            let own = stack_change(&name);
+            // Each record that moved it, with the stack it took it to.
+            let mut steps: Vec<(usize, Vec<String>)> = Vec::new();
+            let was = was.unwrap_or_default();
+            let mut ever: Vec<String> = was.clone();
+            for rev in self.saved + 1..=self.records.len() {
+                if let Some(to) = self.moved_to(&name, rev) {
+                    let now = to.map(|s| self.changes_of(s)).unwrap_or_default();
+                    ever.extend(now.iter().cloned());
+                    steps.push((rev, now));
+                }
+            }
+            let keys: Vec<(String, String)> = self.patch_named.iter().filter(|(c, _)| *c == own || ever.contains(c)).cloned().collect();
+            for (change, id) in keys {
+                let Some(n) = self.note(&change, &id).cloned() else { continue };
+                let mut text = n.text.clone();
+                let mut before = was.clone();
+                for (rev, now) in &steps {
+                    text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.left_at(&name, left, k)));
+                    before = now.clone();
+                }
+                if text != n.text {
+                    self.push(Record::Comment(Note { text, ..n }))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The comments on `change`, by id.
@@ -5018,7 +5119,6 @@ mod tests {
     /// A checkout, and a database holding stack `s` of three of its commits,
     /// with messages `messages`: a.txt's line 2 changed; b.txt added; a.txt's
     /// line 20 changed.
-    #[cfg(feature = "moz-phab")]
     fn protected_stack(messages: [&str; 3]) -> (tempfile::TempDir, PathBuf) {
         let git = |dir: &Path, args: &[&str]| {
             let out = std::process::Command::new("git")
@@ -5073,9 +5173,53 @@ mod tests {
     }
 
     /// The patches of stack `s`, by their ids.
-    #[cfg(feature = "moz-phab")]
     fn patches_of(path: &Path) -> Vec<String> {
         Db::load(path).unwrap().stack("s").unwrap().patches.clone()
+    }
+
+    #[test]
+    fn a_comment_naming_patches_follows_them_as_the_stack_changes_and_names_one_gone_by_where_it_left() {
+        let (_tmp, path) = protected_stack(["one", "two", "three"]);
+        let [p1, p2, p3]: [String; 3] = patches_of(&path).try_into().unwrap();
+        let change = |id: &str| Db::load(&path).unwrap().patch(id).change.clone();
+        // On the stack, and on patch 3: each names them all, and a patch
+        // the stack has not.
+        let said = "Compare @p1 and @p2, then @p3; not @p4, nor `x@p1`.";
+        let notes = [(stack_change("s"), "n1".to_string()), (change(&p3), "n2".to_string())];
+        Db::edit(&path, |db| {
+            for (change, id) in &notes {
+                db.set_note(Note { change: change.clone(), id: id.clone(), text: said.into(), ..Default::default() })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let texts = || {
+            let db = Db::load(&path).unwrap();
+            notes.iter().map(|(c, i)| db.note(c, i).unwrap().text.clone()).collect::<Vec<_>>()
+        };
+        let time = Db::load(&path).unwrap().note(&notes[0].0, &notes[0].1).unwrap().time;
+        // Patch 3 moved under patch 2.
+        Db::edit(&path, |db| db.set_stack("s", vec![p1.clone(), p3.clone(), p2.clone()], "move")).unwrap();
+        assert_eq!(texts(), vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]);
+        // Its time kept: what it says is the same.
+        assert_eq!(Db::load(&path).unwrap().note(&notes[0].0, &notes[0].1).unwrap().time, time);
+        // Patch 2 dropped: named as left at the record that dropped it.
+        let rev = Db::edit(&path, |db| db.set_stack("s", vec![p1.clone(), p3.clone()], "drop")).unwrap();
+        assert_eq!(texts(), vec![format!("Compare @p1 and @p3@s{rev}, then @p2; not @p4, nor `x@p1`."); 2]);
+        assert_eq!(Db::load(&path).unwrap().left_at("s", rev, 3), Some(change(&p2)));
+        // Undone: back, named by its number again; read from a checkpoint,
+        // as a head moved.
+        Db::edit(&path, |db| db.undo("s")).unwrap();
+        assert!(Db::load(&path).unwrap().read_from_checkpoint().0);
+        assert_eq!(texts(), vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]);
+        // Deleted: each left; brought back, each by its number.
+        let rev = Db::edit(&path, |db| db.delete_stack("s")).unwrap();
+        assert_eq!(texts()[0], format!("Compare @p1@s{rev} and @p3@s{rev}, then @p2@s{rev}; not @p4, nor `x@p1`."));
+        Db::edit(&path, |db| db.undo("s")).unwrap();
+        assert_eq!(texts()[0], "Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`.");
+        // A comment that names none no longer is one to write again.
+        Db::edit(&path, |db| db.set_note(Note { change: notes[0].0.clone(), id: notes[0].1.clone(), text: "none".into(), ..Default::default() })).unwrap();
+        assert_eq!(Db::load(&path).unwrap().patch_named.len(), 1);
     }
 
     #[cfg(feature = "moz-phab")]

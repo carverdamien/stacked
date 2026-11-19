@@ -113,6 +113,10 @@ pub struct Row {
     /// The numbers of the comment's references its text names on this
     /// line: Enter goes to the one, or picks among them.
     pub names: Vec<usize>,
+    /// The patches its text names on this line (`patch_refs`), each by its
+    /// number and, for one that left the stack, the record that took it
+    /// out: Enter goes to the one, or picks among them and the references.
+    pub patches: Vec<PatchNamed>,
     /// A piece of a line too wide for the pane, after its first: the same
     /// line, folded, which counts once.
     pub cont: bool,
@@ -332,37 +336,60 @@ fn fold_prose(text: &str, w: usize) -> Vec<String> {
     out.into_iter().enumerate().map(|(k, l)| if k == 0 { format!("{indent}{l}") } else { format!("{pad}{l}") }).collect()
 }
 
+/// A patch a comment names (`patch_refs`): its number, and, for one that
+/// left the stack, the record that took it out.
+pub type PatchNamed = (usize, Option<usize>);
+
+/// A mention on a piece of a line: where, whether it holds, and the
+/// references or the patch it names.
+type Spot<'a> = (std::ops::Range<usize>, bool, Option<&'a crate::refs::Names>, Option<PatchNamed>);
+
 /// `pieces`, a line of a comment's text, its mentions marked as what the
-/// comment has (`nums`, its references' numbers) or not; and the numbers
-/// of those it names that are there.
-fn marked(pieces: crate::markdown::Line, nums: &[usize]) -> (crate::markdown::Line, Vec<usize>) {
+/// comment has (`nums`, its references' numbers) or not, and the patches
+/// it names as the stack has them (`held`, how many it holds, none when
+/// not known) or not; and the numbers of those references it names that
+/// are there, and the patches it names that are.
+fn marked(pieces: crate::markdown::Line, nums: &[usize], held: Option<usize>) -> (crate::markdown::Line, Vec<usize>, Vec<PatchNamed>) {
     use crate::markdown::Mark;
-    let (mut out, mut names) = (Vec::new(), Vec::new());
+    let (mut out, mut names, mut named) = (Vec::new(), Vec::new(), Vec::new());
     for (s, m) in pieces {
-        // Not in code, nor in a link: there, it is what it says.
-        let ms = match m {
-            Mark::Plain | Mark::Strong | Mark::Emph | Mark::Heading => crate::refs::mentions(&s),
-            _ => vec![],
+        // Not in code, nor in a link: there, it is what it says. Each
+        // mention: where, whether it holds, and what it names.
+        let mut ms: Vec<Spot> = Vec::new();
+        let (refs, pats) = match m {
+            Mark::Plain | Mark::Strong | Mark::Emph | Mark::Heading => (crate::refs::mentions(&s), crate::patch_refs::mentions(&s)),
+            _ => (vec![], vec![]),
         };
+        for r in &refs {
+            ms.push((r.at.clone(), crate::refs::holds(r, nums), Some(&r.names), None));
+        }
+        for p in pats {
+            let holds = p.left.is_some() || held.is_none_or(|k| p.n <= k);
+            ms.push((p.at, holds, None, Some((p.n, p.left))));
+        }
         if ms.is_empty() {
             out.push((s, m));
             continue;
         }
+        ms.sort_by_key(|(at, ..)| at.start);
         let mut at = 0;
-        for mention in ms {
-            if mention.at.start > at {
-                out.push((s[at..mention.at.start].to_string(), m));
+        for (span, holds, refs, patch) in ms {
+            if span.start < at {
+                continue;
             }
-            let holds = crate::refs::holds(&mention, nums);
-            out.push((s[mention.at.clone()].to_string(), if holds { Mark::Mention } else { Mark::Broken }));
+            if span.start > at {
+                out.push((s[at..span.start].to_string(), m));
+            }
+            out.push((s[span.clone()].to_string(), if holds { Mark::Mention } else { Mark::Broken }));
             if holds {
-                match &mention.names {
-                    crate::refs::Names::All => names.extend_from_slice(nums),
-                    crate::refs::Names::Some(ns) => names.extend(ns),
-                    crate::refs::Names::Bad => {}
+                match refs {
+                    Some(crate::refs::Names::All) => names.extend_from_slice(nums),
+                    Some(crate::refs::Names::Some(ns)) => names.extend(ns),
+                    Some(crate::refs::Names::Bad) | None => {}
                 }
+                named.extend(patch);
             }
-            at = mention.at.end;
+            at = span.end;
         }
         if at < s.len() {
             out.push((s[at..].to_string(), m));
@@ -370,7 +397,13 @@ fn marked(pieces: crate::markdown::Line, nums: &[usize]) -> (crate::markdown::Li
     }
     names.sort_unstable();
     names.dedup();
-    (out, names)
+    let mut patches = Vec::new();
+    for p in named {
+        if !patches.contains(&p) {
+            patches.push(p);
+        }
+    }
+    (out, names, patches)
 }
 
 impl Row {
@@ -414,6 +447,9 @@ pub struct Deco {
     /// after the agent on the heading of each of those turns. None for a
     /// comment closed.
     pub ages: HashMap<usize, String>,
+    /// How many patches the stack holds, which a comment's `@p2` names:
+    /// one past them is marked as naming none. None, not known: none is.
+    pub patches: Option<usize>,
 }
 
 /// `3/10`: how many of `keys` are read, of how many.
@@ -552,11 +588,12 @@ pub fn comment_rows(n: &Note, width: usize, deco: &Deco) -> Vec<Row> {
         // of when that is prose.
         let lines: Vec<&str> = body.lines().collect();
         for (pieces, at) in crate::markdown::drawn(&body, width.saturating_sub(9)) {
-            let (pieces, names) = marked(pieces, &nums);
+            let (pieces, names, patches) = marked(pieces, &nums, deco.patches);
             let line: String = pieces.iter().map(|(s, _)| s.as_str()).collect();
             out.push(Row {
                 pieces,
                 names,
+                patches,
                 prose: at.and_then(|k| lines.get(k)).map(|l| l.to_string()),
                 ..of(row(Kind::Comment, format!("     {BAR}   {line}"), false))
             });

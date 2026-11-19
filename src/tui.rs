@@ -1691,6 +1691,8 @@ pub enum Action {
     GoToComment(String, String),
     /// The history, at its record `rev`.
     GoToHistory(usize),
+    /// Patch `0` (from 1) of the stack, a comment's `@p2` names.
+    GoToPatch(usize),
     Whole(bool),
     MarkRead,
     MarkUnread,
@@ -1921,7 +1923,7 @@ fn about(action: &Action) -> String {
         Action::ShowWork(_) => "open the work as it was when it was sent back, to read: what it changed of the stack, else its replies".into(),
         Action::OpenLink(url) => format!("open {url} in your browser"),
         Action::Named => {
-            "go to the reference this line names (@r1): a comment, or lines or a web link previewed; naming several, pick one".into()
+            "go to the reference (@r1) or the patch (@p2) this line names: a comment, a patch, or lines or a web link previewed; a patch that left the stack (@p2@s120), the history where it left; naming several, pick one".into()
         }
         Action::AttachRef => {
             "attach a reference to the comment: another comment of the stack, lines of a file, or a web link; what you write names it @r1, several @r{1,2}, all @r*".into()
@@ -2030,6 +2032,7 @@ fn about(action: &Action) -> String {
         Action::GoToAbout(rev) => format!("go to the comments on @{rev}, among the stack's"),
         Action::GoToComment(..) => "go to this comment".into(),
         Action::GoToHistory(rev) => format!("go to @{rev} in the stack's history"),
+        Action::GoToPatch(k) => format!("go to patch {k} of the stack"),
         Action::AskTrim(rev) | Action::Trim(rev) => {
             format!("write a new database, its history from @{rev} on, before it its start; this one is not changed")
         }
@@ -4302,6 +4305,7 @@ impl App {
             _ => HashMap::new(),
         };
         deco.pointed = self.pointed_of(notes);
+        deco.patches = self.current().map(|s| s.patches.len());
         // A closed comment as it was: its answers said as they were too.
         if self.show != Show::Closed {
             deco.ages = self.ages_of(notes);
@@ -6864,7 +6868,7 @@ impl App {
                     return Some(Action::ShowWork(Box::new(w)));
                 }
                 // A line naming references: the one it names, or which.
-                if self.rows.get(self.target_row()).is_some_and(|row| !row.names.is_empty()) {
+                if self.rows.get(self.target_row()).is_some_and(|row| !row.names.is_empty() || !row.patches.is_empty()) {
                     return Some(Action::Named);
                 }
                 if let Some(n) = self.picked() {
@@ -9576,6 +9580,7 @@ impl App {
                 self.on_banner = false;
                 self.go_to(&change, &id);
             }
+            Action::GoToPatch(k) => self.go_to_patch(k),
             Action::GoToHistory(rev) => {
                 // On it, or what changed the stack last before it.
                 self.open_list(Screen::History);
@@ -9831,7 +9836,23 @@ impl App {
     /// What Enter on a line naming references does: go to the one it
     /// names; naming several, a menu of them, to pick one.
     fn named(&mut self) -> Option<Action> {
-        let names = self.rows.get(self.target_row())?.names.clone();
+        let row = self.rows.get(self.target_row())?;
+        let (names, patches) = (row.names.clone(), row.patches.clone());
+        let patch = |&(k, left): &crate::rows::PatchNamed| {
+            let said = crate::patch_refs::Mention::said(k, left);
+            match left {
+                Some(rev) => Item::new(format!("{said} · the stack's history at @{rev}, where the patch left the stack"), Action::GoToHistory(rev)),
+                None => Item::new(format!("{said} · {}", self.named_patch_said(k)), Action::GoToPatch(k)),
+            }
+        };
+        if names.is_empty() {
+            if let [p] = patches.as_slice() {
+                return Some(patch(p).action);
+            }
+            let items = patches.iter().map(patch).collect();
+            self.mode = Mode::Menu(Menu::new("the patches it names", items, None));
+            return None;
+        }
         let n = self.picked()?;
         let go = |p: &crate::refs::Pointer| match p {
             crate::refs::Pointer::Lines(r) => Action::ShowRef(Box::new(r.clone())),
@@ -9840,12 +9861,38 @@ impl App {
             crate::refs::Pointer::Work(w) => Action::ShowWork(Box::new(w.clone())),
         };
         let named: Vec<(usize, crate::refs::Pointer)> = crate::refs::references(&n).into_iter().filter(|(k, ..)| names.contains(k)).map(|(k, p, _)| (k, p)).collect();
-        if let [(_, p)] = named.as_slice() {
+        if let ([(_, p)], []) = (named.as_slice(), patches.as_slice()) {
             return Some(go(p));
         }
-        let items = named.iter().map(|(k, p)| Item::new(self.pointer_said(*k, p), go(p))).collect();
-        self.mode = Mode::Menu(Menu::new("the references it names", items, None));
+        let mut items: Vec<Item> = named.iter().map(|(k, p)| Item::new(self.pointer_said(*k, p), go(p))).collect();
+        items.extend(patches.iter().map(patch));
+        let title = if patches.is_empty() { "the references it names" } else { "the references and the patches it names" };
+        self.mode = Mode::Menu(Menu::new(title, items, None));
         None
+    }
+
+    /// Patch `k` (from 1) of the stack, as a line naming it says it: its
+    /// title.
+    fn named_patch_said(&self, k: usize) -> String {
+        match self.current().and_then(|s| s.patches.get(k - 1)) {
+            Some(id) => format!("patch {k}, \"{}\"", short(self.db.patch(id).title(), 60)),
+            None => format!("patch {k}, which the stack does not have"),
+        }
+    }
+
+    /// Goes to patch `k` (from 1) of the stack, at the top of its message.
+    fn go_to_patch(&mut self, k: usize) {
+        if !self.current().is_some_and(|s| (1..=s.patches.len()).contains(&k)) {
+            self.status = format!("the stack has no patch {k}");
+            return;
+        }
+        self.screen = Screen::Main;
+        self.on_stack = false;
+        self.head_row = false;
+        self.sel = k - 1;
+        self.built = None;
+        self.want = Some(Want::Msg(0));
+        self.focus = Focus::Diff;
     }
 
     /// The references of comment `n`, a line each as the editor says them:

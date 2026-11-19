@@ -6045,6 +6045,39 @@ fn mentions_in_a_thread_are_links_to_what_they_name_the_agents_numbered_too() {
 }
 
 #[test]
+fn a_patch_a_comment_names_is_a_link_to_it_and_one_that_left_to_the_history_where_it_left() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "As @p2 does, not @p9.");
+    draw(&mut app);
+    let row = |app: &App, text: &str| app.rows.iter().find(|r| r.text.contains(text)).cloned().unwrap_or_else(|| panic!("no {text:?}"));
+    // The stack has two patches: the ninth names none.
+    assert_eq!(row(&app, "As @p2 does").patches, [(2, None)]);
+    // Enter on it: patch 2, from patch 1.
+    assert_eq!(app.sel, 0);
+    down_to(&mut app, "     ▎   As @p2 does");
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.screen, app.sel), (Screen::Main, 1));
+    // Patch 2 dropped: the comment names it as left there; Enter opens the
+    // history on that record.
+    let p1 = Db::load(&db).unwrap().stack("s").unwrap().patches[0].clone();
+    let rev = Db::edit(&db, |d| d.set_stack("s", vec![p1], "drop")).unwrap();
+    let said = format!("As @p2@s{rev} does, not @p9.");
+    assert_eq!(notes_of(&db, "s", 0)[0].text, said);
+    app.fresh();
+    keys(&mut app, &[KeyCode::Home]);
+    draw(&mut app);
+    assert_eq!(row(&app, &said).patches, [(2, Some(rev))]);
+    down_to(&mut app, &format!("     ▎   {said}"));
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::History);
+    assert_eq!(app.status, "");
+}
+
+#[test]
 fn what_is_written_in_editor_is_in_its_place_in_the_conversation_its_references_under_it() {
     use std::cell::RefCell;
     use std::rc::Rc;

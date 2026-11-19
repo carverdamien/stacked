@@ -362,7 +362,12 @@ impl Editor {
                 Some(ns) if matches!(roles[li], LineRole::You) => {
                     let s = &strings[li];
                     let chars = |b: usize| s[..b].chars().count();
-                    crate::refs::mentions(s).iter().map(|m| (chars(m.at.start), chars(m.at.end), crate::refs::holds(m, ns))).collect()
+                    let refs = crate::refs::mentions(s).into_iter().map(|m| (chars(m.at.start), chars(m.at.end), crate::refs::holds(&m, ns)));
+                    // The patches it names: whether one is there is told once saved.
+                    let patches = crate::patch_refs::mentions(s).into_iter().map(|m| (chars(m.at.start), chars(m.at.end), true));
+                    let mut all: Vec<(usize, usize, bool)> = refs.chain(patches).collect();
+                    all.sort_unstable();
+                    all
                 }
                 _ => vec![],
             };
