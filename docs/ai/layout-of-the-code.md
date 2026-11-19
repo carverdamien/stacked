@@ -19,7 +19,9 @@
   may change; those a pull brings to what Phabricator has of them; and the
   refusal, said, for the dialog and the command line.
 - `check.rs`: whether patches apply, before they go in; the files as a
-  patch leaves them, and the tree, for a submit; the files around a
+  patch leaves them, and the tree, for a submit; the files as the hunks of
+  a diff that apply leave them, and the hunks left out, for the
+  comparisons with Phabricator (`left_by_hunks`); the files around a
   version, before and after it on its base, and a file from one of them
   to another as git writes a diff.
 - `change.rs`: the change from one version of a patch to another as a

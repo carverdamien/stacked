@@ -517,6 +517,85 @@ pub fn left_by(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[Str
     pad.left(paths).map(Some)
 }
 
+/// What `left_by_hunks` reads of a diff that applies in part: the files as
+/// the hunks that apply leave them, the hunks left out, each a diff of its
+/// own, and how many hunks the diff has.
+pub type InPart = (Vec<Left>, Vec<String>, usize);
+
+/// The files at `paths` as the hunks of `diff` that apply leave them,
+/// applied on `base` in `repo` after `below`, in turn, in a pad of their
+/// own, as `left_by` reads them; and the hunks left out, each a diff of its
+/// own, its file's header then the hunk, as `diff` writes them, and how
+/// many hunks `diff` has. `diff` whole where it applies, nothing left out;
+/// else each file of it whole, and of a file that does not apply whole,
+/// each hunk on its own, in turn, git finding each where the hunks before
+/// it left its lines. A file whose header renames, copies, makes or
+/// deletes it, or changes what is not text, is applied whole or left out
+/// whole. None when `below` does not apply, or no hunk of `diff` does.
+pub fn left_by_hunks(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[String]) -> Result<Option<InPart>> {
+    let all: Vec<&str> = below.iter().chain([&diff]).copied().collect();
+    let also: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let pad = Pad::new(repo, base, &all, &also)?;
+    if pad.apply_each(below).is_err() {
+        return Ok(None);
+    }
+    let files = hunks_of(diff);
+    let count: usize = files.iter().map(|(_, hunks)| hunks.len().max(1)).sum();
+    let mut out = Vec::new();
+    if !pad.apply(diff) {
+        for (header, hunks) in &files {
+            let whole = format!("{header}{}", hunks.concat());
+            if pad.apply(&whole) {
+                continue;
+            }
+            if !splits(header) || hunks.is_empty() {
+                out.push(whole);
+                continue;
+            }
+            for h in hunks {
+                let one = format!("{header}{h}");
+                if !pad.apply(&one) {
+                    out.push(one);
+                }
+            }
+        }
+    }
+    if out.len() == count {
+        return Ok(None);
+    }
+    Ok(Some((pad.left(paths)?, out, count)))
+}
+
+/// The files of `diff`, as it writes them: each its header, the lines
+/// before its first hunk, and its hunks, each from its `@@` line to the
+/// next.
+fn hunks_of(diff: &str) -> Vec<(String, Vec<String>)> {
+    let mut files: Vec<(String, Vec<String>)> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") || files.is_empty() {
+            files.push((String::new(), Vec::new()));
+        }
+        let (header, hunks) = files.last_mut().expect("pushed");
+        if line.starts_with("@@ ") {
+            hunks.push(String::new());
+        }
+        match hunks.last_mut() {
+            Some(h) => h.push_str(line),
+            None => header.push_str(line),
+        }
+    }
+    files.retain(|(header, hunks)| !header.trim().is_empty() || !hunks.is_empty());
+    files
+}
+
+/// Whether a file of a diff, by its header, may be applied a hunk at a
+/// time: not one renamed, copied, made or deleted, nor one not text.
+fn splits(header: &str) -> bool {
+    !header.lines().any(|l| {
+        ["rename from", "copy from", "new file mode", "deleted file mode", "Binary files", "GIT binary patch"].iter().any(|k| l.starts_with(k))
+    })
+}
+
 /// The files at `paths` around `diff`: as they are on `base` in `repo`
 /// with `below` applied in turn, then as `diff` leaves them, applied
 /// after, each `Left`, read as `left_by` reads them, the repository only
@@ -784,6 +863,35 @@ mod tests {
         assert_eq!(first_failure(&r, &base, &[&p, &p]).unwrap(), Some(1));
         // A base that is not there is no answer.
         assert!(first_failure(&r, &"0".repeat(40), &[&p]).is_err());
+    }
+
+    #[test]
+    fn the_hunks_of_a_diff_that_apply_are_taken_and_those_that_do_not_are_left_out_each_as_a_diff_of_its_own() {
+        let (_tmp, r, base, _) = repo();
+        let paths: Vec<String> = ["a.txt", "k.txt"].map(String::from).into();
+        let text = |l: &Left| l.as_ref().and_then(|(_, t)| t.clone()).unwrap_or_default();
+        // Whole, as it applies: every hunk taken, none left out.
+        let whole = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n";
+        let (left, out, n) = left_by_hunks(&r, &base, &[], whole, &paths).unwrap().unwrap();
+        assert_eq!((text(&left[0]).as_str(), out.len(), n), ("one\nTWO\n", 0, 1));
+        // Of two files, one whose line is not there: left out whole, a diff
+        // of its own; the other taken.
+        let missed = "diff --git a/k.txt b/k.txt\n--- a/k.txt\n+++ b/k.txt\n@@ -1 +1 @@\n-kept\n+KEPT\n";
+        let (left, out, n) = left_by_hunks(&r, &base, &[], &format!("{whole}{missed}"), &paths).unwrap().unwrap();
+        assert_eq!((text(&left[0]).as_str(), text(&left[1]).as_str(), n), ("one\nTWO\n", "keep\n", 2));
+        assert_eq!(out, [missed]);
+        // Of one file, the hunk whose lines are not there left out alone,
+        // its file's header with it; the one before it taken.
+        std::fs::write(r.join("a.txt"), (1..=12).map(|k| format!("{k}\n")).collect::<String>()).unwrap();
+        git_ok(&r, &["commit", "-qam", "twelve"]);
+        let twelve = git_ok(&r, &["rev-parse", "HEAD"]).trim().to_string();
+        let head = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n";
+        let (first, second) = ("@@ -1,3 +1,3 @@\n 1\n-2\n+II\n 3\n", "@@ -9,3 +9,3 @@\n 9\n-ten\n+X\n 11\n");
+        let (left, out, n) = left_by_hunks(&r, &twelve, &[], &format!("{head}{first}{second}"), &paths).unwrap().unwrap();
+        assert!(text(&left[0]).starts_with("1\nII\n3\n") && text(&left[0]).contains("\n10\n"), "{:?}", text(&left[0]));
+        assert_eq!((out, n), (vec![format!("{head}{second}")], 2));
+        // No hunk taken: nothing to show.
+        assert_eq!(left_by_hunks(&r, &twelve, &[], &format!("{head}{second}"), &paths).unwrap(), None);
     }
 
     #[test]

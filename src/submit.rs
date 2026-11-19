@@ -692,6 +692,10 @@ pub struct Prepared {
     pub code: Option<String>,
     pub code_said: Option<String>,
     pub code_files: bool,
+    /// The hunks of the revision's latest diff that do not apply on what is
+    /// below the patch, left out of the code, where the rest of it applies
+    /// there.
+    pub code_left_out: Option<LeftOut>,
     /// The diff the new diff is made of, when one is (`send`): the patch's
     /// own, as the stack has it.
     pub diff: String,
@@ -909,16 +913,55 @@ fn trailer() -> String {
 /// whatever the order of their files: moz-phab sends a diff with more
 /// context than the database keeps, which a change of the patches below may
 /// keep from applying. Else each file as each leaves it, as a diff
-/// (`Ok(Some)`), where both apply; or `Err` where the files cannot be read
-/// so.
-pub(crate) fn code_against(pad: Option<(&Path, &str)>, below: &[&str], raw: &str, mine: &str) -> Result<Option<String>, ()> {
+/// (`Ok(Some)`), where both apply; where `raw` applies there in part only,
+/// each file as the hunks of it that apply leave it, and those left out
+/// (`LeftOut`), which keep the two from being the same; or `Err` where the
+/// files cannot be read so.
+pub(crate) fn code_against(pad: Option<(&Path, &str)>, below: &[&str], raw: &str, mine: &str) -> Result<Option<(String, Option<LeftOut>)>, ()> {
     if crate::ops::same_effect(raw, mine) {
         return Ok(None);
     }
     match pad.and_then(|(repo, base)| files_diff(repo, base, below, raw, mine)) {
-        Some(code) => Ok(code),
+        Some(code) => Ok(code.map(|c| (c, None))),
         None if crate::ops::same_changes(raw, mine) => Ok(None),
-        None => Err(()),
+        None => match pad.and_then(|(repo, base)| files_diff_in_part(repo, base, below, raw, mine)) {
+            Some((code, left)) => Ok(Some((code, Some(left)))),
+            None => Err(()),
+        },
+    }
+}
+
+/// The hunks of a revision's latest diff left out of the code compared, as
+/// they do not apply on what is below the patch, where the rest of it does
+/// (`check::left_by_hunks`): each a diff of its own, its file's header then
+/// the hunk, as the latest diff writes them; and how many hunks the diff
+/// has.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LeftOut {
+    pub hunks: Vec<String>,
+    pub of: usize,
+}
+
+impl LeftOut {
+    /// What the code is, said, of `diff`, the diff they are of (`the latest
+    /// diff of D12`), and patch `n`: `1 of the 5 hunks of the latest diff
+    /// of D12 does not apply on the patches below patch 3: the code leaves
+    /// it out, and it is shown after the code, as Phabricator has it.`
+    pub fn said(&self, diff: &str, n: usize) -> String {
+        let (does, it, is) = match self.hunks.len() {
+            1 => ("does", "it", "it is"),
+            _ => ("do", "them", "they are"),
+        };
+        format!(
+            "{} of the {} hunks of {diff} {does} not apply on the patches below patch {n}: the code leaves {it} out, and {is} shown after the code, as Phabricator has {it}.",
+            self.hunks.len(),
+            self.of
+        )
+    }
+
+    /// The hunks, as one diff.
+    pub fn diff(&self) -> String {
+        self.hunks.concat()
     }
 }
 
@@ -1104,6 +1147,19 @@ pub(crate) fn files_diff(repo: &Path, base: &str, below: &[&str], theirs: &str, 
     Some((!out.is_empty()).then_some(out))
 }
 
+/// As `files_diff`, where `theirs` does not apply on what is below whole:
+/// each file as the hunks of it that apply leave it, then as `mine` does,
+/// as a diff, empty where none differs; and the hunks left out
+/// (`LeftOut`). None where `below` or `mine` does not apply, no hunk of
+/// `theirs` does, or the files cannot be read.
+pub(crate) fn files_diff_in_part(repo: &Path, base: &str, below: &[&str], theirs: &str, mine: &str) -> Option<(String, LeftOut)> {
+    let paths: Vec<String> = crate::check::paths_of(repo, &[theirs, mine]).into_iter().collect();
+    let (a, hunks, of) = crate::check::left_by_hunks(repo, base, below, theirs, &paths).ok()??;
+    let b = crate::check::left_by(repo, base, below, mine, &paths).ok()??;
+    let out: String = paths.iter().zip(a.iter().zip(&b)).filter_map(|(p, (a, b))| file_diff(p, a, b)).collect();
+    Some((out, LeftOut { hunks, of }))
+}
+
 /// Two diffs of the patch at `at`, `theirs` then `mine`, diffed as text:
 /// as a diff of a file of their own, `patch-N.diff`.
 pub(crate) fn diffs_diffed(at: usize, theirs: &str, mine: &str) -> String {
@@ -1116,26 +1172,39 @@ pub(crate) fn diffs_diffed(at: usize, theirs: &str, mine: &str) -> String {
 /// The code the review shows, from the revision's latest diff, `raw`,
 /// known as `k`, to the patch at `at` of stack `s`, `mine`: from the
 /// database's version it is, else from `raw`, each file as it leaves it;
-/// else, when neither applies on what is below the patch, the two diffs
-/// diffed, as text. And what that is, said, when it is not the files; and
-/// whether it is the files. Known by its changes alone, `raw` applies there
-/// no more: the code is from the version whose changes it makes, said so.
-fn code_change(db: &Db, s: &Stack, at: usize, k: &Known, raw: &str, mine: &str) -> (Option<String>, Option<String>, bool) {
+/// else, where `raw` applies there in part only, each file as the hunks of
+/// it that apply leave it, and those left out (`LeftOut`); else, when
+/// neither applies on what is below the patch, the two diffs diffed, as
+/// text. And what that is, said, when it is not the files; and whether it
+/// is the files. Known by its changes alone, `raw` applies there no more:
+/// the code is from the version whose changes it makes, said so.
+fn code_change(db: &Db, s: &Stack, at: usize, k: &Known, raw: &str, mine: &str) -> (Option<String>, Option<String>, bool, Option<LeftOut>) {
     if k.by_changes {
         if let Some(code) = code_diff(db, s, at, &k.diff, mine) {
             let n = at + 1;
             let said = code.as_ref().map(|_| format!("Each file as version {} of patch {n} leaves it, then as patch {n} leaves it, both on the patches below patch {n}.", k.version));
-            return (code, said, true);
+            return (code, said, true, None);
         }
     } else {
         for theirs in [k.diff.as_str(), raw] {
             if let Some(code) = code_diff(db, s, at, theirs, mine) {
-                return (code, None, true);
+                return (code, None, true, None);
             }
         }
     }
+    if let Some((code, left)) = code_in_part(db, s, at, raw, mine) {
+        return (Some(code), None, true, Some(left));
+    }
     let said = "The files could not be read as what is below the patch leaves them, so this is Phabricator's latest diff against the diff that is sent, as text.";
-    (Some(diffs_diffed(at, raw, mine)), Some(said.into()), false)
+    (Some(diffs_diffed(at, raw, mine)), Some(said.into()), false, None)
+}
+
+/// As `code_diff`, where `theirs` applies on what is below the patch in
+/// part only (`files_diff_in_part`).
+fn code_in_part(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Option<(String, LeftOut)> {
+    let (repo, base) = (Path::new(s.repo.as_deref()?), s.base.as_deref()?);
+    let below: Vec<&str> = s.patches[..at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    files_diff_in_part(repo, base, &below, theirs, mine)
 }
 
 /// Why the patch at `at` (from 0) is not to be submitted while HEAD is
@@ -1238,9 +1307,9 @@ fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut 
     let parent = parent(db, s, at, revision.as_ref());
     let submitted = named.as_ref().and_then(|(_, link)| db.submitted_unread(link));
     let parents_now = named.map_or_else(Vec::new, |(_, link)| parents_named(db, &link));
-    let (code, code_said, code_files) = match (&revision, &known) {
+    let (code, code_said, code_files, code_left_out) = match (&revision, &known) {
         (Some(r), Some(k)) if new_diff => code_change(db, s, at, k, &r.raw, &p.diff),
-        _ => (None, None, false),
+        _ => (None, None, false, None),
     };
     Ok(Prepared {
         stack: s.name.clone(),
@@ -1263,6 +1332,7 @@ fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut 
         code,
         code_said,
         code_files,
+        code_left_out,
         diff: p.diff.clone(),
     })
 }
@@ -3279,5 +3349,18 @@ mod tests {
         let made: Vec<u64> = fake.diffs.keys().copied().filter(|d| *d >= 2000).collect();
         assert_eq!((made.len(), fake.revisions[&200].diffs.clone()), (2, vec![made[1]]), "a new diff");
         assert_eq!(message_of(&db, 2), format!("Bug 3 - three\n\nWhy.\n\nReviewed-by: ann\n{LINK}/D200"));
+    }
+
+    #[test]
+    fn the_hunks_left_out_of_the_code_are_said_by_how_many_of_all_they_are() {
+        let left = |k: usize, of: usize| LeftOut { hunks: vec![String::new(); k], of };
+        assert_eq!(
+            left(1, 5).said("the latest diff of D12", 3),
+            "1 of the 5 hunks of the latest diff of D12 does not apply on the patches below patch 3: the code leaves it out, and it is shown after the code, as Phabricator has it."
+        );
+        assert_eq!(
+            left(2, 5).said("the latest diff of D12", 3),
+            "2 of the 5 hunks of the latest diff of D12 do not apply on the patches below patch 3: the code leaves them out, and they are shown after the code, as Phabricator has them."
+        );
     }
 }

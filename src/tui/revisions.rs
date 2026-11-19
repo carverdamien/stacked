@@ -35,7 +35,7 @@ use super::*;
 use crate::db::State;
 use crate::ops::other_bases;
 use crate::phab::{Status, age_said, ago_said};
-use crate::submit::{Below, Parent};
+use crate::submit::{Below, LeftOut, Parent};
 
 /// What the top bar says while Phabricator is fetched.
 pub(super) const FETCHING: &str = "fetching";
@@ -58,6 +58,11 @@ const NOT_FETCHED: &str = "not fetched yet: Fetch the latest from Phabricator, i
 /// do to see the revision as it is now.
 const SEE_IT_NOW: &str = "Fetch the latest from Phabricator to see it as it is now";
 
+/// What heads the hunks of a revision's latest diff that do not apply on
+/// the patches below, drawn after the code, as Phabricator has them, on the
+/// view of what differs and the review of a submit alike.
+pub(super) const LEFT_OUT: &str = "Phabricator's hunks that do not apply here";
+
 /// What the Phabricator line says of the files when they cannot be read as
 /// the patches below leave them.
 const AS_TEXT: &str = "The files could not be read as the patches below this one leave them, so this is Phabricator's latest diff against this version's diff, as text.";
@@ -74,11 +79,12 @@ fn below(n: usize) -> String {
 /// What differs in the code between a revision's latest diff and a version
 /// of its patch: nothing, as they do the same; or the code from the one to
 /// the other, as a diff, and what that diff is when it is not each file as
-/// both leave it.
+/// both leave it; with, where the latest diff applies on the patches below
+/// in part only, its hunks left out of the code (`submit::LeftOut`).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Code {
     Same,
-    Differs(String, Option<String>),
+    Differs(String, Option<String>, Option<LeftOut>),
 }
 
 /// What differs between a version of a patch and its revision, once all of
@@ -89,6 +95,7 @@ pub(super) enum Code {
 /// the parents the revision has, by name.
 struct Differs<'a> {
     code: Option<(&'a String, &'a Option<String>)>,
+    left_out: Option<&'a LeftOut>,
     message: Option<(String, String)>,
     parent: Parent,
     parents_now: Vec<String>,
@@ -202,8 +209,8 @@ fn compare(job: Job) -> Code {
     let pad = job.pad.as_ref().map(|(repo, base)| (repo.as_path(), base.as_str()));
     match crate::submit::code_against(pad, &below, &job.raw, &job.mine) {
         Ok(None) => Code::Same,
-        Ok(Some(code)) => Code::Differs(code, None),
-        Err(()) => Code::Differs(crate::submit::diffs_diffed(job.at, &job.raw, &job.mine), Some(AS_TEXT.into())),
+        Ok(Some((code, left))) => Code::Differs(code, None, left),
+        Err(()) => Code::Differs(crate::submit::diffs_diffed(job.at, &job.raw, &job.mine), Some(AS_TEXT.into()), None),
     }
 }
 
@@ -344,11 +351,13 @@ pub(super) enum Shown<'a> {
 /// the two diffs as an interdiff, but where they are on other bases
 /// (`other_bases`) and the files were read as the patches below leave them
 /// (`code`, those files, and whether they were read so, rather than the two
-/// diffs diffed as text), those files.
-pub(super) fn shown_of<'a>(raw: &str, mine: &str, code: Option<(&'a str, bool)>) -> Shown<'a> {
+/// diffs diffed as text), those files; and those files too where the
+/// latest diff applies there in part only (`in_part`), its hunks that do
+/// not left out of them.
+pub(super) fn shown_of<'a>(raw: &str, mine: &str, code: Option<(&'a str, bool)>, in_part: bool) -> Shown<'a> {
     match code {
         None => Shown::Same,
-        Some((files, true)) if other_bases(raw, mine) => Shown::Files(files),
+        Some((files, true)) if in_part || other_bases(raw, mine) => Shown::Files(files),
         Some((_, read)) => Shown::Interdiff(!read && other_bases(raw, mine)),
     }
 }
@@ -663,7 +672,11 @@ impl App {
         Some(Differs {
             code: match code {
                 Code::Same => None,
-                Code::Differs(code, said) => Some((code, said)),
+                Code::Differs(code, said, _) => Some((code, said)),
+            },
+            left_out: match code {
+                Code::Differs(_, _, left) => left.as_ref(),
+                Code::Same => None,
             },
             message: message_against(&s.title, &s.summary, p, &self.cfg.reviews.trailer),
             parent: self.parent_of(p, s)?,
@@ -784,7 +797,7 @@ impl App {
     /// them, those files, as the line compared them.
     fn shown_code<'a>(&'a self, p: &Patch, link: &str, x: &Differs<'a>) -> Shown<'a> {
         let raw = self.raw(link).unwrap_or_default();
-        shown_of(raw, &p.diff, x.code.map(|(files, unread)| (files.as_str(), unread.is_none())))
+        shown_of(raw, &p.diff, x.code.map(|(files, unread)| (files.as_str(), unread.is_none())), x.left_out.is_some())
     }
 
     /// The view of what differs, `x`, between patch `p`, the one picked,
@@ -859,9 +872,13 @@ impl App {
                     read => change = Some(read),
                 }
             }
-            // In a view of the change, what it says over its code.
+            // In a view of the change, what it says over its code; and the
+            // hunks of the latest diff left out of the files, said.
             if change.is_none() {
                 said.push(shown_said(&shown, &format!("the latest diff of {d}"), n));
+                if let Some(left) = x.left_out {
+                    said.push(left.said(&format!("the latest diff of {d}"), n));
+                }
             }
             if let Shown::Files(code) = shown {
                 files = Some(code);
@@ -904,6 +921,19 @@ impl App {
             for (parts, shows) in files_drawn(&p.change, code, sides, w) {
                 out.push(parts);
                 at.push(interdiffs::Seen { shows: shows.iter().map(|k| id + k).collect(), rows: vec![] });
+            }
+            id += code.lines().count();
+            // The hunks of the latest diff left out of the files, under
+            // their heading, as Phabricator has them.
+            if let Some(left) = x.left_out {
+                out.push(vec![(String::new(), Style::new())]);
+                out.push(vec![(format!(" {LEFT_OUT}"), color::file())]);
+                at.extend([only(id), only(id + 1)]);
+                id += 2;
+                for (parts, shows) in files_drawn(&p.change, &left.diff(), sides, w) {
+                    out.push(parts);
+                    at.push(interdiffs::Seen { shows: shows.iter().map(|k| id + k).collect(), rows: vec![] });
+                }
             }
         }
         (title, out, at)
@@ -1618,6 +1648,7 @@ mod tests {
         let set = Parent::Set { id: "D11".into(), phid: "PHID-DREV-11".into(), below: 1 };
         let differs = |c: bool, m: bool, p: bool| Differs {
             code: c.then_some((&code.0, &code.1)),
+            left_out: None,
             message: if m { message.clone() } else { None },
             parent: if p { set.clone() } else { Parent::Already { id: "D11".into(), below: 1 } },
             parents_now: vec![],
@@ -1664,6 +1695,7 @@ mod tests {
         let message = Some((String::new(), String::new()));
         let differs = |c: bool, m: bool, parent: Parent| Differs {
             code: c.then_some((&code.0, &code.1)),
+            left_out: None,
             message: if m { message.clone() } else { None },
             parent,
             parents_now: vec![],

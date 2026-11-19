@@ -713,8 +713,12 @@ around the patch's. On other bases, each file as that diff leaves it,
 then as the patch does, both on the patches below it, as it is, or each
 file side by side, under `the code: Phabricator's, then what is sent`
 (side by side, `the code: Phabricator's on the left, what is sent on the
-right`); where the files cannot be read so, the interdiff all the same;
-each said as there (`The latest diff of D13 is on another base than this
+right`); where the latest diff applies there in part only, each file as
+the hunks of it that apply leave it, then as the patch does, its hunks
+left out drawn after the code, under `Phabricator's hunks that do not
+apply here`, as Phabricator has them, in every view of the code; where
+the files cannot be read so, no hunk of it applying there, the interdiff
+all the same; each said as there (`The latest diff of D13 is on another base than this
 version, so the code shown is each file as that diff leaves it, then as
 this version leaves it, both on the patches below patch 3.`). Compared as
 the code, it is each file as the latest diff leaves it, then as the

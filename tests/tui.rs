@@ -14843,12 +14843,13 @@ fn on_another_base_the_files_go_side_by_side_and_in_a_column_per_version_a_line_
     assert_eq!(shown[0], " the code: Phabricator's on the left, this version's on the right", "{shown:#?}");
     assert!(shown.iter().any(|l| l.trim_end() == format!("{:58} │{}", "-Line 20", "+LINE 20")), "{shown:#?}");
     keys(&mut app, &[KeyCode::Esc]);
-    // Its lines there otherwise too, so that it applies nowhere: the two
-    // diffs compared all the same, which a column per version draws as two
-    // bases: the hunk's header moved, one line with both ranges; a line of
-    // each base that the other's diff does not show, `·` in the other's
-    // column.
+    // Its lines there otherwise too, and no c.txt, so that no hunk of it
+    // applies: the two diffs compared all the same, which a column per
+    // version draws as two bases: the hunk's header moved, one line with
+    // both ranges; a line of each base that the other's diff does not show,
+    // `·` in the other's column.
     let raw = raw.replace(" line 19\n", " LINE 19\n");
+    let raw = raw[..raw.find("diff --git a/c.txt").unwrap_or_else(|| panic!("{raw}"))].to_string();
     {
         let mut p = phab.lock().unwrap();
         *p = std::mem::take(&mut *p).with(14, "changes-planned", "WIP: Bug 3 - three", &raw);
@@ -23529,6 +23530,11 @@ fn the_two_diffs_of_a_submit_on_another_base_are_each_file_as_each_leaves_it_as_
 fn with_only_what_changed_the_two_diffs_of_a_submit_leave_out_what_the_move_of_their_base_made() {
     let (tmp, db) = phab_setup(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}12"), &format!("Bug 3 - three\n\n{LINK}13")]);
     let src = tmp.path().join("src");
+    // Patch 3 changes a.txt alone: no hunk of D13 applies once its base
+    // moves, so its files are not read.
+    git(&src, &["rm", "-q", "c.txt"]);
+    git(&src, &["commit", "-q", "--amend", "--no-edit"]);
+    stacked(&src, &db, &["import", "s", "HEAD~3", "--replace"]);
     // D13 has patch 3 as it was. Upstream changes a.txt's line 17, among
     // the lines around patch 3's, and the stack is rebased onto it: D13's
     // diff no longer applies on the patches below patch 3. Patch 3 says its
@@ -23586,6 +23592,100 @@ fn with_only_what_changed_the_two_diffs_of_a_submit_leave_out_what_the_move_of_t
     submit_menu(&mut app, "Go back");
     assert!(phab.lock().unwrap().writes().is_empty());
     stacked::submit::stand_in(None);
+}
+
+/// The stack of `phab_setup` rebased onto a change upstream of a.txt's
+/// line 17, among the lines around patch 3's, patch 3 then saying its line
+/// 20 otherwise: patch 3 as it was before, whose hunk of a.txt no longer
+/// applies on the patches below it, though its c.txt does.
+#[cfg(feature = "moz-phab")]
+fn rebased_past_line_17(src: &Path, db: &Path) -> String {
+    let earlier = patch_of(db, 2).diff;
+    git(src, &["checkout", "-q", "-b", "upstream", "HEAD~3"]);
+    let lines: String = (1..=30).map(|n| format!("line {n}\n")).collect();
+    std::fs::write(src.join("a.txt"), lines.replace("line 17\n", "line seventeen\n")).unwrap();
+    git(src, &["commit", "-qam", "upstream"]);
+    git(src, &["checkout", "-q", "main"]);
+    git(src, &["rebase", "-q", "upstream"]);
+    stacked(src, db, &["import", "s", "upstream", "--replace"]);
+    let rebased = patch_of(db, 2);
+    next_version(db, 2, &rebased.message, &rebased.diff.replace("+LINE 20", "+Line twenty"));
+    earlier
+}
+
+/// What is said of the hunks of D13 left out of the code, for patch 3.
+#[cfg(feature = "moz-phab")]
+const ONE_LEFT_OUT: &str = "1 of the 2 hunks of the latest diff of D13 does not apply on the patches below patch 3: the code leaves it out, and it is shown after the code, as Phabricator has it.";
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn a_submit_whose_latest_diff_applies_in_part_compares_the_hunks_that_apply_and_shows_those_that_do_not_after_the_code() {
+    let (tmp, db) = phab_setup(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}12"), &format!("Bug 3 - three\n\n{LINK}13")]);
+    let earlier = rebased_past_line_17(&tmp.path().join("src"), &db);
+    let p = Phab::default().with(12, "needs-review", "Bug 2 - two", "").with(13, "changes-planned", "WIP: Bug 3 - three", &earlier);
+    let phab = std::sync::Arc::new(std::sync::Mutex::new(p));
+    let _one = phab_stand_in(&phab);
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
+    phab_choose(&mut app, "Submit to Phabricator as WIP");
+    app.settle();
+    from_banner(&mut app);
+    assert_eq!(app.screen, Screen::Submit);
+    // Compared as two diffs: each file as the hunks of D13 that apply on
+    // the patches below leave it, then as patch 3 does, c.txt the same, so
+    // not there; a.txt's line 20 as the base has it, its hunk left out, then
+    // as patch 3 says it. Said, then that hunk after the code, as D13 has
+    // it, the line around it as its base had it.
+    let rows = submitted(&mut app);
+    let heading = "the code: Phabricator's, then what is sent";
+    assert_eq!(
+        code_said(&rows, heading),
+        format!("The latest diff of D13 is on another base than this version, so the code shown is each file as that diff leaves it, then as this version leaves it, both on the patches below patch 3. {ONE_LEFT_OUT}")
+    );
+    let at = rows.iter().position(|r| r == " Phabricator's hunks that do not apply here").unwrap_or_else(|| panic!("{rows:#?}"));
+    let (code, left) = rows.split_at(at);
+    for line in ["diff --git a/a.txt b/a.txt", "-line 20", "+Line twenty"] {
+        assert!(code.contains(&line.to_string()), "{line:?} in {code:#?}");
+    }
+    assert!(!code.iter().any(|r| r.contains("c.txt") || r.contains("LINE 20")), "{code:#?}");
+    for line in ["diff --git a/a.txt b/a.txt", " line 17", "-line 20", "+LINE 20"] {
+        assert!(left.contains(&line.to_string()), "{line:?} in {left:#?}");
+    }
+    // As the code, as the middle draws a patch: the same, said the same.
+    inter_view(&mut app, InterLayout::ChangeUnified);
+    let rows = submitted(&mut app);
+    assert!(code_said(&rows, heading).ends_with(ONE_LEFT_OUT), "{rows:#?}");
+    assert!(rows.contains(&"+Line twenty".to_string()) && rows.contains(&" Phabricator's hunks that do not apply here".to_string()), "{rows:#?}");
+    submit_menu(&mut app, "Go back");
+    assert!(phab.lock().unwrap().writes().is_empty());
+    stacked::submit::stand_in(None);
+}
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn what_differs_from_a_latest_diff_that_applies_in_part_is_the_code_of_the_hunks_that_apply_and_those_that_do_not_after_it() {
+    let (tmp, db) = phab_setup(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}13")]);
+    let earlier = rebased_past_line_17(&tmp.path().join("src"), &db);
+    let p = Phab::default().with(13, "changes-planned", "WIP: Bug 3 - three", &earlier);
+    let phab = std::sync::Arc::new(std::sync::Mutex::new(p));
+    statuses_from(&db, &phab);
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Down, KeyCode::Down]);
+    fetched(&mut app);
+    // The hunk left out keeps the two from being the same.
+    assert_eq!(phab_line(&mut app).as_deref(), Some("Phabricator: D13 · Changes Planned · the diff differs · no new comments"));
+    keys(&mut app, &[KeyCode::Right, KeyCode::Up, KeyCode::Char(' ')]);
+    let (_, lines) = differs_seen(&mut app).expect("the view of what differs");
+    assert_eq!(
+        differs_said(&lines),
+        format!("The title and summary of D13 are those of this version. The latest diff of D13 is on another base than this version, so the code shown is each file as that diff leaves it, then as this version leaves it, both on the patches below patch 3. {ONE_LEFT_OUT}")
+    );
+    let shown = differs_shown(&lines);
+    let at = shown.iter().position(|l| *l == " Phabricator's hunks that do not apply here").unwrap_or_else(|| panic!("{shown:#?}"));
+    let changed = |ls: &[&str]| -> Vec<String> { ls.iter().filter(|l| l.starts_with(['-', '+']) && !l.starts_with("---") && !l.starts_with("+++")).map(|l| l.to_string()).collect() };
+    assert_eq!(changed(&shown[..at]), ["-line 20", "+Line twenty"]);
+    assert_eq!(changed(&shown[at..]), ["-line 20", "+LINE 20"]);
+    stacked::phab::statuses_stand_in(&db, None);
 }
 
 #[cfg(feature = "moz-phab")]
@@ -25523,9 +25623,11 @@ fn the_code_of_a_latest_diff_on_another_base_is_each_file_as_each_leaves_it_wher
         "Press Space to see what differs from D13 on Phabricator, on a screen of its own: each file as the latest diff of D13 leaves it, then as this version leaves it, both on the patches below patch 3, as that diff is on another base. Esc there comes back to this line."
     );
     keys(&mut app, &[KeyCode::Esc]);
-    // Its lines there otherwise too, so that it applies nowhere: the files
-    // cannot be read so, and the code is an interdiff all the same, said.
+    // Its lines there otherwise too, and no c.txt, so that no hunk of it
+    // applies: the files cannot be read so, and the code is an interdiff
+    // all the same, said.
     let raw = raw.replace(" line 19\n", " LINE 19\n");
+    let raw = raw[..raw.find("diff --git a/c.txt").unwrap_or_else(|| panic!("{raw}"))].to_string();
     {
         let mut p = phab.lock().unwrap();
         *p = std::mem::take(&mut *p).with(14, "changes-planned", "WIP: Bug 3 - three", &raw);

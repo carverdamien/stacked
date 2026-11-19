@@ -490,7 +490,9 @@ patches below it, as a submit's check takes them; or, where one of them
 no longer applies there (a diff moz-phab sent with more context, made on
 the patches below as they were before), the same changes, whatever their
 lines of context and the order of their files (Submitting a patch,
-below); its
+below); a latest diff that applies there in part only, a hunk of it
+whose lines the patches below no longer have, differs, whatever the rest
+of it does; its
 title and summary are to the letter those a submit sends (`WIP: `
 first or not, as the revision's title is; the summary without the lines
 naming a revision; the white space at their end aside), where their lines
@@ -585,9 +587,20 @@ interdiff and in a column per version; side by side, under `the code:
 Phabricator's on the left, this version's on the right`, each file as
 Phabricator's diff leaves it beside the same file as this version leaves
 it, as the code view's side by side draws a patch, the lines both have
-dim. Where the files cannot be read so, the code is the interdiff all the
-same, and the screen says that too: in a column per version, the two
-versions are then on two bases (below). When the code is the same, the
+dim. Where the latest diff applies on the patches below in part only,
+its hunks applied one at a time where it does not apply whole (git finds
+each where the hunks before it left its lines), the code is each file as
+the hunks that apply leave it, then as this version leaves it, and the
+hunks left out are drawn after the code, under `Phabricator's hunks that
+do not apply here`, as Phabricator has them, each with its file's header;
+the screen says so after what it says of the files (`1 of the 5 hunks of
+the latest diff of D12 does not apply on the patches below patch 6: the
+code leaves it out, and it is shown after the code, as Phabricator has
+it.`), and the line says the diff differs. A file the latest diff
+renames, copies, makes or deletes, or one not text, is taken whole or
+left out whole. Where no hunk of it applies, the files cannot be read so:
+the code is the interdiff all the same, and the screen says that too: in
+a column per version, the two versions are then on two bases (below). When the code is the same, the
 screen shows the
 title and summary alone; both the same, the parent alone differing, it
 shows nothing under what it says. ↑↓ (pgup pgdn home end) scroll it, `1`

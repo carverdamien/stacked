@@ -29,11 +29,11 @@
 use super::change::{Near, change_stops, code_view};
 use super::compared::{diff_rows, message_rows, row, said_rows};
 use super::interdiffs::{At, Seen, Two, half_of, paired};
-use super::revisions::{Shown as CodeShown, bare, files_drawn, files_heading, interdiff_drawn, named_interdiff, shown_of, shown_said};
+use super::revisions::{LEFT_OUT, Shown as CodeShown, bare, files_drawn, files_heading, interdiff_drawn, named_interdiff, shown_of, shown_said};
 use super::*;
 use crate::ops::CodePlace;
 use crate::phab::{age_said, ago_said};
-use crate::submit::{Prepared, and};
+use crate::submit::{LeftOut, Prepared, and};
 
 /// What the bar says while a submit is read, or sent.
 pub(super) const SUBMITTING: &str = "submitting";
@@ -196,6 +196,12 @@ struct Compared<'a> {
     said: String,
     shown: CodeShown<'a>,
     two_of: Option<(Patch, Patch, Vec<ops::InterLine>)>,
+    /// The hunks of the latest diff left out of the code, as they do not
+    /// apply on the patches below (`Prepared::code_left_out`).
+    left: Option<&'a LeftOut>,
+    /// The latest diff, named as what is said names it (`the latest diff of
+    /// D13`), whatever version the code is from.
+    latest: String,
 }
 
 impl<'a> Compared<'a> {
@@ -211,13 +217,14 @@ impl<'a> Compared<'a> {
             Some(k) if k.by_changes => (k.diff.as_str(), format!("version {} of patch {n}", k.version), format!("version {} of patch {n}", k.version)),
             _ => (raw, phabricator, format!("the latest diff of {id}")),
         };
-        let shown = shown_of(theirs, &p.diff, Some((code, p.code_files)));
+        let left = p.code_left_out.as_ref();
+        let shown = shown_of(theirs, &p.diff, Some((code, p.code_files)), left.is_some());
         let two_of = matches!(shown, CodeShown::Interdiff(_)).then(|| {
             let (was, is) = (Patch::new(p.change.clone(), None, None, String::new(), bare(theirs)), Patch::new(p.change.clone(), None, None, String::new(), bare(&p.diff)));
             let inter = named_interdiff(&was, &is, (&old, SENT));
             (was, is, inter)
         });
-        Compared { code, old, said, shown, two_of }
+        Compared { code, old, said, shown, two_of, left, latest: format!("the latest diff of {id}") }
     }
 
     /// The heading of the code, in view `v`, saying which comparison it is,
@@ -226,6 +233,15 @@ impl<'a> Compared<'a> {
     /// Phabricator says it (`revisions::shown_said`); as the code, what the
     /// code of `p` is.
     fn heading(&self, p: &Prepared, v: InterLayout) -> (String, String) {
+        let (heading, said) = self.heading_alone(p, v);
+        match self.left {
+            Some(left) => (heading, format!("{said} {}", left.said(&self.latest, p.number()))),
+            None => (heading, said),
+        }
+    }
+
+    /// `heading`, but what is said of the hunks left out.
+    fn heading_alone(&self, p: &Prepared, v: InterLayout) -> (String, String) {
         let (sides, n) = (v.sides(), p.number());
         match (v.change(), self.shown) {
             (true, _) => {
@@ -253,7 +269,25 @@ impl<'a> Compared<'a> {
     /// its lines of the code (`Seen::rows`). A line of the code shows the
     /// line of the interdiff nearest it (`ops::code_places`), as on the view
     /// of what differs, so that each view finds the cursor's place again.
+    /// After the code, the hunks of the latest diff it leaves out, under
+    /// their heading, as Phabricator has them, as the view of what differs
+    /// draws them.
     fn lines(&self, change: &str, v: InterLayout, only: bool, w: usize, first: usize) -> Vec<(Parts, Seen)> {
+        let mut out = self.code_lines(change, v, only, w, first);
+        if let Some(left) = self.left {
+            let id = first + self.code.lines().count();
+            let only = |k: usize| Seen { shows: vec![k], rows: vec![] };
+            out.push((vec![(String::new(), Style::new())], only(id)));
+            out.push((vec![(format!(" {LEFT_OUT}"), color::file())], only(id + 1)));
+            for (parts, shows) in files_drawn(change, &left.diff(), v.sides(), w) {
+                out.push((parts, Seen { shows: shows.iter().map(|j| id + 2 + j).collect(), rows: vec![] }));
+            }
+        }
+        out
+    }
+
+    /// The code alone, as `lines` draws it.
+    fn code_lines(&self, change: &str, v: InterLayout, only: bool, w: usize, first: usize) -> Vec<(Parts, Seen)> {
         if v.change() {
             let near = match &self.two_of {
                 Some((was, is, inter)) => Near::new(&ops::code_places(&inter.iter().collect::<Vec<_>>(), was, is), first, first),
