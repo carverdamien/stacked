@@ -53,23 +53,6 @@ is built leaves this file in the commit that builds it.
    - **To settle:** strict like the others (the default), or a lighter
      warning for Needs Review alone.
 
-4. **Reading: a permanent footer** (2026-11-05: "In reading mode. Pressing
-   SPACE can mark lines that are not currently visible. Add footer and/or
-   header when such lines exists.", then "Ok, let's have a permanent footer
-   that tracks the totals. Mark X lines as read or Unmark Y lines", "We don't
-   need the arrows anymore", "Show only the part that applies").
-   - **Today:** Space marks the whole code block at the cursor (`mark_read`,
-     `src/tui.rs`; `reading_at` → `Reading::to_mark`), which can run past the
-     pane's top or bottom; only after does the bottom line say
-     "read: {what}, {n} lines". Delete unmarks (`to_unmark`).
-   - **Decided:** a footer always there in reading mode, under the middle's
-     code, following the cursor: "Mark X lines as read or Unmark Y lines",
-     X what Space would mark there, Y what Delete would unmark. Only the part
-     that applies: "Mark X lines as read", or "Unmark Y lines". No header, no
-     arrows, no off-screen counts.
-   - **Assumed, unconfirmed:** with neither, the row stays, empty, so that
-     the code does not move.
-
 5. **Questions open on what was merged on 2026-11-06:**
    - `--model` on `stacked send` and `stacked review --send-back` (beside
      their `--effort`): keep, or drop as a CLI duplicate of the dialog?

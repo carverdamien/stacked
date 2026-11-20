@@ -13227,7 +13227,7 @@ fn two_reads_rather_than_comments() {
     app.wait_blocks();
     down_to(&mut app, "+TWO");
     let screen = draw(&mut app);
-    assert!(screen.contains("space: mark this block read · delete: unread · enter: comment"), "{screen}");
+    assert!(screen.contains("space: mark 2 lines read · enter: comment"), "{screen}");
     assert!(screen.contains("○→✓ +TWO"), "what space would mark, marked:\n{screen}");
     key(&mut app, KeyCode::Char('?'));
     let screen = draw(&mut app);
@@ -21470,7 +21470,9 @@ fn reading_enter_comments_and_delete_takes_a_mark_back() {
     app.wait_blocks();
     down_to(&mut app, "+TWO");
     let screen = draw(&mut app);
-    let bar = "space: mark this block read · delete: unread · enter: comment · 1: view · 2: comment · 3: whole · ?: what can I do here";
+    // The bottom line says how many lines Space marks, and Delete, with
+    // nothing marked here, is not said.
+    let bar = "space: mark 2 lines read · enter: comment · 1: view · 2: comment · 3: whole · ?: what can I do here";
     assert!(screen.lines().last().unwrap().contains(bar), "{screen}");
     // Space marks the hunk read; back on it, Delete takes the mark back, at
     // once, and so does Backspace.
@@ -21478,6 +21480,11 @@ fn reading_enter_comments_and_delete_takes_a_mark_back() {
     assert!(app.status.contains("read: this hunk, 2 lines"), "{}", app.status);
     up_to(&mut app, "+TWO");
     assert!(app.rows[app.cursor].read);
+    // All read there: Space goes on, and Delete unmarks the 2 lines.
+    app.status.clear();
+    let screen = draw(&mut app);
+    let bar = "space: on to the next line not read · delete: unmark 2 lines · enter: comment";
+    assert!(screen.lines().last().unwrap().contains(bar), "{screen}");
     let help = app.help();
     assert!(help.iter().any(|l| l == "Press Delete to mark this block as unread: the latest mark here, 2 lines."), "{help:?}");
     assert!(help.iter().any(|l| l == "Press Enter to create a comment on this line."), "{help:?}");

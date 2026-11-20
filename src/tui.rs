@@ -12294,7 +12294,22 @@ impl App {
                     None => "enter: menu · ".into(),
                 };
                 let open = self.open_hint();
-                format!("space: mark this block read · delete: unread · {enter}{open}1: view · 2: comment · {whole} · ?: what can I do here")
+                // How many lines Space would mark and Delete unmark, as the
+                // margin shows them; only what applies there.
+                let lines = |n: usize| format!("{n} line{}", plural(n));
+                let marks = match self.reading_at() {
+                    _ if self.outside_here().is_some() => "space: on to the next line not read · ".into(),
+                    None => "space: mark this block read · delete: unread · ".into(),
+                    Some((mark, unmark)) => {
+                        let space = match mark {
+                            Some(t) => format!("space: mark {} read · ", lines(t.new.len())),
+                            None => "space: on to the next line not read · ".into(),
+                        };
+                        let delete = unmark.map_or(String::new(), |(_, gone)| format!("delete: unmark {} · ", lines(gone.len())));
+                        format!("{space}{delete}")
+                    }
+                };
+                format!("{marks}{enter}{open}1: view · 2: comment · {whole} · ?: what can I do here")
             }
             Mode::Normal => {
                 let enter = self.enter_hint();

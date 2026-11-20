@@ -755,7 +755,9 @@ file's name, each line of a comment, a line read, the patch picked in its
 pane), and the patch picked as `picked` paints it once the cursor is in the
 middle (`paint.rs` tests the cursor so, over each colour, dim or reversed), reading by hunks and by a Rust file's blocks
 (the cursor going down to the middle line, then the code coming up under
-it, in each view; Enter commenting there, Delete taking a mark back, and
+it, in each view; the bottom bar saying how many lines Space would mark
+and Delete unmark, only what applies; Enter commenting there, Delete
+taking a mark back, and
 a comment's rows keeping the keys of commenting, Space its menu, marking
 nothing read; with moz-phab, the trailer moz-phab writes at the end of a
 message passed over by Space, the margin asking no mark on it, the patch

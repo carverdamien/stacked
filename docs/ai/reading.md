@@ -33,7 +33,13 @@ hunk's header reads the hunk, on a file's the file. Delete takes back the
 latest mark holding the line or its block, in this hunk, and says so when
 nothing there is marked. The
 margin shows what Space would mark (`○→✓`), or else what Delete would unmark
-(`✓→○`), and `✓` beside each line read, drawn dim; hunks, files, the
+(`✓→○`), and `✓` beside each line read, drawn dim. The bottom bar says
+how many lines they are, only what applies there: `space: mark 2 lines
+read` where Space marks some, `space: on to the next line not read` where
+all is read (and on a line in no hunk), `delete: unmark 2 lines` where
+Delete takes a mark back, nothing of Delete where nothing is marked; while
+the patch's blocks are looked for, `space: mark this block read · delete:
+unread`. Hunks, files, the
 patches on the left (in a column of their own, after their comments': The
 editor, above) and the top bar count what is read (`reading 5/11`), and
 each file listed under a patch on the left counts what is left of it
