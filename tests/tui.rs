@@ -6070,11 +6070,27 @@ fn a_patch_a_comment_names_is_a_link_to_it_and_one_that_left_to_the_history_wher
     app.fresh();
     keys(&mut app, &[KeyCode::Home]);
     draw(&mut app);
-    assert_eq!(row(&app, &said).patches, [(2, Some(rev))]);
+    assert_eq!(row(&app, &said).patches, [(2, Some(stacked::patch_refs::Left::At(rev)))]);
     down_to(&mut app, &format!("     ▎   {said}"));
     keys(&mut app, &[KeyCode::Enter]);
     assert_eq!(app.screen, Screen::History);
     assert_eq!(app.status, "");
+    // A patch of work the stack does not hold: Enter opens that work, as it
+    // was.
+    keys(&mut app, &[KeyCode::Esc]);
+    let run = hand_edit(&db, None);
+    let n = notes_of(&db, "s", 0).remove(0);
+    let said = format!("Its @p1@w{run}.");
+    Db::edit(&db, |d| d.set_note(Note { text: said.clone(), ..n })).unwrap();
+    app.fresh();
+    app.screen = Screen::Main;
+    keys(&mut app, &[KeyCode::Home]);
+    draw(&mut app);
+    assert_eq!(row(&app, &said).patches, [(1, Some(stacked::patch_refs::Left::Work(run.clone())))]);
+    down_to(&mut app, &format!("     ▎   {said}"));
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Text, "{}", app.status);
+    assert_eq!(app.text.as_ref().unwrap().title, "what the agent's work changed of the stack, as it was sent back: to read");
 }
 
 #[test]

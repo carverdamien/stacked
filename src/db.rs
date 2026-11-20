@@ -2749,6 +2749,13 @@ impl Db {
         std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
     }
 
+    /// Appends `rec` unchecked, as any write appends what it checked: for
+    /// tests of what a save makes of records that no check would let in.
+    #[cfg(test)]
+    pub(crate) fn push_unchecked(&mut self, rec: Record) -> Result<usize> {
+        self.push(rec)
+    }
+
     fn push(&mut self, rec: Record) -> Result<usize> {
         // A name moved: what its comments' numbers said, kept for the save.
         if let Record::Stack(Stack { name, .. }) | Record::Head(Head { name, .. }) = &rec
@@ -3280,7 +3287,7 @@ impl Db {
     fn renumbered(&self, name: &str, text: &str, was: Vec<String>, steps: &[(usize, Vec<String>)]) -> String {
         let (mut text, mut before) = (text.to_string(), was);
         for (rev, now) in steps {
-            text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.left_at(name, left, k)));
+            text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.not_in(name, left, k)));
             before = now.clone();
         }
         text
@@ -3301,6 +3308,48 @@ impl Db {
         };
         let steps = self.moves(name, from + 1..=self.saved);
         self.renumbered(name, text, self.changes_of(s), &steps)
+    }
+
+    /// The change of patch `n` (from 1) a comment names as not in the stack
+    /// `name` is on: as left at a record of its history (`left_at`), or as
+    /// of the work of a run (`work_change`).
+    fn not_in(&self, name: &str, left: &crate::patch_refs::Left, n: usize) -> Option<String> {
+        match left {
+            crate::patch_refs::Left::At(rev) => self.left_at(name, *rev, n),
+            crate::patch_refs::Left::Work(run) => self.work_change(run, n),
+        }
+    }
+
+    /// The changes of the stack the work of run `run` makes, bottom first:
+    /// none if it makes none, or a patch of it is not stored.
+    pub fn work_changes(&self, run: &str) -> Option<Vec<String>> {
+        let c = self.run(run)?.held.as_ref()?.stack.as_ref()?;
+        c.patches.iter().map(|id| self.patches.contains_key(id).then(|| self.patch(id).change.clone())).collect()
+    }
+
+    /// The change of patch `n` (from 1) of the stack the work of run `run`
+    /// makes: a comment's `@p2@wRUN`.
+    pub fn work_change(&self, run: &str, n: usize) -> Option<String> {
+        self.work_changes(run)?.get(n.checked_sub(1)?).cloned()
+    }
+
+    /// `text`, what the agent wrote reading the stack the work of run `run`
+    /// makes, the patches it names as the stack `name` is on as saved: one
+    /// of the work there by its place in it, one only the work has as of
+    /// the work, `@p2@wRUN`, which the save names by its place once the
+    /// stack holds it, as accepting the work makes it (`renumber`). As it
+    /// is when it names none, or the work makes no stack.
+    pub fn named_of_work(&self, name: &str, run: &str, text: &str) -> String {
+        if crate::patch_refs::mentions(text).is_empty() {
+            return text.to_string();
+        }
+        let Some(work) = self.work_changes(run) else { return text.to_string() };
+        // As saved: before the records not saved yet moved it.
+        let now = match self.moving.get(name) {
+            Some(was) => was.clone().unwrap_or_default(),
+            None => self.head_changes(name).unwrap_or_default(),
+        };
+        crate::patch_refs::rewrite(text, |m| crate::patch_refs::of_work(m, &work, &now, run))
     }
 
     /// Writes again each comment that names a patch, `@p2`, of a stack the

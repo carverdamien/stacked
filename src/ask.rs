@@ -4719,6 +4719,14 @@ fn asked_on(db: &Db, i: &Info) -> Option<usize> {
 /// ask's naming the stack it was asked on (`asked_on`).
 fn held_replies(db: &Db, i: &Info, replies: &Map<String, Value>) -> Vec<crate::held::Reply> {
     let stack = db.node(i.from).map(|s| s.name.clone()).unwrap_or_default();
+    // The stack it read, whose patches its replies name: the one it was
+    // asked on; a round's or a follow-up's, the one that work makes, else,
+    // the work changing none, the one that work was asked on.
+    let (read_on, read_work) = match i.on.as_deref().map(|on| (on, db.run(on))) {
+        None => (Some(i.from), None),
+        Some((on, Some(r))) if r.held.as_ref().is_some_and(|h| h.stack.is_some()) => (None, Some(on.to_string())),
+        Some((_, r)) => (r.and_then(info).map(|w| w.from), None),
+    };
     i.notes
         .iter()
         .filter(|sh| db.note(&sh.change, &sh.id).is_some())
@@ -4736,8 +4744,8 @@ fn held_replies(db: &Db, i: &Info, replies: &Map<String, Value>) -> Vec<crate::h
                 effort: i.effort,
                 model: i.model.clone(),
                 asked_on: asked_on(db, i),
-                // A round or a follow-up reads that work's stack.
-                read_on: i.on.is_none().then_some(i.from),
+                read_on,
+                read_work: read_work.clone(),
                 ..Default::default()
             })
         })

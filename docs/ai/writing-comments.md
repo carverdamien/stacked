@@ -240,9 +240,17 @@ shows it as it would be in its thread, each `@p` it wrote is numbered as
 the stack is then: from the stack its run read, each record that moved
 the stack since taken in turn, a patch gone named as left at the record
 that took it out, `@p2@s120` (`Db::named_since`, `Reply::filed`). A
-round or a follow-up asked from the review of work reads that work's
-stack, which is no state of the stack yet: its reply goes in as it is, as
-a reviewer's does.
+round or a follow-up asked from the review of work reads the stack that
+work makes, which is no state of the stack yet: its reply's patches are
+numbered as the stack is when it goes in, a patch of the work the stack
+holds by its place there, and one only the work has as of the work,
+`@p2@wRUN`, patch 2 of the stack the work of run RUN makes
+(`Db::named_of_work`). Its work accepted in the same save, as closing the
+review files the replies then applies the change, the save names that
+patch by its place in the stack the work makes, as it does a patch an
+undo brings back; rejected, or sent back, it stays so, and Enter on it
+opens that work as it was, its stack diff from the stack it was asked
+on. A reviewer's reply goes in as it is.
 
 A reply written in $EDITOR (`Reply`, or `Comment on this line` on a line
 that has a comment) opens under the conversation it answers, each turn a

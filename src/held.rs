@@ -322,9 +322,15 @@ pub struct Reply {
     /// The agent's: the stack its run read, by its rev, whose patches what
     /// it says names (`@p2`): filed, they are named as the stack is then
     /// (`Db::named_since`). None for a reviewer's, one of before, and one
-    /// asked on work's stack, which is no state of the stack.
+    /// asked on the stack work makes, which is no state of the stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_on: Option<usize>,
+    /// The agent's, asked on the stack the work of a run makes (a round
+    /// sent back, a follow-up): that run, whose stack's patches what it
+    /// says names, filed as the stack is then, a patch only the work has as
+    /// of the work, `@p2@wRUN` (`Db::named_of_work`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_work: Option<String>,
     /// To read, not to mark: a build and test's, asked as a follow-up from
     /// the review of the work it came into, which shows it with what that
     /// build and test found. Filed in its thread as the review closes,
@@ -367,13 +373,16 @@ impl Reply {
     }
 
     /// As it goes into its thread on stack `name`: the agent's, the
-    /// patches it names as the stack is now (`Db::named_since`), from the
-    /// stack its run read; a reviewer's, as it is.
+    /// patches it names as the stack is now, from the stack its run read
+    /// (`Db::named_since`) or the stack the work it was asked on makes
+    /// (`Db::named_of_work`); a reviewer's, as it is.
     pub fn filed(&self, db: &Db, name: &str) -> std::borrow::Cow<'_, Reply> {
-        match self.read_on.filter(|_| self.reviewer.is_none()) {
-            Some(from) => std::borrow::Cow::Owned(Reply { text: db.named_since(name, from, &self.text), ..self.clone() }),
-            None => std::borrow::Cow::Borrowed(self),
-        }
+        let text = match (&self.reviewer, self.read_on, &self.read_work) {
+            (None, Some(from), _) => db.named_since(name, from, &self.text),
+            (None, None, Some(run)) => db.named_of_work(name, run, &self.text),
+            _ => return std::borrow::Cow::Borrowed(self),
+        };
+        std::borrow::Cow::Owned(Reply { text, ..self.clone() })
     }
 
     /// What it says in its thread: its text, and, in work older stacked
@@ -2789,9 +2798,29 @@ mod tests {
         Db::edit(&path, |db| apply_reply(db, "s", &ann).map(|_| ())).unwrap();
         assert_eq!(last(&path), said);
         // On the stack as it is, as it is.
-        let now = Reply { read_on: Some(dropped), ..agent };
+        let now = Reply { read_on: Some(dropped), ..agent.clone() };
         Db::edit(&path, |db| apply_reply(db, "s", &now).map(|_| ())).unwrap();
         assert_eq!(last(&path), said);
+        // A round on work that adds w under c and drops a: c, w, then b's
+        // place gone. Its reply names the work's patches.
+        let w = Patch::new("w".into(), None, None, "w\n".into(), String::new());
+        let held = Held { stack: Some(Change { patches: vec![ids[2].clone(), w.id.clone()], ..Default::default() }), ..Default::default() };
+        let run = crate::db::Run { id: "work".into(), held: Some(held), ..Default::default() };
+        Db::append(&path, &[Record::Patch(w.clone()), Record::Run(run)]).unwrap();
+        let round = Reply { text: "@p1 and @p2.".into(), read_on: None, read_work: Some("work".into()), ..agent };
+        // The change rejected: c by its place, w as of the work.
+        Db::edit(&path, |db| apply_reply(db, "s", &round).map(|_| ())).unwrap();
+        assert_eq!(last(&path), "@p1 and @p2@wwork.");
+        assert_eq!(Db::load(&path).unwrap().work_change("work", 2), Some("w".into()));
+        // Accepted in the same save, after the reply goes in, as closing
+        // the review does: each by its place in the stack it makes.
+        Db::edit(&path, |db| {
+            apply_reply(db, "s", &round)?;
+            let parent = db.head("s").map(|(rev, _)| rev);
+            db.push_unchecked(stack(vec![ids[2].clone(), w.id.clone()], parent)).map(|_| ())
+        })
+        .unwrap();
+        assert_eq!(last(&path), "@p1 and @p2.");
     }
 
     #[test]

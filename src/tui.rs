@@ -9838,10 +9838,13 @@ impl App {
     fn named(&mut self) -> Option<Action> {
         let row = self.rows.get(self.target_row())?;
         let (names, patches) = (row.names.clone(), row.patches.clone());
-        let patch = |&(k, left): &crate::rows::PatchNamed| {
-            let said = crate::patch_refs::Mention::said(k, left);
+        let patch = |(k, left): &crate::rows::PatchNamed| {
+            let (k, said) = (*k, crate::patch_refs::Mention::said(*k, left.as_ref()));
             match left {
-                Some(rev) => Item::new(format!("{said} · the stack's history at @{rev}, where the patch left the stack"), Action::GoToHistory(rev)),
+                Some(crate::patch_refs::Left::At(rev)) => Item::new(format!("{said} · the stack's history at @{rev}, where the patch left the stack"), Action::GoToHistory(*rev)),
+                Some(crate::patch_refs::Left::Work(run)) => {
+                    Item::new(format!("{said} · patch {k} of the stack the agent's work makes (run {run}), as it was"), Action::ShowWork(Box::new(self.work_named(run, k))))
+                }
                 None => Item::new(format!("{said} · {}", self.named_patch_said(k)), Action::GoToPatch(k)),
             }
         };
@@ -9877,6 +9880,18 @@ impl App {
         match self.current().and_then(|s| s.patches.get(k - 1)) {
             Some(id) => format!("patch {k}, \"{}\"", short(self.db.patch(id).title(), 60)),
             None => format!("patch {k}, which the stack does not have"),
+        }
+    }
+
+    /// The work of run `run`, as a comment's `@p2@wRUN` names its patch `k`:
+    /// its stack diff from the stack it was asked on.
+    fn work_named(&self, run: &str, k: usize) -> crate::refs::Work {
+        crate::refs::Work {
+            run: run.to_string(),
+            turn: None,
+            what: format!("patch {k} of the stack it makes"),
+            from: self.db.run(run).and_then(crate::ask::info).map(|i| i.from),
+            pull: false,
         }
     }
 

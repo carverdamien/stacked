@@ -151,7 +151,8 @@
   wide, a code block's lines keeping their spaces, a table's cells folded
   within their columns; and a comment said in a line, its markup left out.
 - `patch_refs.rs`: the patches a comment names by their place in the
-  stack, `@p2`, or as left at a record of its history, `@p2@s120`; and
+  stack, `@p2`, as left at a record of its history, `@p2@s120`, or of the
+  stack the agent's work makes, `@p2@wRUN`; and
   what each says once the stack changes, which a save writes (`Db`'s
   renumbering).
 - `refs.rs`: the references of comments: those the agent attaches to what

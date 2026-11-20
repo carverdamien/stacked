@@ -336,9 +336,9 @@ fn fold_prose(text: &str, w: usize) -> Vec<String> {
     out.into_iter().enumerate().map(|(k, l)| if k == 0 { format!("{indent}{l}") } else { format!("{pad}{l}") }).collect()
 }
 
-/// A patch a comment names (`patch_refs`): its number, and, for one that
-/// left the stack, the record that took it out.
-pub type PatchNamed = (usize, Option<usize>);
+/// A patch a comment names (`patch_refs`): its number, and, for one not in
+/// the stack, where it is.
+pub type PatchNamed = (usize, Option<crate::patch_refs::Left>);
 
 /// A mention on a piece of a line: where, whether it holds, and the
 /// references or the patch it names.
