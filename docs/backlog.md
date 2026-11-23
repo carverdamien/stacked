@@ -567,6 +567,31 @@ is built leaves this file in the commit that builds it.
       gate of `docs/ai/lessons.md` should run every suite, so that tests
       failing only on the Mac are seen when they start.
 
+29. **A stopped fsmonitor daemon hangs stacked's git for ever** (2026-11-23:
+    "backlog the fsmonitor issue"). Seen on 2026-11-20: stacked froze on the
+    database of `bug/2095570` and would not take Ctrl-C.
+    - **What was found:** the repository has `core.fsmonitor=true`. The
+      daemon of the checkout `worktrees/2095570` had been stopped (state
+      `T`) for 2h15m, likely by a Ctrl-Z in the terminal (ttys009) of the
+      job that started it, as it kept that job's process group. A stopped
+      daemon still takes connections on its socket but never answers. A
+      `land` held the launch lock while `check::Index::new` ran
+      `git update-index -z --index-info` on its scratch index
+      (`src/check.rs`). That git read its index, asked the daemon what
+      changed (`refresh_fsmonitor`), and waited for the answer for ever.
+      Everything waiting for the launch lock waited with it: a second
+      `land`, the editor's `land_orphans` thread, and the editor's quit
+      (`App::leave` → `ask::forget`). `kill -CONT` on the daemon let it
+      answer, and all of them went on and exited.
+    - **The fix:** stacked's git runs do not ask the daemon:
+      `-c core.fsmonitor=false` in `git_env` (`src/git.rs`), beside
+      `GIT_OPTIONAL_LOCKS=0`.
+    - **To settle:** only the runs on a scratch index (`git_env` given an
+      `env`), where the daemon's answer is of no use, as the daemon watches
+      the checkout and not that index; or every run, which covers
+      `git status` and the rest in the checkouts too, but makes those
+      slower in a tree the size of Firefox's.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
