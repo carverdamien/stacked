@@ -592,6 +592,23 @@ is built leaves this file in the commit that builds it.
       `git status` and the rest in the checkouts too, but makes those
       slower in a tree the size of Firefox's.
 
+30. **Quitting the editor waits for the launch lock, and Ctrl-C cannot
+    stop it** (2026-11-23: "backlog it"). Seen in the freeze of item 29.
+    - **What was found:** on `q`, `tui::run` calls `app.leave()` before
+      the terminal is given back (`src/tui.rs`, `Effect::Quit`).
+      `App::leave` calls `ask::forget`, which takes the launch lock
+      (`launch_lock`, a blocking `flock`) to remove the worktrees made
+      ahead. While another process holds the lock, the editor waits
+      without limit. Its last screen stays drawn, and the terminal stays in
+      raw mode, so Ctrl-C is a key that nothing reads, not a SIGINT.
+    - **The fix:** at quit, `forget` takes the launch lock only if it is
+      free at once (`LOCK_NB`), and otherwise leaves the worktrees for a
+      later run to remove. The terminal is given back before `leave`, so
+      that a wait that is left can be stopped with Ctrl-C.
+    - **To settle:** whether a quit that skips the removal says so on
+      stderr, and whether other waits on the launch lock on the editor's
+      main thread should give up the same way.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
