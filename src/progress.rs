@@ -150,7 +150,14 @@ fn sections_of(p: &Patch) -> Vec<(String, Vec<String>)> {
 /// version as it was in the old: only what changed is to read again.
 /// This is what the counts, the reading mode's marks and the rows read.
 pub fn read_keys(db: &Db, p: &Patch) -> HashSet<String> {
+    read_keys_with(db, p, &[])
+}
+
+/// As `read_keys`, with the lines `held` marks read on `p`'s version, in a
+/// review, until it closes (`held::Read`).
+pub fn read_keys_with(db: &Db, p: &Patch, held: &[crate::held::Read]) -> HashSet<String> {
     let mut read = db.read_keys(&p.change);
+    read.extend(held.iter().filter(|m| m.patch == p.id).flat_map(|m| m.keys.iter().cloned()));
     let more: Vec<String> = sections_of(p).into_iter().filter(|(k, _)| read.contains(k)).flat_map(|(_, lines)| lines).collect();
     read.extend(more);
     read
@@ -161,14 +168,34 @@ pub fn read_keys(db: &Db, p: &Patch) -> HashSet<String> {
 /// each line of that section of `p`'s message.
 pub fn marks(db: &Db, p: &Patch) -> Vec<(usize, Mark)> {
     let sections = sections_of(p);
-    db.marks(&p.change)
-        .into_iter()
-        .map(|(rev, m)| {
-            let mut keys: Vec<String> = m.keys.iter().filter(|k| !crate::view::is_section_key(k)).cloned().collect();
-            keys.extend(sections.iter().filter(|(k, _)| m.keys.contains(k)).flat_map(|(_, lines)| lines.iter().cloned()));
-            (rev, Mark { keys, ..m.clone() })
+    db.marks(&p.change).into_iter().map(|(rev, m)| (rev, Mark { keys: lines_of(&sections, &m.keys), ..m.clone() })).collect()
+}
+
+/// The marks `held` makes on `p`'s version in a review (`held::Read`), as
+/// `marks` says them, each by its place in `held` rather than a rev.
+pub fn held_marks(p: &Patch, held: &[crate::held::Read]) -> Vec<(usize, Mark)> {
+    let sections = sections_of(p);
+    held.iter()
+        .enumerate()
+        .filter(|(_, m)| m.patch == p.id)
+        .map(|(k, m)| {
+            let mark = Mark {
+                change: p.change.clone(),
+                keys: lines_of(&sections, &m.keys),
+                undo: None,
+                time: 0,
+            };
+            (k, mark)
         })
         .collect()
+}
+
+/// The lines a mark holding `keys` reads: a section's key as each line of
+/// that section (`sections`, of the patch's message).
+fn lines_of(sections: &[(String, Vec<String>)], keys: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = keys.iter().filter(|k| !crate::view::is_section_key(k)).cloned().collect();
+    out.extend(sections.iter().filter(|(k, _)| keys.contains(k)).flat_map(|(_, lines)| lines.iter().cloned()));
+    out
 }
 
 /// `keys`, lines of patch `p` that a mark is to hold, with the key of each

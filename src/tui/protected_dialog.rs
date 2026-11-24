@@ -42,7 +42,7 @@ pub(super) enum Again {
     /// The review closed as it was asked, from it or from the banner, which
     /// was refused: closed again, as the check of the stack the operations
     /// accepted leave was made already.
-    Close(ToClose),
+    Close(Box<ToClose>),
 }
 
 /// The dialog, open: the patches it asks about (`Refused`); whether it asks
@@ -239,7 +239,7 @@ impl App {
                 Effect::None
             }
             Again::Close(c) => {
-                self.close_again(c);
+                self.close_again(*c);
                 Effect::None
             }
         };

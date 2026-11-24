@@ -226,6 +226,46 @@ enum Tick {
     ToUnread,
 }
 
+/// What the reading mode's margin draws beside `row`: what Space would read
+/// (`ticks`, `Tick::ToRead` and its lines) or Delete unread, else a check
+/// if it is read. A line folded is marked on its first piece; a line that
+/// needs no reading has no check, marked or not.
+fn tick_of(row: &Row, (tick, keys): &(Tick, HashSet<String>)) -> (&'static str, Style) {
+    let changed = matches!(row.kind, Kind::Add | Kind::Del | Kind::Msg) && !row.cont;
+    match row.key.as_ref() {
+        Some(k) if changed && keys.contains(k) => match tick {
+            Tick::ToRead => ("○→✓ ", color::add().add_modifier(Modifier::BOLD)),
+            Tick::ToUnread => ("✓→○ ", color::del().add_modifier(Modifier::BOLD)),
+        },
+        _ if row.read && !row.free && !row.cont => ("  ✓ ", color::add()),
+        _ => ("    ", Style::new()),
+    }
+}
+
+/// What the bottom bar says of Space and Delete reading, from what they
+/// would do at the cursor (`App::reading_at`, None while the patch's blocks
+/// are looked for): how many lines Space would mark and Delete unmark, as
+/// the margin shows them; only what applies there.
+#[allow(clippy::type_complexity)]
+fn marks_hint(at: Option<(Option<Block>, Option<(usize, HashSet<String>)>)>) -> String {
+    let lines = |n: usize| format!("{n} line{}", plural(n));
+    match at {
+        None => "space: mark this block read · delete: unread · ".into(),
+        Some((mark, unmark)) => {
+            let space = match mark {
+                Some(t) => format!("space: mark {} read · ", lines(t.new.len())),
+                None => "space: on to the next line not read · ".into(),
+            };
+            let delete = unmark.map_or(String::new(), |(_, gone)| format!("delete: unmark {} · ", lines(gone.len())));
+            format!("{space}{delete}")
+        }
+    }
+}
+
+/// What 2 says, reading in a review.
+const READING_IN_REVIEW: &str =
+    "reading: on a patch looked at closer, Space marks a block as read, Delete as unread; what you mark lands once the review closes, if the patch is accepted";
+
 /// The top of the middle that draws its line `k` on the screen's line
 /// `y`; `pinned` says whether a top pins the title on the first line, the
 /// lines then starting under it.
@@ -5850,6 +5890,11 @@ impl App {
             self.toggle_change_whole();
             return Effect::None;
         }
+        // Reading, on a patch the review looks at closer: Space marks read,
+        // as in the middle.
+        if k.code == KeyCode::Char(' ') && self.review_reading_here() {
+            return self.perform(Action::MarkRead);
+        }
         // Space opens the menu, but on the review of a submit, where Esc
         // does and Space does nothing (`submit_key`).
         if k.code == KeyCode::Char(' ') && !self.on_submit() {
@@ -6490,7 +6535,9 @@ impl App {
     fn toggle_reading(&mut self) {
         self.reading = !self.reading;
         self.built = None;
-        self.status = if self.reading {
+        self.status = if self.reading && self.screen == Screen::Review {
+            READING_IN_REVIEW.into()
+        } else if self.reading {
             "reading: in the code, Space marks a block as read, Delete as unread".into()
         } else {
             "commenting: in the code, Enter comments, Space is the menu".into()
@@ -6644,16 +6691,23 @@ impl App {
     /// The current patch's code blocks, once found; they are looked for
     /// meanwhile.
     fn blocks(&mut self) -> Option<Arc<Blocks>> {
-        let key = self.blocks_key()?;
+        let s = self.current()?.clone();
+        self.blocks_of(&s, self.sel)
+    }
+
+    /// The code blocks of patch `at` of stack `s`, once found; they are
+    /// looked for meanwhile, away from the screen. The main view's patch,
+    /// and a patch a review looks at closer, as the work leaves it.
+    fn blocks_of(&mut self, s: &Stack, at: usize) -> Option<Arc<Blocks>> {
+        let key = crate::reading::key(s.base.as_deref(), s.patches.get(..=at)?);
         if let Some(b) = self.finder.peek(&key) {
             return Some(b);
         }
-        let s = self.current()?.clone();
         let job = match (&s.repo, &s.base) {
             (Some(repo), Some(base)) => Some((
                 PathBuf::from(repo),
                 base.clone(),
-                s.patches[..=self.sel].iter().map(|id| self.db.patch(id).clone()).collect(),
+                s.patches[..=at].iter().map(|id| self.db.patch(id).clone()).collect(),
             )),
             _ => None,
         };
@@ -6688,6 +6742,9 @@ impl App {
     /// Space, reading: marks the block at the cursor read, then goes on to
     /// the next line not read; with all read there, goes on.
     fn mark_read(&mut self) {
+        if self.screen == Screen::Review {
+            return self.review_mark_read();
+        }
         let Some(change) = self.subject_change() else { return };
         if self.blocks().is_none() {
             self.status = "still finding this patch's code blocks".into();
@@ -6762,6 +6819,9 @@ impl App {
 
     /// Delete, reading: takes back the latest mark around the cursor.
     fn mark_unread(&mut self) {
+        if self.screen == Screen::Review {
+            return self.review_mark_unread();
+        }
         let Some(change) = self.subject_change() else { return };
         if let Some((n, path)) = self.outside_here() {
             self.status = format!("line {n} of {path} is in no hunk of this patch: no read mark is on it");
@@ -6960,6 +7020,7 @@ impl App {
                 Focus::Notes if self.notes_head => None,
                 Focus::Diff | Focus::Notes => self.comment_deleting(&self.picked()?),
             },
+            Screen::Review if self.review_reading_here() => Some(Ok(Action::MarkUnread)),
             Screen::Review => self.review_deleting(),
             Screen::Configure => self.setting_deleting(),
             Screen::Runs => {
@@ -7224,6 +7285,10 @@ impl App {
                 );
                 if self.reviewing.as_ref().is_some_and(|rv| rv.in_main && rv.in_patch) && self.review_patch().is_some() {
                     out.push("This is the patch as the work leaves it. Press ↑↓ for a line, and Enter to write a comment on it, or on the comment under it; ← to go back to the stack diff.".into());
+                    out.push(match self.reading {
+                        true => "Reading: Space marks the block at the cursor read and goes on to the next line not read, and Delete takes back the latest mark you made in this review there, as in the middle. What you mark here is held with the review, saved with your marks: it is marked read once the review closes only if the stack it leaves holds this version of the patch, its operation accepted, or the patch left as it was; else it is dropped with the patch. Press 2 to comment rather than read.".into(),
+                        false => "Press 2 to read rather than comment: Space then marks a block of the patch read, held until the review closes, and marked read then if the patch is accepted.".into(),
+                    });
                 } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main) && self.review_on_diff() {
                     out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there.".into());
                 } else {
@@ -12294,20 +12359,9 @@ impl App {
                     None => "enter: menu · ".into(),
                 };
                 let open = self.open_hint();
-                // How many lines Space would mark and Delete unmark, as the
-                // margin shows them; only what applies there.
-                let lines = |n: usize| format!("{n} line{}", plural(n));
-                let marks = match self.reading_at() {
-                    _ if self.outside_here().is_some() => "space: on to the next line not read · ".into(),
-                    None => "space: mark this block read · delete: unread · ".into(),
-                    Some((mark, unmark)) => {
-                        let space = match mark {
-                            Some(t) => format!("space: mark {} read · ", lines(t.new.len())),
-                            None => "space: on to the next line not read · ".into(),
-                        };
-                        let delete = unmark.map_or(String::new(), |(_, gone)| format!("delete: unmark {} · ", lines(gone.len())));
-                        format!("{space}{delete}")
-                    }
+                let marks = match self.outside_here() {
+                    Some(_) => "space: on to the next line not read · ".into(),
+                    None => marks_hint(self.reading_at()),
                 };
                 format!("{marks}{enter}{open}1: view · 2: comment · {whole} · ?: what can I do here")
             }
@@ -13418,18 +13472,8 @@ impl App {
     ) {
         let row = &self.rows[i];
         let mut x0 = x;
-        if let Some((tick, keys)) = ticks {
-            // A line folded is marked on its first piece.
-            let changed = matches!(row.kind, Kind::Add | Kind::Del | Kind::Msg) && !row.cont;
-            let (text, st) = match row.key.as_ref() {
-                Some(k) if changed && keys.contains(k) => match tick {
-                    Tick::ToRead => ("○→✓ ", color::add().add_modifier(Modifier::BOLD)),
-                    Tick::ToUnread => ("✓→○ ", color::del().add_modifier(Modifier::BOLD)),
-                },
-                // A line that needs no reading has no check, marked or not.
-                _ if row.read && !row.free && !row.cont => ("  ✓ ", color::add()),
-                _ => ("    ", Style::new()),
-            };
+        if let Some(ticks) = ticks {
+            let (text, st) = tick_of(row, ticks);
             put(buf, area, x, y, MARGIN_W.min(w), text, st);
             x0 += MARGIN_W;
         }

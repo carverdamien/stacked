@@ -45,6 +45,11 @@ editor, above) and the top bar count what is read (`reading 5/11`), and
 each file listed under a patch on the left counts what is left of it
 (`7 left`).
 
+In the review of what landed, `2` reads the patch looked at closer as the
+work leaves it, the same way; what is marked there is held with the
+review, and marked read once it closes only on the patches accepted (What
+the agent brings back waits for your review, above).
+
 A patch's message is read as its code is, its lines lines to review too,
 counted on its header (`✉ message   read 1/3 lines`) and with the rest: a
 paragraph at a time, its lines between empty ones, its title a paragraph of

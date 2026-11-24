@@ -631,6 +631,20 @@ allowed for itself, as every round of it may, and what the review allows
 from now on is saved as the follow-up is asked, as when the work goes
 back.
 
+In the patch as the work leaves it, `2` switches to reading, as in the
+main view (Reading, below), and back: Space marks the block at the cursor
+read and goes on to the next line not read, and Delete takes back the
+latest mark made in this review around the cursor, the margin and the
+bottom bar saying what each would mark. A line read before the review
+shows read, and Delete takes back none of it. What you mark there is held
+with the review, not marked read on the stack: saved with your marks by
+`Save`, thrown away by `Discard`. As the review closes, each mark is made
+on its patch only if the stack the close leaves holds the version of the
+patch it was made on: its operation accepted, or a patch the work left as
+it was. Rejected, sent back, or on a patch the stack does not take, it is
+dropped with that version. The status line counts the lines it marked
+read (`; 2 lines marked read`).
+
 The change of the stack is edited by hand from its review, as the work
 leaves the stack, where the cursor is, as in the main view. On a line of a
 file, in the patch looked at closer or in the stack diff (where the line

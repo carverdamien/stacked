@@ -615,7 +615,8 @@ impl Part {
 /// closed; and the patches that should not change (`protected`) that you
 /// typed `accept` for before $EDITOR opened on the edit by hand it is of, by
 /// the versions the stack held then, which closing it changes with no
-/// one asked again (`confirm`).
+/// one asked again (`confirm`); and the lines marked read in it, held
+/// until it closes (`Read`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Review {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -626,6 +627,18 @@ pub struct Review {
     pub closed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub confirmed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<Read>,
+}
+
+/// Lines marked read in a review, as one mark, on the version of a patch
+/// the work makes, by its id: held until the review closes, they are marked
+/// read then only if the stack it leaves holds that version, its patch
+/// accepted (or left as it was), and dropped otherwise.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Read {
+    pub patch: String,
+    pub keys: Vec<String>,
 }
 
 impl Held {
@@ -1052,6 +1065,17 @@ pub fn save(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Result<()>
         return err(FILED);
     }
     v.marks = marks.clone();
+    db.set_review(id, v).map(|_| ())
+}
+
+/// Keeps with run `id`'s review the lines marked read in it, `read`, held
+/// until it closes (`Read`): nothing is marked read yet.
+pub fn hold_read(db: &mut Db, id: &str, read: &[Read]) -> Result<()> {
+    let (_, _, mut v) = under_review(db, id)?;
+    if v.read == read {
+        return Ok(());
+    }
+    v.read = read.to_vec();
     db.set_review(id, v).map(|_| ())
 }
 
@@ -2067,6 +2091,17 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
         rev = Some(db.set_stack_on(&r.stack, patches.clone(), base, s.repo.clone(), &op)?);
         crate::ask::follow_lines(db, &olds, &patches)?;
     }
+    // The lines marked read in the review: on each version of a patch the
+    // stack now holds, its patch accepted, or left as it was; the others
+    // dropped, as their patches are.
+    let holds: BTreeSet<String> = db.stack(&r.stack).map(|s| s.patches.iter().cloned().collect()).unwrap_or_default();
+    let mut read_lines = 0;
+    for m in v.read.iter().filter(|m| holds.contains(&m.patch)) {
+        let change = db.patch(&m.patch).change.clone();
+        let before = db.read_keys(&change);
+        read_lines += m.keys.iter().filter(|k| !crate::view::is_section_key(k) && !before.contains(*k)).count();
+        db.mark_read(&change, m.keys.clone())?;
+    }
     // The patches the work adds that the stack held neither before nor
     // holds now (their operation rejected, the work rejected whole, or sent
     // back and then rejected), and those of the comments the ask or its
@@ -2165,6 +2200,9 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     }
     if closed > 0 {
         said += &format!("; {}", count(closed, "asking comment closed", "asking comments closed"));
+    }
+    if read_lines > 0 {
+        said += &format!("; {}", count(read_lines, "line marked read", "lines marked read"));
     }
     if with_patch > 0 {
         said += &format!("; {}", count(with_patch, "comment closed with its rejected patch", "comments closed with their rejected patches"));

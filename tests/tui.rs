@@ -18400,7 +18400,7 @@ fn enter_on_a_line_of_the_interdiff_goes_to_that_line_of_the_patch() {
     let screen = draw(&mut app);
     assert!(screen.contains(" patch 1 as the work leaves it: Bug 1 - say two"), "{screen}");
     assert_eq!(work_row(&mut app).as_deref(), Some("Bug 1 - say two"));
-    assert_eq!(app.hint(), format!("↑↓: a line · enter: comment · {bug}delete: reject · →: wider · ←: back to the stack diff · esc: save, discard or close"));
+    assert_eq!(app.hint(), format!("↑↓: a line · enter: comment · {bug}delete: reject · →: wider · ←: back to the stack diff · 2: read · esc: save, discard or close"));
     // ← back to the stack diff, the cursor where it was; on the line of code
     // that took the place of another, Enter goes to it in the patch.
     keys(&mut app, &[KeyCode::Left]);
@@ -18411,6 +18411,109 @@ fn enter_on_a_line_of_the_interdiff_goes_to_that_line_of_the_patch() {
     // There, Enter writes a comment on it.
     keys(&mut app, &[KeyCode::Enter]);
     assert!(matches!(&app.mode, Mode::Edit(_)), "{:?}", app.mode);
+}
+
+/// The review of the agent's change of patch 1, TWO to Two, open on the
+/// patch as the work leaves it, the cursor on `+Two`, reading, the
+/// patch's blocks found.
+fn reading_in_the_review() -> (tempfile::TempDir, PathBuf, Editor) {
+    let (tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let n = notes_of(&db, "s", 0).remove(0);
+    agent_changed_to(&db, "run-agent", &n, None);
+    app.fresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "modify  1 Bug 1 - shout two");
+    keys(&mut app, &[KeyCode::Right]);
+    down_to_work_row(&mut app, "++Two");
+    keys(&mut app, &[KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Char('2')]);
+    assert!(app.status.starts_with("reading: on a patch looked at closer"), "{}", app.status);
+    until(
+        &mut app,
+        |a| {
+            draw(a);
+            a.hint().starts_with("space: mark 2 lines read · ").then_some(())
+        },
+        |a| format!("the blocks never found: {}", a.hint()),
+    );
+    // The margin says what Space would mark: the hunk's two lines.
+    let screen = draw(&mut app);
+    assert!(screen.contains("○→✓ +Two") && screen.contains("○→✓ -two"), "{screen}");
+    (tmp, db, app)
+}
+
+/// The lines of patch 1's change marked read in the database.
+fn read_of_patch_1(db: &Path) -> std::collections::HashSet<String> {
+    let d = Db::load(db).unwrap();
+    let s = d.head("s").unwrap().1.clone();
+    d.read_keys(&d.patch(&s.patches[0]).change)
+}
+
+#[test]
+fn reading_in_a_review_holds_the_marks_with_it_and_they_land_once_it_closes_with_the_patch_accepted() {
+    let (_tmp, db, mut app) = reading_in_the_review();
+    // Space marks the hunk read, in the review alone: nothing is marked
+    // read on the stack yet.
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(app.status.starts_with("read: this hunk, 2 lines, marked read once the review closes with this patch accepted"), "{}", app.status);
+    assert!(read_of_patch_1(&db).is_empty());
+    // On to the next line not read, in the next hunk; back up in the hunk
+    // read, Delete takes the mark back, and Space marks it again.
+    assert!(app.hint().starts_with("space: mark 2 lines read · "), "{}", app.hint());
+    for _ in 0..20 {
+        if app.hint().contains("delete: unmark 2 lines") {
+            break;
+        }
+        keys(&mut app, &[KeyCode::Up]);
+    }
+    assert!(app.hint().contains("delete: unmark 2 lines"), "{}", app.hint());
+    assert!(draw(&mut app).contains("✓→○ +Two"));
+    keys(&mut app, &[KeyCode::Delete]);
+    assert_eq!(app.status, "unread: 2 lines, no longer marked read as the review closes");
+    assert!(app.hint().starts_with("space: mark 2 lines read · "), "{}", app.hint());
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    // Saved with the review's marks, they are there again as it opens again.
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Save");
+    assert!(read_of_patch_1(&db).is_empty());
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    assert_eq!(app.reviewing.as_ref().map(|rv| rv.read.len()), Some(1));
+    // Accepted, they land on the patch.
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    if matches!(app.mode, Mode::Menu(_)) {
+        choose(&mut app, "Accept them and close");
+    }
+    app.settle();
+    assert!(app.status.contains("2 lines marked read"), "{}", app.status);
+    let d = Db::load(&db).unwrap();
+    let p = d.patch(&d.head("s").unwrap().1.patches[0]).clone();
+    assert!(p.diff.contains("+Two"), "the work's version");
+    let read = stacked::progress::read_keys(&d, &p);
+    assert_eq!(stacked::progress::changed_lines(&p).iter().filter(|(k, _)| read.contains(k)).count(), 2);
+}
+
+#[test]
+fn reading_in_a_review_lands_nothing_once_it_closes_with_the_patch_rejected() {
+    let (_tmp, db, mut app) = reading_in_the_review();
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Reject all remaining and Close");
+    if matches!(app.mode, Mode::Menu(_)) {
+        choose(&mut app, "Reject them and close");
+    }
+    app.settle();
+    assert!(app.status.starts_with("reviewed: "), "{}", app.status);
+    assert!(!app.status.contains("marked read"), "{}", app.status);
+    assert!(read_of_patch_1(&db).is_empty());
 }
 
 #[test]
@@ -18756,7 +18859,7 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     let screen = draw(&mut app);
     assert!(screen.contains(" patch 1 as the work leaves it: Bug 1 - shout two"), "{screen}");
     assert_eq!(work_row(&mut app).as_deref(), Some("+Two"));
-    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · esc: save, discard or close");
+    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · 2: read · esc: save, discard or close");
     // At its end, the comment on a line it no longer has, its reply in the
     // thread.
     keys(&mut app, &[KeyCode::End]);
@@ -18781,7 +18884,7 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     let (_, line) = at_from(&screen, "+Two", 49);
     let (_, comment) = at_from(&screen, "Not like this either.", 49);
     assert!(comment > line, "under its line:\n{screen}");
-    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · esc: send back, save or discard");
+    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · 2: read · esc: send back, save or discard");
     // On its reply, Space answers it.
     keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
     down_to_review(&mut app, "Quieter now.");
