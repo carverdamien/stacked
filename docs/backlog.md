@@ -609,6 +609,36 @@ is built leaves this file in the commit that builds it.
       stderr, and whether other waits on the launch lock on the editor's
       main thread should give up the same way.
 
+31. **Control how many times a try push runs each task** (2026-11-24:
+    "Then Ask agent try push feature. How could we control the number of
+    repeat?", then "backlog it").
+    - **Today:** only the comment's own words set it. Asked for repeated
+      runs, the agent answers `"rebuild": N`, kept within 2 to 20
+      (`REBUILDS`, `src/try_push.rs`), and pushed as mach's `--rebuild N`.
+      The review shows it on the heading (`tasks to push to try · each runs
+      10 times`, `src/tui/reviewing.rs`), and nothing there changes it.
+      `--rebuild` is one number for the whole push, not one per task.
+    - **What was found:** a follow-up asked from the review cannot lower
+      the count, nor go back to one run. When its selection comes into the
+      same review, the counts are merged with `h.rebuild =
+      h.rebuild.max(brought.rebuild)` (`src/held.rs`), so "run them only 3
+      times" after 10 still pushes 10.
+    - **Proposal:**
+      - (a) In the review, a Space item on the `tasks to push to try`
+        heading, `Change how many times each task runs…`, opens a dialog
+        for 1 to 20, 1 being no rebuild. Your number replaces the agent's,
+        and the question before closing (more than the 1,000 tasks mach
+        pushes without asking, each counted as many times as it runs)
+        counts with it.
+      - (b) A follow-up's count replaces the earlier one in place of the
+        larger of the two; a follow-up that gives none keeps the earlier
+        one.
+      - (c) Perhaps: in the `Ask agent…` dialog for a try push, a field,
+        the agent decides or a fixed N, the agent told N and not choosing.
+    - **To settle:** (a) with (b), as proposed, or (c) as well; and
+      whether a count of yours set in the review holds over a later
+      follow-up's.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
