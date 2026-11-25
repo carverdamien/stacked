@@ -630,19 +630,19 @@ is built leaves this file in the commit that builds it.
         signs left out).
       - (b) Its links by `links::of_line`, as for a message: web links,
         markdown's, and, with moz-phab, `Bug 1234567` written in a comment
-        of the code. A `links_here` of code and message alike, so the
-        menu's items (after `Comment on this line`, before the `Edit …`
-        ones), `o`, the bottom bar's `o: open the link` and `?` all follow
-        with no change of their own. On a line of code with none, `o` says
-        nothing, unlike a message's line: most lines of code have none.
+        of the code; in the menu alone, after `Comment on this line`, before
+        the `Edit …` ones, by `link_item`. No key: `o` stays a message's,
+        so the code's links are not in `links_here`, which `o`, the bottom
+        bar's `o: open the link` and `?` read, but in a list of their own
+        that only the menu reads; nothing said of `o` on a line of code.
       - (c) Tests in `tests/tui.rs`: a web link on an added line, a bug on a
         removed one, a link folded over two rows, and one in an interdiff's
-        code; the docs, `docs/ai/the-editor.md` where it lists where links
-        open, and `in-a-browser.md` if the browser's menu differs.
+        code, each in the menu, and `o` there doing nothing; the docs,
+        `docs/ai/the-editor.md` where it lists where links open, and
+        `in-a-browser.md` if the browser's menu differs.
     - **To settle:** whether bugs count in code, or only web links (a
-      `b=123` in code could be anything); whether a code block in a
-      comment's text gets them too; and whether `o` on a line of code with
-      no link says so, as on a message's.
+      `b=123` in code could be anything); and whether a code block in a
+      comment's text gets them too.
 
 ## Parked
 
