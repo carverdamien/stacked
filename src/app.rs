@@ -332,8 +332,9 @@ fn work(mut app: App, inputs: &Receiver<Input>, outputs: &Sender<Output>, wake: 
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => break,
         };
-        // All that came meanwhile, before it is drawn: a paste is many keys.
-        for input in first.into_iter().chain(std::iter::from_fn(|| inputs.try_recv().ok())) {
+        // All that came meanwhile, before it is drawn: a paste is many keys,
+        // and a burst of the wheel, many turns, done as one.
+        for input in merged(first.into_iter().chain(std::iter::from_fn(|| inputs.try_recv().ok()))) {
             let effect = match input {
                 Input::Key(k) => app.key(k),
                 Input::Click { x, y, right } => app.click(x, y, right),
@@ -391,6 +392,20 @@ fn work(mut app: App, inputs: &Receiver<Input>, outputs: &Sender<Output>, wake: 
     }
     app.leave();
     app.say_still_running();
+}
+
+/// What the window sent, the wheel's turns one after another over the same
+/// cell, the same way, taken as one turn (`Turned::then`): the editor
+/// scrolls once, and draws once, for a burst of them.
+fn merged(inputs: impl IntoIterator<Item = Input>) -> impl Iterator<Item = Input> {
+    crate::tui::bursts(
+        inputs,
+        |i| matches!(i, Input::Wheel { .. }),
+        |a, b| match (a, b) {
+            (Input::Wheel { at, turned }, Input::Wheel { at: next, turned: more }) if at == next => turned.then(*more).map(|turned| Input::Wheel { at: *at, turned }),
+            _ => None,
+        },
+    )
 }
 
 /// A screen the editor sent: its cells, where its cursor is while text is
@@ -1544,6 +1559,18 @@ mod tests {
 
     fn plain(code: KeyCode) -> Input {
         Input::Key(key(code, KeyModifiers::NONE))
+    }
+
+    #[test]
+    fn a_burst_of_the_wheel_over_one_cell_one_way_is_done_as_one_turn() {
+        let wheel = |at, n| Input::Wheel { at, turned: Turned::Lines(n) };
+        let burst = vec![wheel(Some((1, 1)), 1), wheel(Some((1, 1)), 2), wheel(Some((1, 1)), -1), wheel(Some((1, 1)), -1)];
+        assert_eq!(merged(burst).collect::<Vec<_>>(), [wheel(Some((1, 1)), 3), wheel(Some((1, 1)), -2)]);
+        // Over another cell, or with something else between: turns of their
+        // own. Pages and lines are not added.
+        let pages = Input::Wheel { at: None, turned: Turned::Pages(1) };
+        let mixed = vec![wheel(Some((1, 1)), 1), wheel(Some((2, 1)), 1), Input::Hover(2, 2), wheel(Some((2, 1)), 1), wheel(None, 1), pages.clone()];
+        assert_eq!(merged(mixed.clone()).collect::<Vec<_>>(), mixed);
     }
 
     #[test]

@@ -90,7 +90,7 @@ pub use submitting::Submitting;
 mod scrollbar;
 use scrollbar::Shown;
 mod wheel;
-pub use wheel::Turned;
+pub use wheel::{Turned, bursts};
 use wheel::{Sight, Wheeled, moved};
 mod drag;
 
@@ -2741,6 +2741,22 @@ pub struct App {
     /// The files each patch modifies, by its id, as the patches pane lists
     /// them, with the keys of the lines each changes, to count those read.
     files_memo: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<FileStat>>>>,
+    /// The keys a comment can be on of the patch last asked for, by its id
+    /// (`note_keys`): asked on every redraw, each line hashed, which a big
+    /// patch made long enough for the wheel to wait on it.
+    keys_memo: std::cell::RefCell<Option<(String, std::rc::Rc<HashSet<String>>)>>,
+    /// The stack diffs last asked for (`App::stacks_diff`), the latest
+    /// last: a review asks for its own on every redraw, each interdiff in
+    /// it diffed, which a big stack made long enough for the wheel to wait
+    /// on it.
+    stacks_memo: std::cell::RefCell<Vec<(StacksKey, std::rc::Rc<Vec<crate::history::Diffed>>)>>,
+    /// The review's stack diffs last drawn, by what they were made of
+    /// (`App::review_diff`), the latest last.
+    review_memo: std::cell::RefCell<Vec<(String, std::rc::Rc<reviewing::DiffView>)>>,
+    /// The lines of the comment the review's right pane last showed on a
+    /// patch, and those that are its own, by what they were made of
+    /// (`App::comment_view`).
+    comment_memo: std::cell::RefCell<Option<(String, reviewing::CommentLines)>>,
     /// The comments whose reply waits for review, as last read, and how
     /// many changes the database had then.
     held_memo: std::cell::RefCell<Option<(usize, std::rc::Rc<Held>)>>,
@@ -3344,6 +3360,10 @@ impl App {
             #[cfg(feature = "moz-phab")]
             pull_memo: std::cell::RefCell::new(None),
             files_memo: std::cell::RefCell::new(HashMap::new()),
+            keys_memo: std::cell::RefCell::new(None),
+            stacks_memo: std::cell::RefCell::new(Vec::new()),
+            review_memo: std::cell::RefCell::new(Vec::new()),
+            comment_memo: std::cell::RefCell::new(None),
             held_memo: std::cell::RefCell::new(None),
             on_added_memo: std::cell::RefCell::new(None),
             hist_memo: std::cell::RefCell::new(None),
@@ -4275,11 +4295,46 @@ impl App {
         !n.on_stack() && !lines.contains(&n.line)
     }
 
-    fn line_keys(&self) -> HashSet<String> {
-        match (self.no_patch(), self.patch_id()) {
-            (false, Some(id)) => note_keys(self.db.patch(&id)),
-            _ => HashSet::new(),
+    /// The keys a comment can be on of the middle's patch: none on the
+    /// stack, or HEAD. A patch's id is the hash of all it holds, and its
+    /// keys stay what they were for as long as it is shown.
+    fn line_keys(&self) -> std::rc::Rc<HashSet<String>> {
+        let id = match (self.no_patch(), self.patch_id()) {
+            (false, Some(id)) => id,
+            _ => return std::rc::Rc::default(),
+        };
+        if let Some((of, keys)) = &*self.keys_memo.borrow()
+            && *of == id
+        {
+            return keys.clone();
         }
+        let keys = std::rc::Rc::new(note_keys(self.db.patch(&id)));
+        *self.keys_memo.borrow_mut() = Some((id, keys.clone()));
+        keys
+    }
+
+    /// The stack diff from stack `before` to `after`, as
+    /// `history::stacks_diff` makes it, with `code` or not: kept for the
+    /// next ask of the same, the last few of them. A stack diff is made of
+    /// the patches of either stack, each its id the hash of all it holds,
+    /// and of their bases and repositories: the same of those, the same
+    /// diff.
+    pub(super) fn stacks_diff(&self, before: &Stack, after: &Stack, code: bool) -> std::rc::Rc<Vec<crate::history::Diffed>> {
+        let side = |s: &Stack| (s.patches.clone(), s.base.clone(), s.repo.clone());
+        let key = (side(before), side(after), code);
+        let mut memo = self.stacks_memo.borrow_mut();
+        if let Some(i) = memo.iter().position(|(k, _)| *k == key) {
+            let kept = memo.remove(i);
+            let diff = kept.1.clone();
+            memo.push(kept);
+            return diff;
+        }
+        let diff = std::rc::Rc::new(crate::history::stacks_diff(&self.db, Some(before), Some(after), code));
+        if memo.len() >= 4 {
+            memo.remove(0);
+        }
+        memo.push((key, diff.clone()));
+        diff
     }
 
     /// Whether the filter `show` lets `n` be shown.
@@ -11514,7 +11569,7 @@ impl App {
                 let mut lines: Vec<Parts> = vec![vec![(work.said(), color::file())]];
                 let mut at = vec![interdiffs::Seen { shows: vec![0], rows: vec![] }];
                 let names = reviewing::AS_IT_IS;
-                let diff = crate::history::stacks_diff(&self.db, Some(&before), Some(&after), true);
+                let diff = self.stacks_diff(&before, &after, true);
                 let changes = self.stack_changes(&diff, (Some(&before), Some(&after)), [names.0, names.1], v);
                 for stop in interdiffs::stack_stops(&diff, v, names, w.saturating_sub(1), &changes, (self.change_whole, self.only_changed())) {
                     let seen = interdiffs::Seen { shows: stop.shows.iter().map(|k| k + 1).collect(), rows: stop.rows.clone() };
@@ -14544,10 +14599,15 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         if !event::poll(Duration::from_millis(300)).map_err(io)? {
             continue;
         }
-        let Event::Key(k) = event::read().map_err(io)? else {
-            continue;
-        };
-        match app.key(k) {
+        // All the keys that came meanwhile, before the screen is drawn
+        // again, as StackED and the browser take them: the wheel, which the
+        // terminal sends as ↑ and ↓, is many. Until one asks the loop for
+        // something, and for a frame at most, so that a long run of them is
+        // seen moving.
+        let more = || event::poll(Duration::ZERO).and_then(|ready| ready.then(event::read).transpose());
+        let first = event::read().map_err(io)?;
+        let effect = batch(app, std::iter::once(Ok(first)).chain(std::iter::from_fn(|| more().transpose()))).map_err(io)?;
+        match effect {
             Effect::Quit => {
                 app.leave();
                 return Ok(());
@@ -14562,6 +14622,35 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
                     app.status = e.0;
                 }
             }
+        }
+    }
+}
+
+/// What a stack diff is made of, of either stack (`App::stacks_diff`): its
+/// patches, its base and its repository; and whether with the code.
+type StacksKey = ((Vec<String>, Option<String>, Option<String>), (Vec<String>, Option<String>, Option<String>), bool);
+
+/// How long the terminal's editor takes the keys that came before it draws
+/// the screen again.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// The terminal's events `events`, its keys done one after another until
+/// one asks the loop for something, or a `FRAME` has gone by: what the loop
+/// must do then. The events left are read on the next pass, once the screen
+/// is drawn.
+pub fn batch<E>(app: &mut App, events: impl IntoIterator<Item = std::result::Result<Event, E>>) -> std::result::Result<Effect, E> {
+    let start = Instant::now();
+    let mut events = events.into_iter();
+    loop {
+        let Some(e) = events.next() else { return Ok(Effect::None) };
+        if let Event::Key(k) = e? {
+            let effect = app.key(k);
+            if effect != Effect::None {
+                return Ok(effect);
+            }
+        }
+        if start.elapsed() >= FRAME {
+            return Ok(Effect::None);
         }
     }
 }

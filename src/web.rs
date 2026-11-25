@@ -656,7 +656,8 @@ fn run(path: &Path, rx: Receiver<Input>, output: Sender<Input>, coming: &Arc<Mut
         // And whether `$EDITOR` ran, the screen after it then to send whole.
         let mut whole = false;
         let mut ran = false;
-        for input in first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+        // A burst of the wheel, many turns, done as one.
+        for input in merged(first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok()))) {
             // The settings as they are now, and how many pages the editor
             // has, for the Configure screen's test buttons.
             let web = app.cfg.web.clone();
@@ -1135,6 +1136,43 @@ fn act(app: &mut App, line: &str, size: &mut (u16, u16)) -> Effect {
     }
 }
 
+/// The wheel's turn a browser's line says: over the cell it names, if it
+/// names one, and the lines it turned.
+fn wheel_line(line: &str) -> Option<(Option<(u16, u16)>, i32)> {
+    match line.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["w", x, y, n] => Some((Some((x.parse().ok()?, y.parse().ok()?)), n.parse().ok()?)),
+        ["w", n] => Some((None, n.parse().ok()?)),
+        _ => None,
+    }
+}
+
+/// What the browsers sent, the wheel's turns one after another over the
+/// same cell, the same way, taken as one turn (`Turned::then`), as
+/// StackED's window takes them: the editor scrolls once, and draws once,
+/// for a burst of them.
+fn merged(inputs: impl IntoIterator<Item = Input>) -> impl Iterator<Item = Input> {
+    fn wheel(i: &Input) -> Option<(Option<(u16, u16)>, i32)> {
+        match i {
+            Input::Line(l) => wheel_line(l),
+            _ => None,
+        }
+    }
+    crate::tui::bursts(
+        inputs,
+        |i| wheel(i).is_some(),
+        |a, b| {
+            let ((at, a), (next, b)) = (wheel(a)?, wheel(b)?);
+            let Some(crate::tui::Turned::Lines(n)) = crate::tui::Turned::Lines(a).then(crate::tui::Turned::Lines(b)) else { return None };
+            (at == next).then(|| {
+                Input::Line(match at {
+                    Some((x, y)) => format!("w {x} {y} {n}"),
+                    None => format!("w {n}"),
+                })
+            })
+        },
+    )
+}
+
 /// A key as a browser's line names it.
 fn key(parts: &[&str]) -> Option<KeyEvent> {
     let (code, mods) = match parts {
@@ -1470,6 +1508,29 @@ mod tests {
         assert!(html.starts_with("row 1\n<span style=\"color:var(--fg);background:#102030\">&lt;</span><span class=\"cur\""), "{html}");
         assert_eq!(colour(Color::Indexed(196)), "#ff0000");
         assert_eq!(colour(Color::Indexed(244)), "#808080");
+    }
+
+    #[test]
+    fn a_burst_of_the_wheel_from_a_browser_over_one_cell_one_way_is_done_as_one_turn() {
+        let lines = |inputs: Box<dyn Iterator<Item = Input>>| -> Vec<String> {
+            inputs
+                .into_iter()
+                .map(|i| match i {
+                    Input::Line(l) => l,
+                    _ => "other".into(),
+                })
+                .collect()
+        };
+        let sent = |ls: &[&str]| ls.iter().map(|l| Input::Line(l.to_string())).collect::<Vec<_>>();
+        assert_eq!(lines(Box::new(merged(sent(&["w 3 4 1", "w 3 4 2", "w 3 4 -1", "w 3 4 -1", "w 1", "w 2"])))), ["w 3 4 3", "w 3 4 -2", "w 3"]);
+        // Over another cell, with something else between, or not the
+        // wheel's: as they came.
+        let other = ["w 3 4 1", "w 5 4 1", "v 5 4", "w 5 4 1", "w 1", "k Down -", "k Down -"];
+        assert_eq!(lines(Box::new(merged(sent(&other)))), other);
+        let mut joined = sent(&["w 1"]);
+        joined.push(Input::Join(0, 80, 24, false));
+        joined.extend(sent(&["w 1"]));
+        assert_eq!(lines(Box::new(merged(joined))), ["w 1", "other", "w 1"]);
     }
 
     #[test]

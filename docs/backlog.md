@@ -833,3 +833,31 @@ is built leaves this file in the commit that builds it.
       once as today; what `stacked undo` and `stacked redo` do on the
       command line (land for review, `--accept` to close at once); and
       whether accepting part of an undo makes sense.
+
+14. **The trackpad's momentum scrolls what it was not turned over**
+    (2026-11-25: "When we switch between UI elements (pane, menu), the
+    scroll continues. I guess there is nothing to fix because this is how
+    OSX sends the scrolling events from the trackpad?" then "Park it").
+    - **Found:** after a swipe, macOS sends a second or two of momentum,
+      flagged as such, but none of the front ends sees the flag: a terminal
+      sends every scroll event as ↑ or ↓ (its alternate scroll mode),
+      egui 0.33's `Event::MouseWheel` drops the phase winit reads, and a
+      browser's `WheelEvent` has none. Each turn scrolls what is under the
+      mouse then (`App::wheel`), so the momentum goes on into the pane the
+      mouse drifts over, or a menu opened meanwhile; in a terminal, the ↓
+      it sends move a menu's pick, which Enter then takes. Native macOS
+      views and browsers latch a gesture to the view it began over, and
+      what opens after it gets none of it.
+    - **The proposal,** from timing alone, for StackED and the browser:
+      turns less than about 200 ms apart are one burst, which scrolls the
+      place it began over (latching); a key, a click, or a menu, pane or
+      screen opened ends the burst, the turns after it dropped until a
+      pause, or until they grow rather than fade, as a new swipe does and
+      momentum never does.
+    - **The terminal,** whose wheel is keys like any other: crossterm's
+      mouse capture, for the wheel's own events and where the mouse is,
+      the same code then as StackED's, at the cost of the terminal's own
+      selection (Option- or Shift-drag) and of clicks; or left as it is.
+      macOS can scroll without momentum (System Settings → Accessibility
+      → Pointer Control → Trackpad Options).
+    - **To settle:** mouse capture in the terminal, or not.
