@@ -18502,6 +18502,68 @@ fn reading_in_a_review_holds_the_marks_with_it_and_they_land_once_it_closes_with
 }
 
 #[test]
+fn reading_in_a_review_goes_on_in_the_work_an_edit_by_hand_from_it_lands_in_its_place_on_the_patches_it_left_as_they_were() {
+    let (_tmp, db, mut app) = reading_in_the_review();
+    // Patch 1's hunk read, then patch 2's, which the work left as it was.
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
+    down_to_review(&mut app, "noop    2 Bug 2 - add b");
+    keys(&mut app, &[KeyCode::Right, KeyCode::Enter]);
+    assert!(draw(&mut app).contains(" patch 2 as the work leaves it: Bug 2 - add b"));
+    until(
+        &mut app,
+        |a| {
+            draw(a);
+            (a.hint().starts_with("space: ") && !a.hint().starts_with("space: mark this block read")).then_some(())
+        },
+        |a| format!("the blocks never found: {}", a.hint()),
+    );
+    for _ in 0..20 {
+        if app.status.starts_with("read: ") {
+            break;
+        }
+        keys(&mut app, &[KeyCode::Char(' ')]);
+    }
+    assert!(app.status.starts_with("read: "), "{}", app.status);
+    assert_eq!(app.reviewing.as_ref().map(|rv| rv.read.len()), Some(2));
+    // Patch 1 edited by hand from the review: the new work holds patch 2
+    // as it was, and patch 1 in a version of its own.
+    let run = "run-agent".to_string();
+    let new = Db::edit(&db, |d| {
+        let s = d.run(&run).and_then(|r| r.held.as_ref()?.stack.as_ref()).map(|c| c.patches.clone()).unwrap();
+        let old = d.patch(&s[0]).clone();
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+Two", "+TWo"),
+            ..stacked::mbox::Draft::from(&old)
+        };
+        let id = d.add_patch(stacked::ops::revise(&old, draft))?;
+        let mut patches = s.clone();
+        patches[0] = id.clone();
+        let op = format!("edit {} as {}", &old.id[..8], &id[..8]);
+        stacked::held::hold_by_hand(d, "s", patches, &op, "patch 1", "edited a.txt in Bug 1 - shout two", Some(&run))
+    })
+    .unwrap();
+    stacked::held::work_out(&db, &new).unwrap();
+    app.edited(stacked::ops::Edited::Landed { said: "edited a.txt in Bug 1 - shout two".into(), run: new.clone() }, None, Some(run));
+    assert_eq!(app.reviewing.as_ref().map(|rv| (rv.run.clone(), rv.read.len())), Some((new, 2)), "both marks carried");
+    // Accepted: patch 2's marks land; patch 1's were made on a version the
+    // stack does not hold.
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    if matches!(app.mode, Mode::Menu(_)) {
+        choose(&mut app, "Accept them and close");
+    }
+    app.settle();
+    assert!(app.status.starts_with("reviewed: "), "{}", app.status);
+    let d = Db::load(&db).unwrap();
+    let s = d.head("s").unwrap().1.clone();
+    let (one, two) = (d.patch(&s.patches[0]).clone(), d.patch(&s.patches[1]).clone());
+    assert!(one.diff.contains("+TWo"), "your edit went in");
+    assert!(d.read_keys(&one.change).is_empty(), "nothing read on the patch you edited");
+    assert!(!d.read_keys(&two.change).is_empty(), "patch 2 read");
+}
+
+#[test]
 fn reading_in_a_review_lands_nothing_once_it_closes_with_the_patch_rejected() {
     let (_tmp, db, mut app) = reading_in_the_review();
     keys(&mut app, &[KeyCode::Char(' ')]);

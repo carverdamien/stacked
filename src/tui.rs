@@ -9767,7 +9767,7 @@ impl App {
     /// edit kept to take up again (`file`, the file and line of a code
     /// edit's).
     pub fn edited(&mut self, done: ops::Edited, file: Option<(String, usize)>, work: Option<String>) {
-        let marks = work.as_deref().map(|w| self.carried_marks(w));
+        let marks = work.as_deref().map(|w| (self.carried_marks(w), self.carried_read(w)));
         self.reload();
         match done {
             ops::Edited::Landed { said, run } => {
@@ -9775,9 +9775,12 @@ impl App {
                 self.refused_work = None;
                 self.conflict = None;
                 match marks {
-                    Some(marks) => {
+                    Some((marks, read)) => {
                         if !marks.is_empty() {
                             self.edit(|db| crate::held::save(db, &run, &marks));
+                        }
+                        if !read.is_empty() {
+                            self.edit(|db| crate::held::hold_read(db, &run, &read));
                         }
                         self.status = format!("{said}: it lands in place of the work you were reviewing, which is rejected");
                         // The review goes on: it was open already.

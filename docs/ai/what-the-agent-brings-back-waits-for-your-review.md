@@ -643,7 +643,11 @@ on its patch only if the stack the close leaves holds the version of the
 patch it was made on: its operation accepted, or a patch the work left as
 it was. Rejected, sent back, or on a patch the stack does not take, it is
 dropped with that version. The status line counts the lines it marked
-read (`; 2 lines marked read`).
+read (`; 2 lines marked read`). An edit by hand from the review, landing
+in place of the work, takes those marks with it: on a patch the edit left
+as it was, the same version, they land as that work is accepted; on one
+it changed, a new version, they never land, what was read being no longer
+what the patch holds.
 
 The change of the stack is edited by hand from its review, as the work
 leaves the stack, where the cursor is, as in the main view. On a line of a

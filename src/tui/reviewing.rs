@@ -4386,6 +4386,18 @@ impl App {
         marks
     }
 
+    /// The lines marked read so far in the review of `run`, for the work
+    /// that takes its place: all of them, each on the version of its patch
+    /// it was made on. A patch the edit left as it was is the same version
+    /// in the new work, and its marks land as it is accepted; one the edit
+    /// changed is a new version, which those marks never reach.
+    pub(super) fn carried_read(&self, run: &str) -> Vec<crate::held::Read> {
+        match &self.reviewing {
+            Some(rv) if rv.run == run => rv.read.clone(),
+            _ => self.db.review(run).map(|v| v.read.clone()).unwrap_or_default(),
+        }
+    }
+
     /// The part the cursor is on, in the review.
     pub(super) fn review_part(&self) -> Option<Part> {
         let rv = self.reviewing.as_ref()?;
