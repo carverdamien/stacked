@@ -4379,7 +4379,8 @@ fn three_keeps_the_cursor_on_its_line_and_out_of_the_whole_files_goes_to_the_clo
         assert_eq!(app.rows[app.cursor].text, "+LINE 39", "after {k}");
         kept_on_its_line(&mut app, &mut y, &format!("after {k}"));
     }
-    assert_eq!((app.layout, app.reading, app.whole_files), (Layout::Unified, true, true));
+    // 2 three times: reading by block, by line, then commenting again.
+    assert_eq!((app.layout, app.reading, app.whole_files), (Layout::Unified, false, true));
 }
 
 #[test]
@@ -4448,7 +4449,10 @@ fn the_three_keys_combine_each_view_of_the_code_commenting_or_reading_the_hunks_
                 seen.push(what);
                 keys(&mut app, &[KeyCode::Char('3')]);
             }
-            keys(&mut app, &[KeyCode::Char('2')]);
+            // From commenting to reading by block; from there, by line,
+            // then commenting again.
+            let two: &[KeyCode] = if reading { &[KeyCode::Char('2'), KeyCode::Char('2')] } else { &[KeyCode::Char('2')] };
+            keys(&mut app, two);
         }
         pick_view(&mut app, next);
     }
@@ -5101,7 +5105,7 @@ fn reading_each_file_listed_says_the_lines_left_to_mark_read() {
     assert!(app.status.contains("unread: 2 lines"), "{}", app.status);
     assert_eq!(pane_words(&draw(&mut app))[1], "a.txt 2 left");
     // Commenting, the lines the patch adds and removes, as before.
-    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Left]);
+    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Char('2'), KeyCode::Left]);
     let words = pane_words(&draw(&mut app));
     assert_eq!(words[..3], ["1 Bug 1 - two files", "a.txt +4 −4", "…/urlbar/src/tui/banner.rs"], "{words:?}");
     assert!(!app.help().iter().any(|l| l == said), "{:?}", app.help());
@@ -5339,7 +5343,7 @@ fn reading_each_patch_s_line_ends_in_two_columns_its_comments_then_what_is_read_
     listed.insert(1, file);
     assert_eq!(rows[..6], listed, "{rows:#?}");
     // Commenting again: as before.
-    keys(&mut app, &[KeyCode::Left, KeyCode::Left, KeyCode::Char('2')]);
+    keys(&mut app, &[KeyCode::Left, KeyCode::Left, KeyCode::Char('2'), KeyCode::Char('2')]);
     assert_eq!(pane_rows(&mut app, 160, 12)[..5], commenting);
 }
 
@@ -7187,7 +7191,7 @@ fn a_web_link_in_a_line_of_a_message_opens_in_the_browser_from_the_line_s_menu_a
     assert!(app.hint().contains("· o: open the link · "), "{}", app.hint());
     assert!(app.help().contains(&format!("Press o to open {why} in your browser.")), "{:?}", app.help());
     assert_eq!(opened_with(&mut app, 'o'), format!("opened {why} in your browser"));
-    keys(&mut app, &[KeyCode::Char('2')]);
+    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Char('2')]);
     // A line with two: o opens the menu of them, an item each, the brackets
     // around the second not of it.
     down_to(&mut app, "   Both https://");
@@ -13838,7 +13842,8 @@ fn a_paragraph_only_wrapped_otherwise_is_read_as_it_was_and_the_history_changes_
     app.wait_blocks();
     keys(&mut app, &[KeyCode::Home, KeyCode::Char(' ')]);
     assert!(app.status.contains("read: the message, 4 lines"), "{}", app.status);
-    keys(&mut app, &[KeyCode::Char('2')]);
+    // By line, then commenting again.
+    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Char('2')]);
     // The agent's work, the paragraph wrapped otherwise, accepted.
     let n = notes_of(&db, "s", 0).remove(0);
     agent_changed_to(&db, "run-agent", &n, Some(REWRAPPED));
@@ -18434,7 +18439,7 @@ fn reading_in_the_review() -> (tempfile::TempDir, PathBuf, Editor) {
     down_to_work_row(&mut app, "++Two");
     keys(&mut app, &[KeyCode::Enter]);
     keys(&mut app, &[KeyCode::Char('2')]);
-    assert!(app.status.starts_with("reading: on a patch looked at closer"), "{}", app.status);
+    assert!(app.status.starts_with("reading by block: on a patch looked at closer"), "{}", app.status);
     until(
         &mut app,
         |a| {
@@ -18561,6 +18566,28 @@ fn reading_in_a_review_goes_on_in_the_work_an_edit_by_hand_from_it_lands_in_its_
     assert!(one.diff.contains("+TWo"), "your edit went in");
     assert!(d.read_keys(&one.change).is_empty(), "nothing read on the patch you edited");
     assert!(!d.read_keys(&two.change).is_empty(), "patch 2 read");
+}
+
+#[test]
+fn reading_by_line_in_a_review_holds_the_line_alone_until_it_closes() {
+    let (_tmp, db, mut app) = reading_in_the_review();
+    keys(&mut app, &[KeyCode::Char('2')]);
+    assert!(app.status.starts_with("reading by line: on a patch looked at closer"), "{}", app.status);
+    assert!(app.hint().starts_with("space: mark 1 line read · "), "{}", app.hint());
+    assert!(app.hint().contains(" · 2: comment · "), "{}", app.hint());
+    let screen = draw(&mut app);
+    assert!(screen.contains("○→✓ +Two") && !screen.contains("○→✓ -two"), "the line alone:\n{screen}");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(app.status, "read: this line, 1 line, marked read once the review closes with this patch accepted");
+    assert!(read_of_patch_1(&db).is_empty(), "held with the review");
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    if matches!(app.mode, Mode::Menu(_)) {
+        choose(&mut app, "Accept them and close");
+    }
+    app.settle();
+    assert!(app.status.contains("1 line marked read"), "{}", app.status);
+    assert_eq!(read_of_patch_1(&db).len(), 1);
 }
 
 #[test]
@@ -21637,7 +21664,7 @@ fn reading_enter_comments_and_delete_takes_a_mark_back() {
     let screen = draw(&mut app);
     // The bottom line says how many lines Space marks, and Delete, with
     // nothing marked here, is not said.
-    let bar = "space: mark 2 lines read · enter: comment · 1: view · 2: comment · 3: whole · ?: what can I do here";
+    let bar = "space: mark 2 lines read · enter: comment · 1: view · 2: by line · 3: whole · ?: what can I do here";
     assert!(screen.lines().last().unwrap().contains(bar), "{screen}");
     // Space marks the hunk read; back on it, Delete takes the mark back, at
     // once, and so does Backspace.
@@ -21675,6 +21702,50 @@ fn reading_enter_comments_and_delete_takes_a_mark_back() {
 }
 
 #[test]
+fn reading_by_line_space_marks_the_line_alone_nothing_on_a_header_and_delete_takes_back_the_mark_holding_it() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    draw(&mut app);
+    // 2 twice: by block, then by line, which waits for no code blocks.
+    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Enter, KeyCode::Char('2')]);
+    assert!(app.reading && app.by_line);
+    assert!(app.status.starts_with("reading by line: in the code, Space marks a line as read"), "{}", app.status);
+    down_to(&mut app, "+TWO");
+    let (two, change) = (app.rows[app.cursor].key.clone().unwrap(), app.subject_change().unwrap());
+    let screen = draw(&mut app);
+    let bar = "space: mark 1 line read · enter: comment · 1: view · 2: comment · 3: whole · ?: what can I do here";
+    assert!(screen.lines().last().unwrap().contains(bar), "{screen}");
+    assert!(screen.contains("○→✓ +TWO") && !screen.contains("○→✓ -two"), "the line alone:\n{screen}");
+    // Space: that line alone, then on.
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(app.status, "read: this line, 1 line");
+    assert_eq!(app.db.read_keys(&change), std::collections::HashSet::from([two.clone()]));
+    // On the hunk's header, nothing marked: on to the next line not read.
+    up_to(&mut app, "@@ -1,5 +1,5 @@");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(app.status, "all read there: on to the next line not read");
+    assert_eq!(app.rows[app.cursor].text, "-two");
+    assert_eq!(app.db.read_keys(&change).len(), 1, "nothing more read");
+    // A mark of the hunk, as reading by block makes it: Delete on one of
+    // its lines takes it back whole, leaving unread what no other mark
+    // holds: -two, as +TWO keeps its own.
+    keys(&mut app, &[KeyCode::Delete]);
+    assert_eq!(app.status, "nothing here is marked read");
+    let both: Vec<String> = app.rows.iter().filter(|r| r.text == "-two" || r.text == "+TWO").filter_map(|r| r.key.clone()).collect();
+    Db::edit(&db, |d| d.mark_read(&change, both)).unwrap();
+    app.fresh();
+    draw(&mut app);
+    assert!(app.hint().starts_with("space: on to the next line not read · delete: unmark 1 line · "), "{}", app.hint());
+    keys(&mut app, &[KeyCode::Delete]);
+    assert_eq!(app.status, "unread: 1 line");
+    assert_eq!(app.db.marks(&change).len(), 1, "the hunk's mark taken back whole");
+    assert_eq!(app.db.read_keys(&change), std::collections::HashSet::from([two]), "the line's own mark stays");
+    // 2 once more: commenting.
+    keys(&mut app, &[KeyCode::Char('2')]);
+    assert!(!app.reading && !app.by_line);
+}
+
+#[test]
 fn reading_a_comment_s_rows_have_the_keys_they_have_when_commenting() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
@@ -21701,7 +21772,7 @@ fn reading_a_comment_s_rows_have_the_keys_they_have_when_commenting() {
     let screen = draw(&mut app);
     assert!(screen.contains("reading 0/6"), "{screen}");
     assert!(!screen.contains("○→✓") && !screen.contains("✓→○"), "{screen}");
-    assert_eq!(app.hint(), "enter: reply · space: menu · delete: close it · 1: view · 2: comment · 3: whole · ?: what can I do here");
+    assert_eq!(app.hint(), "enter: reply · space: menu · delete: close it · 1: view · 2: by line · 3: whole · ?: what can I do here");
     let help = app.help();
     assert!(help.iter().any(|l| l == "Press Enter to reply to this comment."), "{help:?}");
     assert!(help.iter().any(|l| l == "Press Space for all that can be done here."), "{help:?}");
@@ -25570,7 +25641,7 @@ fn space_on_the_phabricator_line_shows_what_differs_on_a_screen_of_its_own_esc_c
     // Reading: Space on the line still shows what differs, and marks
     // nothing read; Delete takes no mark back.
     keys(&mut app, &[KeyCode::Char('2')]);
-    assert_eq!(app.hint(), "space: what differs from Phabricator · enter: menu · 1: view · 2: comment · 3: whole · ?: what can I do here");
+    assert_eq!(app.hint(), "space: what differs from Phabricator · enter: menu · 1: view · 2: by line · 3: whole · ?: what can I do here");
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert!(differs_seen(&mut app).is_some());
     keys(&mut app, &[KeyCode::Esc, KeyCode::Delete]);
@@ -27052,7 +27123,7 @@ fn after_each_status_a_mark_says_whether_phabricator_has_that_exact_version_as_i
     keys(&mut app, &[KeyCode::Char('2')]);
     let reading = format!("{MARKS_SAID} In the reading mode, the ✓ at the end of a patch's line says something else: all of the patch's lines are read.");
     assert!(help_said(&mut app).contains(&reading), "{:#?}", help_said(&mut app));
-    keys(&mut app, &[KeyCode::Char('2')]);
+    keys(&mut app, &[KeyCode::Char('2'), KeyCode::Char('2')]);
     // Listing files: the same, the files of the patch picked under it, the
     // pane as wide as listing files, the tag at its end.
     keys(&mut app, &[KeyCode::Left]);

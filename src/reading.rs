@@ -237,6 +237,43 @@ impl Reading<'_> {
                 near
             }
         };
+        self.latest_holding(&near)
+    }
+
+    /// What Space at row `i` marks read reading a line at a time: its line
+    /// alone, of the diff or of the message, if it needs reading and is not
+    /// read. None on any other row: a header, a line of context.
+    pub fn line_to_mark(&self, i: usize) -> Option<Target> {
+        let at = self.line_at(i)?;
+        let row = &self.rows[at];
+        let key = row.key.clone().filter(|_| changed(row))?;
+        if !self.unread(&key, &self.free()) {
+            return None;
+        }
+        let what = match (row.kind, row.msg_at) {
+            (Kind::Msg, Some(0)) => "the title".to_string(),
+            (Kind::Msg, Some(n)) => format!("line {} of the message", n + 1),
+            _ => "this line".to_string(),
+        };
+        let keys = HashSet::from([key]);
+        Some(Target { new: keys.clone(), keys, what })
+    }
+
+    /// The mark Delete at row `i` takes back reading a line at a time: the
+    /// latest holding its line, whole, though it holds a block, with the
+    /// lines no other mark holds. None on any other row than a changed
+    /// line's.
+    pub fn line_to_unmark(&self, i: usize) -> Option<(usize, HashSet<String>)> {
+        let at = self.line_at(i)?;
+        let row = &self.rows[at];
+        let key = row.key.clone().filter(|_| changed(row))?;
+        self.latest_holding(&HashSet::from([key]))
+    }
+
+    /// The latest mark holding any of `near`, by its rev, with the lines it
+    /// holds that no other mark holds and that need reading: those Delete
+    /// leaves not read, taking it back.
+    fn latest_holding(&self, near: &HashSet<String>) -> Option<(usize, HashSet<String>)> {
         let (k, (rev, mark)) = self
             .marks
             .iter()
@@ -421,6 +458,37 @@ mod tests {
         let title = row(&rows, "   t");
         assert_eq!(r.next_unread(0, true), Some(title));
         assert_eq!(r.next_unread(title, true), Some(row(&rows, "-  uno")));
+    }
+
+    #[test]
+    fn by_line_space_reads_the_line_alone_nothing_on_a_header_and_delete_takes_back_the_mark_holding_it() {
+        let (rows, blocks) = patch();
+        let (two, dos) = (row(&rows, "+    two"), row(&rows, "-    dos"));
+        let none: Vec<(usize, &Mark)> = vec![];
+        let unread = HashSet::new();
+        let r = Reading { rows: &rows, blocks: &blocks, read: &unread, marks: &none, whitespace: false };
+        let t = r.line_to_mark(two).unwrap();
+        assert_eq!((t.what.as_str(), t.new.len(), t.keys.len()), ("this line", 1, 1));
+        assert!(t.keys.contains(rows[two].key.as_ref().unwrap()));
+        // No mark on a header, nor on a line of context.
+        let hunk = rows.iter().position(|r| r.kind == Kind::Hunk).unwrap();
+        let file = rows.iter().position(|r| r.kind == Kind::File && r.path.as_deref() == Some("f.rs")).unwrap();
+        assert_eq!(r.line_to_mark(hunk), None);
+        assert_eq!(r.line_to_mark(file), None);
+        assert_eq!(r.line_to_mark(row(&rows, "   if x {")), None);
+        // The title is a line of the message.
+        assert_eq!(r.line_to_mark(row(&rows, "   t")).map(|t| t.what), Some("the title".into()));
+        // A block marked: its lines read, nothing to mark there by line;
+        // Delete on one takes the whole block's mark back.
+        let block = r.to_mark(two).unwrap();
+        let read: HashSet<String> = block.keys.clone();
+        let mark = Mark { change: "c".into(), keys: block.keys.iter().cloned().collect(), undo: None, time: 0 };
+        let marks: Vec<(usize, &Mark)> = vec![(7, &mark)];
+        let r = Reading { rows: &rows, blocks: &blocks, read: &read, marks: &marks, whitespace: false };
+        assert_eq!(r.line_to_mark(dos), None, "read already");
+        assert_eq!(r.line_to_unmark(dos), Some((7, block.keys.clone())));
+        assert_eq!(r.line_to_unmark(hunk), None, "nothing on a header");
+        assert_eq!(r.line_to_unmark(row(&rows, "-  uno")), None, "no mark holds it");
     }
 
     #[test]

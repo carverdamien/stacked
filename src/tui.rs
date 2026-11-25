@@ -264,7 +264,11 @@ fn marks_hint(at: Option<(Option<Block>, Option<(usize, HashSet<String>)>)>) -> 
 
 /// What 2 says, reading in a review.
 const READING_IN_REVIEW: &str =
-    "reading: on a patch looked at closer, Space marks a block as read, Delete as unread; what you mark lands once the review closes, if the patch is accepted";
+    "reading by block: on a patch looked at closer, Space marks a block as read, Delete as unread; what you mark lands once the review closes, if the patch is accepted";
+
+/// What 2 says, reading a line at a time in a review.
+const READING_LINES_IN_REVIEW: &str =
+    "reading by line: on a patch looked at closer, Space marks a line as read, Delete takes back the mark holding it; what you mark lands once the review closes, if the patch is accepted";
 
 /// The top of the middle that draws its line `k` on the screen's line
 /// `y`; `pinned` says whether a top pins the title on the first line, the
@@ -963,6 +967,7 @@ pub struct Half {
     panes: Arc<Panes>,
     compact: Compact,
     pub reading: bool,
+    pub by_line: bool,
     pub whole_files: bool,
 }
 
@@ -2560,6 +2565,10 @@ pub struct App {
     /// Reading rather than commenting: in the middle, Space marks the
     /// block of code at the cursor read, Delete takes the mark back.
     pub reading: bool,
+    /// Reading a line at a time (`2` once more from reading by blocks):
+    /// Space marks the cursor's line alone, Delete takes back the mark
+    /// holding it.
+    pub by_line: bool,
     /// Each file of the patch shown whole rather than as its hunks (`3`),
     /// once read; and the files read, by patch.
     pub whole_files: bool,
@@ -3266,6 +3275,7 @@ impl App {
             compact: Compact::default(),
             panes: Arc::new(Panes::default()),
             reading: cfg.view.reading,
+            by_line: false,
             whole_files: false,
             wholes: crate::whole::Reader::default(),
             form: None,
@@ -6449,6 +6459,7 @@ impl App {
             panes: self.panes.clone(),
             compact: self.compact.clone(),
             reading: self.reading,
+            by_line: self.by_line,
             whole_files: self.whole_files,
         }
     }
@@ -6473,6 +6484,7 @@ impl App {
         swap(&mut self.panes, &mut h.panes);
         swap(&mut self.compact, &mut h.compact);
         swap(&mut self.reading, &mut h.reading);
+        swap(&mut self.by_line, &mut h.by_line);
         swap(&mut self.whole_files, &mut h.whole_files);
     }
 
@@ -6531,17 +6543,43 @@ impl App {
         self.halves.as_ref().map(|h| &*h.other)
     }
 
-    /// 2: reading, or commenting.
+    /// 2: from commenting to reading a block at a time, to reading a line
+    /// at a time, back to commenting.
     fn toggle_reading(&mut self) {
-        self.reading = !self.reading;
-        self.built = None;
-        self.status = if self.reading && self.screen == Screen::Review {
-            READING_IN_REVIEW.into()
-        } else if self.reading {
-            "reading: in the code, Space marks a block as read, Delete as unread".into()
-        } else {
-            "commenting: in the code, Enter comments, Space is the menu".into()
+        (self.reading, self.by_line) = match (self.reading, self.by_line) {
+            (false, _) => (true, false),
+            (true, false) => (true, true),
+            (true, true) => (false, false),
         };
+        self.built = None;
+        let review = self.screen == Screen::Review;
+        self.status = match (self.reading, self.by_line) {
+            (true, false) if review => READING_IN_REVIEW.into(),
+            (true, true) if review => READING_LINES_IN_REVIEW.into(),
+            (true, false) => "reading by block: in the code, Space marks a block as read, Delete as unread".into(),
+            (true, true) => "reading by line: in the code, Space marks a line as read, Delete takes back the mark holding it".into(),
+            (false, _) => "commenting: in the code, Enter comments, Space is the menu".into(),
+        };
+    }
+
+    /// What 2 goes on to, as the bottom bar says it after `2: `: from
+    /// commenting, reading; from reading by block, by line; from reading
+    /// by line, commenting.
+    fn read_key_does(&self) -> &'static str {
+        match (self.reading, self.by_line) {
+            (false, _) => "read",
+            (true, false) => "by line",
+            (true, true) => "comment",
+        }
+    }
+
+    /// What 2 goes on to, as the help says it after `2 to `.
+    fn read_key_help(&self) -> &'static str {
+        match (self.reading, self.by_line) {
+            (false, _) => "read: to mark the code read, a block at a time, and once more a line at a time",
+            (true, false) => "read a line at a time rather than a block, and once more to comment",
+            (true, true) => "comment rather than read",
+        }
     }
 
     /// Each file of the patch whole from now on, `on`, or as its hunks.
@@ -6734,7 +6772,7 @@ impl App {
         if self.reading_in_review() {
             return self.review_reading(f);
         }
-        let blocks = self.finder.peek(&self.blocks_key()?)?;
+        let blocks = self.blocks_found(self.finder.peek(&self.blocks_key()?))?;
         let p = self.shown_patch()?;
         let read = crate::progress::read_keys(&self.db, p);
         let marks = crate::progress::marks(&self.db, p);
@@ -6749,11 +6787,23 @@ impl App {
         Some(f(&r, self.cursor))
     }
 
+    /// The code blocks the reading mode goes by, `found` or not: reading a
+    /// line at a time goes by none, and waits for none.
+    fn blocks_found(&self, found: Option<Arc<Blocks>>) -> Option<Arc<Blocks>> {
+        match found {
+            None if self.by_line => Some(Arc::new(Blocks::new())),
+            found => found,
+        }
+    }
+
     /// What Space and Delete would do at the cursor, in the reading mode:
     /// None while the patch's blocks are looked for.
     #[allow(clippy::type_complexity)]
     fn reading_at(&self) -> Option<(Option<Block>, Option<(usize, HashSet<String>)>)> {
-        self.with_reading(|r, i| (r.to_mark(i), r.to_unmark(i)))
+        match self.by_line {
+            true => self.with_reading(|r, i| (r.line_to_mark(i), r.line_to_unmark(i))),
+            false => self.with_reading(|r, i| (r.to_mark(i), r.to_unmark(i))),
+        }
     }
 
     /// The code blocks of the patch the reading mode reads, once found;
@@ -6834,7 +6884,7 @@ impl App {
         if !review && self.subject_change().is_none() {
             return;
         }
-        if self.reading_blocks().is_none() {
+        if !self.by_line && self.reading_blocks().is_none() {
             self.status = "still finding this patch's code blocks".into();
             return;
         }
@@ -6914,7 +6964,7 @@ impl App {
             self.status = format!("line {n} of {path} is in no hunk of this patch: no read mark is on it");
             return;
         }
-        if self.reading_blocks().is_none() {
+        if !self.by_line && self.reading_blocks().is_none() {
             self.status = "still finding this patch's code blocks".into();
             return;
         }
@@ -7375,8 +7425,8 @@ impl App {
                 if self.reviewing.as_ref().is_some_and(|rv| rv.in_main && rv.in_patch) && self.review_patch().is_some() {
                     out.push("This is the patch as the work leaves it. Press ↑↓ for a line, and Enter to write a comment on it, or on the comment under it; ← to go back to the stack diff.".into());
                     out.push(match self.reading {
-                        true => "Reading: Space marks the block at the cursor read and goes on to the next line not read, and Delete takes back the latest mark you made in this review there, as in the middle. What you mark here is held with the review, saved with your marks: it is marked read once the review closes only if the stack it leaves holds this version of the patch, its operation accepted, or the patch left as it was; else it is dropped with the patch. Press 2 to comment rather than read.".into(),
-                        false => "Press 2 to read rather than comment: Space then marks a block of the patch read, held until the review closes, and marked read then if the patch is accepted.".into(),
+                        true => format!("Reading: Space marks the {} at the cursor read and goes on to the next line not read, and Delete takes back the latest mark you made in this review there, as in the middle. What you mark here is held with the review, saved with your marks: it is marked read once the review closes only if the stack it leaves holds this version of the patch, its operation accepted, or the patch left as it was; else it is dropped with the patch. Press 2 to {}.", if self.by_line { "line" } else { "block" }, self.read_key_help()),
+                        false => "Press 2 to read rather than comment: Space then marks a block of the patch read (2 once more, a line), held until the review closes, and marked read then if the patch is accepted.".into(),
                     });
                 } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main) && self.review_on_diff() {
                     out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there.".into());
@@ -7446,22 +7496,29 @@ impl App {
                             .into(),
                     ),
                     Some((mark, unmark)) => {
+                        let what = if self.by_line { "line" } else { "block" };
                         out.push(match mark {
                             Some(t) => format!(
-                                "Press Space to mark this block as read: {}, {} line{} not read yet.",
+                                "Press Space to mark this {what} as read: {}, {} line{} not read yet.",
                                 t.what,
                                 t.new.len(),
                                 plural(t.new.len())
                             ),
+                            None if self.by_line => "Press Space to go on to the next line not read: this line is read, or has nothing to read, as a header or a line of context.".into(),
                             None => "Press Space to go on to the next line not read: all is read here.".into(),
                         });
                         out.push(match unmark {
+                            Some((_, gone)) if self.by_line => format!(
+                                "Press Delete to take back the mark holding this line, whole: the latest, {} line{}.",
+                                gone.len(),
+                                plural(gone.len())
+                            ),
                             Some((_, gone)) => format!(
                                 "Press Delete to mark this block as unread: the latest mark here, {} line{}.",
                                 gone.len(),
                                 plural(gone.len())
                             ),
-                            None => "Delete marks a block as unread: nothing here is marked read.".into(),
+                            None => format!("Delete marks a {what} as unread: nothing here is marked read."),
                         });
                     }
                 }
@@ -7472,10 +7529,13 @@ impl App {
                     None => "Press Enter for all that can be done here.".into(),
                 });
                 out.extend(self.open_help());
-                out.push(format!(
-                    "Press 2 to go back to commenting, where Space is the menu; 1 for another view of the code; {}.",
-                    self.whole_help()
-                ));
+                out.push(match self.by_line {
+                    true => format!("Press 2 to go back to commenting, where Space is the menu; 1 for another view of the code; {}.", self.whole_help()),
+                    false => format!(
+                        "Press 2 to read a line at a time, and once more to go back to commenting, where Space is the menu; 1 for another view of the code; {}.",
+                        self.whole_help()
+                    ),
+                });
                 out.push(THREE_KEYS.into());
                 out.extend(self.view_help());
                 out.push(self.arrows_help());
@@ -7487,8 +7547,7 @@ impl App {
                 out.extend(self.line_help());
                 out.push(self.arrows_help());
                 let whole = self.whole_help();
-                let read = if self.reading { "2 to comment rather than read" } else { "2 to read: to mark the code read, a block at a time" };
-                out.push(format!("Press 1 to pick the view of the code: {VIEWS}; {read}; {whole}."));
+                out.push(format!("Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.", self.read_key_help()));
                 out.push(THREE_KEYS.into());
                 out.extend(self.view_help());
             }
@@ -7553,11 +7612,7 @@ impl App {
                     // HEAD's interdiff: the views of the interdiffs.
                     out.extend(self.inter_help());
                 } else {
-                    out.push(if self.reading {
-                        format!("Press 1 to pick the view of the code: {VIEWS}; 2 to comment rather than read; {whole}.")
-                    } else {
-                        format!("Press 1 to pick the view of the code: {VIEWS}; 2 to read: to mark the code read, a block at a time; {whole}.")
-                    });
+                    out.push(format!("Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.", self.read_key_help()));
                     out.push(THREE_KEYS.into());
                 }
                 out.extend(self.view_help());
@@ -7699,6 +7754,7 @@ impl App {
             ("1: view", format!("{}: view", l(Key::View))),
             ("2: read", format!("{}: read", l(Key::Read))),
             ("2: comment", format!("{}: comment", l(Key::Read))),
+            ("2: by line", format!("{}: by line", l(Key::Read))),
             ("3: whole", format!("{}: whole", l(Key::Whole))),
             ("3: hunks", format!("{}: hunks", l(Key::Whole))),
         ]
@@ -12455,19 +12511,17 @@ impl App {
                     Some(_) => "space: on to the next line not read · ".into(),
                     None => marks_hint(self.reading_at()),
                 };
-                format!("{marks}{enter}{open}1: view · 2: comment · {whole} · ?: what can I do here")
+                format!("{marks}{enter}{open}1: view · 2: {} · {whole} · ?: what can I do here", self.read_key_does())
             }
             Mode::Normal => {
                 let enter = self.enter_hint();
                 let open = self.open_hint();
                 let delete = self.delete_hint().map_or(String::new(), |d| format!("{d} · "));
-                let keys = match (self.screen, self.reading, self.whole_files) {
+                let whole = if self.whole_files { "hunks" } else { "whole" };
+                let keys = match self.screen {
                     // HEAD's interdiff: the view of its interdiffs.
-                    (Screen::Main, ..) if self.head_shown().is_some() => self.inter_keys(),
-                    (Screen::Main, false, false) => "1: view · 2: read · 3: whole · ".into(),
-                    (Screen::Main, false, true) => "1: view · 2: read · 3: hunks · ".into(),
-                    (Screen::Main, true, false) => "1: view · 2: comment · 3: whole · ".into(),
-                    (Screen::Main, true, true) => "1: view · 2: comment · 3: hunks · ".into(),
+                    Screen::Main if self.head_shown().is_some() => self.inter_keys(),
+                    Screen::Main => format!("1: view · 2: {} · 3: {whole} · ", self.read_key_does()),
                     // The screens of interdiffs: the view of them.
                     _ => self.inter_keys(),
                 };

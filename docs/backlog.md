@@ -463,35 +463,6 @@ is built leaves this file in the commit that builds it.
       screen, the web or StackED alone): find it first, then say what is
       being worked out there, or fix what draws nothing.
 
-26. **`2` opens a menu of the reading modes, as `1` opens the views'**
-    (2026-11-18: "Key 2 opens a menu, like Key 1, which offers "Reading
-    Mode" {Off, Block, Line}.").
-    - **Today:** `2` switches between commenting and reading
-      (`toggle_reading`, `src/tui.rs`; `docs/ai/reading.md`). Reading marks
-      by blocks only: Space marks the block at the cursor (from tree-sitter,
-      else the braces, else the hunk), Delete takes back the latest mark
-      holding the line. `1` opens the menu of the views of the code, the
-      one in use marked `●`: Enter or a click picks one, Esc leaves the
-      view as it is.
-    - **The change:** `2` opens a menu titled `Reading Mode`, as `1` opens
-      its own, with `Off` (commenting, as reading is left today), `Block`
-      (reading as it is today) and `Line`, the one in use marked `●`. In
-      `Line`, Space marks the cursor's line alone read and goes on to the
-      next line not read; Delete unmarks that line. The marks are the same
-      marks either way: a line marked in `Line` is a mark of one line,
-      which `Block`'s Delete takes back as any other, and what `Block`
-      marked shows read in `Line`. Each half of the middle split in two
-      keeps its own mode, as it keeps its reading today, and the web and
-      StackED have the same menu.
-    - **To settle:** whether the mode picked last is kept (a setting, e.g.
-      `view.reading`, or the state, as the view of the code is) or reading
-      starts in `Block`; whether Delete in `Line` unmarks the line alone,
-      even out of a block's mark, or takes back the mark holding it, as
-      `Block` does; what `Line` does with a message's paragraphs and a
-      hunk's or file's header (Space there marks the paragraph, the hunk or
-      the file, as in `Block`, or nothing); and whether the top bar says the
-      mode (`reading 5/11 · line`).
-
 27. **Closing a review goes back to the main view at once, the close made
     away from the screen** (2026-11-19: "I've also notice delays when
     closing a review." … "Could close bring me back directly to main

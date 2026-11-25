@@ -1146,7 +1146,7 @@ impl App {
         let rv = self.reviewing.as_ref()?;
         let (_, next) = self.review_stacks()?;
         let (at, p, rows, i) = self.review_place_rows()?;
-        let blocks = self.finder.peek(&crate::reading::key(next.base.as_deref(), next.patches.get(..=at)?))?;
+        let blocks = self.blocks_found(self.finder.peek(&crate::reading::key(next.base.as_deref(), next.patches.get(..=at)?)))?;
         let read = crate::progress::read_keys_with(&self.db, &p, &rv.read);
         let held = crate::progress::held_marks(&p, &rv.read);
         let marks: Vec<(usize, &crate::db::Mark)> = held.iter().map(|(k, m)| (*k, m)).collect();
@@ -3257,13 +3257,10 @@ impl App {
             Some(rv) if rv.in_main && rv.in_patch && self.review_patch().is_some() => {
                 let enter = if self.review_writable() { "enter: comment · " } else { "" };
                 let side = if rv.wide { "←: narrower" } else { "→: wider · ←: back to the stack diff" };
-                match self.reading {
-                    true if self.review_reading_here() => {
-                        let marks = marks_hint(self.reading_at());
-                        format!("{marks}{enter}{open}{side} · 2: comment · {esc}")
-                    }
-                    true => format!("↑↓: a line · {enter}{open}{delete}{side} · 2: comment · {esc}"),
-                    false => format!("↑↓: a line · {enter}{open}{delete}{side} · 2: read · {esc}"),
+                let two = self.read_key_does();
+                match self.review_reading_here() {
+                    true => format!("{}{enter}{open}{side} · 2: {two} · {esc}", marks_hint(self.reading_at())),
+                    false => format!("↑↓: a line · {enter}{open}{delete}{side} · 2: {two} · {esc}"),
                 }
             }
             Some(rv) if rv.in_main && self.review_on_diff() => {

@@ -1447,12 +1447,8 @@ impl App {
     /// What the bottom bar says on the Phabricator line.
     pub(super) fn line_hint(&self) -> String {
         let space = "space: what differs from Phabricator";
-        let keys = match (self.reading, self.whole_files) {
-            (false, false) => "1: view · 2: read · 3: whole",
-            (false, true) => "1: view · 2: read · 3: hunks",
-            (true, false) => "1: view · 2: comment · 3: whole",
-            (true, true) => "1: view · 2: comment · 3: hunks",
-        };
+        let whole = if self.whole_files { "hunks" } else { "whole" };
+        let keys = format!("1: view · 2: {} · 3: {whole}", self.read_key_does());
         format!("{space} · enter: menu · {keys} · ?: what can I do here")
     }
 }

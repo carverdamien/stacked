@@ -632,8 +632,8 @@ from now on is saved as the follow-up is asked, as when the work goes
 back.
 
 In the patch as the work leaves it, `2` switches to reading, as in the
-main view (Reading, below), and back: Space marks the block at the cursor
-read and goes on to the next line not read, and Delete takes back the
+main view (Reading, below), by block, then by line, and back: Space marks
+the block (or the line) at the cursor read and goes on to the next line not read, and Delete takes back the
 latest mark made in this review around the cursor, the margin and the
 bottom bar saying what each would mark. A line read before the review
 shows read, and Delete takes back none of it. What you mark there is held

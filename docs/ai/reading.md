@@ -45,8 +45,21 @@ editor, above) and the top bar count what is read (`reading 5/11`), and
 each file listed under a patch on the left counts what is left of it
 (`7 left`).
 
+Pressed again, `2` reads a line at a time (`reading by line`), and once
+more goes back to commenting: off, by block, by line, off again, each half
+of the middle split in two on its own, as reading is. By line, Space marks
+the cursor's line alone read, of the code or of the message, and goes on
+to the next line not read; on anything else, a hunk's header, a file's, the
+message's, a line of context, it marks nothing and goes on. Delete takes
+back the latest mark holding the cursor's line, whole, though that mark
+holds a block: what no other mark holds of it is unread again, the bottom
+bar counting those lines (`delete: unmark 2 lines`). The marks are the same
+either way: a line marked by line is a mark of one line, which Delete by
+block takes back as any other, and what is marked by block shows read by
+line. Reading by line waits for no code blocks: none are needed.
+
 In the review of what landed, `2` reads the patch looked at closer as the
-work leaves it, the same way; what is marked there is held with the
+work leaves it, the same way, by block or by line; what is marked there is held with the
 review, and marked read once it closes only on the patches accepted (What
 the agent brings back waits for your review, above).
 
