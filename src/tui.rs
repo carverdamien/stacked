@@ -6720,10 +6720,20 @@ impl App {
         self.finder.wait();
     }
 
-    /// What Space and Delete would do at the cursor, in the reading mode:
-    /// None while the patch's blocks are looked for.
-    #[allow(clippy::type_complexity)]
-    fn reading_at(&self) -> Option<(Option<Block>, Option<(usize, HashSet<String>)>)> {
+    /// Whether the reading mode reads the patch a review looks at closer,
+    /// its marks held with the review, rather than the middle's patch, its
+    /// marks made on the stack.
+    fn reading_in_review(&self) -> bool {
+        self.screen == Screen::Review
+    }
+
+    /// The reading mode where it reads (`reading_in_review`): `f` given what
+    /// reads it (`Reading`), from the rows there, and the row the cursor is
+    /// on. None while the patch's blocks are looked for.
+    fn with_reading<T>(&self, f: impl FnOnce(&Reading, usize) -> T) -> Option<T> {
+        if self.reading_in_review() {
+            return self.review_reading(f);
+        }
         let blocks = self.finder.peek(&self.blocks_key()?)?;
         let p = self.shown_patch()?;
         let read = crate::progress::read_keys(&self.db, p);
@@ -6736,58 +6746,125 @@ impl App {
             marks: &marks,
             whitespace: self.cfg.view.whitespace_needs_review,
         };
-        Some((r.to_mark(self.cursor), r.to_unmark(self.cursor)))
+        Some(f(&r, self.cursor))
+    }
+
+    /// What Space and Delete would do at the cursor, in the reading mode:
+    /// None while the patch's blocks are looked for.
+    #[allow(clippy::type_complexity)]
+    fn reading_at(&self) -> Option<(Option<Block>, Option<(usize, HashSet<String>)>)> {
+        self.with_reading(|r, i| (r.to_mark(i), r.to_unmark(i)))
+    }
+
+    /// The code blocks of the patch the reading mode reads, once found;
+    /// looked for meanwhile.
+    fn reading_blocks(&mut self) -> Option<Arc<Blocks>> {
+        match self.reading_in_review() {
+            true => self.review_blocks(),
+            false => self.blocks(),
+        }
+    }
+
+    /// The patch the reading mode reads.
+    fn reading_patch(&self) -> Option<Patch> {
+        match self.reading_in_review() {
+            true => self.review_patch().map(|(_, p)| p),
+            false => self.shown_patch().cloned(),
+        }
+    }
+
+    /// The line in no hunk the cursor is on, each file whole, where no mark
+    /// goes: in the middle alone, as a review shows no file whole.
+    fn reading_outside(&self) -> Option<(usize, String)> {
+        self.outside_here().filter(|_| !self.reading_in_review())
+    }
+
+    /// Lines `keys` marked read, as one mark: on the stack, or, in a
+    /// review, held with it until it closes. Whether it is.
+    fn put_read(&mut self, mut keys: Vec<String>) -> bool {
+        if self.reading_in_review() {
+            let Some(p) = self.reading_patch() else { return false };
+            keys.sort();
+            keys.dedup();
+            let Some(rv) = self.reviewing.as_mut() else { return false };
+            rv.read.push(crate::held::Read { patch: p.id, keys });
+            return true;
+        }
+        let Some(change) = self.subject_change() else { return false };
+        if self.edit(|db| db.mark_read(&change, keys)).is_none() {
+            return false;
+        }
+        self.rebuild_now();
+        true
+    }
+
+    /// Mark `rev` taken back, as `Reading::to_unmark` names it: on the
+    /// stack, by its rev; in a review, by its place among the review's.
+    /// Whether it is.
+    fn take_read(&mut self, rev: usize) -> bool {
+        if self.reading_in_review() {
+            let Some(rv) = self.reviewing.as_mut().filter(|rv| rev < rv.read.len()) else { return false };
+            rv.read.remove(rev);
+            return true;
+        }
+        let Some(change) = self.subject_change() else { return false };
+        self.edit(|db| db.take_back(&change, rev)).is_some()
+    }
+
+    /// What the margin marks, reading: what Space would mark read at the
+    /// cursor, or else what Delete would unmark; nothing where they mark
+    /// nothing (`here` false: a comment's rows, the Phabricator line, the
+    /// other half of the middle split in two).
+    fn reading_ticks(&mut self, here: bool) -> (Tick, HashSet<String>) {
+        self.reading_blocks();
+        match self.reading_at() {
+            _ if !here => (Tick::ToRead, HashSet::new()),
+            Some((Some(t), _)) => (Tick::ToRead, t.new),
+            Some((None, Some((_, gone)))) => (Tick::ToUnread, gone),
+            _ => (Tick::ToRead, HashSet::new()),
+        }
     }
 
     /// Space, reading: marks the block at the cursor read, then goes on to
-    /// the next line not read; with all read there, goes on.
+    /// the next line not read; with all read there, goes on. In a review,
+    /// the mark is held with it, and made as it closes on the patch
+    /// accepted.
     fn mark_read(&mut self) {
-        if self.screen == Screen::Review {
-            return self.review_mark_read();
+        let review = self.reading_in_review();
+        if !review && self.subject_change().is_none() {
+            return;
         }
-        let Some(change) = self.subject_change() else { return };
-        if self.blocks().is_none() {
+        if self.reading_blocks().is_none() {
             self.status = "still finding this patch's code blocks".into();
             return;
         }
         // A line in no hunk, as on any line no mark goes on: on to the next
         // line not read.
-        let outside = self.outside_here().map(|(n, path)| format!("line {n} of {path} is in no hunk of this patch, so no read mark goes on it"));
-        let at = self.cursor;
-        let next = |app: &App| {
-            let blocks = app.finder.peek(&app.blocks_key()?)?;
-            let read = crate::progress::read_keys(&app.db, app.shown_patch()?);
-            let r = Reading {
-                rows: &app.rows,
-                blocks: &blocks,
-                read: &read,
-                marks: &[],
-                whitespace: app.cfg.view.whitespace_needs_review,
-            };
-            r.next_unread(at, true)
-        };
+        let outside = self.reading_outside().map(|(n, path)| format!("line {n} of {path} is in no hunk of this patch, so no read mark goes on it"));
+        let Some(at) = self.with_reading(|_, i| i) else { return };
+        let next = |app: &App| app.with_reading(|r, _| r.next_unread(at, true)).flatten();
         match self.reading_at().and_then(|(mark, _)| mark) {
             Some(t) => {
                 let n = t.new.len();
                 let mut keys: Vec<String> = t.keys.into_iter().collect();
                 // The sections of the message it holds all of: read so in
                 // any version that has them.
-                if let Some(p) = self.shown_patch() {
-                    keys = crate::progress::with_sections(p, keys);
+                if let Some(p) = self.reading_patch() {
+                    keys = crate::progress::with_sections(&p, keys);
                 }
-                if self.edit(|db| db.mark_read(&change, keys)).is_none() {
+                if !self.put_read(keys) {
                     return;
                 }
-                self.rebuild_now();
-                self.status = format!("read: {}, {n} line{}", t.what, plural(n));
+                let held = if review { ", marked read once the review closes with this patch accepted" } else { "" };
+                self.status = format!("read: {}, {n} line{}{held}", t.what, plural(n));
                 match next(self) {
-                    Some(j) => self.read_on(j),
+                    Some(j) => self.reading_on(at, j),
                     None => self.status += " · nothing left to read below",
                 }
             }
             None => match next(self) {
                 Some(j) => {
-                    self.read_on(j);
+                    self.reading_on(at, j);
                     self.status = match outside {
                         Some(why) => format!("{why}: on to the next line not read"),
                         None => "all read there: on to the next line not read".into(),
@@ -6800,6 +6877,15 @@ impl App {
                     }
                 }
             },
+        }
+    }
+
+    /// The cursor on from row `at` to row `j`, reading on: in the middle
+    /// (`read_on`), or on the patch a review looks at closer.
+    fn reading_on(&mut self, at: usize, j: usize) {
+        match self.reading_in_review() {
+            true => self.review_read_on(at, j),
+            false => self.read_on(j),
         }
     }
 
@@ -6817,27 +6903,30 @@ impl App {
         self.cursor = j;
     }
 
-    /// Delete, reading: takes back the latest mark around the cursor.
+    /// Delete, reading: takes back the latest mark around the cursor; in a
+    /// review, of those made in it alone.
     fn mark_unread(&mut self) {
-        if self.screen == Screen::Review {
-            return self.review_mark_unread();
+        let review = self.reading_in_review();
+        if !review && self.subject_change().is_none() {
+            return;
         }
-        let Some(change) = self.subject_change() else { return };
-        if let Some((n, path)) = self.outside_here() {
+        if let Some((n, path)) = self.reading_outside() {
             self.status = format!("line {n} of {path} is in no hunk of this patch: no read mark is on it");
             return;
         }
-        if self.blocks().is_none() {
+        if self.reading_blocks().is_none() {
             self.status = "still finding this patch's code blocks".into();
             return;
         }
         match self.reading_at().and_then(|(_, unmark)| unmark) {
             Some((rev, gone)) => {
-                if self.edit(|db| db.take_back(&change, rev)).is_some() {
+                if self.take_read(rev) {
                     let n = gone.len();
-                    self.status = format!("unread: {n} line{}", plural(n));
+                    let held = if review { ", no longer marked read as the review closes" } else { "" };
+                    self.status = format!("unread: {n} line{}{held}", plural(n));
                 }
             }
+            None if review => self.status = "nothing here is marked read in this review: Delete takes back only what you marked read in it".into(),
             None => self.status = "nothing here is marked read".into(),
         }
     }
@@ -13189,13 +13278,8 @@ impl App {
         // on a comment, where they mark nothing; in the other half, the
         // lines read alone.
         let ticks = (margin > 0).then(|| {
-            self.blocks();
-            match self.reading_at() {
-                _ if beside || self.on_comment_row() || self.on_line_row() => (Tick::ToRead, HashSet::new()),
-                Some((Some(t), _)) => (Tick::ToRead, t.new),
-                Some((None, Some((_, gone)))) => (Tick::ToUnread, gone),
-                _ => (Tick::ToRead, HashSet::new()),
-            }
+            let here = !(beside || self.on_comment_row() || self.on_line_row());
+            self.reading_ticks(here)
         });
         let ticks = ticks.as_ref();
         // Where a comment being written here goes: under its line, or the
