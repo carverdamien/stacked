@@ -94,7 +94,7 @@ its tests. A new section is a new file, listed here in its place.
 - [Lessons](lessons.md): rules working on stacked has taught, each with
   the change that taught it: nothing slow on a key or a redraw, one piece
   of code for one behaviour, the agent never writes what git makes, the
-  macOS gate, tests that wait for what they check, and finding what lost
-  work.
+  macOS gate, tests that wait for what they check, finding what lost
+  work, and no key the user did not ask for.
 - [Not done yet](not-done-yet.md): what stacked does not do yet.
 - [License](license.md): MIT.

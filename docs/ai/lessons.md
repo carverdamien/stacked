@@ -123,3 +123,15 @@ while the agent worked (To build 23); one because the agent gave its answer
 twice, the second empty (To build 24); and by the send-back that refused
 because a reply moved its comment to the stack before the comments to ask
 again were looked for (promoting, removed in 640a8e4).
+
+## No key the user did not ask for
+
+No key is added unless the user names one. Giving a key that exists a new
+place to act counts as adding a key, and so do its word on the bottom bar
+and its line in `?`. When the user asks for a menu item, the menu item is
+built, and nothing else. A key can be offered as a question to settle, but
+never put in a proposal or built on its own.
+
+Taught by the backlog's item 32 (dad7000). The user asked that "the menu
+offers \"Open <LINK>\"" on a line of code, and the first plan (bf613da) also
+had `o` open the link there, with its hint and `?`.
