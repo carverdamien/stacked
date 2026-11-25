@@ -610,6 +610,40 @@ is built leaves this file in the commit that builds it.
       whether a count of yours set in the review holds over a later
       follow-up's.
 
+32. **Open a link written in the code** (2026-11-25: "Plan. When there is
+    a link in code, the menu offers \"Open <LINK>\".").
+    - **Today:** only a line of a commit message (`message_lines_here`,
+      `src/tui.rs`) and the prose of a comment (`comment_line_here`) have
+      their links in the menu, `Open … in your browser` (`link_item`), read
+      by `links::of_line` (`src/links.rs`). On a line of the diff, the menu
+      has `Comment on this line` and `Edit … here in $EDITOR`, no link; `o`
+      does nothing there, and a line of a code block in a comment has none
+      either.
+    - **Proposal:**
+      - (a) The line of code the cursor is on, as written: `Kind::Ctx`,
+        `Add` or `Del`, its line of the patch's diff by `diff_at`, its sign
+        left out, so that a line folded on screen is read whole, not by the
+        row. Wherever a cursor is on one: in the middle, commenting or
+        reading; in the review, a patch looked at closer; and in the stack
+        diff of the review and of History…, a line of the code part of an
+        interdiff (`message_line_of` reads only the message part; its two
+        signs left out).
+      - (b) Its links by `links::of_line`, as for a message: web links,
+        markdown's, and, with moz-phab, `Bug 1234567` written in a comment
+        of the code. A `links_here` of code and message alike, so the
+        menu's items (after `Comment on this line`, before the `Edit …`
+        ones), `o`, the bottom bar's `o: open the link` and `?` all follow
+        with no change of their own. On a line of code with none, `o` says
+        nothing, unlike a message's line: most lines of code have none.
+      - (c) Tests in `tests/tui.rs`: a web link on an added line, a bug on a
+        removed one, a link folded over two rows, and one in an interdiff's
+        code; the docs, `docs/ai/the-editor.md` where it lists where links
+        open, and `in-a-browser.md` if the browser's menu differs.
+    - **To settle:** whether bugs count in code, or only web links (a
+      `b=123` in code could be anything); whether a code block in a
+      comment's text gets them too; and whether `o` on a line of code with
+      no link says so, as on a message's.
+
 ## Parked
 
 1. **Comments outside the patch:** on lines of a file the patch touches but
