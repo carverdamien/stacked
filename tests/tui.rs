@@ -32313,3 +32313,31 @@ fn the_screen_does_not_wait_for_a_writer_holding_the_database_s_lock() {
     writer.join().unwrap();
     until(&mut app, |a| (rev(&a.db) != before).then_some(()), |a| format!("the move never read: the stack at {:?}", rev(&a.db)));
 }
+
+#[test]
+fn the_terminal_s_keys_that_came_together_are_done_before_it_draws_until_one_asks_the_loop_for_something() {
+    use ratatui::crossterm::event::Event;
+    use stacked::tui::batch;
+    let (_tmp, db, _src) = setup();
+    let mut one_by_one = open(&db).unwrap();
+    let mut app = open(&db).unwrap();
+    for a in [&mut one_by_one, &mut app] {
+        key(a, KeyCode::Right);
+        draw(a);
+    }
+    let down = || Ok::<_, &str>(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)));
+    // Three ↓ come together, as the terminal sends the wheel: each done as
+    // it is when the screen is drawn after each.
+    keys(&mut one_by_one, &[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
+    assert_eq!(batch(&mut app, [down(), down(), down()]), Ok(Effect::None));
+    assert_eq!(app.cursor, one_by_one.cursor);
+    assert_eq!(draw(&mut app), draw(&mut one_by_one));
+    // ctrl-c among them: the loop told to quit, and what came after it
+    // left to read.
+    let ctrl_c = Ok(Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    let mut events = vec![down(), ctrl_c, down()].into_iter();
+    assert_eq!(batch(&mut app, events.by_ref()), Ok(Effect::Quit));
+    assert_eq!(events.len(), 1);
+    // What is not a key does nothing; the terminal failing to say is said.
+    assert_eq!(batch(&mut app, [Ok(Event::FocusGained), Err("gone"), down()]), Err("gone"));
+}

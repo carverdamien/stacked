@@ -22,6 +22,39 @@ pub enum Turned {
     Pages(i32),
 }
 
+impl Turned {
+    /// This turn then `next`, as one turn, if they are one: in the same
+    /// unit, the same way. A burst of the wheel is so done once, the screen
+    /// drawn once for it; turns the other way are not, as the view stops at
+    /// either end, and down then up there is not the difference of the two.
+    pub fn then(self, next: Turned) -> Option<Turned> {
+        let same = |a: i32, b: i32| a.signum() == b.signum();
+        match (self, next) {
+            (Turned::Lines(a), Turned::Lines(b)) if same(a, b) => Some(Turned::Lines(a.saturating_add(b))),
+            (Turned::Pages(a), Turned::Pages(b)) if same(a, b) => Some(Turned::Pages(a.saturating_add(b))),
+            _ => None,
+        }
+    }
+}
+
+/// `inputs`, as they come, those of a burst of the wheel one after another
+/// taken as one, as `then` joins two of them (`Turned::then`). The next one
+/// is looked at only after one of the wheel's (`turned`): nothing else is
+/// read ahead of its turn, what an edit in `$EDITOR` does with what comes
+/// meanwhile is as it was.
+pub fn bursts<T>(inputs: impl IntoIterator<Item = T>, turned: impl Fn(&T) -> bool, then: impl Fn(&T, &T) -> Option<T>) -> impl Iterator<Item = T> {
+    let mut inputs = inputs.into_iter().peekable();
+    std::iter::from_fn(move || {
+        let mut input = inputs.next()?;
+        while turned(&input) {
+            let Some(both) = inputs.peek().and_then(|next| then(&input, next)) else { break };
+            inputs.next();
+            input = both;
+        }
+        Some(input)
+    })
+}
+
 /// A place the wheel scrolls, by where it was drawn (`App::scrolls_in`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wheeled {
@@ -312,6 +345,30 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turns_the_same_way_in_the_same_unit_are_one_turn_and_no_others_are() {
+        assert_eq!(Turned::Lines(2).then(Turned::Lines(3)), Some(Turned::Lines(5)));
+        assert_eq!(Turned::Lines(-1).then(Turned::Lines(-1)), Some(Turned::Lines(-2)));
+        assert_eq!(Turned::Pages(1).then(Turned::Pages(1)), Some(Turned::Pages(2)));
+        // The other way: down then up at the end is not the difference.
+        assert_eq!(Turned::Lines(3).then(Turned::Lines(-1)), None);
+        assert_eq!(Turned::Lines(1).then(Turned::Pages(1)), None);
+    }
+
+    #[test]
+    fn a_burst_is_one_turn_and_nothing_else_is_read_ahead_of_its_turn() {
+        // Numbers for inputs, those below 0 turns of the wheel, added up.
+        let read = std::cell::Cell::new(0);
+        let inputs = [-1, -2, 5, 6, -3].into_iter().inspect(|_| read.set(read.get() + 1));
+        let mut b = bursts(inputs, |i: &i32| *i < 0, |a, b| (*b < 0).then_some(a + b));
+        // The burst: the input after it read to find its end.
+        assert_eq!((b.next(), read.get()), (Some(-3), 3));
+        // Not the wheel's: the one after it not read yet.
+        assert_eq!((b.next(), read.get()), (Some(5), 3));
+        assert_eq!((b.next(), read.get()), (Some(6), 4));
+        assert_eq!((b.next(), b.next()), (Some(-3), None));
+    }
 
     #[test]
     fn the_wheel_stops_with_the_last_line_on_the_bottom_line() {

@@ -40,6 +40,10 @@ use crate::try_push::thousands;
 /// lines; and the lines that are the part, the first to show first.
 type View = (String, Vec<Vec<(String, Style)>>, Range<usize>);
 
+/// A view's lines and those that are the part, without what it is said to
+/// be: what `App::comment_view` keeps.
+pub(super) type CommentLines = (Vec<Vec<(String, Style)>>, Range<usize>);
+
 /// What leaving the review of a pull's comments says: they wait for it.
 pub(super) const PULL_WAITS: &str = "the comments pulled wait for your review: closing it files every one of them";
 
@@ -167,9 +171,9 @@ fn answer_mark_of(m: Option<AnswerMark>) -> (&'static str, Style) {
 /// changed, and one added or taken out. And the line of the diff each
 /// entry of the stack operations is.
 #[derive(Default)]
-struct DiffView {
+pub(super) struct DiffView {
     said: String,
-    diff: Vec<Diffed>,
+    diff: std::rc::Rc<Vec<Diffed>>,
     lines: Vec<Vec<(String, Style)>>,
     spans: Vec<Range<usize>>,
     seen: Vec<interdiffs::Seen>,
@@ -966,11 +970,49 @@ impl App {
     }
 
     /// The stack diff of the change, `w` wide, as the right pane shows it,
-    /// its interdiffs in the view the pane draws them in, as last drawn.
-    fn review_diff(&self, w: usize) -> Option<DiffView> {
+    /// its interdiffs in the view the pane draws them in, as last drawn:
+    /// kept for the next ask of the same, the last few of them, as a review
+    /// asks for it several times on every redraw (`review_made`). The same
+    /// work on the same stacks, in the same view and as wide, with the same
+    /// lines, as many changes of them read meanwhile (`change::Reader`)
+    /// and the database as it was: the same diff.
+    fn review_diff(&self, w: usize) -> Option<std::rc::Rc<DiffView>> {
+        let rv = self.reviewing.as_ref()?;
+        let (now, next) = self.review_stacks()?;
+        let side = |s: &Stack| format!("{:?}\0{:?}\0{:?}", s.patches, s.base, s.repo);
+        let key = format!(
+            "{}\0{}\0{}\0{:?}\0{}\0{}\0{w}\0{}\0{}",
+            rv.run,
+            side(&now),
+            side(&next),
+            self.inter_in(self.inter_w.get()),
+            self.only_changed(),
+            self.change_whole,
+            self.changes.ended(),
+            self.db.changes()
+        );
+        let mut memo = self.review_memo.borrow_mut();
+        if let Some(i) = memo.iter().position(|(k, _)| *k == key) {
+            let kept = memo.remove(i);
+            let v = kept.1.clone();
+            memo.push(kept);
+            return Some(v);
+        }
+        drop(memo);
+        let v = std::rc::Rc::new(self.review_made(w)?);
+        let mut memo = self.review_memo.borrow_mut();
+        if memo.len() >= 4 {
+            memo.remove(0);
+        }
+        memo.push((key, v.clone()));
+        Some(v)
+    }
+
+    /// The stack diff of the change, `w` wide, made (`review_diff`).
+    fn review_made(&self, w: usize) -> Option<DiffView> {
         let (now, next) = self.review_stacks()?;
         let (_, h) = self.reviewing.as_ref().and_then(|rv| self.work(&rv.run))?;
-        let diff = crate::history::stacks_diff(&self.db, Some(&now), Some(&next), true);
+        let diff = self.stacks_diff(&now, &next, true);
         let of = h.stack.as_ref().map_or(String::new(), |c| c.of.clone());
         let mut v = DiffView {
             said: format!(" the change of {of}: what accepting it does to the stack"),
@@ -981,7 +1023,7 @@ impl App {
         // which have every entry but those lines.
         let mut goes: Vec<Option<(usize, Option<usize>)>> = Vec::new();
         let mut under = None;
-        for d in &diff {
+        for d in diff.iter() {
             if !matches!(d, Diffed::Code(_)) {
                 under = matches!(d, Diffed::Patch { .. }).then_some(v.of_entry.len());
                 v.of_entry.push(goes.len());
@@ -1094,7 +1136,7 @@ impl App {
     /// operations is, with its place: none for the base, or a patch dropped.
     fn entry_patch(&self, entry: usize) -> Option<(usize, Patch)> {
         let (now, next) = self.review_stacks()?;
-        match crate::history::stacks_diff(&self.db, Some(&now), Some(&next), false).get(entry)? {
+        match self.stacks_diff(&now, &next, false).get(entry)? {
             Diffed::Patch { at, .. } => Some((at - 1, self.db.patch(next.patches.get(at - 1)?).clone())),
             _ => None,
         }
@@ -2012,7 +2054,7 @@ impl App {
                 part: Some(Part::Stack),
                 ..Line::new(parts)
             });
-            let diff = crate::history::stacks_diff(&self.db, Some(&now), Some(&next), false);
+            let diff = self.stacks_diff(&now, &next, false);
             let on_added = self.review_on_added(r, h, &now, &next);
             for (k, d) in diff.iter().enumerate() {
                 if let Some((mut text, style)) = operation(d) {
@@ -2313,9 +2355,10 @@ impl App {
         }
         match line.part {
             Some(Part::Stack) | None => {
-                let Some(mut v) = self.review_diff(w) else {
+                let Some(v) = self.review_diff(w) else {
                     return ("the agent changed nothing of the stack".into(), vec![], 0..0);
                 };
+                let (said, mut lines) = (v.said.clone(), v.lines.clone());
                 // Where the patch of the list's line is, among every stop.
                 let at = line.entry.and_then(|e| v.of_entry.get(e)).map(|&k| v.stop_of(k));
                 let first = at.map_or(0, |k| v.spans[k].start);
@@ -2345,22 +2388,22 @@ impl App {
                         under.extend(said_lines(&taken_said(t, o.at, self.resolved(&next, o.at))));
                         under.extend(self.since_lines(&now, t, w));
                     }
-                    let end = v.spans[k].end.min(v.lines.len());
+                    let end = v.spans[k].end.min(lines.len());
                     let n = under.len();
-                    v.lines.splice(end..end, under);
-                    return (v.said, v.lines, first..end + n);
+                    lines.splice(end..end, under);
+                    return (said, lines, first..end + n);
                 }
                 if !rv.in_main
                     && line.part == Some(Part::Stack)
                     && let Some(why) = self.review_whole_why()
                 {
                     let under = said_lines(&[why]);
-                    let end = at.map_or(0, |k| v.spans[k].end.min(v.lines.len()));
+                    let end = at.map_or(0, |k| v.spans[k].end.min(lines.len()));
                     let n = under.len();
-                    v.lines.splice(end..end, under);
-                    return (v.said, v.lines, first.min(end)..end + n);
+                    lines.splice(end..end, under);
+                    return (said, lines, first.min(end)..end + n);
                 }
-                (v.said, v.lines, first..first)
+                (said, lines, first..first)
             }
             // A try push's task: why the agent selected it, as its comment.
             #[cfg(feature = "try-push")]
@@ -2442,7 +2485,23 @@ impl App {
                 })
                 .or_else(|| self.db.latest_version(&n.change));
             let Some(p) = p else { return (said, vec![], 0..0) };
-            patch_rows(p, &[n], w, &deco)
+            // Kept: the rows of the whole patch, made again on every redraw,
+            // made the wheel wait on a big one. The same comment on the same
+            // patch, as wide, the database and the stack as they were: the
+            // same rows, as what is said of the comments it points at and
+            // of how old its answers are is read in them alone.
+            let key = format!("{}\0{}\0{}\0{w}\0{n:?}", self.db.changes(), self.stack, p.id);
+            if let Some((k, (lines, at))) = &*self.comment_memo.borrow()
+                && *k == key
+            {
+                return (said, lines.clone(), at.clone());
+            }
+            let rows = patch_rows(p, &[n], w, &deco);
+            let head = rows.iter().position(|row| row.head && row.note.as_deref() == Some(&n.id)).unwrap_or(0);
+            let end = rows.iter().rposition(|row| row.note.as_deref() == Some(&n.id)).map_or(head, |i| i + 1);
+            let lines: Vec<Vec<(String, Style)>> = rows.iter().map(|row| row_parts(row, false)).collect();
+            *self.comment_memo.borrow_mut() = Some((key, (lines.clone(), head..end)));
+            return (said, lines, head..end);
         };
         let head = rows.iter().position(|row| row.head && row.note.as_deref() == Some(&n.id)).unwrap_or(0);
         let end = rows.iter().rposition(|row| row.note.as_deref() == Some(&n.id)).map_or(head, |i| i + 1);
