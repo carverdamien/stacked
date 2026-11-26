@@ -38,7 +38,14 @@ pub(super) fn landed_how(r: &crate::db::Run, room: usize) -> String {
         return format!(", by the linter: {}", short(&r.request, room));
     }
     if crate::reconcile::is(r) {
-        return ", reconciled with HEAD: its commits' messages".into();
+        let job = r.reconcile.as_deref();
+        let (takes, adds) = job.map_or((true, false), |j| (!j.takes.is_empty(), !j.adds.is_empty()));
+        return match (takes, adds) {
+            (true, true) => ", reconciled with HEAD: its commits' messages, and its commits on top of the stack",
+            (false, true) => ", reconciled with HEAD: its commits on top of the stack",
+            _ => ", reconciled with HEAD: its commits' messages",
+        }
+        .into();
     }
     // The effort it was asked at before what was asked, which may be long.
     let at = crate::thread::asked_at(&ask::at_of(r));

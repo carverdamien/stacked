@@ -105,8 +105,11 @@ bytes long, padded with spaces.
   stands. A refusal of a write that would change such patches writes
   nothing at all.
 - A reconcile with HEAD's run holds what it takes, each patch's change,
-  its commit and that commit's message, and the work it went on from, if it
-  was chained; made, its change of the stack, as an ask's.
+  its commit and that commit's message; each commit of HEAD's on top of
+  the whole stack it takes as a new patch, its parent, author, date,
+  message and diff (`adds`, none in a stacked of before); and the work it
+  went on from, if it was chained; made, its change of the stack, as an
+  ask's.
 - A pull from Phabricator's run (`"what":"pull"`) holds its job (`pull`,
   in a stacked of before none: such a run holds the comments it pulled
   alone): what it was asked (`asked`: `"stack"`, `{"patch":{"change":…,

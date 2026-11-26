@@ -619,7 +619,11 @@ fn stacked_view(job: &crate::reconcile::Job, w: usize) -> View {
         lines.extend(wrap(said, w.max(20)).into_iter().map(|l| vec![(l, Style::new())]));
     }
     let n = lines.len();
-    (" stacked's comment: if you reject it, what to run in your checkout".into(), lines, 0..n)
+    let title = match job.takes.is_empty() {
+        true => " stacked's comment: what rejecting it leaves in your checkout",
+        false => " stacked's comment: if you reject it, what to run in your checkout",
+    };
+    (title.into(), lines, 0..n)
 }
 
 /// What the review of work holding a bug's draft says of it, as its close
@@ -2239,11 +2243,11 @@ impl App {
         }
         // A reconcile with HEAD's: stacked's comment, what to run in your
         // checkout should you reject it, to read.
-        if self.work(&rv.run).is_some_and(|(r, _)| r.reconcile.is_some()) {
+        if let Some(job) = self.work(&rv.run).and_then(|(r, _)| r.reconcile.as_deref()) {
             out.push(title(" stacked's comment, to read"));
             out.push(Line {
                 stacked: true,
-                ..line("   what to run if you reject it".into(), Style::new())
+                ..line(format!("   {}", crate::reconcile::comment_title(job)), Style::new())
             });
         }
         // What you wrote in it, which sends it back to the agent: each line

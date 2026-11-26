@@ -1162,7 +1162,10 @@ menu, Enter there, what it waits for, made once that change lands, going on from
 stack its acceptance made, an edit asked after it waiting until it is
 reviewed and an answer going at once; going on from an edit by hand
 rejected, dropped and made again from the stack as it is; grayed with no
-commit marked), this checkout grayed for edits by hand
+commit marked; HEAD's commit on top of the whole stack taken as patch 3,
+`?` saying so, what it needs worked out once made, its comment saying
+what rejecting it leaves, accepted HEAD on the stack; a commit forking
+from the stack after patch 1 not taken, grayed, saying why), this checkout grayed for edits by hand
 meanwhile (dim, ← → going past it and no further than either end, a
 click picking nothing, the menu and
 `?` saying why, an edit there as the stack's menus last picked it

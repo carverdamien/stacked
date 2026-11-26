@@ -349,7 +349,22 @@ impl HeadWhy {
         out.push(Piece::Text(format!(
             "{which} Move HEAD would move HEAD away from {these}, which stacked did not make: stacked never does that, as {those} may be yours. {kept}"
         )));
-        out.extend([Piece::Blank, Piece::Text("What you can do, in your checkout:".into())]);
+        // On top of the whole stack: taken into it, as Reconcile with HEAD
+        // does; or HEAD moved away from them in your checkout.
+        match k == self.patches.len() {
+            true => {
+                let places = crate::head::patches_said(&(k..k + n).collect::<Vec<_>>());
+                out.extend([
+                    Piece::Blank,
+                    Piece::Text("What you can do:".into()),
+                    Piece::Text(format!(
+                        "Choose Reconcile with HEAD, in the menu of HEAD's line in the patches pane: it takes {these} into the stack, as {places}, in an edit for your review. Once you accept the edit, HEAD is on the stack, and Move HEAD can move HEAD."
+                    )),
+                    Piece::Text("Or, in your checkout:".into()),
+                ]);
+            }
+            false => out.extend([Piece::Blank, Piece::Text("What you can do, in your checkout:".into())]),
+        }
         let back = if branch.is_some() { "Go back" } else { "Then go back" };
         if branch.is_none() {
             out.push(Piece::Text(format!(

@@ -288,7 +288,9 @@ log BASE..SHA` lists the commits from the stack's base up to it; no diff
 of it is copied in. With change stack, reconciling the stack with HEAD
 (HEAD's own commits taken as patches, or the patches made as HEAD has
 them) is an ordinary change, landing for your review. `Reconcile with
-HEAD` (The editor, above) stays stacked's own, with no agent.
+HEAD` (The editor, above) stays stacked's own, with no agent: it takes the
+commits' messages, and HEAD's commits on top of the whole stack as
+patches, nothing more.
 
 The model the agent works on an ask with is the dialog's second line, by
 its full id, as claude's `--model` takes it, in this order, weakest to

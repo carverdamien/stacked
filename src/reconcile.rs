@@ -1,8 +1,11 @@
 //! Reconcile with HEAD: the patches whose commits in your checkout are
 //! marked, `≠` or `!` (`head::Mark`), each take their commit's whole
 //! message as a new version, in one edit stacked makes, with no agent: the
-//! only way a commit's message goes into the stack. It is asked from the
-//! menu of a patch marked, or of HEAD's row, and joins the queue as an edit
+//! only way a commit's message goes into the stack. And, HEAD holding the
+//! whole stack and then commits of its own (`OnStack::above`), those
+//! commits taken into it, on top, a new patch each, in the same edit. It is
+//! asked from the menu of a patch marked, or of HEAD's row, and joins the
+//! queue as an edit
 //! of the agent's does (`ask::claim`): at its turn, it is made at once, from
 //! the stack the edits before it make, chained on the last of them waiting
 //! for your review as edits are (`Job::after`), and it waits for your
@@ -16,16 +19,17 @@
 //! Its review shows what it takes from your checkout, each new version's
 //! message compared with the patch's where their lines wrap aside, and a
 //! comment of stacked's says what to run in your checkout should you
-//! reject it: the commits reworded to the stack's messages there instead.
-//! Accepted, the marks are gone; rejected, nothing changes in the stack,
-//! and the marks stay.
+//! reject it: the commits reworded to the stack's messages there instead;
+//! of the commits it adds, that they stay your checkout's alone. Accepted,
+//! the marks are gone, and HEAD is on the stack; rejected, nothing changes
+//! in the stack, and the marks stay.
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::db::{Db, Error, Result, Run, RunState, Stack, err, now};
-use crate::head::{At, patches_said};
+use crate::head::{At, OnStack, patches_said};
 use crate::held::{Change, Held, Review};
 use crate::mbox::Draft;
 
@@ -33,13 +37,17 @@ use crate::mbox::Draft;
 pub const WHAT: &str = "reconcile";
 
 /// What a reconcile takes, as it was asked: from the commits of HEAD of
-/// the checkout whose top is `checkout`, each one's message. Made, the
+/// the checkout whose top is `checkout`, each one's message; and the
+/// commits HEAD has on top of the whole stack, each as a new patch
+/// (`adds`, none in a reconcile a stacked of before asked). Made, the
 /// landed work it went on from, guessing it is accepted, while that work
 /// waits for your review: its change is made from the stack that work
 /// makes, and reviewed after it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Job {
     pub takes: Vec<Take>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adds: Vec<Add>,
     pub checkout: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
@@ -59,6 +67,69 @@ pub struct Take {
     pub head: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub parent: String,
+}
+
+/// A commit HEAD has on top of the whole stack, taken as a new patch on
+/// top of it: the commit and its parent, and what git gives of it, as an
+/// import reads a commit (`import::read_range`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Add {
+    pub commit: String,
+    pub parent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    pub message: String,
+    pub diff: String,
+}
+
+/// What Reconcile with HEAD would take of `on`, HEAD against a stack of
+/// `n` patches: the places of the patches marked, and how many commits it
+/// takes as new patches on top, those HEAD has after the whole stack.
+/// Commits HEAD has after only some of the stack's patches are not taken:
+/// they fork from it.
+pub fn offered(on: &OnStack, n: usize) -> (Vec<usize>, usize) {
+    let marked = on.marks.iter().map(|(k, _, _)| *k).collect();
+    let adds = if on.commits.len() == n { on.above.len() } else { 0 };
+    (marked, adds)
+}
+
+/// What it takes, said: the messages of the patches at `marked`, and
+/// `adds` commits as new patches after the `n` of the stack. `the commit
+/// messages of patch 1 taken from HEAD`, `HEAD's 2 commits on top of the
+/// stack taken as patches 4 and 5`, or both.
+pub fn said(marked: &[usize], n: usize, adds: usize) -> String {
+    match parts(marked, n, adds) {
+        (Some(m), None) => format!("{m} taken from HEAD"),
+        (None, Some((c, p))) => format!("{c} taken as {p}"),
+        (Some(m), Some((c, p))) => format!("{m}, and {c} as {p}, taken from HEAD"),
+        (None, None) => "nothing taken from HEAD".into(),
+    }
+}
+
+/// As the stack's history says the operation: `take the commit messages
+/// of patch 1 from HEAD`, `take HEAD's 2 commits on top of the stack as
+/// patches 4 and 5`, or both.
+fn op_said(marked: &[usize], n: usize, adds: usize) -> String {
+    match parts(marked, n, adds) {
+        (Some(m), None) => format!("take {m} from HEAD"),
+        (None, Some((c, p))) => format!("take {c} as {p}"),
+        (Some(m), Some((c, p))) => format!("take {m}, and {c} as {p}, from HEAD"),
+        (None, None) => "take nothing from HEAD".into(),
+    }
+}
+
+/// The messages taken (`the commit messages of patch 1`), and the commits
+/// added with the places they take (`HEAD's 2 commits on top of the
+/// stack`, `patches 4 and 5`).
+fn parts(marked: &[usize], n: usize, adds: usize) -> (Option<String>, Option<(String, String)>) {
+    let messages = (!marked.is_empty()).then(|| format!("the commit messages of {}", patches_said(marked)));
+    let added = (adds > 0).then(|| {
+        let commits = if adds == 1 { "commit".to_string() } else { format!("{adds} commits") };
+        (format!("HEAD's {commits} on top of the stack"), patches_said(&(n..n + adds).collect::<Vec<_>>()))
+    });
+    (messages, added)
 }
 
 /// Whether run `r` is a reconcile's.
@@ -107,20 +178,22 @@ pub fn not_now(db: &Db, name: &str) -> Option<String> {
 }
 
 /// Reconcile with HEAD asked of stack `name`, HEAD of the checkout at
-/// `here`: each patch whose commit is marked to take its commit's message.
-/// Queued as an edit is (`ask::launch` makes it at its turn). Not of a
-/// stack that cannot change, nor while one is under way, nor with no
-/// commit marked. The run.
+/// `here`: each patch whose commit is marked to take its commit's message,
+/// and the commits HEAD has on top of the whole stack to be taken as new
+/// patches, read from the checkout now. Queued as an edit is (`ask::launch`
+/// makes it at its turn). Not of a stack that cannot change, nor while one
+/// is under way, nor with nothing to take. The run.
 pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
     let db = Db::load(db_path)?;
     let s = db.stack(name)?.clone();
     let Some(h) = crate::head::find(&db, name, here)? else {
         return err(format!("{} is not a checkout of {name}'s repository", here.display()));
     };
-    let on = match &h.at {
-        At::Stack(on) if !on.marks.is_empty() => on,
-        _ => return err(NOTHING),
-    };
+    let At::Stack(on) = &h.at else { return err(nothing(None, s.patches.len())) };
+    let (marked, n_adds) = offered(on, s.patches.len());
+    if marked.is_empty() && n_adds == 0 {
+        return err(nothing(Some(on), s.patches.len()));
+    }
     // The parent of the bottom commit: the stack's base.
     let base = crate::ops::base_of(&s).and_then(|(_, b)| crate::git::rev_parse(&h.dir, &b)).unwrap_or_default();
     let takes: Vec<Take> = on
@@ -140,7 +213,11 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
             })
         })
         .collect();
-    let of = patches_said(&takes.iter().map(|t| t.at).collect::<Vec<_>>());
+    let adds = match n_adds {
+        0 => vec![],
+        _ => read_adds(&h.dir, on.commits.last().unwrap_or(&base), &on.above)?,
+    };
+    let request = said(&marked, s.patches.len(), adds.len());
     let checkout = h.dir.to_string_lossy().into_owned();
     Db::edit(db_path, |db| {
         if let Some(why) = not_now(db, name) {
@@ -152,16 +229,58 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
             what: WHAT.into(),
             stack: name.into(),
             state: RunState::Started,
-            request: format!("the commit messages of {of} taken from HEAD"),
-            reconcile: Some(Box::new(Job { takes, checkout, after: None })),
+            request,
+            reconcile: Some(Box::new(Job { takes, adds, checkout, after: None })),
             ..Default::default()
         })?;
         Ok(id)
     })
 }
 
-/// Why there is nothing to reconcile.
-pub const NOTHING: &str = "no commit of HEAD's is marked: each has its patch's message";
+/// The commits `above`, bottom first, on `top`, in the checkout at `dir`,
+/// read as an import reads them: each a patch to add. Refused should one
+/// of them be a merge, which git gives no patch of.
+fn read_adds(dir: &Path, top: &str, above: &[String]) -> Result<Vec<Add>> {
+    let Some(last) = above.last() else { return Ok(vec![]) };
+    let read = crate::import::read_range(dir, &format!("{top}..{last}"), false, false)?;
+    let mut parent = top.to_string();
+    let mut out = Vec::new();
+    for c in above {
+        let Some(d) = read.drafts.iter().find(|d| d.commit.as_deref() == Some(c.as_str())) else {
+            return err(format!("HEAD's commit {} is a merge: stacked cannot take it into the stack as a patch", &c[..12.min(c.len())]));
+        };
+        out.push(Add {
+            commit: c.clone(),
+            parent: std::mem::replace(&mut parent, c.clone()),
+            author: d.author.clone(),
+            date: d.date.clone(),
+            message: d.message.clone(),
+            diff: d.diff.clone(),
+        });
+    }
+    Ok(out)
+}
+
+/// Why there is nothing to reconcile, HEAD `on` a stack of `n` patches:
+/// no commit marked, and no commit of HEAD's own on top of the whole
+/// stack, those it has forking from it, if it has some.
+pub fn nothing(on: Option<&OnStack>, n: usize) -> String {
+    match on {
+        Some(on) if !on.above.is_empty() && on.commits.len() < n => {
+            let after = match on.commits.len() {
+                0 => "at its base".to_string(),
+                k => format!("after patch {k}"),
+            };
+            format!("no commit of HEAD's is marked, and HEAD's own commits fork from the stack {after}: only commits on top of the whole stack are taken")
+        }
+        Some(_) => NOTHING.into(),
+        None => "HEAD is not on the stack: the stack's base is not below it".into(),
+    }
+}
+
+/// Why there is nothing to reconcile, HEAD on the stack with nothing of
+/// its own.
+pub const NOTHING: &str = "no commit of HEAD's is marked, and HEAD has no commit on top of the stack: each commit has its patch's message";
 
 /// What a reconcile you dropped before its turn came to: nothing.
 pub const DROPPED: &str = "you dropped the reconcile with HEAD before its turn: nothing was taken from HEAD";
@@ -196,12 +315,14 @@ pub fn drop_waiting(db_path: &Path, id: &str) -> Result<(Run, bool)> {
 /// work, else from the stack as it is. Each patch it takes a message for
 /// that is there, its message another, a new version; then it waits for
 /// your review. With none, it lands with nothing to review, as said.
-pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<()> {
+/// Whether it added patches: what its operations need is then worked out
+/// by the caller, the lock given back (`held::work_out`).
+pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<bool> {
     let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
     let job = r.reconcile.clone().ok_or_else(|| Error(format!("run {id} is not a reconcile")))?;
     let Some((rev, now_s)) = db.head(&r.stack).map(|(rev, s)| (rev, s.clone())) else {
         let summary = format!("the stack {} is gone: nothing was taken", r.stack);
-        return db.add_run(Run { state: RunState::Failed, summary, ..r }).map(|_| ());
+        return db.add_run(Run { state: RunState::Failed, summary, ..r }).map(|_| false);
     };
     // The work it goes on from gone meanwhile: from the stack as it is.
     let (from, after) = match after.and_then(|a| Some((crate::ask::work_stack(db, &a).ok()?, a))) {
@@ -225,40 +346,54 @@ pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<()> {
         patches[k] = new;
         places.push(k);
     }
-    if places.is_empty() {
-        let summary = "nothing to take from HEAD: each patch has its commit's message already".to_string();
-        return db.add_run(Run { state: RunState::Done, summary, ..r }).map(|_| ());
-    }
     places.sort_unstable();
-    let of = patches_said(&places);
-    // What each operation needs: each takes a message alone, its diff as it
-    // was, so nothing needs any, told with no check (`Ops::needs`), here
-    // under the lock as the change is made.
+    // HEAD's commits on top of the whole stack, each a new patch on top, the
+    // commit recorded as it, as the messages taken are.
+    let n = patches.len();
+    for a in &job.adds {
+        let draft = Draft { commit: None, author: a.author.clone(), date: a.date.clone(), message: a.message.clone(), diff: a.diff.clone() };
+        let new = db.add_patch(crate::ops::new_patch(draft))?;
+        db.add_commit(&new, &a.parent, &a.commit)?;
+        done.push(format!("add {}", &new[..8]));
+        patches.push(new);
+    }
+    if places.is_empty() && job.adds.is_empty() {
+        let summary = "nothing to take from HEAD: each patch has its commit's message already".to_string();
+        return db.add_run(Run { state: RunState::Done, summary, ..r }).map(|_| false);
+    }
+    let what = said(&places, n, job.adds.len());
+    let of = patches_said(&places.iter().copied().chain(n..n + job.adds.len()).collect::<Vec<_>>());
+    // What each operation needs: one that takes a message alone, its diff
+    // as it was, needs none, told with no check (`Ops::needs`), here under
+    // the lock as the change is made. A patch added is checked, which reads
+    // the repository: worked out once the lock is given back
+    // (`held::work_out`, from `ask::launch`), none stored meanwhile.
     let next = Stack {
         patches: patches.clone(),
         ..from.clone()
     };
-    let needs = crate::operations::of(db, &from, &next).needs(db);
+    let adds = !job.adds.is_empty();
+    let needs = (!adds).then(|| crate::operations::of(db, &from, &next).needs(db));
     let held = Held {
         at: now(),
         stack: Some(Change {
             patches,
             base: from.base.clone(),
-            op: format!("take the commit messages of {of} from HEAD: {}", done.join("; ")),
+            op: format!("{}: {}", op_said(&places, n, job.adds.len()), done.join("; ")),
             of: of.clone(),
             from: after.is_none().then_some(rev),
         }),
-        needs: Some(needs),
+        needs,
         ..Default::default()
     };
     db.add_run(Run {
         state: RunState::Done,
-        summary: format!("the commit messages of {of} taken from HEAD, to review"),
+        summary: format!("{what}, to review"),
         held: Some(held),
         reconcile: Some(Box::new(Job { after, ..*job })),
         ..r
     })
-    .map(|_| ())
+    .map(|_| adds)
 }
 
 /// The reconciles waiting for your review that go on from landed work
@@ -322,12 +457,16 @@ pub(crate) fn dropped(db: &mut Db, id: &str, why: &str) -> Result<usize> {
 /// What stacked's comment in the review of reconcile `job` says: should
 /// you reject it, what to run in your checkout to give its commits the
 /// stack's messages instead, a line for each, from the top down, each a
-/// command and what to do then.
+/// command and what to do then; and, of the commits it adds, that they stay
+/// your checkout's alone.
 pub fn comment(job: &Job) -> Vec<String> {
-    let mut out = vec![
-        "If you reject this, the stack keeps its messages and the marks stay. To give your checkout the stack's messages instead, reword these commits there, from the top down, each to its patch's message as the stack has it: the diff shows it."
-            .to_string(),
-    ];
+    let mut out = Vec::new();
+    if !job.takes.is_empty() {
+        out.push(
+            "If you reject this, the stack keeps its messages and the marks stay. To give your checkout the stack's messages instead, reword these commits there, from the top down, each to its patch's message as the stack has it: the diff shows it."
+                .to_string(),
+        );
+    }
     let mut takes: Vec<&Take> = job.takes.iter().collect();
     takes.sort_by_key(|t| std::cmp::Reverse(t.at));
     for t in takes {
@@ -341,13 +480,69 @@ pub fn comment(job: &Job) -> Vec<String> {
             ),
         });
     }
-    out.push(format!("Run them in {}. Once the messages are the same, the marks are gone.", job.checkout));
+    if !job.takes.is_empty() {
+        out.push(format!("Run them in {}. Once the messages are the same, the marks are gone.", job.checkout));
+    }
+    if !job.adds.is_empty() {
+        let (commits, they, stay, are, them) = match job.adds.len() {
+            1 => ("commit".to_string(), "it", "stays", "is", "it"),
+            n => (format!("{n} commits"), "they", "stay", "are", "them"),
+        };
+        out.push(format!(
+            "If you reject this, the stack does not take HEAD's {commits} on top of it: {they} {stay} in your checkout alone, as {they} {are}, and Move HEAD does not move HEAD away from {them}. There is nothing to run."
+        ));
+    }
     out
+}
+
+/// What the review calls stacked's comment on reconcile `job`: what to run
+/// should you reject it, when it takes messages; else what rejecting it
+/// leaves.
+pub fn comment_title(job: &Job) -> &'static str {
+    match job.takes.is_empty() {
+        true => "what rejecting it leaves",
+        false => "what to run if you reject it",
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_it_takes_is_said_messages_commits_or_both() {
+        assert_eq!(said(&[0], 3, 0), "the commit messages of patch 1 taken from HEAD");
+        assert_eq!(said(&[], 3, 2), "HEAD's 2 commits on top of the stack taken as patches 4 and 5");
+        assert_eq!(said(&[], 3, 1), "HEAD's commit on top of the stack taken as patch 4");
+        assert_eq!(said(&[0, 2], 3, 1), "the commit messages of patches 1 and 3, and HEAD's commit on top of the stack as patch 4, taken from HEAD");
+        assert_eq!(op_said(&[], 3, 1), "take HEAD's commit on top of the stack as patch 4");
+    }
+
+    #[test]
+    fn only_commits_on_top_of_the_whole_stack_are_offered() {
+        let on = |commits: usize, above: usize| OnStack {
+            commits: (0..commits).map(|k| format!("c{k}")).collect(),
+            above: (0..above).map(|k| format!("a{k}")).collect(),
+            ..Default::default()
+        };
+        assert_eq!(offered(&on(3, 2), 3), (vec![], 2));
+        assert_eq!(offered(&on(2, 2), 3), (vec![], 0), "forked after patch 2");
+        assert_eq!(nothing(Some(&on(0, 1)), 3), "no commit of HEAD's is marked, and HEAD's own commits fork from the stack at its base: only commits on top of the whole stack are taken");
+        assert_eq!(nothing(Some(&on(3, 0)), 3), NOTHING);
+    }
+
+    #[test]
+    fn its_comment_on_commits_added_says_they_stay_the_checkout_s() {
+        let job = Job {
+            adds: vec![Add::default(), Add::default()],
+            ..Default::default()
+        };
+        assert_eq!(
+            comment(&job),
+            ["If you reject this, the stack does not take HEAD's 2 commits on top of it: they stay in your checkout alone, as they are, and Move HEAD does not move HEAD away from them. There is nothing to run."]
+        );
+        assert_eq!(comment_title(&job), "what rejecting it leaves");
+    }
 
     #[test]
     fn its_comment_says_what_to_run_from_the_top_down_the_top_commit_amended() {
@@ -362,7 +557,7 @@ mod tests {
         let job = Job {
             takes: vec![take(0, "1a2b3c4d5e6f7a8b", false), take(2, "9f8e7d6c5b4a3f2e", true)],
             checkout: "/src".into(),
-            after: None,
+            ..Default::default()
         };
         assert_eq!(
             comment(&job)[1..],

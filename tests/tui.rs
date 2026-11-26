@@ -10019,7 +10019,9 @@ fn a_commit_above_the_stack_is_shown_whole_with_what_to_do_so_that_move_head_mov
             "stacked's comment".to_string(),
             "This commit, after patch 2, is not one of the stack's patches: only your checkout has it. Move HEAD would move HEAD away from this commit, which stacked did not make: stacked never does that, as the commit may be yours. This commit stays on main, the branch HEAD is on: Move HEAD leaves main where it is, and so does `git switch --detach`.".into(),
             String::new(),
-            "What you can do, in your checkout:".into(),
+            "What you can do:".into(),
+            "Choose Reconcile with HEAD, in the menu of HEAD's line in the patches pane: it takes this commit into the stack, as patch 3, in an edit for your review. Once you accept the edit, HEAD is on the stack, and Move HEAD can move HEAD.".into(),
+            "Or, in your checkout:".into(),
             "Go back to the commit of patch 2, the stack's last commit in your checkout:".into(),
             format!("git switch --detach {}", &top[..12]),
             "Then Move HEAD can move HEAD. `git switch main` takes you back to this commit whenever you want.".into(),
@@ -10867,11 +10869,92 @@ fn reconcile_with_head_is_grayed_with_no_commit_marked() {
     }
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert_eq!(offered(&app, "Reconcile with HEAD"), Some(false));
-    assert!(menu_note(&app).contains("Reconcile with HEAD is grayed: no commit of HEAD's is marked: each has its patch's message."), "{}", menu_note(&app));
+    let nothing = "no commit of HEAD's is marked, and HEAD has no commit on top of the stack: each commit has its patch's message";
+    assert!(menu_note(&app).contains(&format!("Reconcile with HEAD is grayed: {nothing}.")), "{}", menu_note(&app));
+    assert_eq!(stacked::reconcile::ask(&db, "s", &src).unwrap_err().0, nothing);
+}
+
+#[test]
+fn reconcile_with_head_takes_head_s_commits_on_top_of_the_whole_stack_as_new_patches_once_accepted() {
+    let (_tmp, db, src) = setup();
+    // HEAD the whole stack, then a commit of its own on top.
+    git(&src, &["checkout", "-q", "--detach", "main"]);
+    std::fs::write(src.join("more.txt"), "more\n").unwrap();
+    git(&src, &["add", "more.txt"]);
+    git(&src, &["commit", "-q", "-m", "Bug 3 - more\n\nOn top."]);
+    let mut app = open_in(&db, &src);
+    keys(&mut app, &[KeyCode::Home]);
+    while !app.on_head() {
+        keys(&mut app, &[KeyCode::Down]);
+    }
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(offered(&app, "Reconcile with HEAD"), Some(true), "{}", menu_note(&app));
+    // ? says what it does now: the commit taken as patch 3.
+    let want = items(&app).iter().position(|(l, _)| l == "Reconcile with HEAD").unwrap();
+    while !matches!(&app.mode, Mode::Menu(m) if m.sel == want) {
+        key(&mut app, KeyCode::Down);
+    }
+    keys(&mut app, &[KeyCode::Char('?')]);
+    let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
+    assert!(lines[0].starts_with("Press Enter to take HEAD's commit on top of the stack into the stack, as patch 3, each with its commit's message and diff"), "{lines:?}");
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Reconcile with HEAD");
+    app.settle();
+    app.fresh();
+    let screen = draw(&mut app);
+    assert!(screen.contains("a change of patch 3, reconciled with HEAD: its commits on top"), "{screen}");
+    assert_eq!(Db::load(&db).unwrap().stack("s").unwrap().patches.len(), 2, "nothing changed yet");
+    // What its operations need, worked out once the lock was given back.
+    let d = Db::load(&db).unwrap();
+    let r = d.runs().into_iter().find(|r| stacked::reconcile::is(r)).unwrap();
+    assert_eq!(r.request, "HEAD's commit on top of the stack taken as patch 3");
+    assert!(r.held.as_ref().unwrap().needs.as_ref().is_some_and(|n| n.failed.is_none()), "{:?}", r.held);
+    drop(d);
+    // Its review: stacked's comment says what rejecting it leaves.
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    app.settle();
+    let screen = draw(&mut app);
+    for said in [" the reconcile with HEAD: a change of patch 3 ·", "what rejecting it leaves"] {
+        assert!(screen.contains(said), "{said:?}:\n{screen}");
+    }
     assert_eq!(
-        stacked::reconcile::ask(&db, "s", &src).unwrap_err().0,
-        "no commit of HEAD's is marked: each has its patch's message"
+        crate_comment(&app),
+        ["If you reject this, the stack does not take HEAD's commit on top of it: it stays in your checkout alone, as it is, and Move HEAD does not move HEAD away from it. There is nothing to run."]
     );
+    // Accepted: patch 3 is the commit, and HEAD is on the stack.
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    app.settle();
+    assert!(app.status.starts_with("reviewed: its change accepted"), "{}", app.status);
+    assert_eq!(patch_message(&db, 2), "Bug 3 - more\n\nOn top.");
+    let d = Db::load(&db).unwrap();
+    assert!(d.head("s").unwrap().1.op.starts_with("take HEAD's commit on top of the stack as patch 3: add "), "{}", d.head("s").unwrap().1.op);
+    drop(d);
+    app.look_at_head();
+    app.settle();
+    assert!(app.head_here().is_some_and(|h| h.in_sync(3)), "{:?}", app.head_here());
+}
+
+#[test]
+fn reconcile_with_head_takes_no_commit_forking_from_the_stack() {
+    let (_tmp, db, src) = setup();
+    // HEAD patch 1, then a commit of its own: it forks from the stack.
+    git(&src, &["checkout", "-q", "--detach", "main~1"]);
+    std::fs::write(src.join("more.txt"), "more\n").unwrap();
+    git(&src, &["add", "more.txt"]);
+    git(&src, &["commit", "-q", "-m", "Mine"]);
+    let mut app = open_in(&db, &src);
+    keys(&mut app, &[KeyCode::Home]);
+    while !app.on_head() {
+        keys(&mut app, &[KeyCode::Down]);
+    }
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(offered(&app, "Reconcile with HEAD"), Some(false));
+    let why = "no commit of HEAD's is marked, and HEAD's own commits fork from the stack after patch 1: only commits on top of the whole stack are taken";
+    assert!(menu_note(&app).contains(&format!("Reconcile with HEAD is grayed: {why}.")), "{}", menu_note(&app));
+    assert_eq!(stacked::reconcile::ask(&db, "s", &src).unwrap_err().0, why);
 }
 
 /// The message of commit `rev` in the checkout at `src`.
@@ -28779,7 +28862,7 @@ fn a_pull_says_where_it_is_reading_waiting_its_turn_or_being_made_a_reconcile_as
     // A reconcile with HEAD asked after it: it waits for the pull, and the
     // pull does not wait for it.
     Db::edit(&db, |d| {
-        let job = stacked::reconcile::Job { takes: vec![], checkout: src.display().to_string(), after: None };
+        let job = stacked::reconcile::Job { takes: vec![], checkout: src.display().to_string(), ..Default::default() };
         d.add_run(stacked::db::Run {
             id: stacked::db::unique(),
             what: stacked::reconcile::WHAT.into(),

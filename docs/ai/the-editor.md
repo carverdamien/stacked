@@ -323,12 +323,20 @@ line picked staying picked, in sight or not, until a key.
 `Reconcile with HEAD`, in the menu of each patch marked and of HEAD's
 line, takes the commits' messages into the stack: each patch marked, `≠` or
 `!`, takes its commit's whole message as a new version, all of them in one
-edit stacked makes, with no agent. It joins the queue as an edit of the
-agent's does (Asking the agent, below), and is made at its turn, at once:
+edit stacked makes, with no agent. HEAD holding the whole stack, then
+commits of its own on top of it, it takes those commits into the stack
+too, in the same edit: each a new patch on top, with its commit's message
+and diff, as an import takes a commit (a merge among them refuses it, as
+git gives no patch of a merge). Commits HEAD has after only some of the
+stack's patches fork from it, and are not taken. `?` on the item says
+what it takes then: the messages, the commits as patches (`take HEAD's
+commit on top of the stack into the stack, as patch 3, …`), or both. It
+joins the queue as an edit of the agent's does (Asking the agent, below), and is made at its turn, at once:
 from the stack the edits before it make, chained on the last of them that
 waits for your review, as chained edits are. It then waits for your review
 in the banner, in turn (`⟳ Review a change of patch 2, reconciled with
-HEAD: its commits' messages`); while it waits its turn, the banner says so
+HEAD: its commits' messages`, `…: its commits on top of the stack`, or
+both); while it waits its turn, the banner says so
 (`◌ Reconcile with HEAD, waiting its turn: the commit messages of patch 2
 taken from HEAD`), and Enter on that line opens its menu, which says what
 it waits for. Its `Drop the waiting reconcile with HEAD…`, there, on
@@ -343,7 +351,9 @@ The work it went on from accepted, it goes on from the stack that made;
 rejected, accepted in part, sent back or edited by hand, it is dropped and made again at its
 next turn, from the stack as it then is. One at a time: while one is under
 way, the item is grayed, its menu saying why, as it is when no commit is
-marked or the stack cannot change.
+marked and HEAD has no commit on top of the whole stack (`HEAD's own
+commits fork from the stack after patch 1`, if they do), or the stack
+cannot change.
 
 Its review shows what it takes from your checkout: the stack operations
 (`reword  2 Bug 2 - …`) and each new version's interdiff, its message
@@ -356,7 +366,12 @@ marked `reword`, each reworded to its patch's message as the diff shows
 it. Accepted, the patches have their commits' messages, and the marks are
 gone; accepted in part, only those whose operations are accepted, the
 others keeping their marks; rejected, nothing changes in the stack, and
-the marks stay.
+the marks stay. Of the commits it takes as patches, the comment says that,
+rejected, they stay your checkout's alone, and that there is nothing to
+run (`what rejecting it leaves`); accepted, they are the stack's last
+patches, each recorded as its commit, and HEAD is on the stack, as Move
+HEAD can move it. What each new patch needs is worked out once it is
+made, the database's lock given back, as an edit by hand's is.
 
 The middle shows what the left pane's cursor is on: a patch (its message,
 then its diff, the comments under the

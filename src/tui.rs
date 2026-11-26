@@ -3582,14 +3582,46 @@ impl App {
     }
 
     /// Why Reconcile with HEAD is grayed, if it is, said as the menu says
-    /// it: no commit is marked, the stack cannot change, or one is under
-    /// way already.
+    /// it: no commit is marked and HEAD has none on top of the whole stack,
+    /// the stack cannot change, or one is under way already.
     fn reconcile_why(&self) -> Option<String> {
-        let why = match self.head_here() {
-            Some(h) if matches!(&h.at, crate::head::At::Stack(on) if !on.marks.is_empty()) => crate::reconcile::not_now(&self.db, &self.stack)?,
-            _ => crate::reconcile::NOTHING.to_string(),
+        let why = match self.reconcile_offered() {
+            Some((marked, adds)) if !marked.is_empty() || adds > 0 => crate::reconcile::not_now(&self.db, &self.stack)?,
+            _ => {
+                let on = self.head_here().and_then(|h| match &h.at {
+                    crate::head::At::Stack(on) => Some(on),
+                    crate::head::At::Elsewhere => None,
+                });
+                crate::reconcile::nothing(on, self.patch_count())
+            }
         };
         Some(format!("Reconcile with HEAD is grayed: {why}."))
+    }
+
+    /// What Reconcile with HEAD would take now (`reconcile::offered`): the
+    /// places of the patches marked, and how many of HEAD's commits on top
+    /// of the whole stack. None with HEAD not on the stack.
+    fn reconcile_offered(&self) -> Option<(Vec<usize>, usize)> {
+        match &self.head_here()?.at {
+            crate::head::At::Stack(on) => Some(crate::reconcile::offered(on, self.patch_count())),
+            crate::head::At::Elsewhere => None,
+        }
+    }
+
+    /// What Reconcile with HEAD does now, as `?` and the bar say it: the
+    /// messages it gives, the commits it takes as patches, or both.
+    fn reconcile_about(&self) -> String {
+        let (marked, adds) = self.reconcile_offered().unwrap_or_default();
+        let rest = "one edit, made by stacked with no agent, which joins the queue as an edit does and waits for your review in turn; the edits asked after it wait until you have reviewed it";
+        let n = self.patch_count();
+        let places = crate::head::patches_said(&(n..n + adds).collect::<Vec<_>>());
+        let commits = if adds == 1 { "HEAD's commit on top of the stack".to_string() } else { format!("HEAD's {adds} commits on top of the stack") };
+        let messages = "give each patch whose commit in your checkout is marked ≠ or ! that commit's whole message, as a new version";
+        match (marked.is_empty(), adds) {
+            (_, 0) => format!("{messages}: {rest}"),
+            (true, _) => format!("take {commits} into the stack, as {places}, each with its commit's message and diff: {rest}"),
+            (false, _) => format!("{messages}, and take {commits} into the stack, as {places}: {rest}"),
+        }
     }
 
     /// Reconcile with HEAD asked (`reconcile::ask`), away from the screen
@@ -3597,7 +3629,11 @@ impl App {
     fn reconcile(&mut self) {
         match crate::reconcile::ask(&self.path, &self.stack, &self.checkout) {
             Ok(_) => {
-                self.status = "Reconcile with HEAD asked: at its turn, stacked gives each patch marked its commit's message, in one edit that then waits for your review".into();
+                self.status = match self.reconcile_offered().unwrap_or_default() {
+                    (_, 0) => "Reconcile with HEAD asked: at its turn, stacked gives each patch marked its commit's message, in one edit that then waits for your review".into(),
+                    (m, _) if m.is_empty() => "Reconcile with HEAD asked: at its turn, stacked takes HEAD's commits on top of the stack into it, as new patches, in one edit that then waits for your review".into(),
+                    _ => "Reconcile with HEAD asked: at its turn, stacked gives each patch marked its commit's message, and takes HEAD's commits on top of the stack into it, as new patches, in one edit that then waits for your review".into(),
+                };
                 self.reload();
                 self.launch();
             }
@@ -3714,8 +3750,11 @@ impl App {
         if moves.case.is_err() {
             out.push("Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.".into());
         }
-        if matches!(&h.at, At::Stack(o) if !o.marks.is_empty()) {
-            out.push("Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".into());
+        match self.reconcile_offered().unwrap_or_default() {
+            (m, 0) if m.is_empty() => {}
+            (_, 0) => out.push("Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".into()),
+            (m, _) if m.is_empty() => out.push("Reconcile with HEAD, in HEAD's menu, takes HEAD's commits on top of the stack into it, as new patches, in one edit for your review: accepted, HEAD is on the stack.".into()),
+            _ => out.push("Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, and takes HEAD's commits on top of the stack into it, as new patches, in one edit for your review: accepted, the marks are gone, and HEAD is on the stack.".into()),
         }
         // One waiting its turn: dropped from HEAD's menu.
         if self.reconcile_drop_item().is_some() {
@@ -5490,6 +5529,8 @@ impl App {
                 Some(q) => format!("take the {} on this comment back from the agent's queue: the ask is not sent, and the comment stays open", banner::ask_said(q)),
                 None => about(action),
             },
+            // Reconcile with HEAD: what it takes now.
+            Action::Reconcile => self.reconcile_about(),
             // A view this middle is too narrow for: the room it takes.
             Action::View(l) => match self.room_for(*l) {
                 Ok(Some(_)) => format!(

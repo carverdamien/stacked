@@ -1959,7 +1959,13 @@ pub fn launch(db_path: &Path) -> Result<Vec<String>> {
     let mut started = Vec::new();
     let mut rounds = 0;
     loop {
-        let (claimed, lints, pulls) = Db::edit(db_path, claim)?;
+        let (claimed, lints, pulls, reconciled) = Db::edit(db_path, claim)?;
+        // A reconcile made that adds patches: what each operation needs,
+        // worked out with the lock given back, as its checks read the
+        // repository.
+        for id in &reconciled {
+            let _ = crate::held::work_out(db_path, id);
+        }
         for id in &claimed {
             if let Err(e) = start(db_path, id) {
                 fail_start(db_path, id, &e.0)?;
@@ -1998,7 +2004,7 @@ enum Turn {
 /// What `claim` comes to: the asks begun, the lint jobs running, and the
 /// pulls from Phabricator whose turn came, each with the landed work it
 /// goes on from, chained, to make once the lock is given back.
-type Claimed = (Vec<String>, Vec<String>, Vec<(String, Option<String>)>);
+type Claimed = (Vec<String>, Vec<String>, Vec<(String, Option<String>)>, Vec<String>);
 
 /// Under the lock: the ready batches that may go now, each a run begun,
 /// its comments taken off the queue; and the lint job whose turn it is, if
@@ -2071,6 +2077,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
     turns.sort_by_key(key);
     let mut started = Vec::new();
     let mut lints = Vec::new();
+    let mut reconciled = Vec::new();
     #[cfg_attr(not(feature = "moz-phab"), allow(unused_mut))]
     let mut pulls = Vec::new();
     // Per stack: what is going, as the batches are started; whether a change
@@ -2122,7 +2129,9 @@ fn claim(db: &mut Db) -> Result<Claimed> {
                 let st = state.entry(name.clone()).or_insert_with(|| going_of(db, name));
                 if !st.change && !st.lint && !st.reconciling && !st.pulling && (st.chain || (!st.reviewing && st.answers == 0)) {
                     let after = if st.chain { st.tail.clone() } else { None };
-                    crate::reconcile::make(db, id, after)?;
+                    if crate::reconcile::make(db, id, after)? {
+                        reconciled.push(id.clone());
+                    }
                     st.reviewing = true;
                 } else {
                     st.change_waits |= st.chain || !st.reviewing;
@@ -2266,7 +2275,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
         }
         started.push(id);
     }
-    Ok((started, lints, pulls))
+    Ok((started, lints, pulls, reconciled))
 }
 
 fn first_line(text: &str) -> String {
