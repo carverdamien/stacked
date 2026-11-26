@@ -7,8 +7,11 @@
 //! (Move HEAD), or the patch of it (an import, Reconcile with HEAD). One
 //! not recorded, in the place of a patch some such commit is recorded as,
 //! is the patch when git writes the same diff of the two (`same_diffs`):
-//! the same commit signed again, or amended, its message too; a patch no
-//! such commit is recorded as yet (its code edited since) has no commit,
+//! the same commit signed again, or amended, its message too. One that is
+//! none of these is the patch still when its message is the patch's and
+//! git writes the diff the patch holds of it (`as_patches`): the commit
+//! made again, its hash all that differs, as an edit made the same in
+//! stacked and by hand in the checkout. Else the patch has no commit,
 //! HEAD's own drawn `○`. The commit's message may still differ,
 //! and the commit is marked so: `≠` when its message says something other than the
 //! patch's; `!`, with the moz-phab feature, when it names a Differential
@@ -558,7 +561,8 @@ fn at_commit(dir: &Path, base: &str, commit: &str, patches: &[&Patch], recorded:
 /// patch from the bottom: a commit recorded as that patch is it, by its
 /// hash alone (`Recorded`); one not recorded is it when git writes the
 /// same diff of it as of a commit recorded as the patch (`same_diffs`),
-/// read only then; a patch no commit is recorded as has no commit yet.
+/// read only then; or, that failing, when its message is the patch's and
+/// git writes the patch's own diff of it (`as_patches`).
 /// The first commit that is not its patch, and those after it, are HEAD's
 /// own.
 fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch], recorded: &Recorded) -> Result<At> {
@@ -572,25 +576,31 @@ fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch], recorded: &R
         .lines()
         .map(String::from)
         .collect();
-    // By their hashes, up to the first patch with no commit recorded: the
-    // commits not recorded among them compared by their diffs, at once.
-    let mut upto = 0;
+    // By their hashes: the commits not recorded as their patch compared by
+    // their diffs with those that are, at once; those still not their
+    // patch, with the patch itself, by message, then diff.
+    let upto = all.len().min(patches.len());
     let mut unsure: Vec<(usize, &str, Vec<String>)> = Vec::new();
-    for (k, sha) in all.iter().enumerate().take(patches.len()) {
+    for (k, sha) in all.iter().enumerate().take(upto) {
         let theirs = recorded.commits(patches[k]);
-        if theirs.is_empty() {
-            break;
-        }
         if !theirs.contains(sha) {
             unsure.push((k, sha, theirs));
         }
-        upto = k + 1;
     }
-    let asked: Vec<(usize, &str, &[String])> = unsure.iter().map(|(k, sha, t)| (*k, *sha, t.as_slice())).collect();
-    let same = same_diffs(dir, &asked)?;
+    let asked: Vec<(usize, &str, &[String])> = unsure.iter().filter(|(_, _, t)| !t.is_empty()).map(|(k, sha, t)| (*k, *sha, t.as_slice())).collect();
+    let mut same = same_diffs(dir, &asked)?;
     let unsure: HashSet<usize> = unsure.iter().map(|(k, _, _)| *k).collect();
+    let messages = match unsure.iter().any(|k| !same.contains(k)) {
+        true => commit_messages(dir, &all[..upto])?,
+        false => HashMap::new(),
+    };
+    let left: Vec<usize> = (0..upto).filter(|k| unsure.contains(k) && !same.contains(k)).collect();
+    same.extend(as_patches(dir, &left, &all, patches, &messages)?);
     let n = (0..upto).find(|k| unsure.contains(k) && !same.contains(k)).unwrap_or(upto);
-    let messages = commit_messages(dir, &all[..n])?;
+    let messages = match messages.is_empty() {
+        true => commit_messages(dir, &all[..n])?,
+        false => messages,
+    };
     let mut on = OnStack::default();
     for (k, sha) in all[..n].iter().enumerate() {
         let m = messages.get(sha).cloned().unwrap_or_default();
@@ -659,10 +669,40 @@ fn same_diffs(dir: &Path, unsure: &[(usize, &str, &[String])]) -> Result<HashSet
         .collect())
 }
 
+/// Of `places`, each a place (from 0) whose commit of `all` is not
+/// recorded as its patch of `patches` nor has the diff of one that is,
+/// those whose commit is the patch all the same: its message the patch's,
+/// as compared (`mark` gives none), and git writing the diff the patch
+/// holds of it (`diffs_of`, each compared as `as_compared`). The commit
+/// made again, its hash all that differs, as the same edit made by hand
+/// in the checkout and in stacked. The messages `messages`; the diffs in
+/// one git command, of those whose message is the patch's alone, none when
+/// none is.
+fn as_patches(dir: &Path, places: &[usize], all: &[String], patches: &[&Patch], messages: &HashMap<String, String>) -> Result<HashSet<usize>> {
+    let asked: Vec<usize> = places
+        .iter()
+        .copied()
+        .filter(|k| messages.get(&all[*k]).is_some_and(|m| mark(&patches[*k].message, m).is_none()))
+        .collect();
+    if asked.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let shas: Vec<&str> = asked.iter().map(|k| all[*k].as_str()).collect();
+    let diffs = diffs_of(dir, &shas)?;
+    Ok(asked
+        .into_iter()
+        .filter(|k| {
+            let ours: Vec<&str> = patches[*k].diff.lines().collect();
+            diffs.get(all[*k].as_str()).is_some_and(|d| d.trim_end() == as_compared(&ours).trim_end())
+        })
+        .collect())
+}
+
 /// The diff of each of `shas` against its parent, in one `git diff-tree
 /// -p`, as compared (`as_compared`), by sha: as git writes it whatever its
 /// settings say of colours, an external diff, text conversions or the
-/// prefixes of the files' paths, a binary file's change whole.
+/// prefixes of the files' paths, a binary file's change whole, a file
+/// renamed said so, as `git format-patch` writes a patch's diff.
 fn diffs_of<'a>(dir: &Path, shas: &[&'a str]) -> Result<HashMap<&'a str, String>> {
     let asked: String = shas.iter().map(|c| format!("{c}\n")).collect();
     let args = [
@@ -670,6 +710,7 @@ fn diffs_of<'a>(dir: &Path, shas: &[&'a str]) -> Result<HashMap<&'a str, String>
         "-p",
         "--always",
         "--stdin",
+        "-M",
         "--binary",
         "--no-color",
         "--no-ext-diff",

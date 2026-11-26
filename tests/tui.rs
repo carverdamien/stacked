@@ -10860,6 +10860,58 @@ fn a_reconcile_waiting_its_turn_is_dropped_once_asked_from_its_banner_line_head_
 }
 
 #[test]
+fn a_commit_no_one_recorded_is_its_patch_when_its_message_and_diff_are_the_patch_s_and_move_head_moves_head() {
+    let (_tmp, db, src) = setup();
+    // Patch 2 edited in the stack, no commit recorded as its new version.
+    Db::edit(&db, |d| {
+        let mut patches = d.stack("s")?.patches.clone();
+        let old = d.patch(&patches[1]).clone();
+        let draft = stacked::mbox::Draft { diff: old.diff.replace("+bee", "+bea"), ..stacked::mbox::Draft::from(&old) };
+        patches[1] = d.add_patch(stacked::ops::revise(&old, draft))?;
+        d.set_stack("s", patches, "edit").map(|_| ())
+    })
+    .unwrap();
+    // The same edit made in the checkout, by hand: the same message and
+    // diff, another commit.
+    git(&src, &["checkout", "-q", "--detach", "main~1"]);
+    std::fs::write(src.join("b.txt"), "bea\n").unwrap();
+    git(&src, &["add", "b.txt"]);
+    git(&src, &["commit", "-q", "-m", "Bug 2 - add b"]);
+    let mut app = open_in(&db, &src);
+    assert!(app.head_here().is_some_and(|h| h.in_sync(2)), "{:?}", app.head_here());
+    assert_eq!(app.head_moves_here().map(|m| m.case.clone()), Some(Ok(stacked::head::Case::OnStack)));
+    // Another message: not the patch, HEAD's own.
+    git(&src, &["commit", "-q", "--amend", "-m", "Bug 2 - add b, my way"]);
+    app.look_at_head();
+    app.settle();
+    assert_eq!(app.head_here().and_then(|h| h.patches()), Some(1), "{:?}", app.head_here());
+    // Another diff, the message the patch's: HEAD's own too.
+    std::fs::write(src.join("b.txt"), "bey\n").unwrap();
+    git(&src, &["commit", "-q", "-a", "--amend", "-m", "Bug 2 - add b"]);
+    app.look_at_head();
+    app.settle();
+    assert_eq!(app.head_here().and_then(|h| h.patches()), Some(1), "{:?}", app.head_here());
+    // A file renamed, as `git format-patch` writes it: the patch still.
+    git(&src, &["reset", "-q", "--hard", "HEAD~1"]);
+    git(&src, &["mv", "a.txt", "c.txt"]);
+    git(&src, &["commit", "-q", "-m", "Bug 2 - add b"]);
+    let mail = String::from_utf8(Command::new("git").args(["format-patch", "--stdout", "--no-signature", "-1", "HEAD"]).current_dir(&src).output().unwrap().stdout).unwrap();
+    let diff = mail[mail.find("diff --git").unwrap()..].to_string();
+    assert!(diff.contains("rename from a.txt"), "{diff}");
+    Db::edit(&db, |d| {
+        let mut patches = d.stack("s")?.patches.clone();
+        let old = d.patch(&patches[1]).clone();
+        patches[1] = d.add_patch(stacked::ops::revise(&old, stacked::mbox::Draft { diff, ..stacked::mbox::Draft::from(&old) }))?;
+        d.set_stack("s", patches, "edit").map(|_| ())
+    })
+    .unwrap();
+    app.fresh();
+    app.look_at_head();
+    app.settle();
+    assert!(app.head_here().is_some_and(|h| h.in_sync(2)), "{:?}", app.head_here());
+}
+
+#[test]
 fn reconcile_with_head_is_grayed_with_no_commit_marked() {
     let (_tmp, db, src) = setup();
     let mut app = open_in(&db, &src);

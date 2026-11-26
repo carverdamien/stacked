@@ -1134,7 +1134,9 @@ not grayed, a click on it and Delete there doing nothing, `Move HEAD…`
 moving HEAD only as stacked last left it or on the stack with no mark,
 else offered all the same, `?` on it saying what it does, and opening the
 view of why (a commit of yours on top, one reworded outside stacked), HEAD
-as it was, and moving it after a restart from what the database
+as it was, a commit no one recorded taken as its patch when its message
+and diff are the patch's (a renamed file too), so that Move HEAD moves
+HEAD, and not with another message or another diff, and moving it after a restart from what the database
 remembers, the stack moved on since, its place never below a commit that
 names a revision its patch does not (↑, Home and a click stopping there,
 `?` saying why), the view of why Move HEAD does not move HEAD (a commit

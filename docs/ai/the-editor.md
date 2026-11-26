@@ -20,12 +20,15 @@ git's own context and order of files), compared as text, white space
 too, but the `index` lines and the text after a hunk's `@@ … @@`: the same
 commit signed again, or amended to another message, is the patch still.
 So a patch reworded in stacked keeps its commit, marked `≠`, or `!`
-when the commit names a revision the patch no longer names. A patch no
-such commit is recorded as yet, its code edited since, has none in the
-checkout: the commit in its place is HEAD's own, `○`, until Move HEAD
-makes one of it; so are
-the commits stacked made before it recorded any, until Move HEAD makes
-them again. HEAD's commits that are
+when the commit names a revision the patch no longer names. A commit
+that is none of these is the patch all the same when its message is the
+patch's, as the marks compare them, and git writes the diff the patch
+holds of it (`git diff-tree -p -M`, compared as above): the commit made
+again, its hash all that differs, as an edit made the same in stacked and
+by hand in the checkout, or a commit stacked made before it recorded
+any; so Move HEAD moves HEAD from there. Else, the patch's code edited
+since and not so in the checkout, the commit in its place is HEAD's own,
+`○`, until Move HEAD makes one of it. HEAD's commits that are
 the stack's patches but whose message is not are marked, in the column
 before the patch's number: `≠` when the commit's message says something
 other than the patch's, and, with moz-phab, `!` when it names a
