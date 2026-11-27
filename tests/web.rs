@@ -2918,7 +2918,10 @@ fn a_comment_on_a_patch_the_work_adds_sends_it_back_from_its_review_in_the_brows
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
     // Listed with what you wrote, it sends the work back, from the ask
     // dialog the review's Esc menu opens, nothing set in it.
-    until(&mut events, "what you wrote", |l| text(l).contains("✎ c.txt: cee · Why a c?"));
+    until(&mut events, "what you wrote", |l| text(l).contains("✎ save · c.txt: cee · Why a c?"));
+    // Saved, as it is when written: on its line, Enter marks it send back.
+    ask(port, &host, &input, "k Left -\nk Left -\nk End -\nk Enter -\n");
+    until(&mut events, "marked send back", |l| text(l).contains("⟲ send back · c.txt: cee · Why a c?"));
     ask(port, &host, &input, "k Esc -\n");
     until(&mut events, "the dialog", |l| text(l).contains("Send it back to the agent…"));
     ask(port, &host, &input, "k Enter -\n");
@@ -3063,7 +3066,10 @@ fn a_thread_the_agent_opened_written_in_its_review_sends_the_work_back_in_the_br
     until(&mut events, "the editor", |l| text(l).contains("your reply: edit it, or add to it"));
     typed_in(port, &host, &input, " Now.");
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "what you wrote", |l| text(l).contains("✎ a.txt: TWO · Then quiet it. Now."));
+    until(&mut events, "what you wrote", |l| text(l).contains("✎ save · a.txt: TWO · Then quiet it. Now."));
+    // Saved, as it is when written: on its line, Enter marks it send back.
+    ask(port, &host, &input, "k Left -\nk Left -\nk End -\nk Enter -\n");
+    until(&mut events, "marked send back", |l| text(l).contains("⟲ send back · a.txt: TWO"));
     ask(port, &host, &input, "k Esc -\n");
     until(&mut events, "the dialog", |l| text(l).contains("Send it back to the agent"));
     let d = stacked::db::Db::load(&db).unwrap();

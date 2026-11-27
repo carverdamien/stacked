@@ -103,7 +103,7 @@ accepts the task the cursor is on, or puts it back to review; Space has
 `Mark all tasks rejected`; Delete rejects it. On the right is why the
 agent selected it, as the agent's comment under the task's label. Space's
 `Reply to it` answers that comment: your answer shows under it, and on the
-left under `what you wrote, to send back`, where Enter writes it again and
+left under `what you wrote`, marked `⟲ send back`, where Enter writes it again and
 Delete takes it back. With an answer of yours, the work is not accepted:
 Esc has `Send it back to the agent…`, whose dialog sets how the comment
 that asked is asked again, your answers after the agent's reply in its

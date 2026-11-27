@@ -452,9 +452,13 @@ enum Cmd {
         #[arg(long, conflicts_with = "send_back")]
         reject_all: bool,
         /// With what you wrote in its review (`comment --work`, `reply
-        /// --answer`), the agent's work goes back to it: rejected, and asked
-        /// again, from the stack that work makes, its new work landing to
-        /// review in its place.
+        /// --answer`), the agent's work goes back to it with all of it:
+        /// rejected, and asked again, from the stack that work makes, its
+        /// new work landing to review in its place. Without it, what you
+        /// wrote is saved: it stays as the review closes, a comment open,
+        /// your answer after the reply in its thread; a reply your answer
+        /// follows is not rejected, nor a patch the work adds with your
+        /// comment open on it.
         #[arg(long)]
         send_back: bool,
         /// With --send-back, how hard the agent works on it, as claude's
@@ -1818,7 +1822,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 Some(id) => id,
                 None => stacked::held::queue(&db, &name).first().map(|r| r.id.clone()).ok_or_else(|| Error(format!("nothing on {name} waits for your review")))?,
             };
-            let marks = db.review(&id).map(|v| v.marks.clone()).unwrap_or_default();
+            // Everything you wrote in its review goes back with it: that is
+            // what --send-back asks.
+            let mut marks = db.review(&id).map(|v| v.marks.clone()).unwrap_or_default();
+            if let Some(r) = db.run(&id) {
+                stacked::held::send_all(&db, r, &mut marks);
+            }
             let said = ask::send_back(path, &name, &id, &marks, model, effort, None)?;
             ask::launch(path)?;
             println!("{id}\t{said}");

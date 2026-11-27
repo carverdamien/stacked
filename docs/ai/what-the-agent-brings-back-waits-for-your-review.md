@@ -505,13 +505,32 @@ writes the same comment, here or in $EDITOR as the item's choice picks, as
 in the main view. On a reply in the list, Space has `Reply to it`, your answer
 to follow the reply in its thread (`Edit your answer to it` once written).
 Nothing written there asks the agent at once, and the list shows it under
-`what you wrote, to send back`: on one of its lines, the right pane shows
-it where it would be, Enter writes it again, and Space has `Take it back`
-(`Take your answer back`), for it not to go back with the work: a comment
-you opened there is closed, and a comment the ask was about is as it was
-before you wrote in it in the review. With any
-of it, the work is neither accepted nor rejected:
-Esc has `Send it back to the agent…` in place of closing the review. It
+`what you wrote`, each line marked `✎ save`, as it is when written, or
+`⟲ send back`: on one of its lines, the right pane shows it where it would
+be, Enter marks it the other way, and Space has the same (`Send it back
+with the work`, `Save it, not sent back`), `Edit it` (`Edit your answer
+to it`), which writes it again, and `Take it back` (`Take your answer
+back`), which Delete asks first: a comment you opened there is closed, and
+a comment the ask was about is as it was before you wrote in it in the
+review. Saved, it does not go back with the work, which is accepted or
+rejected as any, and its review closes with it: a comment stays an
+ordinary open comment, on its line, asked about later as any; your answer
+goes into the thread after the reply, the reply accepted, without asking
+again. The marks are saved and thrown away with the review's others.
+Your answers to why a try push selected its tasks and to what the agent
+said of a tool it could not use are for the agent alone: always `⟲ send
+back`, Enter writing them again. With anything marked to send back, the
+work is neither accepted nor rejected: Esc has `Send it back to the
+agent…` in place of closing the review.
+
+What you write in a review is closed by you alone, nothing closes it for
+you. Closing the review is refused while it would: rejecting a reply
+your answer follows (`take your answer back, or mark it send back,
+first`), and leaving the stack without a patch the work adds, with a
+comment you wrote in a review on it still open (`close it, or take it
+back, first`): rejecting the work, the operation that adds the patch, or
+accepting the work without it. Sent back, a comment on such a patch is
+carried over to the next round, there still. It
 opens the ask dialog (Asking the agent, above) on the work it sends back,
 its title saying so, what the work holds and what was asked (`send back
 the agent's work (max): a change of patch 1, 1 reply · asked "why so
@@ -548,7 +567,7 @@ follow-up, which leaves the work waiting, attaches nothing; and nothing is
 added to a send-back of before. The work is rejected, its change not applied; its
 replies go in their threads, your answers after them, and the comments it
 opened go as you marked them. Then the comments it was asked about whose
-last word is yours, and what you wrote in its review, are asked again, in
+last word is yours, and what you marked in its review to send back, are asked again, in
 a round that starts from the stack this work makes, asked as the dialog
 set it, which may be otherwise than the work was asked: a patch's work
 sent back to change the stack is asked of the whole stack. The agent's
@@ -561,13 +580,13 @@ in their threads already. Its session is not the one before: claude
 starts afresh each round. The round goes with the model and at the effort the dialog set.
 That round's work lands for review in place of the one sent back. A
 comment it is asked about on a patch the work sent back added stays
-there, open; should the stack never take that patch, the round's work
-rejected, or accepted without it, the comment is closed as that review
-closes, done with, as rejecting its patch is, and the review and the
-bottom line say so (`1 comment closed with its rejected patch`). So is
-every comment on a patch the work adds that the stack does not take, its
-operation rejected or the work rejected whole: the comments the ask was
-about, those written in its review, those the work opened. Nothing moves
+there, open, and, written in a review, it is yours to close: the round's
+review does not close without that patch while it is open (above).
+Every other comment on a patch the work adds that the stack does not
+take, its operation rejected or the work rejected whole, the comments the
+work opened among them, is closed as the review closes, done with, as
+rejecting its patch is, and the review and the bottom line say so (`1
+comment closed with its rejected patch`). Nothing moves
 a comment to the stack's comments; one older stacked moved there, `moved
 from a patch · c.txt: cee` on its first line, stays there. The round goes before anything
 else waiting for the agent, and the stack is not edited by hand until you
@@ -608,7 +627,7 @@ lands, and nothing of it waits for a review of its own:
   being no try push, as the follow-up would, from its comment.
 
 Your answer to a reply that a reply of the follow-up follows went with the
-follow-up: it is no longer under `what you wrote, to send back`, and Space
+follow-up: it is no longer under `what you wrote`, and Space
 grays `Edit your answer to it` there. Then you go on reviewing the work:
 accept it, reject it, or send it back again. A follow-up that fails, or
 brings nothing back for a comment, leaves your last word there, to send
@@ -619,7 +638,7 @@ so, on top, in a section of its own (`the follow-up you asked, with the
 agent`), its line marked as the comments pane marks a comment with the
 agent (`●`) or waiting its turn (`◌`), and the right pane lists the
 comments it asks about and the last lines the agent wrote. What went with
-it is not under `what you wrote, to send back`, nor written again or taken
+it is not under `what you wrote`, nor written again or taken
 back meanwhile, and `Send it back to the agent…` is grayed until it lands,
 the menu saying why. Closing the review then asks first, saying that the
 follow-up is stopped. Closed, the follow-up's agent is stopped as `Stop
@@ -701,9 +720,11 @@ are. In the review of landed work RUN,
 `stacked comment NAME --patch N --line … --work RUN TEXT` writes a comment
 on the patch as that work leaves it, and `stacked reply NAME ID --answer
 TEXT` answers the agent's reply to comment ID; then `stacked review NAME
---send-back` sends the work back to the agent with them, with the model and at the effort it
+--send-back` sends the work back to the agent with them, all that you wrote in its
+review, with the model and at the effort it
 was asked with unless `--model ID` or `--effort LEVEL` says otherwise (`--accept-all`
-refuses while you wrote in it). It goes back as a round of the work's own
+refuses while the review saved something of it marked send back, and closes
+with the rest saved). It goes back as a round of the work's own
 kind, the work rejected, whatever its kind: the editor's dialog is where
 another permission is picked, and a follow-up asked. A follow-up asked
 from the editor that is still going is stopped as the review closes from

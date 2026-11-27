@@ -459,13 +459,18 @@ offered where git tracks that file; and a reply on an item sending the
 work back; in the review of the agent's work, a comment on a patch it adds
 (Enter on that patch's line of the stack diff), and what you write in a
 thread the agent or a reviewer opened that it was asked about, each listed
-with what you wrote, keeping the work from being accepted or rejected,
-taken back (that thread as it was before the review), and sent back, the
-next round asked about it, on that patch of the stack it goes on from;
-that round rejected, the comment on the patch it added closed with it
-(the list saying `1 comment on it` beside the patch's `add`, the review and the bottom
-line `1 comment closed with its rejected patch`, nothing on the stack's
-comments); a comment the work opened on the patch it adds closed with
+with what you wrote, saved as it is written, Enter marking it send back
+and save again, Space's menu doing both, keeping the work from being
+accepted or rejected once marked send back, taken back (that thread as it
+was before the review, Delete asking first, saying whether it goes back),
+and sent back, the next round asked about it, on that patch of the stack
+it goes on from; the work not rejected while a comment you wrote in its
+review is open on a patch it adds, nor that round, until you mark it to
+close with the review (the list saying `1 comment on it` beside the
+patch's `add`, nothing on the stack's comments); what you saved staying
+as the review closes accepted, the comment open, your answer after the
+reply in its thread, nothing asked; a reply your answer follows not
+rejected, from the command line; a comment the work opened on the patch it adds closed with
 that patch's operation rejected, and kept with it accepted; work sent back from
 its dialog to change its patch, rejected, its round landing in its place,
 asked of that patch, and that round's work sent back to change the

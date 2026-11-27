@@ -1608,6 +1608,9 @@ pub enum Action {
     EditYours,
     AskTakeYoursBack,
     TakeYoursBack,
+    /// In the review: what you wrote there, on the list's line the cursor
+    /// is on, marked to send back with the work (`true`) or saved.
+    SendYours(bool),
     /// From the banner, the review of what run `0` brought back closed once
     /// asked, every part not marked yet rejected, as the review's "Reject
     /// all remaining and Close" closes it.
@@ -1953,6 +1956,8 @@ fn about(action: &Action) -> String {
         Action::MarkAnswers(crate::held::AnswerMark::Stop) => "mark every answer made on the stack before the change stopped".into(),
         Action::EditYours => "write it again: what you said last in your comment, or your answer to the agent's reply".into(),
         Action::AskTakeYoursBack | Action::TakeYoursBack => "take it back: it does not go back to the agent with the work".into(),
+        Action::SendYours(true) => "send it back to the agent with the work: the work is then neither accepted nor rejected, but sent back".into(),
+        Action::SendYours(false) => "save it: it does not go back with the work, and stays an ordinary open comment once the review closes".into(),
         Action::AskRejectWork(_) | Action::RejectWork(_) => {
             "reject every part of this work not marked yet, then close its review: what you rejected is dropped for good, and what you accepted is applied".into()
         }
@@ -7619,9 +7624,9 @@ impl App {
                 }
                 out.push("What you write in the review of the agent's work goes back to the agent with that work, from the dialog that Esc's Send it back to the agent… opens, which sets what the agent may do: a permission that changes the stack rejects the work, and the agent is asked again, starting from this work; one that only reads asks a follow-up, the work staying waiting for your review, and what the follow-up brings back comes into this review.".into());
                 if self.review_yours() > (0, 0) {
-                    out.push("On a line of what you wrote, under \"what you wrote, to send back\", press Enter to write it again, and Delete to take it back.".into());
+                    out.push("On a line of what you wrote, under \"what you wrote\", press Enter to mark it send back or save, and Delete to take it back; Space has its menu, to write it again too. Saved, as it is when written, it does not go back with the work: it stays an ordinary open comment once the review closes, and your answer to a reply goes into the thread after the reply. Your answers to why a try push selected its tasks and to what the agent said of a tool always go back: Enter writes them again.".into());
                 }
-                out.push(if self.review_yours() > (0, 0) {
+                out.push(if self.review_sent() > (0, 0) {
                     "Press Esc to send the work back to the agent with what you wrote, to save your marks, or to throw them away.".into()
                 } else {
                     "Press Esc to save your marks, to throw them away, or to close the review: what you accepted is applied then.".into()
@@ -9596,6 +9601,11 @@ impl App {
                     self.review_take_back(y);
                 }
             }
+            Action::SendYours(send) => {
+                if let Some(y) = self.review_yours_line() {
+                    self.review_send_yours(&y, send);
+                }
+            }
             Action::AskRejectWork(run) => self.ask_reject_work(&run),
             Action::RejectWork(run) => self.reject_work(&run),
             Action::Collapse | Action::Expand => {
@@ -11028,7 +11038,7 @@ impl App {
             Ok(at)
         });
         if saved.is_some() && review.is_some() {
-            self.status = "saved in the review: Esc sends the work back to the agent with what you wrote".into();
+            self.status = "saved in the review, marked save: it stays open once the review closes; Enter on its line under \"what you wrote\" marks it send back".into();
         }
         self.detached = if saved.is_some() { detached } else { vec![] };
         saved

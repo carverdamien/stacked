@@ -1355,6 +1355,48 @@ impl App {
         (opened.len(), answers)
     }
 
+    /// What you marked to send back of what you wrote in the review,
+    /// counted as `review_yours` counts: with any, the work goes back to the
+    /// agent, neither accepted nor rejected.
+    pub(super) fn review_sent(&self) -> (usize, usize) {
+        let Some((rv, (r, _))) = self.reviewing.as_ref().and_then(|rv| Some((rv, self.work(&rv.run)?))) else { return (0, 0) };
+        let (opened, answers) = crate::held::sent_in(&self.db, r, &rv.marks);
+        (opened.len(), answers)
+    }
+
+    /// Whether what you wrote, `y`, goes back with the work as the review
+    /// marks it: none for your answers to a try push's tasks and to the
+    /// tools, which always do.
+    pub(super) fn review_sends(&self, y: &Yours) -> Option<bool> {
+        let rv = self.reviewing.as_ref()?;
+        match y {
+            Yours::Comment(c, i) => Some(crate::held::sends_note(&rv.marks, c, i)),
+            Yours::Answer(k) => Some(crate::held::sends_answer(&rv.marks, *k)),
+            _ => None,
+        }
+    }
+
+    /// What you wrote, `y`, marked to send back with the work, or saved.
+    pub(super) fn review_send_yours(&mut self, y: &Yours, send: bool) {
+        let key = match y {
+            Yours::Comment(c, i) => crate::held::send_note_key(c, i),
+            Yours::Answer(k) => crate::held::send_answer_key(*k),
+            _ => {
+                self.status = "your answer to a try push's task or to a tool always goes back to the agent with the work: take it back for it not to".into();
+                return;
+            }
+        };
+        let Some(rv) = self.reviewing.as_mut() else { return };
+        match send {
+            true => rv.marks.insert(key, true),
+            false => rv.marks.remove(&key),
+        };
+        self.status = match send {
+            true => "marked send back: it goes back to the agent with the work, which is then neither accepted nor rejected".into(),
+            false => "marked save: it does not go back with the work, and stays open once the review closes".into(),
+        };
+    }
+
     /// Enter on the row the cursor is on, a patch looked at closer, as on a
     /// line of the main view: a comment on its line; on a comment, what you
     /// said last written again if the last word is yours, else a reply; on
@@ -1464,7 +1506,8 @@ impl App {
     /// work; the cursor stays on a line still there.
     pub(super) fn review_take_back(&mut self, y: Yours) {
         let Some(run) = self.reviewing.as_ref().map(|rv| rv.run.clone()) else { return };
-        let done = match y {
+        let sent = self.review_sends(&y) != Some(false);
+        let done = match y.clone() {
             Yours::Comment(change, id) => self.edit(|db| crate::held::take_back(db, &run, &change, &id)),
             Yours::Answer(k) => self.edit(|db| crate::held::answer(db, &run, k, "")).map(|_| false),
             #[cfg(feature = "try-push")]
@@ -1472,9 +1515,20 @@ impl App {
             Yours::ToolAnswer(k) => self.edit(|db| crate::held::answer_tool(db, &run, k, "")).map(|_| false),
         };
         let Some(before) = done else { return };
-        self.status = match before {
-            true => "taken back: the comment is as it was before this review, and does not go back to the agent with the work".into(),
-            false => "taken back: it does not go back to the agent with the work".into(),
+        // Written again later, it is saved, as anything new is.
+        let key = match &y {
+            Yours::Comment(c, i) => Some(crate::held::send_note_key(c, i)),
+            Yours::Answer(k) => Some(crate::held::send_answer_key(*k)),
+            _ => None,
+        };
+        if let (Some(k), Some(rv)) = (key, self.reviewing.as_mut()) {
+            rv.marks.remove(&k);
+        }
+        self.status = match (before, sent) {
+            (true, true) => "taken back: the comment is as it was before this review, and does not go back to the agent with the work".into(),
+            (true, false) => "taken back: the comment is as it was before this review".into(),
+            (false, true) => "taken back: it does not go back to the agent with the work".into(),
+            (false, false) => "taken back: it is gone".into(),
         };
         let lines = self.review_lines();
         if let Some(rv) = self.reviewing.as_mut()
@@ -1494,18 +1548,15 @@ impl App {
             let r = self.reviewing.as_ref().and_then(|rv| self.db.run(&rv.run));
             r.is_some_and(|r| crate::held::asking_of(r).iter().any(|(ac, ai)| ac == c && ai == i))
         };
-        let (title, yes) = match self.review_yours_line()? {
-            Yours::Comment(c, i) if asked(&c, &i) => (
-                "take back what you wrote on this comment in this review? the comment is as it was before the review, and does not go back to the agent with the work",
-                "Take it back",
-            ),
-            Yours::Comment(..) => ("take your comment back? it does not go back to the agent with the work", "Take it back"),
-            Yours::Answer(_) => ("take your answer back? it does not go back to the agent with the work", "Take your answer back"),
-            #[cfg(feature = "try-push")]
-            Yours::TaskAnswer(_) => ("take your answer back? it does not go back to the agent with the work", "Take your answer back"),
-            Yours::ToolAnswer(_) => ("take your answer back? it does not go back to the agent with the work", "Take your answer back"),
+        let y = self.review_yours_line()?;
+        // Saved, it goes nowhere to begin with: only what becomes of it said.
+        let sent = if self.review_sends(&y) == Some(false) { "" } else { ", and does not go back to the agent with the work" };
+        let (title, yes) = match y {
+            Yours::Comment(c, i) if asked(&c, &i) => (format!("take back what you wrote on this comment in this review? the comment is as it was before the review{sent}"), "Take it back"),
+            Yours::Comment(..) => (format!("take your comment back? it is closed{sent}"), "Take it back"),
+            _ => (format!("take your answer back? it is gone{sent}"), "Take your answer back"),
         };
-        Some(Menu::ask(title, Item::new(yes, Action::TakeYoursBack), "Keep it", true))
+        Some(Menu::ask(&title, Item::new(yes, Action::TakeYoursBack), "Keep it", true))
     }
 
     /// What Delete does on the review's line the cursor is on, as its menu
@@ -2250,15 +2301,16 @@ impl App {
                 ..line(format!("   {}", crate::reconcile::comment_title(job)), Style::new())
             });
         }
-        // What you wrote in it, which sends it back to the agent: each line
-        // to see where it would be, write again, or take back.
+        // What you wrote in it, each line marked send back, which sends the
+        // work back to the agent, or save: to see where it would be, mark,
+        // write again, or take back.
         let mut yours: Vec<(String, Yours)> = Vec::new();
         if let Some((r, _)) = self.work(&rv.run) {
             let (opened, _) = crate::held::yours_in(&self.db, r);
             // What you said last there: the comment, or your reply to it.
             for n in opened.iter().filter_map(|(c, i)| self.db.note(c, i)) {
                 let said = last_mine(&n.text).unwrap_or_default();
-                let text = format!("   ✎ {} · {}", n.where_said(), crate::markdown::first_line(&said));
+                let text = format!("{} · {}", n.where_said(), crate::markdown::first_line(&said));
                 yours.push((text, Yours::Comment(n.change.clone(), n.id.clone())));
             }
         }
@@ -2268,22 +2320,27 @@ impl App {
         for k in crate::held::answered(h, &busy) {
             let rp = &h.replies[k];
             let at = self.db.note(&rp.change, &rp.id).map_or("a comment".to_string(), |n| n.where_said());
-            let text = format!("   ✎ your answer on {at} · {}", crate::markdown::first_line(rp.answer.as_deref().unwrap_or("")));
+            let text = format!("your answer on {at} · {}", crate::markdown::first_line(rp.answer.as_deref().unwrap_or("")));
             yours.push((text, Yours::Answer(k)));
         }
         #[cfg(feature = "try-push")]
         for (k, t) in h.tasks.iter().enumerate().filter(|(_, t)| t.answer.is_some()) {
-            let text = format!("   ✎ your answer on {} · {}", t.label, crate::markdown::first_line(t.answer.as_deref().unwrap_or("")));
+            let text = format!("your answer on {} · {}", t.label, crate::markdown::first_line(t.answer.as_deref().unwrap_or("")));
             yours.push((text, Yours::TaskAnswer(k)));
         }
         for (k, t) in h.tools.iter().enumerate().filter(|(_, t)| t.answer.is_some()) {
             let rule = crate::refusals::rule_of(t, &rv.marks, k);
-            let text = format!("   ✎ your answer on {rule} · {}", crate::markdown::first_line(t.answer.as_deref().unwrap_or("")));
+            let text = format!("your answer on {rule} · {}", crate::markdown::first_line(t.answer.as_deref().unwrap_or("")));
             yours.push((text, Yours::ToolAnswer(k)));
         }
         if !yours.is_empty() {
-            out.push(title(" what you wrote, to send back"));
+            out.push(title(" what you wrote"));
             for (text, y) in yours {
+                let mark = match self.review_sends(&y) {
+                    Some(false) => "✎ save",
+                    _ => "⟲ send back",
+                };
+                let text = format!("   {mark} · {text}");
                 out.push(Line {
                     yours: Some(y),
                     ..line(text, color::you())
@@ -3082,8 +3139,12 @@ impl App {
             }
             (_, KeyCode::Enter) => {
                 if let Some(y) = lines.get(rv.sel).and_then(|l| l.yours.clone()) {
-                    // What you wrote: written again.
-                    self.review_write_yours(y);
+                    // What you wrote: marked send back, or save; an answer
+                    // that always goes back, written again.
+                    match self.review_sends(&y) {
+                        Some(send) => self.review_send_yours(&y, !send),
+                        None => self.review_write_yours(y),
+                    }
                 } else if let Some(k) = lines.get(rv.sel).and_then(|l| l.asking) {
                     // A comment that asked: closed with the review, or kept.
                     let close = rv.marks.get(&crate::held::asking_key(k)) != Some(&true);
@@ -3307,7 +3368,7 @@ impl App {
     pub(super) fn review_hint(&self) -> String {
         let enter = self.review_enter();
         // With what you wrote in it, the work goes back to the agent.
-        let esc = if self.review_yours() > (0, 0) { "esc: send back, save or discard" } else { "esc: save, discard or close" };
+        let esc = if self.review_sent() > (0, 0) { "esc: send back, save or discard" } else { "esc: save, discard or close" };
         // What Delete does to the list's line the cursor is on, wherever the
         // cursor is, as the menu does.
         let delete = self.delete_hint().map_or(String::new(), |d| format!("{d} · "));
@@ -3341,8 +3402,12 @@ impl App {
         let Some(rv) = &self.reviewing else { return "enter: accept" };
         let lines = self.review_lines();
         let Some(line) = lines.get(rv.sel) else { return "enter: accept" };
-        if line.yours.is_some() {
-            return "enter: edit it";
+        if let Some(y) = &line.yours {
+            return match self.review_sends(y) {
+                Some(true) => "enter: save it",
+                Some(false) => "enter: send it back",
+                None => "enter: edit it",
+            };
         }
         if line.report.is_some() {
             return "enter: nothing, what the linter reported is to read";
@@ -3566,9 +3631,9 @@ impl App {
                 m.note = Some(m.note.take().map_or(said.clone(), |n| format!("{n}\n{said}")));
             }
         };
-        // What you wrote in it: it goes back to the agent, neither accepted
-        // nor rejected.
-        let (comments, answers) = self.review_yours();
+        // What you marked to send back: it goes back to the agent, neither
+        // accepted nor rejected. What you saved closes with the review.
+        let (comments, answers) = self.review_sent();
         if comments + answers > 0 {
             let items = vec![
                 back,
@@ -3601,7 +3666,7 @@ impl App {
                 }
             }
             m.note = Some(format!(
-                "You wrote {} in this review, so the work is not accepted: it goes back to the agent, which is asked again, starting from this work.\n{SENT_HOW}",
+                "You marked {} in this review to send back, so the work is not accepted: it goes back to the agent, which is asked again, starting from this work. Mark it save, Enter on its line, to accept or reject the work instead.\n{SENT_HOW}",
                 what.join(" and "),
             ));
             grayed(&mut m);
@@ -4176,6 +4241,11 @@ impl App {
                 #[cfg(feature = "try-push")]
                 Yours::TaskAnswer(_) => ("Edit your answer to it", "Take your answer back"),
             };
+            match self.review_sends(y) {
+                Some(true) => items.push(Item::new("Save it, not sent back", Action::SendYours(false))),
+                Some(false) => items.push(Item::new("Send it back with the work", Action::SendYours(true))),
+                None => {}
+            }
             items.push(Item::new(edit, Action::EditYours));
             items.push(Item::new(back, Action::TakeYoursBack));
         }
@@ -4370,7 +4440,9 @@ impl App {
         };
         marks.retain(|k, _| !crate::operations::is_key(k) && *k != Part::Stack.key());
         if rejected {
+            let sent: Vec<(String, bool)> = marks.iter().filter(|(k, _)| crate::held::is_send_key(k)).map(|(k, m)| (k.clone(), *m)).collect();
             marks = before.unwrap_or_default();
+            marks.extend(sent);
         }
         marks
     }

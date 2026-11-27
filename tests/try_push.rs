@@ -891,13 +891,13 @@ fn a_try_push_asked_lands_the_tasks_the_comment_asks_for_each_with_why() {
     assert!(draw(&mut app).contains("your answer to why the agent selected this task"), "{}", draw(&mut app));
     save(&mut app, "Run it on Windows too.");
     let screen = draw(&mut app);
-    assert!(screen.contains(" what you wrote, to send back"), "{screen}");
+    assert!(screen.contains(" what you wrote"), "{screen}");
     // The list cut to its width; the answer under the agent's reason.
-    assert!(screen.contains("   ✎ your answer on test-linux2404-64/opt-xpcshe"), "{screen}");
+    assert!(screen.contains("   ⟲ send back · your answer on test-"), "{screen}");
     assert!(screen.contains("▎ you:") && screen.contains("▎   Run it on Windows too."), "{screen}");
     // Esc: it goes back to the agent, neither accepted nor rejected.
     keys(&mut app, &[KeyCode::Esc]);
-    assert!(menu_note(&app).starts_with("You wrote 1 answer to why the agent selected a task in this review"), "{}", menu_note(&app));
+    assert!(menu_note(&app).starts_with("You marked 1 answer to why the agent selected a task in this review to send back"), "{}", menu_note(&app));
     assert!(menu_note(&app).contains("tasks: ✓ 1 accepted, ✗ 1 rejected"), "{}", menu_note(&app));
     tasks_answer(
         &db,

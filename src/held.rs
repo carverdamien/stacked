@@ -1094,6 +1094,14 @@ pub fn confirm(db: &mut Db, id: &str, ids: &[String]) -> Result<()> {
     db.set_review(id, v).map(|_| ())
 }
 
+/// What refusing to close a review says while what you wrote in it is
+/// marked to send back.
+pub const SENDS: &str = "you marked what you wrote in its review to send back: it is not accepted nor rejected, but sent back to the agent; mark it save (Enter on its line) to close the review";
+
+/// What refusing to send work back says when all you wrote in its review
+/// is saved.
+pub const NONE_SENT: &str = "what you wrote in its review is saved, none of it marked to send back: mark one send back (Enter on its line), or accept or reject the work";
+
 /// What refusing to reject a comment pulled from Phabricator says: each is
 /// filed as its pull's review closes.
 pub const FILED: &str = "a comment pulled from Phabricator cannot be rejected: close the review to file it";
@@ -1162,6 +1170,64 @@ fn yours_but(db: &Db, r: &Run, busy: &HashSet<(String, String)>) -> (Vec<(String
     (opened, answers)
 }
 
+/// The key of the mark of comment (`change`, `id`), written in a review:
+/// marked, it goes back to the agent with the work (`send back`); else it
+/// is saved, an ordinary open comment once the review closes.
+pub fn send_note_key(change: &str, id: &str) -> String {
+    format!("send note {change} {id}")
+}
+
+/// The key of the mark of your answer to reply `k`, written in a review:
+/// marked, it goes back to the agent with the work; else it is saved,
+/// going into the thread after the reply as the review closes.
+pub fn send_answer_key(k: usize) -> String {
+    format!("send answer {k}")
+}
+
+/// Whether `key` is the mark of something you wrote in a review, to send
+/// back or save.
+pub fn is_send_key(key: &str) -> bool {
+    key.starts_with("send note ") || key.starts_with("send answer ")
+}
+
+/// Whether `marks` mark comment (`change`, `id`) to send back.
+pub fn sends_note(marks: &BTreeMap<String, bool>, change: &str, id: &str) -> bool {
+    marks.get(&send_note_key(change, id)) == Some(&true)
+}
+
+/// Whether `marks` mark your answer to reply `k` to send back.
+pub fn sends_answer(marks: &BTreeMap<String, bool>, k: usize) -> bool {
+    marks.get(&send_answer_key(k)) == Some(&true)
+}
+
+/// Of what you wrote in the review of work `r` (`yours_in`), what `marks`
+/// mark to send back: the comments, and how many answers. Your answers to
+/// why a try push's tasks were selected and to what it said of the tools
+/// it could not use are for the agent alone: they always go back.
+pub fn sent_in(db: &Db, r: &Run, marks: &BTreeMap<String, bool>) -> (Vec<(String, String)>, usize) {
+    let busy = crate::ask::following(db, &r.id);
+    let (opened, _) = yours_but(db, r, &busy);
+    let opened = opened.into_iter().filter(|(c, i)| sends_note(marks, c, i)).collect();
+    let answers = r.held.as_ref().map_or(0, |h| {
+        answered(h, &busy).into_iter().filter(|&k| sends_answer(marks, k)).count() + h.task_answers() + h.tools.iter().filter(|t| t.answer.is_some()).count()
+    });
+    (opened, answers)
+}
+
+/// Every comment and answer you wrote in the review of work `r` marked in
+/// `marks` to send back, as `stacked review --send-back` sends them.
+pub fn send_all(db: &Db, r: &Run, marks: &mut BTreeMap<String, bool>) {
+    let (opened, _) = yours_in(db, r);
+    for (c, i) in opened {
+        marks.insert(send_note_key(&c, &i), true);
+    }
+    if let Some(h) = &r.held {
+        for k in answered(h, &crate::ask::following(db, &r.id)) {
+            marks.insert(send_answer_key(k), true);
+        }
+    }
+}
+
 /// The replies of work `h` your answer to goes back to the agent with, by
 /// their places: each the last reply of its comment, which no follow-up
 /// going (`busy`) is asked about. Your answer to a reply a later one
@@ -1218,6 +1284,14 @@ fn said_back(h: &Held, marks: &BTreeMap<String, bool>) -> Option<String> {
 /// asked about (`busy`), nor one waiting its turn.
 pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashSet<(String, String)>) -> Vec<(String, String)> {
     let Some(h) = &r.held else { return vec![] };
+    // Your answers saved go into their threads, not back to the agent.
+    let mut h = h.clone();
+    for (k, rp) in h.replies.iter_mut().enumerate() {
+        if !sends_answer(marks, k) {
+            rp.answer = None;
+        }
+    }
+    let h = &h;
     let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
     // Waiting its turn in a follow-up of this work, not counted as busy: as
     // it would be once that follow-up is stopped, off the queue.
@@ -1236,6 +1310,10 @@ pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashS
             continue;
         }
         let Some(n) = db.note(&at.0, &at.1) else { continue };
+        // Written in the review, and saved: it stays, an ordinary comment.
+        if n.review.as_deref() == Some(r.id.as_str()) && h.replies_to(&n.change, &n.id).is_empty() && !sends_note(marks, &n.change, &n.id) {
+            continue;
+        }
         let would = Note {
             text: h.thread_but(db, &r.stack, &n.change, &n.id, &n.text, &taken),
             queued: queued(n),
@@ -1384,14 +1462,19 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     let what = left(db, &r);
     // What went with a follow-up going goes back too: it is stopped.
     let none = HashSet::new();
-    let (opened, answers) = yours_but(db, &r, &none);
+    let (opened, answers) = sent_in(db, &r, marks);
     // A tool allowed is reason enough: the agent tries again with it.
     let mut marks = marks.clone();
     let (work, always) = crate::refusals::allowed(&h.tools, &marks);
     if opened.is_empty() && answers == 0 && work.is_empty() && always.is_empty() {
-        return err("you wrote nothing in its review to send back, nor allowed a tool the agent could not use: accept or reject it");
+        return err(match yours_but(db, &r, &none) {
+            (o, a) if !o.is_empty() || a > 0 => NONE_SENT,
+            _ => "you wrote nothing in its review to send back, nor allowed a tool the agent could not use: accept or reject it",
+        });
     }
-    if going_back(db, &r, &marks, &none).is_empty() {
+    // What goes back, as you marked it: what you saved stays where it is.
+    let back = going_back(db, &r, &marks, &none);
+    if back.is_empty() {
         return err("none of what you wrote in its review is open to send back");
     }
     // What is allowed from now on is saved for the next round to use, once
@@ -1423,7 +1506,7 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     }
     let mut notes: Vec<(String, String)> = Vec::new();
     for at in in_review(db, &r) {
-        if !notes.contains(&at) && db.note(&at.0, &at.1).is_some_and(crate::ask::sendable) {
+        if !notes.contains(&at) && back.contains(&at) && db.note(&at.0, &at.1).is_some_and(crate::ask::sendable) {
             notes.push(at);
         }
     }
@@ -1926,10 +2009,11 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     if crate::ask::guessing(db, &r).is_some() {
         return err("this work goes on from the work landed before it, which waits for your review: review that one first");
     }
-    // What you wrote in its review is for the agent: it goes back to it.
-    let (opened, answers) = yours_in(db, &r);
+    // What you marked to send back is for the agent: it goes back to it.
+    // What you saved stays, and the review closes with it.
+    let (opened, answers) = sent_in(db, &r, marks);
     if !opened.is_empty() || answers > 0 {
-        return err("you wrote in its review: it is not accepted nor rejected, but sent back to the agent");
+        return err(SENDS);
     }
     // A pull's: every comment it pulled is filed, none rejected; its change
     // of the stack, by its operations, as any. With no change, nothing of it
@@ -2020,6 +2104,37 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     if let Some(why) = taking.and_then(|p| marked_said(db, p)) {
         return err(format!("{why}; nothing changed"));
     }
+    // What you wrote in a review is closed by you alone: not rejected with
+    // the reply it answers, nor closed with a patch the stack does not take.
+    let rejected = matches!(change, Some((_, Accepted::Nothing))) && !crate::ask::experiment(&r);
+    for (k, rp) in h.replies.iter().enumerate() {
+        let goes = match rp.read {
+            true => !rejected,
+            false => all.get(&Part::Reply(k).key()) == Some(&true) || v.taken.contains(&k),
+        };
+        if rp.answer.is_some() && !goes {
+            let at = db.note(&rp.change, &rp.id).map_or("a comment".to_string(), |n| n.where_said());
+            return err(format!("you answered the agent's reply on {at}: it cannot be rejected while your answer follows it; take your answer back, or mark it send back, first"));
+        }
+    }
+    let after: HashSet<String> = match taking {
+        Some(p) => p.iter().map(|id| db.patch(id).change.clone()).collect(),
+        None => held_changes(db, &r.stack),
+    };
+    let before = held_changes(db, &r.stack);
+    let mut leaving: Vec<String> = h.stack.iter().flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone())).collect();
+    leaving.extend(asking_of(&r).into_iter().chain(h.followed()).map(|(c, _)| c));
+    leaving.retain(|c| !before.contains(c) && !after.contains(c) && *c != crate::db::stack_change(&r.stack));
+    leaving.sort();
+    leaving.dedup();
+    // One the ask was about, marked to close with the review, you close.
+    let closing: Vec<(String, String)> = asking_of(&r).into_iter().enumerate().filter(|(k, _)| asking || marks.get(&asking_key(*k)) == Some(&true)).map(|(_, at)| at).collect();
+    if let Some(n) = leaving.iter().flat_map(|c| db.notes(c)).find(|n| n.review.is_some() && !closing.contains(&(n.change.clone(), n.id.clone()))) {
+        return err(format!(
+            "you wrote a comment in a review on {}, a patch the stack does not take as this review closes: close it, or take it back, first",
+            n.where_said()
+        ));
+    }
     // Its change accepted, chained, wholly or in part: the answers made on
     // the stack before it, running or waiting for your review, each go as
     // marked, kept, restarted or stopped. None goes unmarked: nothing is
@@ -2039,7 +2154,6 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // one goes in, and the change is not rejected.
     let mut reopened = 0;
     let mut filed: HashMap<(String, String), bool> = HashMap::new();
-    let rejected = matches!(change, Some((_, Accepted::Nothing))) && !crate::ask::experiment(&r);
     for (k, rp) in h.replies.iter().enumerate() {
         let at = (rp.change.clone(), rp.id.clone());
         let goes = match rp.read {
@@ -2724,7 +2838,11 @@ mod tests {
             .map(|_| ())
         })
         .unwrap();
-        let round = Db::edit(&path, |db| send_back(db, "work-1", &Default::default())).unwrap();
+        // Your answer saved, as it is when written: nothing to send back.
+        let saved = Db::edit(&path, |db| send_back(db, "work-1", &Default::default()));
+        assert_eq!(saved.unwrap_err().0, NONE_SENT);
+        let marks = BTreeMap::from([(send_answer_key(0), true)]);
+        let round = Db::edit(&path, |db| send_back(db, "work-1", &marks)).unwrap();
         assert_eq!(round.notes, [("c".to_string(), "+y".to_string())]);
         let db = Db::load(&path).unwrap();
         assert!(db.note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));

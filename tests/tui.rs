@@ -3441,12 +3441,38 @@ fn ask_now(app: &mut App, label: &str, permission: &str) -> Effect {
     ask_via(app, label, permission, "high", "Ask Now")
 }
 
+/// What the status line says once a comment is written in a review.
+const SAVED_IN_REVIEW: &str = "saved in the review, marked save: it stays open once the review closes; Enter on its line under \"what you wrote\" marks it send back";
+
+/// In the review, what you wrote there, saved as it is when written, each
+/// line marked send back with Enter, as you would; the cursor back on the
+/// line it was on, in the list.
+fn send_yours(app: &mut App) {
+    let was = app.reviewing.as_ref().map(|rv| rv.sel).unwrap();
+    if app.reviewing.as_ref().is_some_and(|rv| rv.in_main || rv.in_patch) {
+        keys(app, &[KeyCode::Left, KeyCode::Left]);
+    }
+    keys(app, &[KeyCode::Home]);
+    for _ in 0..80 {
+        if selected_line(app).is_some_and(|l| l.contains("✎ save ·")) {
+            keys(app, &[KeyCode::Enter]);
+        }
+        let sel = app.reviewing.as_ref().map(|rv| rv.sel);
+        key(app, KeyCode::Down);
+        if app.reviewing.as_ref().map(|rv| rv.sel) == sel {
+            break;
+        }
+    }
+    app.reviewing.as_mut().unwrap().sel = was;
+}
+
 /// In the review, the work sent back to the agent from the menu Esc opens
-/// (opened unless a menu is): `Send it back to the agent…`, which opens the
+/// (opened unless a menu is, what you wrote marked send back first): `Send it back to the agent…`, which opens the
 /// ask dialog; then, in it, `permission` and `effort` set, and Send Now
 /// pressed (`in_dialog`).
 fn send_back_via(app: &mut App, permission: &str, effort: &str) -> Effect {
     if !matches!(app.mode, Mode::Menu(_)) {
+        send_yours(app);
         keys(app, &[KeyCode::Esc]);
     }
     assert_eq!(choose(app, "Send it back to the agent…"), Effect::None);
@@ -16892,6 +16918,7 @@ fn work_sent_back_goes_at_the_effort_its_dialog_sets() {
     down_to_review(&mut app, "Quieter now.");
     choose(&mut app, "Reply to it");
     save(&mut app, "Still too loud.");
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     let screen = draw(&mut app);
     assert!(screen.contains("Send it back to the agent…") && !screen.contains("Effort [low]"), "{screen}");
@@ -18202,9 +18229,22 @@ fn what_you_wrote_in_a_review_is_in_its_list_to_see_write_again_or_take_back() {
     let (_, line) = at_from(&screen, "+Two", 49);
     let (_, comment) = at_from(&screen, "Not like this either.", 49);
     assert!(comment > line, "under its line:\n{screen}");
-    assert_eq!(app.hint(), "↑↓ choose · enter: edit it · delete: take it back · →: look closer · space: menu · esc: send back, save or discard");
-    // Enter writes it again.
+    // Saved, as it is when written: the review closes with it.
+    assert!(selected_line(&mut app).is_some_and(|l| l.contains("✎ save · a.txt: Two · Not like this")), "{:?}", selected_line(&mut app));
+    assert_eq!(app.hint(), "↑↓ choose · enter: send it back · delete: take it back · →: look closer · space: menu · esc: save, discard or close");
+    // Enter marks it send back, and Enter again saves it; Space has both.
     keys(&mut app, &[KeyCode::Enter]);
+    assert!(selected_line(&mut app).is_some_and(|l| l.contains("⟲ send back · a.txt: Two")), "{:?}", selected_line(&mut app));
+    assert_eq!(app.hint(), "↑↓ choose · enter: save it · delete: take it back · →: look closer · space: menu · esc: send back, save or discard");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(items(&app).contains(&("Save it, not sent back".into(), true)), "{:?}", items(&app));
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert!(selected_line(&mut app).is_some_and(|l| l.contains("✎ save · a.txt: Two")), "{:?}", selected_line(&mut app));
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(items(&app).contains(&("Send it back with the work".into(), true)), "{:?}", items(&app));
+    keys(&mut app, &[KeyCode::Esc]);
+    // Space's Edit it writes it again.
+    choose(&mut app, "Edit it");
     assert!(matches!(&app.mode, Mode::Edit(e) if e.ed.text() == "Not like this either."), "{:?}", app.mode);
     save(&mut app, " Really.");
     assert!(notes_of(&db, "s", 0).iter().any(|m| m.text == "Not like this either. Really."));
@@ -18227,10 +18267,57 @@ fn what_you_wrote_in_a_review_is_in_its_list_to_see_write_again_or_take_back() {
     assert_eq!(d.run("run-agent").unwrap().held.as_ref().unwrap().replies[0].answer, None);
     drop(d);
     // Nothing written: the review closes again, not sent back.
-    assert!(!draw(&mut app).contains(" what you wrote, to send back"));
+    assert!(!draw(&mut app).contains(" what you wrote"));
     keys(&mut app, &[KeyCode::Esc]);
     let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
     assert!(!labels.iter().any(|l| l == "Send it back to the agent…"), "{labels:?}");
+}
+
+#[test]
+fn what_you_save_in_a_review_stays_as_it_closes_accepted() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let n = notes_of(&db, "s", 0).remove(0);
+    agent_changed(&db, "run-agent", &n);
+    app.fresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    // A comment on the line the work changed, and an answer to its reply:
+    // both saved, as anything written is.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "modify  1 Bug 1");
+    keys(&mut app, &[KeyCode::Right, KeyCode::Enter, KeyCode::Enter]);
+    save(&mut app, "Not like this either.");
+    keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
+    down_to_review(&mut app, "Quieter now.");
+    choose(&mut app, "Reply to it");
+    save(&mut app, "Still too loud.");
+    let screen = draw(&mut app);
+    assert!(screen.contains("✎ save · a.txt: Two · Not like this") && screen.contains("✎ save · your answer on a.txt: TWO"), "{screen}");
+    // Nothing goes back: Esc closes the review, with no send back offered.
+    keys(&mut app, &[KeyCode::Esc]);
+    let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
+    assert!(!labels.iter().any(|l| l == "Send it back to the agent…"), "{labels:?}");
+    choose(&mut app, "Accept all remaining and Close");
+    if matches!(app.mode, Mode::Menu(_)) {
+        let first = items(&app)[0].0.clone();
+        choose(&mut app, &first);
+    }
+    assert_eq!(app.screen, Screen::Main, "{}", app.status);
+    let d = Db::load(&db).unwrap();
+    assert!(d.review("run-agent").unwrap().closed);
+    // The comment stays, open, an ordinary one; the answer is in the thread
+    // after the reply; neither was asked about.
+    let mine = d.notes(&n.change).into_iter().find(|m| m.text == "Not like this either.").cloned();
+    assert!(mine.is_some(), "kept open");
+    let thread: Vec<String> = stacked::thread::thread_turns(&d.note(&n.change, &n.id).unwrap().text).into_iter().map(|t| t.body).collect();
+    assert_eq!(thread, ["why so loud?", "Quieter now.", "Still too loud."]);
+    assert!(stacked::held::queue(&d, "s").is_empty());
+    assert!(!d.runs().iter().any(|r| r.state == stacked::db::RunState::Started), "nothing asked");
 }
 
 #[test]
@@ -18257,19 +18344,27 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     down_to_work_row(&mut app, "+cee");
     keys(&mut app, &[KeyCode::Enter]);
     save(&mut app, "Why a c?");
-    assert_eq!(app.status, "saved in the review: Esc sends the work back to the agent with what you wrote");
-    // What you wrote: listed, and the work goes back to the agent with it,
-    // neither accepted nor rejected while it is there.
+    assert_eq!(app.status, SAVED_IN_REVIEW);
+    // What you wrote: listed, saved. The work is not rejected while it is
+    // open on the patch, which the stack would then never hold: you close
+    // what you wrote, nothing closes it for you.
     let screen = draw(&mut app);
-    assert!(screen.contains(" what you wrote, to send back") && screen.contains("   ✎ c.txt: cee · Why a c?"), "{screen}");
-    assert!(app.hint().ends_with("esc: send back, save or discard"), "{}", app.hint());
-    let refused = Db::edit(&db, |d| stacked::held::close(d, "run-agent", &Default::default(), Some(true)));
-    assert!(refused.is_err_and(|e| e.0 == "you wrote in its review: it is not accepted nor rejected, but sent back to the agent"));
+    assert!(screen.contains(" what you wrote") && screen.contains("   ✎ save · c.txt: cee · Why a c?"), "{screen}");
+    assert!(app.hint().ends_with("esc: save, discard or close"), "{}", app.hint());
+    let refused = Db::edit(&db, |d| stacked::held::close(d, "run-agent", &Default::default(), Some(false)));
+    let why = "you wrote a comment in a review on c.txt: cee, a patch the stack does not take as this review closes: close it, or take it back, first";
+    assert_eq!(refused.unwrap_err().0, why);
+    // Marked send back, the work goes back to the agent with it, neither
+    // accepted nor rejected while it is.
+    send_yours(&mut app);
+    let marks = app.reviewing.as_ref().unwrap().marks.clone();
+    let refused = Db::edit(&db, |d| stacked::held::close(d, "run-agent", &marks, Some(true)));
+    assert_eq!(refused.unwrap_err().0, stacked::held::SENDS);
     keys(&mut app, &[KeyCode::Esc]);
     let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
     assert_eq!(labels[0], "Send it back to the agent…");
     assert!(!labels.iter().any(|l| l.contains("Close")), "{labels:?}");
-    assert!(menu_note(&app).starts_with("You wrote 1 comment in this review"), "{}", menu_note(&app));
+    assert!(menu_note(&app).starts_with("You marked 1 comment in this review to send back"), "{}", menu_note(&app));
     // Sent back, it is asked again in the next round, from the stack this
     // work makes, the patch it adds there.
     send_back_via(&mut app, "change stack", "high");
@@ -18283,9 +18378,10 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     assert!(i.notes.iter().any(|sh| sh.change == mine.change && sh.id == mine.id), "{:?}", i.notes);
     assert!(i.prompt.contains("patch 2, c.txt line `cee`") && i.prompt.contains("Why a c?"), "{}", i.prompt);
     drop(d);
-    // That round rejected, the stack never holds that patch: the comment
-    // is closed with it, done with, as the list said it would be; nothing
-    // moves to the stack's comments.
+    // That round is not rejected while the comment is open: the stack
+    // would never hold its patch. Marked to close with the review, you
+    // close it, and the round is rejected; nothing moves to the stack's
+    // comments.
     keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
     assert_eq!(app.reviewing.as_ref().map(|rv| rv.run.as_str()), Some(round.id.as_str()));
     let screen = draw(&mut app);
@@ -18294,7 +18390,13 @@ fn a_comment_on_a_patch_the_work_adds_is_what_you_wrote_in_its_review_and_goes_b
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Reject all remaining and Close");
     choose(&mut app, "Reject them and close");
-    assert!(app.status.contains("; 1 comment closed with its rejected patch"), "{}", app.status);
+    assert_eq!(app.status, why);
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "keep  c.txt: cee");
+    keys(&mut app, &[KeyCode::Delete, KeyCode::Esc]);
+    choose(&mut app, "Reject all remaining and Close");
+    choose(&mut app, "Reject them and close");
+    assert!(app.status.contains("1 asking comment closed"), "{}", app.status);
     let d = Db::load(&db).unwrap();
     assert!(d.notes(&added).is_empty());
     assert!(!d.notes(&stack_change("s")).into_iter().any(|m| m.text.contains("Why a c?") || m.moved.is_some()));
@@ -18401,14 +18503,15 @@ fn what_you_write_in_the_review_on_a_thread_the_agent_opened_goes_back_with_the_
     into_thread(&mut app);
     save(&mut app, " Now.");
     let screen = draw(&mut app);
-    assert!(screen.contains(" what you wrote, to send back") && screen.contains("   ✎ a.txt: LINE 39 · Then quiet it. Now."), "{screen}");
+    assert!(screen.contains(" what you wrote") && screen.contains("   ✎ save · a.txt: LINE 39 · Then quiet it. Now."), "{screen}");
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     assert_eq!(items(&app)[0].0, "Send it back to the agent…");
-    assert!(menu_note(&app).starts_with("You wrote 1 comment in this review"), "{}", menu_note(&app));
+    assert!(menu_note(&app).starts_with("You marked 1 comment in this review to send back"), "{}", menu_note(&app));
     keys(&mut app, &[KeyCode::Esc]);
     // Taken back, the agent's thread is as it was before the review, open.
     keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
-    down_to_review(&mut app, "✎ a.txt: LINE 39");
+    down_to_review(&mut app, "⟲ send back · a.txt: LINE 39");
     keys(&mut app, &[KeyCode::Delete]);
     assert_eq!(
         menu_title(&app),
@@ -18473,10 +18576,11 @@ fn a_reply_in_the_review_to_a_reviewer_s_comment_the_agent_was_asked_about_goes_
     keys(&mut app, &[KeyCode::Enter]);
     save(&mut app, "To be heard.");
     let screen = draw(&mut app);
-    assert!(screen.contains("   ✎ a.txt: LINE 39 · To be heard."), "{screen}");
+    assert!(screen.contains("   ✎ save · a.txt: LINE 39 · To be heard."), "{screen}");
     let now = notes_of(&db, "s", 0).into_iter().find(|m| m.id == ann.id).unwrap();
     assert_eq!((now.by.as_deref(), now.review.as_deref()), (Some("ann"), Some("run-agent")));
-    // It goes back to the agent with the work.
+    // Marked send back, it goes back to the agent with the work.
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     assert_eq!(items(&app)[0].0, "Send it back to the agent…");
     send_back_via(&mut app, "change patch", "high");
@@ -19055,7 +19159,7 @@ fn the_review_s_menu_writes_a_comment_where_enter_writes_one() {
     // It goes back to the agent with the work, as what Enter writes does.
     let mine = notes_of(&db, "s", 0).into_iter().find(|n| n.text == "Written from the menu.").unwrap();
     assert_eq!(mine.review.as_deref(), Some("run-agent"));
-    assert!(draw(&mut app).contains(" what you wrote, to send back"));
+    assert!(draw(&mut app).contains(" what you wrote"));
     // Written there, Enter writes yours again: no comment of its own.
     assert_eq!(work_row(&mut app).as_deref(), Some("+LINE 39"));
     keys(&mut app, &[KeyCode::Char(' ')]);
@@ -19143,14 +19247,15 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     let all = items(&app);
     assert!(all.contains(&("Save it".into(), true)) && !all.iter().any(|(l, _)| l.contains("ask agent")), "{all:?}");
     choose(&mut app, "Save it");
-    assert_eq!(app.status, "saved in the review: Esc sends the work back to the agent with what you wrote");
+    assert_eq!(app.status, SAVED_IN_REVIEW);
     let mine = notes_of(&db, "s", 0).into_iter().find(|m| m.text == "Not like this either.").unwrap();
     assert_eq!(mine.review.as_deref(), Some("run-agent"));
     let screen = draw(&mut app);
     let (_, line) = at_from(&screen, "+Two", 49);
     let (_, comment) = at_from(&screen, "Not like this either.", 49);
     assert!(comment > line, "under its line:\n{screen}");
-    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · 2: read · esc: send back, save or discard");
+    // Saved, as it is when written: the review closes with it.
+    assert_eq!(app.hint(), "↑↓: a line · enter: comment · delete: reject · →: wider · ←: back to the stack diff · 2: read · esc: save, discard or close");
     // On its reply, Space answers it.
     keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
     down_to_review(&mut app, "Quieter now.");
@@ -19160,14 +19265,17 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     assert_eq!(d.run("run-agent").unwrap().held.as_ref().unwrap().replies[0].answer.as_deref(), Some("Still too loud."));
     drop(d);
     let screen = draw(&mut app);
-    assert!(screen.contains(" what you wrote, to send back") && screen.contains("✎ your answer on a.txt: TWO · Still too loud."), "{screen}");
+    assert!(screen.contains(" what you wrote") && screen.contains("✎ save · your answer on a.txt: TWO · Still to"), "{screen}");
     let (_, reply) = at(&screen, "Quieter now.");
     let (_, answer) = at_from(&screen, "Still too loud.", 49);
     assert!(answer > reply, "after its reply, in its thread:\n{screen}");
     keys(&mut app, &[KeyCode::Char(' ')]);
     assert!(items(&app).contains(&("Edit your answer to it".into(), true)), "{:?}", items(&app));
     keys(&mut app, &[KeyCode::Esc]);
-    // Not accepted, nor rejected: it goes back to the agent.
+    // Both marked send back: not accepted, nor rejected, it goes back to
+    // the agent.
+    send_yours(&mut app);
+    assert!(draw(&mut app).contains("⟲ send back · your answer on a.txt: TWO"));
     keys(&mut app, &[KeyCode::Esc]);
     let labels: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
     assert_eq!(labels[0], "Send it back to the agent…");
@@ -19175,7 +19283,7 @@ fn what_you_write_in_the_review_of_the_agent_s_work_sends_it_back_to_the_agent()
     let Mode::Menu(m) = &app.mode else { panic!("{:?}", app.mode) };
     assert!(
         m.note.as_deref().unwrap().starts_with(
-            "You wrote 1 comment and 1 answer to the agent's replies in this review, so the work is not accepted: it goes back to the agent, which is asked again, starting from this work.\n"
+            "You marked 1 comment and 1 answer to the agent's replies in this review to send back, so the work is not accepted: it goes back to the agent, which is asked again, starting from this work. Mark it save, Enter on its line, to accept or reject the work instead.\n"
         ),
         "{:?}",
         m.note
@@ -19224,6 +19332,7 @@ fn answered_in_review(db: &Path, app: &mut App, answer: &str) -> Note {
     down_to_review(app, "Quieter now.");
     choose(app, "Reply to it");
     save(app, answer);
+    send_yours(app);
     n
 }
 
@@ -19303,6 +19412,7 @@ fn sending_work_back_opens_the_ask_dialog_unset_its_send_now_grayed_until_the_th
     assert!(notes_of(&db, "s", 0).iter().all(|n| n.queued.is_none()));
     drop(d);
     // Opened again, it is unset again; a click out of it cancels it too.
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Send it back to the agent…");
     assert_eq!((dialog(&app).permission, dialog(&app).effort), (None, None));
@@ -19541,7 +19651,7 @@ fn sent_back_to_answer_only_the_work_stays_for_review_and_the_follow_up_s_replie
     for line in ["   ● answer only, at high with claude-opus", " stack operations · ✓ 1 accepted"] {
         assert!(screen.contains(line), "{line:?} in:\n{screen}");
     }
-    assert!(!screen.contains(" what you wrote, to send back"), "{screen}");
+    assert!(!screen.contains(" what you wrote"), "{screen}");
     assert!(selected_line(&mut app).is_some_and(|l| l.contains("answer only, at high with claude-opus")), "{:?}", selected_line(&mut app));
     assert_eq!(app.hint(), "↑↓ choose · enter: nothing, the follow-up runs · →: look closer · space: menu · esc: save, discard or close");
     assert!(screen.contains("The follow-up asks the agent about these comments"), "{screen}");
@@ -19605,6 +19715,7 @@ fn sent_back_to_build_and_test_what_it_found_comes_into_the_review_to_read() {
     // Of a comment on the stack, built and tested as a follow-up: the work
     // stays waiting for your review.
     answer_with(&db, &serde_json::json!({"replies": {"c1": "All tests pass: ran make check."}, "patches": {"1": "Builds; its tests pass."}}));
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Send it back to the agent…");
     assert!(dialog(&app).permission_labels().contains(&"build and test"), "{:?}", dialog(&app).permission_labels());
@@ -19693,6 +19804,7 @@ fn send_now_is_grayed_while_the_agent_cannot_be_reached() {
     stacked::reach::stand_in(&db, Some(std::sync::Arc::new(|_: &stacked::reach::Target| false)));
     let mut app = open(&db).unwrap();
     answered_in_review(&db, &mut app, "Still too loud.");
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Send it back to the agent…");
     keys(&mut app, &[KeyCode::Right, KeyCode::Down, KeyCode::Right, KeyCode::Down, KeyCode::Right]);
@@ -19873,11 +19985,12 @@ fn esc_in_a_review_marks_each_count_in_green_or_red_the_rest_dim_and_what_else_i
     down_to_review(&mut app, &format!("Seen: {}", notes[1].text));
     choose(&mut app, "Reply to it");
     save(&mut app, "Louder, then.");
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     let note = menu_note(&app);
-    assert!(note.starts_with("You wrote 1 answer to the agent's replies in this review, so the work is not accepted"), "{note}");
+    assert!(note.starts_with("You marked 1 answer to the agent's replies in this review to send back, so the work is not accepted"), "{note}");
     assert!(note.ends_with("\nasking comments: ✗ 1 to close, ✓ 1 kept\ncomments opened: ✗ 1 rejected\nreplies: ✓ 1 accepted, · 1 to review"), "{note}");
-    let said = "You wrote 1 answer to the agent's";
+    let said = "You marked 1 answer to the agent's";
     let buf = drawn(&mut app, 30);
     let (x, y) = at(&text_of(&buf), said);
     for k in 0..said.chars().count() as u16 {
@@ -20268,6 +20381,7 @@ fn rejecting_or_sending_back_says_first_the_edits_it_asks_again() {
     down_to_review(&mut app, "edit run-1.");
     choose(&mut app, "Reply to it");
     save(&mut app, "Not quiet enough.");
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Send it back to the agent…");
     let throws = "Sending this work back throws away the 1 edit that went on from it: 1 waiting for your review is thrown away. It is asked again once the agent's new work lands.";
@@ -21779,7 +21893,8 @@ fn a_round_sent_back_waiting_its_turn_is_taken_back_once_asked_the_work_staying_
     changing(&db, &change, &id, serde_json::json!("stack"));
     // Your answer to its reply sends the work back: the round waits its turn.
     Db::edit(&db, |d| stacked::held::answer(d, "run-1", 0, "Still too loud.")).unwrap();
-    let said = stacked::ask::send_back(&db, "s", "run-1", &Default::default(), None, None, None).unwrap();
+    let marks = std::collections::BTreeMap::from([(stacked::held::send_answer_key(0), true)]);
+    let said = stacked::ask::send_back(&db, "s", "run-1", &marks, None, None, None).unwrap();
     assert_eq!(said, "sent back to the agent (may change the code): 1 comment to ask again");
     let rev = Db::load(&db).unwrap().head("s").unwrap().0;
     app.fresh();
@@ -22401,9 +22516,14 @@ fn in_a_review_delete_rejects_closes_or_takes_back_as_its_menu_does() {
     // What you wrote: taken back once asked, which its menu does at once;
     // Esc keeps it.
     down_to_review(&mut app, "Not like this either.");
-    assert_eq!(app.hint(), "↑↓ choose · enter: edit it · delete: take it back · →: look closer · space: menu · esc: send back, save or discard");
+    assert_eq!(app.hint(), "↑↓ choose · enter: send it back · delete: take it back · →: look closer · space: menu · esc: save, discard or close");
+    // Saved, as it is when written: taking it back closes it.
     keys(&mut app, &[KeyCode::Delete]);
-    let back = "take your comment back? it does not go back to the agent with the work";
+    assert_eq!(asked(&app), ("take your comment back? it is closed".to_string(), labels(&["Take it back", "Keep it"]), 1));
+    keys(&mut app, &[KeyCode::Esc]);
+    // Marked send back, it no longer goes back with the work either.
+    keys(&mut app, &[KeyCode::Enter, KeyCode::Delete]);
+    let back = "take your comment back? it is closed, and does not go back to the agent with the work";
     assert_eq!(asked(&app), (back.to_string(), labels(&["Take it back", "Keep it"]), 1));
     keys(&mut app, &[KeyCode::Esc]);
     assert!(notes_of(&db, "s", 0).iter().any(|m| m.text == "Not like this either."), "kept");
@@ -22414,7 +22534,7 @@ fn in_a_review_delete_rejects_closes_or_takes_back_as_its_menu_does() {
     // Your answer, the cursor on it now.
     assert!(selected_line(&mut app).is_some_and(|l| l.contains("your answer on")), "{:?}", selected_line(&mut app));
     keys(&mut app, &[KeyCode::Delete]);
-    let back = "take your answer back? it does not go back to the agent with the work";
+    let back = "take your answer back? it is gone";
     assert_eq!(asked(&app), (back.to_string(), labels(&["Take your answer back", "Keep it"]), 1));
     keys(&mut app, &[KeyCode::Esc]);
     let answer = |db: &Path| Db::load(db).unwrap().run("run-agent").unwrap().held.as_ref().unwrap().replies[0].answer.clone();
@@ -27583,6 +27703,7 @@ fn sent_back_a_tool_allowed_goes_to_the_next_rounds_and_from_now_on_is_saved_fir
     // saved for good. Asked to answer only, a follow-up: the work stays
     // waiting for your review, and the follow-up is given what it was.
     let work = app.reviewing.as_ref().map(|rv| rv.run.clone()).unwrap();
+    send_yours(&mut app);
     keys(&mut app, &[KeyCode::Esc]);
     choose(&mut app, "Send it back to the agent…");
     keys(&mut app, &[KeyCode::Right]);
@@ -27714,12 +27835,12 @@ fn a_reply_on_a_tool_the_agent_could_not_use_sends_the_work_back_with_it() {
     assert!(draw(&mut app).contains("your answer to what the agent said of this tool"), "{}", draw(&mut app));
     save(&mut app, "Use rg as you did.");
     let screen = draw(&mut app);
-    for line in [" what you wrote, to send back", "   ✎ your answer on Bash(searchfox-cli *) · Use"] {
+    for line in [" what you wrote", "   ⟲ send back · your answer on Bash("] {
         assert!(screen.contains(line), "{line:?} in:\n{screen}");
     }
     // Esc: it goes back to the agent, neither accepted nor rejected.
     keys(&mut app, &[KeyCode::Esc]);
-    assert!(menu_note(&app).starts_with("You wrote 1 answer to what the agent said of a tool it could not use in this review"), "{}", menu_note(&app));
+    assert!(menu_note(&app).starts_with("You marked 1 answer to what the agent said of a tool it could not use in this review to send back"), "{}", menu_note(&app));
     refused_with(&db, &serde_json::json!({"replies": {"c1": "Found it."}}), &[]);
     send_back_via(&mut app, "change patch", "high");
     assert!(app.status.starts_with("sent back to the agent (may change the code): 1 comment to ask again"), "{}", app.status);

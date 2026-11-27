@@ -2704,9 +2704,10 @@ fn landed_work_with_what_you_wrote_in_its_review_goes_back_to_the_agent_from_it(
     let mine = comment(&e, &["--patch", "1", "--line", "a.txt:+deux", "--work", &work[..8], "Not", "French."]);
     let (fine, _, err) = stacked_in(&e.src, &e.db, &["reply", "s", &id, "--answer", "Not", "like", "this."], "", &env);
     assert!(fine, "{err}");
-    // Not accepted, nor rejected: it goes back to the agent.
-    let (fine, _, err) = e.run(&["review", "s", "--accept-all"]);
-    assert!(!fine && err.contains("sent back to the agent"), "{err}");
+    // Saved, as what you write is: not rejected with the reply your answer
+    // follows. --send-back sends it all back to the agent.
+    let (fine, _, err) = e.run(&["review", "s", "--reject-all"]);
+    assert!(!fine && err.contains("it cannot be rejected while your answer follows it"), "{err}");
     let (fine, out, err) = stacked_in(&e.src, &e.db, &["review", "s", "--send-back"], "", &env);
     assert!(fine && out.contains("sent back to the agent (may change the code): 2 comments to ask again"), "{out}{err}");
     landed(&e, 2);
@@ -2760,13 +2761,11 @@ fn a_comment_on_a_patch_the_work_adds_goes_back_to_the_agent_with_it() {
     assert!(fine, "{out}{err}");
     let work = e.ok(&["landed", "s"]).split('\t').next().unwrap().to_string();
     assert!(e.ok(&["show", "s", "--work", &work[..8]]).contains("Bug 1 - a c too"), "the work adds patch 2");
-    // In its review, a comment on that patch: the work goes back to the
-    // agent with it, neither accepted nor rejected.
+    // In its review, a comment on that patch: you close it, so the work is
+    // not rejected while it is open there; --send-back sends it back.
     let mine = comment(&e, &["--patch", "2", "--line", "c.txt:+cee", "--work", &work[..8], "Why", "a", "c?"]);
-    for all in ["--accept-all", "--reject-all"] {
-        let (fine, _, err) = e.run(&["review", "s", all]);
-        assert!(!fine && err.contains("sent back to the agent"), "{all}: {err}");
-    }
+    let (fine, _, err) = e.run(&["review", "s", "--reject-all"]);
+    assert!(!fine && err.contains("a patch the stack does not take as this review closes: close it, or take it back, first"), "{err}");
     let (fine, out, err) = stacked_in(&e.src, &e.db, &["review", "s", "--send-back"], "", &env);
     assert!(fine && out.contains(": 1 comment to ask again"), "{out}{err}");
     landed(&e, 2);

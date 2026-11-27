@@ -1793,9 +1793,14 @@ fn a_comment_on_a_patch_the_work_adds_sends_it_back_from_its_review_in_the_windo
     }
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    // Listed with what you wrote, it sends the work back, from the ask
+    // Listed with what you wrote, marked send back it sends the work back, from the ask
     // dialog the review's Esc menu opens, nothing set in it.
-    screen(&s, "what you wrote", |b| text(b).contains("✎ c.txt: cee · Why a c?"));
+    screen(&s, "what you wrote", |b| text(b).contains("✎ save · c.txt: cee · Why a c?"));
+    // Saved, as it is when written: on its line, Enter marks it send back.
+    for code in [KeyCode::Left, KeyCode::Left, KeyCode::End, KeyCode::Enter] {
+        press(&s, code);
+    }
+    screen(&s, "marked send back", |b| text(b).contains("⟲ send back · c.txt: cee · Why a c?"));
     press(&s, KeyCode::Esc);
     screen(&s, "the dialog", |b| find(b, "Send it back to the agent…").is_some());
     press(&s, KeyCode::Enter);
