@@ -770,8 +770,9 @@ the same on them as on any line; a file added, deleted, renamed, not text;
 a file as its patch leaves it, the patches under it applied, and nothing
 written in the repository; the rows of the hunks' lines, keys and all, as
 in the hunks; a comment on such a line shown both ways, written either
-way on the same key, and none on a line in no hunk, the menu and the status
-line saying why; a line in no hunk folded, two sides keeping its piece, and
+way on the same key, and one written on a line in no hunk, keyed by the
+file's lines, shown with the hunks in a hunk of its own, its header as git
+writes one, three lines each side; a line in no hunk folded, two sides keeping its piece, and
 taking no read mark; the files listed in the patches pane gone to; the key
 a setting; on the stack's own view, said, and on another screen, no key;
 with no base to read the files on, the hunks under a line saying why),

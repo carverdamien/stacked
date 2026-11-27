@@ -4331,7 +4331,7 @@ impl App {
 
     /// Whether `n` is on a line its patch's version in the stack lacks.
     fn gone(&self, n: &Note, lines: &HashSet<String>) -> bool {
-        !n.on_stack() && !lines.contains(&n.line)
+        !n.on_stack() && !crate::view::has_place(lines, &n.line)
     }
 
     /// The keys a comment can be on of the middle's patch: none on the
@@ -4539,6 +4539,14 @@ impl App {
             Some(Ok(_)) => "whole",
             Some(Err(_)) => "unread",
         };
+        // With the hunks shown, the files read for the comments on lines
+        // in no hunk, the hunk of each drawn once they are.
+        let around = self.around_here(&notes);
+        let around_said = match &around {
+            None => "",
+            Some(Ok(_)) => "around",
+            Some(Err(_)) => "around unread",
+        };
         let written = self.written_turns();
         // The Phabricator line over the patch's message, as it changes: its
         // comparisons, and how long ago it was fetched, as it is drawn.
@@ -4550,7 +4558,7 @@ impl App {
         // read, the changes of its patches too.
         let head = self.head_drawn_key();
         let want = format!(
-            "{subject}\0{width}\0{}\0{streams}\0{:?}\0{stream}\0{}\0{}\0{:?}\0{:?}\0{whole_said}\0{line}\0{head}",
+            "{subject}\0{width}\0{}\0{streams}\0{:?}\0{stream}\0{}\0{}\0{:?}\0{:?}\0{whole_said}\0{around_said}\0{line}\0{head}",
             self.db.changes(),
             self.show,
             self.body_h,
@@ -4586,6 +4594,7 @@ impl App {
         // whether the middle was at its top.
         let was_layout = self.form.map_or(form.2, |f| f.2);
         deco.whole = whole;
+        deco.around = around;
         let rows = if self.on_stack {
             match self.current() {
                 Some(s) => {
@@ -6727,6 +6736,33 @@ impl App {
         got
     }
 
+    /// With the hunks shown, the files of the patch the middle shows, for
+    /// the comments of `notes` on lines in no hunk of it, each drawn in a
+    /// hunk of its own (`whole::with_comments`): read, or why they could
+    /// not be; None while they are read, and when no comment is on such a
+    /// line. Read as `3` reads them, once for each patch, and kept with
+    /// those, nothing said meanwhile.
+    fn around_here(&mut self, notes: &[Note]) -> Option<crate::whole::Read> {
+        if self.whole_files || self.no_patch() {
+            return None;
+        }
+        let change = self.shown_patch()?.change.clone();
+        let m = crate::view::mode(&change);
+        if !notes.iter().any(|n| n.change == change && crate::diff::file_line_of(&n.line).is_some_and(|(of, _)| of == m)) {
+            return None;
+        }
+        let key = self.blocks_key()?;
+        if let Some(read) = self.wholes.peek(&key) {
+            return Some(read);
+        }
+        let s = self.current()?.clone();
+        let (sel, db) = (self.sel, &self.db);
+        self.wholes.get(&key, || match (&s.repo, &s.base) {
+            (Some(repo), Some(base)) => Ok((PathBuf::from(repo), base.clone(), s.patches[..=sel].iter().map(|id| db.patch(id).clone()).collect())),
+            _ => Err(format!("the stack {} has no base commit to read them on", s.name)),
+        })
+    }
+
     /// What 3 does, as the help says it.
     fn whole_help(&self) -> &'static str {
         match self.whole_files {
@@ -6745,6 +6781,8 @@ impl App {
     /// of versions being read (`change::Reader`).
     pub fn wait_files(&mut self) {
         self.whole_here();
+        let notes = self.shown_notes();
+        self.around_here(&notes);
         self.wholes.wait();
         self.changes.wait();
     }
@@ -6759,11 +6797,18 @@ impl App {
         Some((r.new_no?, r.path.clone()?))
     }
 
+    /// The line in no hunk the cursor is on, as `outside_here` says, when
+    /// no comment goes on it: its file as the patch leaves it has no line
+    /// there to key it by.
+    fn outside_unkeyed(&self) -> Option<(usize, String)> {
+        self.outside_here().filter(|_| self.rows.get(self.cursor).is_some_and(|r| r.key.is_none()))
+    }
+
     /// The menu of where the cursor is; on a line in no hunk, the status
     /// saying why it has no comment to write.
     fn menu_here(&mut self) {
         self.mode = Mode::Menu(self.main_menu());
-        if let Some((n, path)) = self.outside_here() {
+        if let Some((n, path)) = self.outside_unkeyed() {
             self.status = format!("line {n} of {path} is in no hunk of this patch: no comment goes on it");
         }
     }
@@ -7654,7 +7699,7 @@ impl App {
                 if self.focus == Focus::Notes && self.notes().is_empty() {
                     out.push(self.nothing_listed());
                 }
-                if let Some((n, path)) = self.outside_here() {
+                if let Some((n, path)) = self.outside_unkeyed() {
                     out.push(format!(
                         "Line {n} of {path} is in no hunk of this patch, so no comment goes on it: the lines drawn dim are in no hunk."
                     ));

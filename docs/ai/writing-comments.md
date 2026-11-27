@@ -61,6 +61,26 @@ said to be on it as a whole (`patch 1 · a.txt, as a whole`); the agent is
 told so, and one it opens with no line (`"line": ""`) is on its file as a
 whole too.
 
+A comment goes on a line in no hunk of a file the patch changes too: with
+each file whole (`3`), Enter on a dim line writes it, or `Comment on this
+line` in its menu. It is keyed by the line's text and how many lines alike
+come before it in the whole file as the patch leaves it, not in its diff,
+so that no comment on the diff's lines moves. With the hunks, it shows in a
+hunk of its own (The editor, above), the files read for it as `3` reads
+them, away from the screen; meanwhile, or when they cannot be read, it
+shows under the file's name, a line over it saying so. A context line of a
+hunk is the same line: a comment written on it while it was in no hunk
+shows under it once a version's hunk takes it in. A comment stays on its
+line while the patch's version has that line in the file, and moves to no
+other patch; a version that has it no longer leaves it with those whose
+line is gone. A file too long to show whole (more than 20000 lines, or
+past 50000 for the patch) has no dim lines, so no comment goes on its
+lines in no hunk. The agent is told the line is in no hunk of the patch,
+and shown its number and its hunk as the editor shows it; it may open
+comments of its own on such lines, `" "` its side, but not in a file too
+long to show whole: a line it quotes that is nowhere goes on the patch's
+title, as always.
+
 A comment on HEAD's commit is one of the stack's own comments, anchored
 to the commit HEAD is at when it is written, by its hash: on the commit as
 a whole (Enter on the header of HEAD's interdiff, The editor, above, or

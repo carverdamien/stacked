@@ -1431,8 +1431,12 @@ the help then names those:
   rows the hunks have, keyed as they are, so that comments, read marks and
   references are on the same lines both ways. A line in no hunk is drawn
   dim, as self-review draws the lines it adds around a hunk, and takes no
-  comment and no read mark: Enter and Space there open the menu, as on any
-  line no comment goes on, and the status line says why. Side by side, the
+  read mark; a comment goes on it as on any line (Writing comments, below).
+  With the hunks, a comment on such a line shows in a hunk of its own, as
+  git would write one: its header, `@@ -10,7 +10,7 @@ line 6`, at most 3
+  lines in no hunk above the line and 3 below, dim, none of them changed.
+  Such a hunk that meets one of the patch's joins it, one header counted
+  again, and two comments close together share one. Side by side, the
   old file is whole on the left and the new one on the right, lined up as
   the hunks are; compact, each in its pane. A file the patch adds is all
   added, one it deletes all removed, one it renames whole under its new

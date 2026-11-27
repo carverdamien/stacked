@@ -87,6 +87,38 @@ pub fn line_key(mode: &str, path: &str, origin: char, content: &str, ordinal: us
     format!("{mode}\0{path}\0{origin}\0{ordinal}\0{}", sha1_12(content))
 }
 
+/// Anchor for a comment on a line in no hunk of a file the patch changes:
+/// its content, and its ordinal among the same lines of the whole file as
+/// the patch leaves it, not of the diff, `=` where a diff line's key has
+/// its sign. Counted into the diff's ordinals, it would move the keys of
+/// the comments on the diff's later lines alike.
+pub fn file_line_key(mode: &str, path: &str, content: &str, ordinal: usize) -> String {
+    line_key(mode, path, '=', content, ordinal)
+}
+
+/// Of a key `file_line_key` made, the mode and the file; None for any
+/// other key.
+pub fn file_line_of(key: &str) -> Option<(&str, &str)> {
+    let mut parts = key.split('\0');
+    let (mode, path, sign) = (parts.next()?, parts.next()?, parts.next()?);
+    (sign == "=" && parts.count() == 2).then_some((mode, path))
+}
+
+/// The keys of a file's lines, `lines` as the patch leaves it, as
+/// `file_line_key` makes them: the key of line `n` at `n - 1`.
+pub fn file_line_keys(mode: &str, path: &str, lines: &[String]) -> Vec<String> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    lines
+        .iter()
+        .map(|l| {
+            let ord = counts.entry(l.as_str()).or_insert(0);
+            let key = file_line_key(mode, path, l, *ord);
+            *ord += 1;
+            key
+        })
+        .collect()
+}
+
 /// Stable anchor for a comment on a whole section.
 pub fn section_key(mode: &str) -> String {
     format!("{mode}\0\0section")

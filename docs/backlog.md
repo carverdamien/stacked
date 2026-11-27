@@ -644,90 +644,12 @@ is built leaves this file in the commit that builds it.
       `b=123` in code could be anything); and whether a code block in a
       comment's text gets them too.
 
-33. **Comments on lines in no hunk of a file the patch touches**
-    (2026-11-27: "I need to put comments on lines outside hunks", then
-    "Can we be consistent with how hunks are displayed? Because there is no
-    +green/-red, user can derive that it's not a real hunk."; the half of
-    Parked 1 on files the patch touches, in a patch's own view).
-    - **Today:** a comment goes only on a line of the patch's diff, keyed
-      by `diff::line_key` (mode, path, sign, the line's ordinal among the
-      same lines **of that file's diff**, its content's hash). With each
-      file whole (`3`), the lines in no hunk show dim, and Enter or the
-      menu on one says `line N of PATH is in no hunk of this patch: no
-      comment goes on it` (`src/tui.rs:6767`).
-    - **Proposal:**
-      - (a) **Writing one:** with each file whole, Enter or `Comment on this
-        line` on a dim line writes a comment on it, as on any line.
-      - (b) **Its hunk:** with the hunks shown, a comment on a line in no
-        hunk brings a hunk of its own, drawn as any hunk: a header
-        `@@ -OLD,N +NEW,N @@ CONTEXT`, at most 3 lines of context above,
-        the line the comment is on, at most 3 below. It has only context
-        lines, no `+` and no `-`, so nothing on it reads as changed. The
-        numbers are counted as git counts them: the old side shifted by
-        what the hunks before it add and remove. The text after `@@` is
-        found by git's default rule (the nearest line above that begins
-        with a letter, `_` or `$`), or as self-review-rs finds it, if it
-        does. It sits among the real hunks by its line. Fewer lines at the
-        top or bottom of the file, as git; a comment hunk whose context
-        meets or overlaps a real hunk joins it, the line a context line of
-        that hunk, and two comments within 7 lines of each other share one
-        hunk. It has nothing to read and no reviewed mark, and it shows
-        only while an open comment is on it: when its comment closes, it
-        goes.
-      - (c) **Its key:** one of its own, so that no key of the diff moves:
-        mode, path, `=`, the line's ordinal among the same lines **of the
-        whole file** as the patch leaves it (its old side for a file it
-        deletes), its content's hash. Counted into the diff's ordinals, a
-        new line would move the key of every comment on a later line alike.
-        A context line of a real hunk answers to its file key as well, so
-        that a comment stays on its line when a later version's hunk grows
-        over it or shrinks off it.
-      - (d) **Following edits:** the comment keeps its place as long as the
-        patch's new version has the line in that file, the same content,
-        the same ordinal; a version that no longer touches the file leaves
-        it without a place, as To build 15 says of such comments.
-        `follow_lines` moves it to another patch only when its own patch
-        loses the line, as now.
-      - (e) **Display only:** the patch's diff, its commit, an export, a
-        try push and a submit never have these hunks; `stacked show` stays
-        git's diff. The agent's prompt gives the comment with its hunk
-        quoted as drawn, the file and the line's number in the patch's
-        version.
-      - (f) In the terminal, StackED and the browser alike; in a patch's
-        own view only, commenting and reading. The stack diff and the
-        review stay as they are (Parked 1).
-      - (g) **Long files do not offer it** (2026-11-27: "Long files don't
-        offer it"): a file shown as its hunks because it is too long to
-        show whole (`whole::MOST_LINES`, `MOST_IN_PATCH`) has no dim lines,
-        so no comment goes on a line in no hunk of it, by you or by the
-        agent.
-      - (h) **The agent may open comments on them** (2026-11-27: "agent may
-        open comments"): a comment of its own, in an answer, on a line in
-        no hunk of a file the patch touches, quoting the line as it quotes
-        any (`file`, `line`, `side`). `ask::opened_notes` looks it up with
-        `view::find_line` in the diff's lines alone (`note_lines`): it
-        looks in the file's other lines too, read as `whole.rs` reads them
-        (`check::versions`, as the answer is filed, not on the screen's
-        thread), a line of the diff first when both have the text, and the
-        comment takes the file key of (c). The prompt says so where it
-        says the agent may open comments on lines of the patch. A quote
-        found nowhere, or only in a long file's lines in no hunk, goes on
-        the patch's title line, as a quote found nowhere does today.
-      - (i) Tests in `tests/tui.rs`: a comment written on a dim line, its
-        hunk's header and context with the hunks shown, one near the top
-        of a file, one joining a real hunk, two sharing a hunk, a later
-        version whose hunk grows over the line, a long file with no dim
-        line to write on, an agent's comment quoting a line in no hunk;
-        the docs, `docs/ai/writing-comments.md` and `the-editor.md` where
-        Enter on a line in no hunk is described, `asking-the-agent.md`
-        where the agent's own comments are.
-
 ## Parked
 
 1. **Comments outside the patch:** on files the patch does not touch; and,
    in the stack diff and the review, on lines in no hunk (2026-11-27: "park
    stack diff and the review"). Lines in no hunk of a file the patch
-   touches, in a patch's own view, are To build 33.
+   touches, in a patch's own view, are built (2026-11-27).
 
 2. **Reducing the agent's token use** (2026-11-03: "What can we do to reduce
    token usage in stacked? Discuss only." then "Park it for later").

@@ -130,10 +130,17 @@ pub struct Row {
     /// marked on its last piece.
     pub compared: bool,
     pub broken: bool,
-    /// A line of a file shown whole that is in no hunk: no comment goes on
-    /// it, nor a read mark. Drawn dim, as self-review draws the lines it
+    /// A line of a file that is in no hunk: of the file shown whole, or of
+    /// the hunk of a comment on such a line, with the hunks shown. No read
+    /// mark goes on it; a comment does, on its key (`diff::file_line_key`),
+    /// once its file is read. Drawn dim, as self-review draws the lines it
     /// adds around a hunk.
     pub outside: bool,
+    /// A context line of a hunk, its key as a line in no hunk would have it
+    /// (`diff::file_line_key`), once its file is read: a comment written on
+    /// the line while it was in no hunk shows under it, as one on its own
+    /// key does.
+    pub also: Option<String>,
     /// A row of the Phabricator line over a patch's message, with the
     /// `moz-phab` feature: the line, which says what Phabricator has of the
     /// patch, or a piece of it folded. Drawn only: no comment goes on it,
@@ -441,6 +448,10 @@ pub struct Deco {
     /// Each file of the patch shown whole, once read (`whole::lines`), or
     /// why its files could not be read; None, as its hunks.
     pub whole: Option<crate::whole::Read>,
+    /// With the hunks shown, the patch's files, once read, for the
+    /// comments on lines in no hunk, or why they could not be read; None
+    /// while they are read, or when no comment is on such a line.
+    pub around: Option<crate::whole::Read>,
     /// The stacks the answer-only asks were asked on that the turns of the
     /// comments shown name (`Turn::stack`), by rev, while the stack has
     /// changed since: how old each is, said (`on the stack 2 edits ago`),
@@ -760,6 +771,7 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
     let mut rows = Vec::new();
     let mut line = |rows: &mut Vec<Row>, row: Row| {
         let key = row.key.clone();
+        let also = row.also.clone();
         let pieces = match row.kind {
             Kind::Msg => fold_prose(&row.text, width),
             Kind::Add | Kind::Del | Kind::Ctx => fold_code(&row.text, width),
@@ -783,6 +795,7 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
             at += n;
         }
         under.put(rows, key.as_deref(), width, deco);
+        under.put(rows, also.as_deref(), width, deco);
     };
     let keys = message_keys(p);
     // Reading: the message's lines are read as the diff's changed lines
@@ -835,6 +848,12 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
         }
         None => None,
     };
+    // The files as the patch leaves them, once read, shown whole or not:
+    // for the keys of the lines in no hunk, and the hunks of the comments
+    // on them. Or why they could not be read.
+    let files = whole.clone().or_else(|| deco.around.clone().and_then(Result::ok));
+    let unread = matches!(&deco.whole, Some(Err(_))) || matches!(&deco.around, Some(Err(_)));
+    let m = mode(&p.change);
     // The lines the files shown whole may have yet.
     let mut room = crate::whole::MOST_IN_PATCH;
     for fd in parsed(p).iter() {
@@ -863,6 +882,46 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
             }
         }
         let words: Vec<Vec<Spans>> = fd.hunks.iter().map(|h| changed_words(&h.lines)).collect();
+        // The file as the patch leaves it, once read: the key of each of
+        // its lines as a line in no hunk has it, for its context lines too.
+        let sides = files.as_ref().and_then(|f| f.get(&fd.path));
+        let keys: Vec<String> = sides.and_then(|s| s.new.as_ref()).map_or_else(Vec::new, |new| crate::diff::file_line_keys(&m, &fd.path, new));
+        let key_at = |n: usize| n.checked_sub(1).and_then(|i| keys.get(i)).cloned();
+        let ctx = |row: Row| match row.kind {
+            Kind::Ctx => Row { also: row.new_no.and_then(key_at), ..row },
+            _ => row,
+        };
+        let outside = |new_no: usize, text: &str| Row {
+            key: key_at(new_no),
+            path: Some(fd.path.clone()),
+            preview: Some(text.trim().chars().take(80).collect()),
+            new_no: Some(new_no),
+            outside: true,
+            ..Row::new(Kind::Ctx, format!(" {text}"))
+        };
+        // The comments on lines in no hunk of it.
+        let mut mine: Vec<&str> = notes.iter().map(|n| n.line.as_str()).filter(|k| crate::diff::file_line_of(k) == Some((m.as_str(), fd.path.as_str()))).collect();
+        mine.sort_unstable();
+        mine.dedup();
+        // Its file not read yet, or not to be: under its name, each saying
+        // why it is not on its line.
+        if sides.is_none() {
+            for k in &mine {
+                let why = match unread {
+                    true => "   On a line in no hunk of this file, which could not be read: here rather than on its line.",
+                    false => "   On a line in no hunk of this file: on its line once the file is read.",
+                };
+                let pieces = fold_prose(why, width);
+                let last = pieces.len() - 1;
+                for (j, piece) in pieces.into_iter().enumerate() {
+                    let row = Row { cont: j > 0, ..Row::new(Kind::Meta, piece) };
+                    match j == last {
+                        true => line(&mut rows, Row { key: Some(k.to_string()), ..row }),
+                        false => rows.push(row),
+                    }
+                }
+            }
+        }
         // Whole: as long as it is text, fits its hunks, and is not too long.
         let mut said = None;
         let lines = whole.as_ref().and_then(|files| files.get(&fd.path)).and_then(|sides| {
@@ -896,14 +955,9 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
                     let row = match l {
                         crate::whole::Line::In { hunk, line: k } => {
                             let h = &fd.hunks[hunk];
-                            hunk_line(fd, h, &h.lines[k], words[hunk][k].clone(), deco)
+                            ctx(hunk_line(fd, h, &h.lines[k], words[hunk][k].clone(), deco))
                         }
-                        crate::whole::Line::Outside { new_no, text, .. } => Row {
-                            path: Some(fd.path.clone()),
-                            new_no: Some(new_no),
-                            outside: true,
-                            ..Row::new(Kind::Ctx, format!(" {text}"))
-                        },
+                        crate::whole::Line::Outside { new_no, text, .. } => outside(new_no, text),
                     };
                     line(&mut rows, row);
                 }
@@ -912,20 +966,48 @@ pub fn patch_rows(p: &Patch, notes: &[&Note], width: usize, deco: &Deco) -> Vec<
                 if let Some(said) = said {
                     note(&mut rows, said);
                 }
-                for (h, hunk) in fd.hunks.iter().enumerate() {
-                    let mut label = hunk.header.clone();
+                // The lines in no hunk comments are on, each in a hunk of
+                // its own, or in the patch's hunk it meets.
+                let on: Vec<usize> = mine.iter().filter_map(|k| keys.iter().position(|x| x == k)).map(|i| i + 1).collect();
+                let shown = sides.filter(|_| !on.is_empty()).and_then(|s| crate::whole::with_comments(fd, s, &on));
+                let header = |rows: &mut Vec<Row>, text: &str, hunks: &[usize]| {
+                    let mut label = text.to_string();
                     if let Some(read) = &deco.read {
-                        label += &format!("   read {} lines", read_of(&changed(std::slice::from_ref(hunk)), read));
+                        let keys: Vec<String> = hunks.iter().flat_map(|&h| changed(std::slice::from_ref(&fd.hunks[h]))).collect();
+                        label += &format!("   read {} lines", read_of(&keys, read));
                     }
+                    // The patch's own hunk, as the diff has it, is at its
+                    // line of the diff.
+                    let own = hunks.first().filter(|&&h| fd.hunks[h].header == text).map(|&h| fd.hunks[h].at);
+                    let new_no = text.split(' ').find_map(|w| w.strip_prefix('+')?.split(',').next()?.parse::<usize>().ok());
                     rows.push(Row {
                         path: Some(fd.path.clone()),
-                        hunk: Some(hunk.hid.clone()),
-                        diff_at: Some(hunk.at),
-                        new_no: Some(hunk.new_start.max(1)),
+                        hunk: hunks.first().map(|&h| fd.hunks[h].hid.clone()),
+                        diff_at: own,
+                        new_no: Some(new_no.unwrap_or(1).max(1)),
                         ..Row::new(Kind::Hunk, label)
                     });
-                    for (k, l) in hunk.lines.iter().enumerate() {
-                        line(&mut rows, hunk_line(fd, hunk, l, words[h][k].clone(), deco));
+                };
+                match shown {
+                    Some(shown) => {
+                        for item in shown {
+                            match item {
+                                crate::whole::Shown::Header { text, hunks } => header(&mut rows, &text, &hunks),
+                                crate::whole::Shown::Line(crate::whole::Line::In { hunk, line: k }) => {
+                                    let h = &fd.hunks[hunk];
+                                    line(&mut rows, ctx(hunk_line(fd, h, &h.lines[k], words[hunk][k].clone(), deco)));
+                                }
+                                crate::whole::Shown::Line(crate::whole::Line::Outside { new_no, text, .. }) => line(&mut rows, outside(new_no, text)),
+                            }
+                        }
+                    }
+                    None => {
+                        for (h, hunk) in fd.hunks.iter().enumerate() {
+                            header(&mut rows, &hunk.header, &[h]);
+                            for (k, l) in hunk.lines.iter().enumerate() {
+                                line(&mut rows, ctx(hunk_line(fd, hunk, l, words[h][k].clone(), deco)));
+                            }
+                        }
                     }
                 }
             }
@@ -1324,14 +1406,79 @@ mod tests {
         // No hunk's header; the lines of the hunks, and the comment under its
         // line, the very rows the hunks have.
         assert!(whole.iter().all(|r| r.kind != Kind::Hunk), "{whole:#?}");
-        let mine: Vec<&super::Row> = hunks.iter().filter(|r| r.kind != Kind::Hunk).collect();
-        let theirs: Vec<&super::Row> = whole.iter().filter(|r| !r.outside).collect();
+        // Their context lines, the file read, also keyed as lines in no hunk.
+        let mine: Vec<super::Row> = hunks.iter().filter(|r| r.kind != Kind::Hunk).cloned().collect();
+        let theirs: Vec<super::Row> = whole.iter().filter(|r| !r.outside).map(|r| super::Row { also: None, ..r.clone() }).collect();
         assert_eq!(mine, theirs);
-        // Between them, lines 6 to 14, in no hunk: no key, the line's number.
-        let outside: Vec<(Option<usize>, bool)> = whole.iter().filter(|r| r.outside && !r.cont).map(|r| (r.new_no, r.key.is_none() && r.hunk.is_none())).collect();
-        assert_eq!(outside, (6..=14).map(|n| (Some(n), true)).collect::<Vec<_>>());
+        let also = |text: &str| whole.iter().find(|r| r.text == text).and_then(|r| r.also.clone());
+        assert_eq!(also(" l3"), Some(crate::diff::file_line_key(&crate::view::mode("c"), "f.txt", "l3", 0)));
+        assert_eq!(also("+L2"), None, "a changed line has its own key alone");
+        // Between them, lines 6 to 14, in no hunk: keyed by the file's
+        // lines, in no hunk, the line's number.
+        let outside: Vec<(Option<usize>, Option<String>)> = whole.iter().filter(|r| r.outside && !r.cont).map(|r| (r.new_no, r.key.clone().filter(|_| r.hunk.is_none()))).collect();
+        let keys = crate::diff::file_line_keys(&crate::view::mode("c"), "f.txt", &whole_patch().1["f.txt"].new.clone().unwrap());
+        assert_eq!(outside, (6..=14).map(|n| (Some(n), Some(keys[n - 1].clone()))).collect::<Vec<_>>());
         // The long one folded, as the hunks' lines are.
         assert!(whole.iter().any(|r| r.outside && r.cont && r.new_no == Some(8)), "{whole:#?}");
+    }
+
+    #[test]
+    fn a_comment_on_a_line_in_no_hunk_shows_in_a_hunk_of_its_own_with_the_hunks() {
+        use super::{Deco, Kind, patch_rows};
+        let (p, files, _) = whole_patch();
+        let m = crate::view::mode("c");
+        let keys = crate::diff::file_line_keys(&m, "f.txt", files["f.txt"].new.as_ref().unwrap());
+        let on = |id: &str, n: usize| crate::db::Note { change: "c".into(), id: id.into(), line: keys[n - 1].clone(), file: "f.txt".into(), text: "Hm.".into(), ..Default::default() };
+        let (ten, three) = (on("ten", 10), on("three", 3));
+        let gone = crate::db::Note { line: crate::diff::file_line_key(&m, "f.txt", "no such line", 0), ..on("gone", 1) };
+        let around = Deco { around: Some(Ok(std::sync::Arc::new(files))), ..Default::default() };
+        let rows = patch_rows(&p, &[&ten, &three, &gone], 80, &around);
+        let at = |text: &str| rows.iter().position(|r| r.text == text && r.note.is_none()).unwrap_or_else(|| panic!("{text}: {rows:#?}"));
+        // Its hunk: a header as git writes one, three lines each side, in no
+        // hunk of the patch, drawn dim, keyed; the comment under its line.
+        let h = at("@@ -7,7 +7,7 @@ l6");
+        assert_eq!((rows[h].kind, rows[h].hunk.clone(), rows[h].new_no), (Kind::Hunk, None, Some(7)));
+        let lines: Vec<&str> = rows[h + 1..].iter().filter(|r| r.note.is_none() && !r.cont).take(7).map(|r| r.text.as_str()).collect();
+        assert!(lines[0] == " l7" && lines[1].starts_with(" l8 x"), "{lines:?}");
+        let ten_at = at(" l10");
+        assert!(rows[ten_at].outside && rows[ten_at].key.as_ref() == Some(&keys[9]) && rows[ten_at].kind.commentable());
+        assert_eq!(rows[ten_at + 1].note.as_deref(), Some("ten"), "under its line");
+        assert!(rows[at(" l13")].outside);
+        assert!(rows.iter().all(|r| r.text != " l14" && r.text != " l6"), "no more than three lines each side");
+        // On a line in a hunk: under it, by the key it also has.
+        let three_at = at(" l3");
+        assert_eq!(rows[three_at + 1].note.as_deref(), Some("three"));
+        // A line the file no longer has: with those whose line is gone.
+        let heading = at("comments on lines this version does not have");
+        assert!(rows[heading..].iter().any(|r| r.note.as_deref() == Some("gone")));
+        assert!(rows[..heading].iter().all(|r| r.note.as_deref() != Some("gone")));
+        // The file not read yet: each under the file's name, saying so; its
+        // hunks as the diff has them.
+        let rows = patch_rows(&p, &[&ten], 80, &Deco::default());
+        let name = rows.iter().position(|r| r.kind == Kind::File && r.path.as_deref() == Some("f.txt")).unwrap();
+        let said = rows.iter().position(|r| r.text.contains("on its line once the file is read")).unwrap();
+        assert!(said > name && rows[name..said].iter().all(|r| r.kind != Kind::Hunk), "under the file's name: {rows:#?}");
+        assert_eq!(rows[said + 1].note.as_deref(), Some("ten"));
+        assert!(rows.iter().all(|r| !r.outside));
+        assert!(!rows.iter().any(|r| r.text.starts_with("comments on lines")));
+        // Or unreadable: said so.
+        let rows = patch_rows(&p, &[&ten], 80, &Deco { around: Some(Err("no base".into())), ..Default::default() });
+        assert!(rows.iter().any(|r| r.text.contains("which could not be read")), "{rows:#?}");
+    }
+
+    #[test]
+    fn a_file_too_long_to_show_whole_has_no_line_in_no_hunk_to_comment_on() {
+        use super::{Deco, patch_rows};
+        let n = crate::whole::MOST_LINES + 1;
+        let old: Vec<String> = (1..=n).map(|k| format!("l{k}")).collect();
+        let mut new = old.clone();
+        new[1] = "L2".into();
+        let diff = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,5 +1,5 @@\n l1\n-l2\n+L2\n l3\n l4\n l5\n";
+        let p = crate::db::Patch::new("c".into(), None, None, "t".into(), diff.into());
+        let files = crate::whole::Files::from([("f.txt".to_string(), crate::check::Sides { old: Some(old), new: Some(new) })]);
+        let rows = patch_rows(&p, &[], 80, &Deco { whole: Some(Ok(std::sync::Arc::new(files))), ..Default::default() });
+        assert!(rows.iter().any(|r| r.text.contains("more than the 20000 a file shown whole may have")), "{rows:#?}");
+        assert!(rows.iter().all(|r| !r.outside), "its hunks alone: no line in no hunk to write on");
     }
 
     #[test]
@@ -1349,7 +1496,7 @@ mod tests {
             match hunks[i].kind {
                 Kind::Hunk => assert_eq!(whole[j].diff_at, hunks[i].diff_at.map(|d| d + 1), "{i}: {}", hunks[i].text),
                 _ => {
-                    assert_eq!(whole[j], hunks[i], "{i}");
+                    assert_eq!(super::Row { also: None, ..whole[j].clone() }, hunks[i], "{i}");
                     assert_eq!(find(&hunks, &place(&whole, j)), (i, None), "{i}, back");
                 }
             }

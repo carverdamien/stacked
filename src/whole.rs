@@ -104,6 +104,164 @@ pub fn lines<'a>(fd: &'a FileDiff, sides: &'a Sides) -> Option<Vec<Line<'a>>> {
     Some(out)
 }
 
+/// How many lines of context a comment on a line in no hunk has on each
+/// side, in the hunk of its own the hunks show it in: git's own.
+pub const AROUND: usize = 3;
+
+/// A file drawn as its hunks, with the hunks of its comments on lines in
+/// no hunk: a hunk's header, which names the patch's hunks it holds (none,
+/// for a hunk of comments alone), or one of its lines.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shown<'a> {
+    Header { text: String, hunks: Vec<usize> },
+    Line(Line<'a>),
+}
+
+/// File `fd`'s hunks, from `sides`, with a hunk for the lines in no hunk
+/// that `on` names, by their numbers as the patch leaves the file: each
+/// with at most `AROUND` lines in no hunk above and below it, its header
+/// as git writes one, `@@ -OLD,N +NEW,N @@` and the line above that begins
+/// with a letter, `_` or `$`, as git's own rule finds it. A hunk of them
+/// that meets one of the patch's, or another, joins it as git joins hunks:
+/// one header, counted again, that hunk's own text after it when the
+/// patch's hunk comes first. The patch's hunks that none meets, as the
+/// diff has them. None when no line of `on` is in no hunk, or the file
+/// cannot be shown whole (`lines`).
+pub fn with_comments<'a>(fd: &'a FileDiff, sides: &'a Sides, on: &[usize]) -> Option<Vec<Shown<'a>>> {
+    let lines = lines(fd, sides)?;
+    // Of `on`, the lines in no hunk: one in a hunk is shown there already.
+    let on: Vec<usize> = lines
+        .iter()
+        .filter_map(|l| match l {
+            Line::Outside { new_no, .. } if on.contains(new_no) => Some(*new_no),
+            _ => None,
+        })
+        .collect();
+    let near = |n: usize| on.iter().any(|&m| m.abs_diff(n) <= AROUND);
+    let shown: Vec<bool> = lines
+        .iter()
+        .map(|l| match l {
+            Line::In { .. } => true,
+            Line::Outside { new_no, .. } => near(*new_no),
+        })
+        .collect();
+    if !lines.iter().zip(&shown).any(|(l, s)| *s && matches!(l, Line::Outside { .. })) {
+        return None;
+    }
+    let from = sides.new.as_ref().or(sides.old.as_ref())?;
+    // A line's numbers, and whether it counts on each side.
+    let numbers = |l: &Line| match l {
+        Line::Outside { old_no, new_no, .. } => (*old_no, *new_no, true, true),
+        Line::In { hunk, line } => {
+            let x = &fd.hunks[*hunk].lines[*line];
+            (x.old_no, x.new_no, matches!(x.origin, ' ' | '-'), matches!(x.origin, ' ' | '+'))
+        }
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if !shown[i] {
+            i += 1;
+            continue;
+        }
+        let end = (i..lines.len()).find(|&j| !shown[j]).unwrap_or(lines.len());
+        let run = &lines[i..end];
+        let hunks: Vec<usize> = run
+            .iter()
+            .filter_map(|l| match l {
+                Line::In { hunk, .. } => Some(*hunk),
+                _ => None,
+            })
+            .fold(Vec::new(), |mut v, h| {
+                if v.last() != Some(&h) {
+                    v.push(h);
+                }
+                v
+            });
+        if !run.iter().any(|l| matches!(l, Line::Outside { .. })) {
+            // The patch's hunks alone: as the diff has them.
+            for l in run {
+                if let Line::In { hunk, line: 0 } = l {
+                    out.push(Shown::Header { text: fd.hunks[*hunk].header.clone(), hunks: vec![*hunk] });
+                }
+                out.push(Shown::Line(l.clone()));
+            }
+            i = end;
+            continue;
+        }
+        let (mut old, mut new) = ((None, 0), (None, 0));
+        for l in run {
+            let (o, n, on_old, on_new) = numbers(l);
+            if on_old {
+                old = (old.0.or(Some(o)), old.1 + 1);
+            }
+            if on_new {
+                new = (new.0.or(Some(n)), new.1 + 1);
+            }
+        }
+        let (first_old, first_new, ..) = numbers(&run[0]);
+        let side = |(start, n): (Option<usize>, usize), first: usize| match n {
+            1 => format!("{}", start.unwrap_or(first)),
+            _ => format!("{},{n}", start.unwrap_or(first.saturating_sub(1))),
+        };
+        let after = match &run[0] {
+            // The patch's hunk first: its own text after the `@@`.
+            Line::In { hunk, .. } => {
+                let h = &fd.hunks[*hunk].header;
+                h.get(2..).and_then(|r| r.find("@@")).map_or(String::new(), |at| h[2 + at + 2..].to_string())
+            }
+            Line::Outside { .. } => funcname(from, if sides.new.is_some() { first_new } else { first_old }),
+        };
+        out.push(Shown::Header { text: format!("@@ -{} +{} @@{after}", side(old, first_old), side(new, first_new)), hunks });
+        out.extend(run.iter().cloned().map(Shown::Line));
+        i = end;
+    }
+    Some(out)
+}
+
+/// The hunk a comment on line `n` of file `fd`, in no hunk, is shown in
+/// (`with_comments`), as a diff writes it: for the agent's prompt.
+pub fn quoted(fd: &FileDiff, sides: &Sides, n: usize) -> Option<String> {
+    let mut hunks: Vec<(String, bool)> = Vec::new();
+    for s in with_comments(fd, sides, &[n])? {
+        match s {
+            Shown::Header { text, .. } => hunks.push((text, false)),
+            Shown::Line(l) => {
+                let (text, here) = match l {
+                    Line::Outside { new_no, text, .. } => (format!(" {text}"), new_no == n),
+                    Line::In { hunk, line } => (fd.hunks[hunk].lines[line].text.clone(), false),
+                };
+                let last = hunks.last_mut()?;
+                last.0 += &format!("\n{text}");
+                last.1 |= here;
+            }
+        }
+    }
+    hunks.into_iter().find(|(_, here)| *here).map(|(text, _)| text)
+}
+
+/// The line of file `fd` in no hunk whose key is `key` (`diff::file_line_key`),
+/// from `sides`: its number as the patch leaves the file. None when the
+/// file as the patch leaves it has no such line, or when that line is in a
+/// hunk.
+pub fn outside_line(fd: &FileDiff, sides: &Sides, mode: &str, key: &str) -> Option<usize> {
+    let new = sides.new.as_ref()?;
+    let n = crate::diff::file_line_keys(mode, &fd.path, new).iter().position(|k| k == key)? + 1;
+    lines(fd, sides)?.iter().any(|l| matches!(l, Line::Outside { new_no, .. } if *new_no == n)).then_some(n)
+}
+
+/// What git writes after a hunk's `@@` by its own rule, for a hunk whose
+/// first line is line `first` of `file`: the closest line above it that
+/// begins with a letter, `_` or `$`, a space before it, at most 80
+/// characters of it; nothing when there is none.
+fn funcname(file: &[String], first: usize) -> String {
+    (1..first)
+        .rev()
+        .filter_map(|n| file.get(n - 1))
+        .find(|l| l.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '$'))
+        .map_or(String::new(), |l| format!(" {}", l.chars().take(80).collect::<String>().trim_end()))
+}
+
 /// The files of patches as they are read: a repository, a base, and the
 /// patches up to the one whose files they are.
 pub type Job = (PathBuf, String, Vec<Patch>);
@@ -246,6 +404,88 @@ mod tests {
         let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -2,2 +2,2 @@\n 2\n-3\n\\ No newline at end of file\n+THREE\n\\ No newline at end of file\n";
         let got = shown(diff, Some("1\n2\n3"), Some("1\n2\nTHREE")).unwrap();
         assert_eq!(got, ["=1 1", " 2", "-3", "\\ No newline at end of file", "+THREE", "\\ No newline at end of file"]);
+    }
+
+    /// A file of 40 lines, `l1` to `l40`, its patch changing lines 2 and
+    /// 38: two hunks, lines 1 to 5 and 35 to 40.
+    fn forty() -> (FileDiff, Sides) {
+        let old: Vec<String> = (1..=40).map(|n| format!("l{n}")).collect();
+        let mut new = old.clone();
+        new[1] = "L2".into();
+        new[37] = "L38".into();
+        let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,5 +1,5 @@\n l1\n-l2\n+L2\n l3\n l4\n l5\n\
+@@ -35,6 +35,6 @@ l34\n l35\n l36\n l37\n-l38\n+L38\n l39\n l40\n";
+        (parse_diff(diff, "m").remove(0), Sides { old: Some(old), new: Some(new) })
+    }
+
+    /// What `with_comments` shows of `forty` with comments on lines `on`:
+    /// each header, each line as the diff writes it, a line in no hunk as
+    /// ` text`.
+    fn with(on: &[usize]) -> Option<Vec<String>> {
+        let (fd, sides) = forty();
+        let shown = with_comments(&fd, &sides, on)?;
+        Some(
+            shown
+                .iter()
+                .map(|s| match s {
+                    Shown::Header { text, hunks } => format!("{text} {hunks:?}"),
+                    Shown::Line(Line::Outside { text, .. }) => format!(" {text}"),
+                    Shown::Line(Line::In { hunk, line }) => fd.hunks[*hunk].lines[*line].text.clone(),
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_comment_on_a_line_in_no_hunk_has_a_hunk_of_its_own_three_lines_each_side() {
+        let got = with(&[20]).unwrap();
+        let at = got.iter().position(|l| l.starts_with("@@ -17")).unwrap();
+        // Its header as git writes one, the line above that begins with a
+        // letter after it; no `+` and no `-`.
+        assert_eq!(got[at..at + 8], ["@@ -17,7 +17,7 @@ l16 []", " l17", " l18", " l19", " l20", " l21", " l22", " l23"]);
+        assert_eq!(got[at + 8], "@@ -35,6 +35,6 @@ l34 [1]", "the patch's own hunks as the diff has them");
+        assert_eq!(got[0], "@@ -1,5 +1,5 @@ [0]");
+        assert_eq!(got.len(), 7 + 8 + 8);
+        // None when no comment is on a line in no hunk.
+        assert_eq!(with(&[3]), None, "line 3 is in the first hunk");
+        assert_eq!(with(&[]), None);
+    }
+
+    #[test]
+    fn a_comment_hunk_joins_one_it_meets_and_two_close_comments_share_one() {
+        // Line 8: lines 5 to 11, which meets the first hunk (1 to 5): one
+        // hunk, counted again, its own text after it.
+        let got = with(&[8]).unwrap();
+        assert_eq!(got[0], "@@ -1,11 +1,11 @@ [0]");
+        assert_eq!(got[1..13].iter().filter(|l| l.starts_with('@')).count(), 0, "{got:#?}");
+        assert_eq!(got[12], " l11");
+        // Lines 20 and 26: 17 to 29, one hunk.
+        let got = with(&[20, 26]).unwrap();
+        let heads: Vec<&String> = got.iter().filter(|l| l.starts_with("@@")).collect();
+        assert_eq!(heads, ["@@ -1,5 +1,5 @@ [0]", "@@ -17,13 +17,13 @@ l16 []", "@@ -35,6 +35,6 @@ l34 [1]"]);
+        // Lines 31: 28 to 34, which meets the second hunk from above: its
+        // header counted from 28, the text found above it.
+        let got = with(&[31]).unwrap();
+        let heads: Vec<&String> = got.iter().filter(|l| l.starts_with("@@")).collect();
+        assert_eq!(heads, ["@@ -1,5 +1,5 @@ [0]", "@@ -28,13 +28,13 @@ l27 [1]"]);
+        // At the file's ends, fewer lines: a file whose only hunk is in its
+        // middle, a comment on line 1.
+        let (_, sides) = forty();
+        let mid = parse_diff("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -35,6 +35,6 @@ l34\n l35\n l36\n l37\n-l38\n+L38\n l39\n l40\n", "m").remove(0);
+        let new = { let mut n = sides.new.clone().unwrap(); n[1] = "l2".into(); n };
+        let sides = Sides { old: sides.old, new: Some(new) };
+        let shown = with_comments(&mid, &sides, &[1]).unwrap();
+        assert_eq!(shown[0], Shown::Header { text: "@@ -1,4 +1,4 @@".into(), hunks: vec![] }, "nothing above line 1");
+    }
+
+    #[test]
+    fn the_line_of_a_comment_in_no_hunk_is_found_by_its_key_and_quoted_in_its_hunk() {
+        let (fd, sides) = forty();
+        let keys = crate::diff::file_line_keys("m", "f", sides.new.as_ref().unwrap());
+        assert_eq!(outside_line(&fd, &sides, "m", &keys[19]), Some(20));
+        assert_eq!(outside_line(&fd, &sides, "m", &keys[2]), None, "line 3 is in a hunk");
+        assert_eq!(outside_line(&fd, &sides, "m", "m\0f\0=\00\0nothing"), None);
+        assert_eq!(quoted(&fd, &sides, 20).unwrap(), "@@ -17,7 +17,7 @@ l16\n l17\n l18\n l19\n l20\n l21\n l22\n l23");
     }
 
     #[test]

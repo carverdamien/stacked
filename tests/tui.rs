@@ -4237,7 +4237,8 @@ fn three_shows_each_file_whole_no_hunk_headers_the_lines_removed_in_place() {
     assert!(screen.contains("· whole files") && !screen.contains("@@"), "{screen}");
     assert!(app.rows.iter().all(|r| r.kind != Kind::Hunk), "no hunk's header");
     // a.txt as the patch leaves it, each line removed where it was; the
-    // lines between the hunks in none, with no key, drawn dim.
+    // lines between the hunks in none, keyed by the file's lines, drawn
+    // dim.
     let mut a: Vec<String> = [" one", "-two", "+TWO", " three"].map(String::from).to_vec();
     a.extend((1..=38).map(|n| format!(" line {n}")));
     a.extend(["-line 39", "+LINE 39", " line 40"].map(String::from));
@@ -4245,7 +4246,7 @@ fn three_shows_each_file_whole_no_hunk_headers_the_lines_removed_in_place() {
     let outside: Vec<&Row> = app.rows.iter().filter(|r| r.outside && r.path.as_deref() == Some("a.txt")).collect();
     let between: Vec<String> = (3..=35).map(|n| format!(" line {n}")).collect();
     assert_eq!(outside.iter().map(|r| r.text.clone()).collect::<Vec<_>>(), between);
-    assert!(outside.iter().all(|r| r.key.is_none() && r.hunk.is_none()));
+    assert!(outside.iter().all(|r| r.key.as_deref().and_then(stacked::diff::file_line_of).is_some_and(|(_, f)| f == "a.txt") && r.hunk.is_none()));
     assert!(dim_at(&mut app, &screen, " line 10") && !dim_at(&mut app, &screen, "+TWO"), "{screen}");
     // A file added, all of it added; deleted, all of it removed; renamed,
     // whole with its change; not text, as its hunks say it.
@@ -4260,8 +4261,9 @@ fn three_shows_each_file_whole_no_hunk_headers_the_lines_removed_in_place() {
     };
     assert_eq!(bin(&app.rows), bin(&hunks));
     assert!(bin(&app.rows).iter().any(|r| r.text == "GIT binary patch"));
-    // Every line of the hunks is the row it is in the hunks: its key too.
-    let keyed = |rows: &[Row]| -> Vec<Row> { rows.iter().filter(|r| r.key.is_some()).cloned().collect() };
+    // Every line of the hunks is the row it is in the hunks: its key too,
+    // but the key its context lines also have as lines of the file read.
+    let keyed = |rows: &[Row]| -> Vec<Row> { rows.iter().filter(|r| r.key.is_some() && !r.outside).map(|r| Row { also: None, ..r.clone() }).collect() };
     assert_eq!(keyed(&app.rows), keyed(&hunks));
     // Patch 2: a.txt as it leaves it, patch 1 under it: TWO in no hunk.
     keys(&mut app, &[KeyCode::Left, KeyCode::Down, KeyCode::Right]);
@@ -4281,7 +4283,7 @@ fn three_shows_each_file_whole_no_hunk_headers_the_lines_removed_in_place() {
 }
 
 #[test]
-fn comments_are_on_the_same_lines_whole_and_in_hunks_and_none_goes_on_a_line_in_no_hunk() {
+fn comments_are_on_the_same_lines_whole_and_in_hunks_and_one_on_a_line_in_no_hunk_has_a_hunk_of_its_own() {
     let (_tmp, db, _src) = setup_whole();
     let mut app = open(&db).unwrap();
     draw(&mut app);
@@ -4295,22 +4297,35 @@ fn comments_are_on_the_same_lines_whole_and_in_hunks_and_none_goes_on_a_line_in_
     let at = app.rows.iter().position(|r| r.text == "+TWO").unwrap();
     assert!(app.rows[at + 1].head && app.rows[at + 1].note.is_some(), "{:?}", app.rows[at + 1]);
     assert!(draw(&mut app).contains("why so loud?"));
-    // A line in no hunk takes none: Enter opens the menu, which has no
-    // comment to write there, the status saying why; so does Space; `?`
-    // says it too.
+    // A line in no hunk takes one too: the menu offers it, Enter writes it,
+    // on the line's key among the file's lines.
     down_to(&mut app, " line 10");
-    let why = "line 13 of a.txt is in no hunk of this patch: no comment goes on it";
-    for k in [KeyCode::Enter, KeyCode::Char(' ')] {
-        key(&mut app, k);
-        assert!(matches!(app.mode, Mode::Menu(_)), "{k:?}");
-        assert!(!items(&app).iter().any(|(l, _)| l.starts_with("Comment")), "{k:?}: {:?}", items(&app));
-        assert!(items(&app).iter().any(|(l, _)| l.starts_with("Edit a.txt here")), "{k:?}: {:?}", items(&app));
-        assert_eq!(app.status, why, "{k:?}");
-        keys(&mut app, &[KeyCode::Esc]);
-        assert_eq!(app.mode, Mode::Normal);
-    }
-    let help = app.help();
-    assert!(help[0].starts_with("Line 13 of a.txt is in no hunk of this patch, so no comment goes on it"), "{help:?}");
+    key(&mut app, KeyCode::Char(' '));
+    assert!(items(&app).iter().any(|(l, _)| l.starts_with("Comment on this line")), "{:?}", items(&app));
+    assert!(!app.status.contains("no comment goes on it"), "{}", app.status);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert!(!app.help().iter().any(|h| h.contains("no comment goes on it")), "{:?}", app.help());
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "and here?");
+    let mine = notes_of(&db, "w", 0).into_iter().find(|n| n.text.contains("and here?")).unwrap();
+    let (mode, file) = stacked::diff::file_line_of(&mine.line).unwrap();
+    assert_eq!(mine.line, stacked::diff::file_line_key(mode, "a.txt", "line 10", 0));
+    assert_eq!((file, mine.file.as_str(), mine.preview.as_str()), ("a.txt", "a.txt", "line 10"));
+    let at = app.rows.iter().position(|r| r.text == " line 10").unwrap();
+    assert!(app.rows[at + 1].head && app.rows[at + 1].note.is_some(), "under its line whole: {:?}", app.rows[at + 1]);
+    // With the hunks: in a hunk of its own, as git would write one, three
+    // lines each side, none of them changed; the comment under its line.
+    keys(&mut app, &[KeyCode::Char('3')]);
+    app.wait_files();
+    let screen = draw(&mut app);
+    let h = app.rows.iter().position(|r| r.text == "@@ -10,7 +10,7 @@ line 6").unwrap_or_else(|| panic!("{screen}"));
+    let shown: Vec<&str> = app.rows[h + 1..].iter().filter(|r| r.note.is_none()).take(7).map(|r| r.text.as_str()).collect();
+    assert_eq!(shown, [" line 7", " line 8", " line 9", " line 10", " line 11", " line 12", " line 13"]);
+    assert!(app.rows[h + 1..h + 8].iter().all(|r| r.outside || r.note.is_some()));
+    let at = app.rows.iter().position(|r| r.text == " line 10").unwrap();
+    assert!(app.rows[at + 1].head && app.rows[at + 1].note.is_some(), "{:?}", app.rows[at + 1]);
+    assert!(screen.contains("and here?"), "{screen}");
+    whole(&mut app);
     // A comment written whole, on a line of a hunk: on its key, as in the
     // hunks.
     down_to(&mut app, "+LINE 39");

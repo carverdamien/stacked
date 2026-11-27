@@ -1959,6 +1959,40 @@ fn what_is_attached_to_a_comment_goes_with_it_to_the_agent_open_or_closed() {
 }
 
 #[test]
+fn the_agent_is_shown_a_comment_on_a_line_in_no_hunk_in_its_hunk_and_opens_comments_on_such_lines() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    // A comment on line 8 of a.txt, in no hunk of patch 1, as the editor
+    // writes one there.
+    let id = comment(&e, &["--patch", "1", "--line", "a.txt:+2", "Why eight?"]);
+    let d = Db::load(&e.db).unwrap();
+    let change = d.patch(&d.stack("s").unwrap().patches[0]).change.clone();
+    let mode = stacked::view::mode(&change);
+    let n = d.notes(&change).into_iter().find(|n| n.text.contains("Why eight?")).unwrap().clone();
+    let eight = stacked::diff::file_line_key(&mode, "a.txt", "eight", 0);
+    Db::edit(&e.db, |db| db.set_note(stacked::db::Note { line: eight.clone(), preview: "eight".into(), ..n.clone() })).unwrap();
+    // The agent opens one on line 9, in no hunk too, and one on a line
+    // a.txt does not have, which goes on the patch's title.
+    let prompts = e.root.join("prompts.txt");
+    let result = r#"{"replies": {"c1": "Because."}, "comments": [{"patch": 1, "file": "a.txt", "side": " ", "line": "nine", "text": "And nine."}, {"patch": 1, "file": "a.txt", "side": " ", "line": "eleven", "text": "Where?"}]}"#;
+    let claude = fake_claude(&e, "claude-outside.sh", &format!("printf '%s' \"$2\" > {}", prompts.display()), result);
+    let (fine, out, err) = stacked_in(&e.src, &e.db, &["send", "s", &id, "--answer-only", "--wait"], "", &[("STACKED_CLAUDE", claude.as_path())]);
+    assert!(fine, "{out}{err}");
+    // Told where it is, and shown it in its hunk as the editor shows it:
+    // here, joining the patch's hunk, lines 1 to 10.
+    let prompt = std::fs::read_to_string(&prompts).unwrap();
+    assert!(prompt.contains("patch 1, a.txt line `eight`, a line in no hunk of the patch: one it leaves as it was:"), "{prompt}");
+    assert!(prompt.contains("(Line 8 of a.txt as the patch leaves it, in its context as the editor shows it:)\n```diff\n@@ -1,10 +1,10 @@\n one\n-two\n+2\n three"), "{prompt}");
+    assert!(prompt.contains(" eight\n nine\n ten\n```"), "{prompt}");
+    assert!(prompt.contains("\" \" for context or for a line of a file the diff names that is in no hunk of it"), "{prompt}");
+    let d = Db::load(&e.db).unwrap();
+    let r = stacked::held::queue(&d, "s")[0].clone();
+    let opened = &r.held.as_ref().unwrap().opened;
+    assert_eq!((opened[0].line.as_str(), opened[0].file.as_str()), (stacked::diff::file_line_key(&mode, "a.txt", "nine", 0).as_str(), "a.txt"));
+    assert_eq!(opened[1].file, stacked::view::MSG_PATH, "{:?}", opened[1]);
+}
+
+#[test]
 fn an_agent_attaches_references_to_its_reply_and_to_the_comments_it_opens() {
     let e = env();
     e.ok(&["import", "s", "base"]);

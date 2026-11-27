@@ -164,7 +164,8 @@ and Ask Now and Ask Later are grayed while none can be.
   there with `git show`, and the whole stack with `stacked export`. Only the
   reply comes back. An
   answer may open comments of its own on lines within the place, as a
-  review does, each about one issue (a line with two issues gets two
+  review does, lines in no hunk of a file a patch changes too (Writing
+  comments), each about one issue (a line with two issues gets two
   comments, both on it): the asking comment then says `opened 4 comments, 1 with your
   replies`, and its menu goes to them, or closes it and them. A question
   on the history has this permission alone.

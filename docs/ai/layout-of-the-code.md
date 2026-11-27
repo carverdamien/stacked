@@ -165,7 +165,10 @@
   system opens one.
 - `panes.rs`: the compact layout's two panes.
 - `whole.rs`: each file of a patch whole, as `3` shows it: how its hunks go
-  in it, and its files read once for each patch, in a thread of their own.
+  in it, and its files read once for each patch, in a thread of their own;
+  with the hunks, the hunk of each comment on a line in no hunk, joined to
+  those it meets, and the line found by its key and quoted, for the
+  agent.
 - `reading.rs`, `blocks.rs`: the reading mode's marks, by blocks of code.
 - `progress.rs`: how far the review of a stack is.
 - `tree.rs`: the tree of edits as a graph, and the lanes the history draws.

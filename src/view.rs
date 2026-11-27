@@ -125,6 +125,14 @@ pub fn note_keys(p: &Patch) -> HashSet<String> {
     note_lines(p).into_iter().map(|l| l.key).chain(file_keys(p).into_iter().map(|(_, k)| k)).collect()
 }
 
+/// Whether a comment on `key` has a place in the patch whose keys are
+/// `keys` (`note_keys`): a line or a file of it, or a line in no hunk of a
+/// file it changes (`diff::file_line_key`), which only that file, read,
+/// says is still there.
+pub fn has_place(keys: &HashSet<String>, key: &str) -> bool {
+    keys.contains(key) || crate::diff::file_line_of(key).is_some_and(|(mode, path)| keys.contains(&file_key(mode, path)))
+}
+
 /// The key of the line `text` is, on `side` if it says, in `file`.
 pub fn find_line(lines: &[NoteLine], file: &str, side: char, text: &str) -> Option<String> {
     let want = fold(text);

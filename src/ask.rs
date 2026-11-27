@@ -2356,9 +2356,32 @@ fn place(db: &Db, s: &Stack, n: &Note) -> String {
         format!("{at}, its message, line `{}`", n.preview)
     } else if crate::diff::is_file_key(&n.line) {
         format!("{at}, the file {} as a whole", n.file)
+    } else if crate::diff::file_line_of(&n.line).is_some() {
+        format!("{at}, {} line `{}`, a line in no hunk of the patch: one it leaves as it was", n.file, n.preview)
     } else {
         format!("{at}, {} line `{}`", n.file, n.preview)
     }
+}
+
+/// For a comment on a line in no hunk of a file its patch changes
+/// (`diff::file_line_key`): its number in the file as the patch leaves
+/// it, and the hunk of context the editor shows it in
+/// (`whole::with_comments`), the file read on the stack's base with the
+/// patches below applied. Nothing for any other comment, or when the file
+/// cannot be read, or no longer has the line.
+fn around_part(db: &Db, s: &Stack, n: &Note) -> String {
+    let Some((m, path)) = crate::diff::file_line_of(&n.line) else { return String::new() };
+    let found = || -> Option<String> {
+        let at = s.patches.iter().position(|id| db.patch(id).change == n.change)?;
+        let patches: Vec<&Patch> = s.patches[..=at].iter().map(|id| db.patch(id)).collect();
+        let files = crate::check::versions(Path::new(s.repo.as_deref()?), s.base.as_deref()?, &patches).ok()?;
+        let sides = files.get(path)?;
+        let fd = crate::diff::parse_diff(&patches[at].diff, m).into_iter().find(|f| f.path == path)?;
+        let no = crate::whole::outside_line(&fd, sides, m, &n.line)?;
+        let hunk = crate::whole::quoted(&fd, sides, no)?;
+        Some(format!("(Line {no} of {path} as the patch leaves it, in its context as the editor shows it:)\n```diff\n{hunk}\n```\n"))
+    };
+    found().unwrap_or_default()
 }
 
 fn where_was(db: &Db, s: &Stack, m: &Moved) -> String {
@@ -3098,7 +3121,7 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
             Some((h, taken)) => h.thread_but(db, &s.name, &n.change, &n.id, &n.text, taken),
             None => n.text.clone(),
         };
-        p.push_str(&format!("\n[{}] {}:\n{}\n", sh.label, place(db, s, n), transcript(&text)));
+        p.push_str(&format!("\n[{}] {}:\n{}{}\n", sh.label, place(db, s, n), around_part(db, s, n), transcript(&text)));
         p.push_str(&attached_part(db, s, n, cmd));
         p.push_str(&format!("(The references you attach to your reply to it are numbered from r{} on.)\n", crate::refs::next_of(n)));
     }
@@ -3126,8 +3149,9 @@ fn prompt(db: &Db, i: &Info, s: &Stack, cmd: &str, run: &str, structured: bool, 
         Way::Answer => format!(
             "\n{only}: {{\"replies\": {{label: your answer}}, \"comments\": [{{\"patch\": its \
              number, \"file\": the path as the diff names it, \"side\": \"+\" for an added line, \
-             \"-\" for a removed one, \" \" for context, \"line\": that line's exact text without \
-             its leading +/-/space, or \"\" for the file as a whole, \"text\": your comment, one \
+             \"-\" for a removed one, \" \" for context or for a line of a file the diff names that \
+             is in no hunk of it, \"line\": that line's exact text without its leading +/-/space, \
+             or \"\" for the file as a whole, \"text\": your comment, one \
              issue}}]}}, the comments optional, as many on one line as it has issues."
         ),
         Way::Test => format!(
@@ -5017,7 +5041,7 @@ pub(crate) fn follow_lines(db: &mut Db, olds: &[Patch], now: &[String]) -> Resul
         let own = keys.iter().find(|(c, _)| *c == old.change);
         let notes: Vec<Note> = db.notes(&old.change).into_iter().cloned().collect();
         for n in notes {
-            if n.line.is_empty() || own.is_some_and(|(_, k)| k.contains(&n.line)) {
+            if n.line.is_empty() || own.is_some_and(|(_, k)| crate::view::has_place(k, &n.line)) {
                 continue;
             }
             // A key is the change's, then the line's: put it under each other.
@@ -5048,6 +5072,30 @@ pub(crate) fn follow_lines(db: &mut Db, olds: &[Patch], now: &[String]) -> Resul
     Ok(moved)
 }
 
+/// The key of the line `text` quotes, in no hunk of file `file` of the last
+/// of `patches`, the patches of `s` up to it (`diff::file_line_key`): the
+/// file read as the patch leaves it, on the stack's base with the patches
+/// below applied; a line whose text the file has once or more, the first.
+/// None for a file the patch does not change, one too long to show whole
+/// (`whole::MOST_LINES`), and a line in none of its lines in no hunk.
+fn outside_key(s: &Stack, patches: &[&Patch], file: &str, text: &str) -> Option<String> {
+    let p = patches.last()?;
+    let m = mode(&p.change);
+    let fd = crate::diff::parse_diff(&p.diff, &m).into_iter().find(|f| f.path == file)?;
+    let files = crate::check::versions(Path::new(s.repo.as_deref()?), s.base.as_deref()?, patches).ok()?;
+    let sides = files.get(file)?;
+    let new = sides.new.as_ref()?;
+    if new.len().max(sides.old.as_ref().map_or(0, Vec::len)) > crate::whole::MOST_LINES {
+        return None;
+    }
+    let want = crate::view::fold(text);
+    let keys = crate::diff::file_line_keys(&m, file, new);
+    crate::whole::lines(&fd, sides)?.into_iter().find_map(|l| match l {
+        crate::whole::Line::Outside { new_no, text, .. } if crate::view::fold(text) == want => keys.get(new_no - 1).cloned(),
+        _ => None,
+    })
+}
+
 /// The comments an answer opened, to file: on the lines they quote, within
 /// the ask's scope, each opened by the comment that asked.
 fn opened_notes(db: &Db, run: &Run, i: &Info, result: &str) -> Result<Vec<Note>> {
@@ -5076,7 +5124,11 @@ fn opened_notes(db: &Db, run: &Run, i: &Info, result: &str) -> Result<Vec<Note>>
         let side = str_of(note.get("side")).chars().next().unwrap_or(' ');
         // No line, a file of the patch: on the file as a whole.
         let whole = text.trim().is_empty().then(|| crate::view::file_keys(&p).into_iter().find(|(f, _)| *f == file)).flatten();
-        let (line, file, text) = match (whole, find_line(&note_lines(&p), &file, side, &text)) {
+        let found = find_line(&note_lines(&p), &file, side, &text).or_else(|| {
+            let at = from.patches.iter().position(|x| x == id)?;
+            outside_key(&from, &from.patches[..=at].iter().map(|x| db.patch(x)).collect::<Vec<_>>(), &file, &text)
+        });
+        let (line, file, text) = match (whole, found) {
             (Some((f, k)), _) => (k, f.clone(), f),
             (None, Some(k)) => (k, file, text),
             (None, None) => (title_key(&p), MSG_PATH.to_string(), text),
