@@ -349,7 +349,12 @@ is built leaves this file in the commit that builds it.
       - A saved comment on a line the stack holds now, independent of the
         work, stays whether the work is accepted, rejected or sent back. One
         on a patch the work adds, or splits a patch into, lands with that
-        patch, the work accepted, and goes with it, the work rejected.
+        patch, the work accepted, and goes with it, the work rejected. The
+        work sent back, it waits on that patch, as a comment sent back on it
+        does: the next round's work keeping the patch (its change), the
+        comment is on the line the new version still has, or shown as on a
+        line the patch no longer has, never closed for it; it is closed
+        only once the stack does not take the patch.
       - A saved answer to the agent's reply goes into the thread after the
         reply as the review closes, the reply accepted, without asking
         again; the work sent back, it goes in after the reply too, as the
