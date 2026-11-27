@@ -1308,10 +1308,11 @@ fn wgit_in(at: &Path, args: &[&str], stdin: Option<&str>) -> Result<String> {
 }
 
 /// Patch `p` applied in worktree `at` as a commit on its HEAD, as `git am`
-/// takes it; none of it if it does not apply.
+/// takes it, each line ending in CRLF keeping its CR; none of it if it
+/// does not apply.
 fn am(at: &Path, p: &Patch) -> Result<()> {
     let mbox = crate::mbox::format_mbox(&[p]);
-    if let Err(e) = wgit_in(at, &["am", "--quiet", "--keep-non-patch"], Some(&mbox)) {
+    if let Err(e) = wgit_in(at, &["am", "--quiet", "--keep-non-patch", "--keep-cr"], Some(&mbox)) {
         let _ = wgit(at, &["am", "--abort"]);
         return Err(e);
     }

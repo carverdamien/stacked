@@ -311,12 +311,14 @@ pub fn discard(dir: &Path, before: &std::collections::BTreeSet<String>) {
 /// `mbox` applied at `dir` as commits, unsigned, whatever
 /// `commit.gpgsign` says, each one's committer date its author date: the
 /// same mail on the same commit makes the same commits, by the same
-/// committer. None of it if it does not all apply.
+/// committer. A line of a patch ending in CRLF keeps its CR, as the file it
+/// changes has it: git am would take it off, and the patch would no longer
+/// apply. None of it if it does not all apply.
 pub fn am(dir: &Path, mbox: &str) -> Result<()> {
     if mbox.is_empty() {
         return Ok(());
     }
-    let args = ["-c", "commit.gpgsign=false", "am", "--quiet", "--keep-non-patch", "--committer-date-is-author-date"];
+    let args = ["-c", "commit.gpgsign=false", "am", "--quiet", "--keep-non-patch", "--keep-cr", "--committer-date-is-author-date"];
     if let Err(e) = git_in(dir, &args, Some(mbox)) {
         let _ = git(dir, &["am", "--abort"]);
         return Err(e);
@@ -455,5 +457,39 @@ mod tests {
             assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
             assert!(std::fs::read(index(dir)).unwrap() != was, "the index of {} not written again by git's own status", dir.display());
         }
+    }
+
+    #[test]
+    fn a_patch_to_a_file_with_crlf_lines_applies_with_its_crs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().canonicalize().unwrap().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        run(&repo, &["init", "-q", "-b", "main"]);
+        run(&repo, &["config", "commit.gpgsign", "false"]);
+        run(&repo, &["config", "user.name", "a"]);
+        run(&repo, &["config", "user.email", "a@b"]);
+        // A file git keeps as it is, CRLF and all, as firefox's .uxf files.
+        std::fs::write(repo.join(".gitattributes"), "*.uxf -text\n").unwrap();
+        std::fs::write(repo.join("a.uxf"), "one\r\ntwo\r\nthree\r\n").unwrap();
+        run(&repo, &["add", "."]);
+        run(&repo, &["commit", "-qm", "base"]);
+        let base = run(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+        std::fs::write(repo.join("a.uxf"), "one\r\n2\r\nthree\r\n").unwrap();
+        let diff = run(&repo, &["diff"]);
+        assert!(diff.contains("-two\r\n+2\r\n"), "{diff:?}");
+        run(&repo, &["checkout", "--", "a.uxf"]);
+        let patch = crate::db::Patch {
+            id: "0".repeat(40),
+            change: "c".into(),
+            author: Some("a <a@b>".into()),
+            date: Some("Thu, 26 Nov 2026 15:39:29 +0100".into()),
+            message: "Bug 1 - two is 2".into(),
+            diff,
+        };
+        // git am, left to itself, takes the CR off each line of the mail:
+        // the patch's lines no longer match the file's, and it fails.
+        let made = am_commits(&repo, &base, &[&patch]).unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(std::fs::read(repo.join("a.uxf")).unwrap(), b"one\r\n2\r\nthree\r\n");
     }
 }
