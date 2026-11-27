@@ -682,6 +682,36 @@ is built leaves this file in the commit that builds it.
       `b=123` in code could be anything); and whether a code block in a
       comment's text gets them too.
 
+33. **Read the stack, or the work, as it was when a comment was written**
+    (2026-11-27: "in general, I also need a new menu item that offers to
+    preview in read only the state of the stack/work when the comment was
+    made.").
+    - **Today:** a comment's thread shows how far back an agent's turn was
+      asked (`agent(max), on the stack 2 edits ago:`), but nothing opens
+      that stack. What opens read only: `Tree of edits…` and `History…`
+      (`docs/ai/history.md`), from the stack's header, for any state of
+      the stack; and work sent back, from its reference on the comment
+      (`r3 ⟲ the agent's work of turn 2 …`, `docs/ai/writing-comments.md`),
+      as it was sent back, to read, Esc coming back. A comment written in
+      a review is on the work's stack, which the stack holds only once the
+      work is accepted, and records nothing of it.
+    - **The change:** a comment's menu (Space, in the middle and in the
+      comments pane, and on its line of a review's `what you wrote`) has an
+      item that opens, read only, the stack as it was when the comment was
+      written, on the comment's line: written on the stack, that state of
+      it (its rev); written in a review, the stack the work made then (its
+      run), as the review showed it, its comments as they were. Nothing is
+      marked, edited, written or asked there; Esc comes back to the comment.
+      It needs what To build 19 records: the stack each turn was written
+      on, and, for a turn written in a review, the work it was written on.
+    - **To settle:** the item's name; by the comment's first turn, or by
+      the turn the cursor is on in the thread (each turn its own stack);
+      a turn written before this records nothing: the item grayed, saying
+      why, or the stack found by the turn's time from the file's history;
+      the work no longer in the database (trimmed): grayed, saying so; and
+      whether the preview is the main view of that stack, read only, or
+      the stack diff from then to now.
+
 ## Parked
 
 1. **Comments outside the patch:** on files the patch does not touch; and,
