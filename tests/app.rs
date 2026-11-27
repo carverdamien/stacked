@@ -636,7 +636,9 @@ fn a_message_s_long_lines_are_wrapped_from_its_patch_s_menu_in_the_window_too() 
 fn move_head_says_why_it_does_not_move_head_in_the_window_too() {
     let (tmp, db) = setup();
     let src = tmp.path().join("src");
-    // A commit of yours on top: Move HEAD would not move HEAD.
+    // A commit of yours on top, on no branch: Move HEAD would not move
+    // HEAD.
+    git(&src, &["checkout", "-q", "--detach"]);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -655,7 +657,7 @@ fn move_head_says_why_it_does_not_move_head_in_the_window_too() {
     screen(&s, "the view", |b| find(b, " why Move HEAD does not move HEAD").is_some() && text(b).contains("Move HEAD does not move HEAD from there"));
     // ↓: the commit, then what to do, the command on a line of its own.
     press(&s, KeyCode::Down);
-    screen(&s, "the commit", |b| text(b).contains("only in your checkout") && text(b).contains("      git switch --detach "));
+    screen(&s, "the commit", |b| text(b).contains("only in your checkout") && text(b).contains("      git branch my-work "));
     // Esc: back to the patches.
     press(&s, KeyCode::Esc);
     screen(&s, "the patches again", |b| text(b).contains("└○ Mine") && find(b, " why Move HEAD does not move HEAD").is_none());

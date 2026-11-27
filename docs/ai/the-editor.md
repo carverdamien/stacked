@@ -259,13 +259,18 @@ HEAD replaces commits only when HEAD is exactly that commit, whatever the
 stack has become since (its patches edited, reworded, the commits of HEAD
 then other than the stack's): stacked made them; or when HEAD is on the
 stack, its commits the stack's first patches, with nothing above them and
-the same messages. Else `Move HEAD…` moves nothing: it is offered all
+the same messages; or when a branch or tag points to HEAD's commit, the
+branch HEAD is on too (`git for-each-ref --points-at`, `refs/heads` and
+`refs/tags`), from anywhere, another base too: that ref keeps HEAD's
+commits as they are, and Move HEAD leaves it where it is, so nothing is
+lost (`?` on HEAD's row names it). A commit marked `!` locks HEAD below it
+all the same (below). Else `Move HEAD…` moves nothing: it is offered all
 the same, drawn as any item, and chosen, it opens a view of why it does not
 move HEAD, and of what you can do in your checkout so that it can (below);
 `?` on it says so. `--to` is refused with the reason (`HEAD has commits
 stacked did not make, as 1 commit after patch 2 is not the stack's: Move
 HEAD moves HEAD only when HEAD is on the stack with no marks, or as
-stacked last left it`). Everything else of HEAD is read from the commits
+stacked last left it, or when a branch or tag points to HEAD`). Everything else of HEAD is read from the commits
 and what is recorded of them (above), never from where stacked left it.
 
 A commit that names a revision its patch does not name is never rewritten
@@ -300,15 +305,15 @@ they stand (the commit they share and how many commits each has since, or
 none shared), with HEAD's latest commits. Under it, stacked's comment says
 why that keeps Move HEAD from moving HEAD, and what you can do in your
 checkout, the git commands written out, their commits named: the commits
-only your checkout has put on a branch first when HEAD is on none (`git
-branch my-work 9f8e7d6c5b4a`, any name not taken), then HEAD back on the
-stack's last commit there, or on its base (`git switch --detach
-1a2b3c4d5e6f`), the branch HEAD was on keeping them; a commit marked given
-to its patch by Reconcile with HEAD (below), or reworded in your checkout
-to the patch's message (`git rebase -i 1a2b3c4d5e6f^` and `reword` on its
-line, or `git commit --amend` for HEAD's own commit); HEAD on another base
-switched to the stack's base, its commits first put on a branch when it is
-on none, or kept where it is, Move HEAD left alone. stacked runs none of
+only your checkout has kept by a branch put on HEAD (`git branch my-work
+9f8e7d6c5b4a`, any name not taken), which is all Move HEAD needs, or, on
+top of the whole stack, taken into it by Reconcile with HEAD (below); a
+commit marked given to its patch by Reconcile with HEAD, or reworded in
+your checkout to the patch's message (`git rebase -i 1a2b3c4d5e6f^` and
+`reword` on its line, or `git commit --amend` for HEAD's own commit), or
+kept by a branch put on HEAD; HEAD on another base kept by a branch put on
+it, or, with no commit of its own, switched to the stack's base (`git
+switch --detach 1a2b3c4d5e6f`), or kept where it is, Move HEAD left alone. stacked runs none of
 them. What the view shows of the commits is read away from the screen as
 it opens, `reading your checkout…` on the top bar meanwhile. As HEAD is
 looked at again, every few seconds, the view follows it: once nothing

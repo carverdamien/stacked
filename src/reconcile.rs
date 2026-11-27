@@ -489,7 +489,7 @@ pub fn comment(job: &Job) -> Vec<String> {
             n => (format!("{n} commits"), "they", "stay", "are", "them"),
         };
         out.push(format!(
-            "If you reject this, the stack does not take HEAD's {commits} on top of it: {they} {stay} in your checkout alone, as {they} {are}, and Move HEAD does not move HEAD away from {them}. There is nothing to run."
+            "If you reject this, the stack does not take HEAD's {commits} on top of it: {they} {stay} in your checkout alone, as {they} {are}, and Move HEAD does not move HEAD away from {them} while no branch or tag points to HEAD. There is nothing to run."
         ));
     }
     out
@@ -539,7 +539,7 @@ mod tests {
         };
         assert_eq!(
             comment(&job),
-            ["If you reject this, the stack does not take HEAD's 2 commits on top of it: they stay in your checkout alone, as they are, and Move HEAD does not move HEAD away from them. There is nothing to run."]
+            ["If you reject this, the stack does not take HEAD's 2 commits on top of it: they stay in your checkout alone, as they are, and Move HEAD does not move HEAD away from them while no branch or tag points to HEAD. There is nothing to run."]
         );
         assert_eq!(comment_title(&job), "what rejecting it leaves");
     }

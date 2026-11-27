@@ -3679,7 +3679,11 @@ impl App {
                     Some(Ok(crate::head::Case::AsLeft)) => {
                         "HEAD is as stacked last left it, so Move HEAD makes that commit again from the patch as it is now, its message too.".to_string()
                     }
-                    _ => "Move HEAD writes the patch's message over the commit's only while HEAD is as stacked last left it, as the commit may be yours, amended outside stacked: until then, Move HEAD… shows why Move HEAD does not move HEAD, and what you can do, rather than moving HEAD; and editing in this checkout (pwd) is grayed.".to_string(),
+                    Some(Ok(crate::head::Case::Kept)) => format!(
+                        "{} to HEAD, keeping that commit as it is, so Move HEAD makes the commit again from the patch as it is now, its message too.",
+                        capitalized(&self.head_here().and_then(crate::head::Head::refs_point).unwrap_or_default())
+                    ),
+                    _ => "Move HEAD writes the patch's message over the commit's only while HEAD is as stacked last left it, or while a branch or tag points to HEAD and keeps the commit, as the commit may be yours, amended outside stacked: until then, Move HEAD… shows why Move HEAD does not move HEAD, and what you can do, rather than moving HEAD; and editing in this checkout (pwd) is grayed.".to_string(),
                 };
                 vec![
                     format!("Patch {n} is marked ≠: its commit in your checkout has the patch's diff, but its message says something other than the patch's."),
@@ -3744,6 +3748,12 @@ impl App {
         out.push(match &moves.case {
             Ok(Case::AsLeft) => "HEAD is as stacked left it: Move HEAD replaces it with the stack as it is now.".into(),
             Ok(Case::OnStack) => "HEAD is on the stack with no marks: Move HEAD may put it at any patch, the commits it has taken as they are.".into(),
+            Ok(Case::Kept) => format!(
+                "{} to HEAD, keeping HEAD's commits as they are: Move HEAD may put HEAD at any patch, and leaves {} as {}.",
+                capitalized(&h.refs_point().unwrap_or_default()),
+                h.refs_said().unwrap_or_default(),
+                if h.refs.len() == 1 { "it is" } else { "they are" }
+            ),
             Err(why) => format!("{why}."),
         });
         // Refused: where to see why, and what to do.

@@ -29,8 +29,11 @@
 //! last left it at, in this checkout on this stack (the database remembers
 //! it, each move replacing it: `Db::moved`), whatever the stack has become
 //! since; or when HEAD is on the stack, its commits the stack's first
-//! patches with nothing above them and no mark. Else it is refused, with
-//! why: the commits might be yours, made or amended outside stacked. HEAD
+//! patches with nothing above them and no mark; or when a branch or tag
+//! points to HEAD (`Head::refs`), which keeps HEAD's commits as they are
+//! wherever HEAD goes, the branch HEAD is on too. Else it is refused, with
+//! why: the commits might be yours, made or amended outside stacked, and
+//! nothing would keep them once HEAD moved away. HEAD
 //! following a review (`follow`) moves only from where it was seen in sync
 //! with the stack. Each move remembers where it left HEAD.
 //!
@@ -117,6 +120,10 @@ pub struct Head {
     pub branch: Option<String>,
     pub commit: String,
     pub at: At,
+    /// The branches and tags that point to its commit, the branch it is on
+    /// too, as git names them in full (`refs/heads/main`, `refs/tags/v1`):
+    /// they keep its commits wherever HEAD goes.
+    pub refs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +203,10 @@ pub enum Case {
     /// HEAD is on the stack, its commits the stack's first patches, with
     /// nothing above them and no mark.
     OnStack,
+    /// A branch or tag points to HEAD (`Head::refs`): it keeps HEAD's
+    /// commits as they are, so Move HEAD may put HEAD at any patch, from
+    /// wherever HEAD is.
+    Kept,
 }
 
 /// What Move HEAD may do from where HEAD is: the case that lets it, else
@@ -284,11 +295,40 @@ impl Head {
         } else {
             match &self.at {
                 At::Stack(on) if on.above.is_empty() && on.marks.is_empty() => Ok(Case::OnStack),
+                _ if !self.refs.is_empty() => Ok(Case::Kept),
                 At::Stack(on) => Err(not_made(on)),
                 At::Elsewhere => Err(format!("HEAD is not on the stack's base, nor where stacked last left it: {ONLY}")),
             }
         };
         Moves { case, locked }
+    }
+
+    /// The branches and tags that point to it, said: `the branch main`,
+    /// `the branch main and the tag v1`; none if none does.
+    pub fn refs_said(&self) -> Option<String> {
+        let (mut branches, mut tags) = (Vec::new(), Vec::new());
+        for r in &self.refs {
+            match (r.strip_prefix("refs/heads/"), r.strip_prefix("refs/tags/")) {
+                (Some(b), _) => branches.push(b.to_string()),
+                (_, Some(t)) => tags.push(t.to_string()),
+                _ => {}
+            }
+        }
+        let kind = |names: Vec<String>, one: &str, many: &str| match names.len() {
+            0 => None,
+            1 => Some(format!("the {one} {}", names[0])),
+            _ => Some(format!("the {many} {}", and(&names))),
+        };
+        let said: Vec<String> = [kind(branches, "branch", "branches"), kind(tags, "tag", "tags")].into_iter().flatten().collect();
+        (!said.is_empty()).then(|| and(&said))
+    }
+
+    /// That the branches and tags that point to it do, said with its verb:
+    /// `the branch main points`, `the branch main and the tag v1 point`;
+    /// none if none does.
+    pub fn refs_point(&self) -> Option<String> {
+        let said = self.refs_said()?;
+        Some(format!("{said} {}", if self.refs.len() == 1 { "points" } else { "point" }))
     }
 
     /// How many of HEAD's commits a move to the place with `n` patches
@@ -320,7 +360,7 @@ impl Head {
 }
 
 /// When Move HEAD moves HEAD, said after why it does not.
-pub const ONLY: &str = "Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it";
+pub const ONLY: &str = "Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD";
 
 /// Why Move HEAD does not replace the commits of `on`, HEAD not where
 /// stacked last left it: what of them stacked did not make.
@@ -542,7 +582,12 @@ fn locate(dir: &Path, base: &str, patches: &[&Patch], recorded: &Recorded) -> Re
         git::Head::Commit(_) => None,
     };
     let at = at_commit(dir, base, &commit, patches, recorded)?;
-    Ok(Head { dir: dir.to_path_buf(), branch, commit, at })
+    let refs = git(dir, &["for-each-ref", "--points-at", &commit, "--format=%(refname)", "refs/heads", "refs/tags"])?
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+    Ok(Head { dir: dir.to_path_buf(), branch, commit, at, refs })
 }
 
 /// Where commit `commit` of the checkout at `dir` is against the stack of
@@ -1025,7 +1070,8 @@ fn ready(s: &Stack, here: &Path, nothing: &str) -> Result<(PathBuf, String)> {
 
 /// HEAD of the checkout at `here` moved to stack `name` with its first `n`
 /// patches applied, as Move HEAD moves it: only as `Head::moves` lets it,
-/// HEAD as stacked last left it or on the stack with no mark, and to no
+/// HEAD as stacked last left it, on the stack with no mark, or a branch or
+/// tag pointing to it, and to no
 /// place below its last commit marked `!`; else refused, with why. Detached
 /// there, the commits the checkout has that are kept (`Head::keeps`) taken
 /// as they are, the rest applied as commits (unsigned); the branch it was
@@ -1179,6 +1225,7 @@ mod tests {
                 above: above.iter().map(|s| s.to_string()).collect(),
                 subjects: vec![],
             }),
+            refs: vec![],
         }
     }
 
@@ -1212,6 +1259,29 @@ mod tests {
         let elsewhere = Head { at: At::Elsewhere, ..head("x", &[], vec![], &[]) };
         assert_eq!(elsewhere.moves(None).case, Err(format!("HEAD is not on the stack's base, nor where stacked last left it: {ONLY}")));
         assert_eq!((elsewhere.moves(Some("x")).case, elsewhere.keeps(2)), (Ok(Case::AsLeft), 0));
+    }
+
+    #[test]
+    fn move_head_moves_head_from_anywhere_a_branch_or_tag_points_to() {
+        let tagged = |h: Head, refs: &[&str]| Head { refs: refs.iter().map(|r| r.to_string()).collect(), ..h };
+        // Commits of its own above, another message: kept by the branch
+        // HEAD is on, or a tag.
+        let h = tagged(head("d", &["a", "b"], vec![(0, Mark::Message)], &["c", "d"]), &["refs/heads/main"]);
+        assert_eq!((h.moves(None).case, h.keeps(2)), (Ok(Case::Kept), 0));
+        assert_eq!((h.refs_said().as_deref(), h.refs_point().as_deref()), (Some("the branch main"), Some("the branch main points")));
+        let h = tagged(h, &["refs/heads/a", "refs/tags/v1", "refs/tags/v2"]);
+        assert_eq!(h.refs_point().as_deref(), Some("the branch a and the tags v1 and v2 point"));
+        // Elsewhere too.
+        let elsewhere = tagged(Head { at: At::Elsewhere, ..head("x", &[], vec![], &[]) }, &["refs/tags/v1"]);
+        assert_eq!(elsewhere.moves(None).case, Ok(Case::Kept));
+        // As stacked left it, or on the stack with no mark, said so still.
+        assert_eq!(tagged(head("b", &["a", "b"], vec![], &[]), &["refs/heads/main"]).moves(None).case, Ok(Case::OnStack));
+        assert_eq!(tagged(head("c", &["a", "b"], vec![], &["c"]), &["refs/heads/main"]).moves(Some("c")).case, Ok(Case::AsLeft));
+        // A commit marked `!` locks HEAD below it all the same.
+        let m = tagged(head("c", &["a", "b", "c"], vec![(1, d34(None))], &[]), &["refs/tags/v1"]).moves(None);
+        assert_eq!((m.case.clone(), m.locked, m.to(1), m.to(2), m.edits_here()), (Ok(Case::Kept), 2, false, true, false));
+        // None: refused, as ever.
+        assert_eq!(head("x", &[], vec![], &[]).refs_said(), None);
     }
 
     #[test]

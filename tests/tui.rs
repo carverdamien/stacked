@@ -1473,6 +1473,7 @@ fn the_mouse_over_the_runs_marks_a_run_and_picks_nothing_a_click_picks_it_and_a_
 fn the_mouse_over_the_list_of_why_move_head_does_not_move_head_marks_a_line_and_resets_nothing() {
     let (_tmp, db, src) = setup();
     let titles: Vec<String> = (1..=8).map(|n| format!("Mine {n}")).collect();
+    detach(&src);
     own(&src, &titles.iter().map(String::as_str).collect::<Vec<_>>());
     let mut app = open_in(&db, &src);
     open_why(&mut app);
@@ -1759,6 +1760,7 @@ fn the_wheel_scrolls_a_transcript_up_from_its_end_and_back() {
 #[test]
 fn the_wheel_scrolls_the_pane_on_the_right_of_why_move_head_does_not_move_head_the_cursor_in_its_list() {
     let (_tmp, db, src) = setup();
+    detach(&src);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -2343,7 +2345,8 @@ fn head_s_row_dragged_moves_head_as_move_head_does_and_puts_it_down_where_it_is_
 #[test]
 fn head_s_row_dragged_where_move_head_would_not_move_head_says_why_as_move_head_does() {
     let (_tmp, db, src) = setup();
-    // A commit of yours on top: Move HEAD would not move HEAD.
+    // A commit of yours on top, on no branch: Move HEAD would not move HEAD.
+    detach(&src);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -8222,6 +8225,13 @@ fn four() -> (tempfile::TempDir, PathBuf, PathBuf) {
     (tmp, db, src)
 }
 
+/// HEAD of `src` detached, so that the branch it was on moves no more with
+/// it: commits made then are kept by no branch, and Move HEAD would not
+/// move HEAD away from them.
+fn detach(src: &Path) {
+    git(src, &["checkout", "-q", "--detach"]);
+}
+
 /// Commits of your own in the checkout at `src`, one for each of `titles`,
 /// each changing x.txt.
 fn own(src: &Path, titles: &[&str]) {
@@ -8551,7 +8561,7 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
         lines[..3],
         [
             "Patch 1 is marked ≠: its commit in your checkout has the patch's diff, but its message says something other than the patch's.",
-            "Move HEAD writes the patch's message over the commit's only while HEAD is as stacked last left it, as the commit may be yours, amended outside stacked: until then, Move HEAD… shows why Move HEAD does not move HEAD, and what you can do, rather than moving HEAD; and editing in this checkout (pwd) is grayed.",
+            "Move HEAD writes the patch's message over the commit's only while HEAD is as stacked last left it, or while a branch or tag points to HEAD and keeps the commit, as the commit may be yours, amended outside stacked: until then, Move HEAD… shows why Move HEAD does not move HEAD, and what you can do, rather than moving HEAD; and editing in this checkout (pwd) is grayed.",
             "The mark clears once the two messages say the same: Reconcile with HEAD, in this patch's menu, gives the patch its commit's message, for your review; or reword the commit in your checkout to the patch's message, or let Move HEAD make the commit again from the patch.",
         ]
     );
@@ -8584,7 +8594,7 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
             "Patch 1 is marked ≠: its commit's message is not the patch's.".to_string(),
             "Patch 2 is marked !: the commit of patch 2 names D34, which the patch does not name.".to_string(),
             "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name. Move HEAD keeps every commit up to it as it is, and puts HEAD nowhere below it; editing in this checkout (pwd) is grayed meanwhile.".to_string(),
-            "HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's, the commit of patch 1 has a message other than the stack's and the commit of patch 2 names D34, which the patch does not name: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it.".to_string(),
+            "HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's, the commit of patch 1 has a message other than the stack's and the commit of patch 2 names D34, which the patch does not name: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD.".to_string(),
             "Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.".to_string(),
             "Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".to_string(),
             "The middle shows HEAD's interdiff: the stack diff from the stack to HEAD, HEAD's commits since the stack's base read as a stack. Press Enter or → to go into it, where Enter on a line writes a comment on it; Space for HEAD's menu, with Comment on this commit…, Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".to_string(),
@@ -9861,9 +9871,10 @@ fn move_head_moves_head_as_stacked_left_it_or_on_the_stack_with_no_mark_and_else
         assert_eq!(offered(&app, "Move HEAD…"), Some(true));
         keys(&mut app, &[KeyCode::Esc]);
     }
-    // A commit of yours on top: offered too, as an item that can be picked,
-    // the menu saying nothing of it; chosen, it moves nothing, and says why
-    // in a view of its own. Esc goes back.
+    // A commit of yours on top, on no branch: offered too, as an item that
+    // can be picked, the menu saying nothing of it; chosen, it moves
+    // nothing, and says why in a view of its own. Esc goes back.
+    detach(&src);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -9878,13 +9889,34 @@ fn move_head_moves_head_as_stacked_left_it_or_on_the_stack_with_no_mark_and_else
         choose(&mut app, "Move HEAD…");
         app.settle();
         assert_eq!((app.screen, &app.mode), (Screen::HeadWhy, &Mode::Normal));
-        let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it";
+        let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD";
         assert_eq!(why_said(&app)[2], format!("Move HEAD does not move HEAD from there: {why}."));
         keys(&mut app, &[KeyCode::Esc]);
         assert_eq!((app.screen, &app.mode), (Screen::Main, &Mode::Normal));
         assert!(app.head_why.is_none());
         assert_eq!(rev_in(&src, "HEAD"), mine, "HEAD where it was");
     }
+    // A branch or a tag on HEAD keeps the commit: Move HEAD moves HEAD,
+    // `?` on HEAD's row saying so.
+    for (made, gone, said) in [
+        (["branch", "mine"], ["branch", "-D", "mine"], "The branch mine points to HEAD, keeping HEAD's commits as they are: Move HEAD may put HEAD at any patch, and leaves the branch mine as it is."),
+        (["tag", "v1"], ["tag", "-d", "v1"], "The tag v1 points to HEAD, keeping HEAD's commits as they are: Move HEAD may put HEAD at any patch, and leaves the tag v1 as it is."),
+    ] {
+        git(&src, &made);
+        app.look_at_head();
+        app.settle();
+        to_head_row(&mut app);
+        keys(&mut app, &[KeyCode::Char('?')]);
+        let Mode::Help { lines, .. } = &app.mode else { panic!("{:?}", app.mode) };
+        assert!(lines.iter().any(|l| l == said), "{lines:?}");
+        keys(&mut app, &[KeyCode::Esc]);
+        choose(&mut app, "Move HEAD…");
+        assert!(matches!(app.mode, Mode::MovingHead { to: 2 }), "{:?}", app.mode);
+        keys(&mut app, &[KeyCode::Esc]);
+        git(&src, &gone);
+    }
+    // Back on patch 1.
+    keys(&mut app, &[KeyCode::Home, KeyCode::Down]);
     // Moved by stacked from the stack: where it left HEAD, remembered.
     git(&src, &["checkout", "-q", "--detach", "HEAD~1"]);
     app.look_at_head();
@@ -10000,8 +10032,11 @@ fn open_why(app: &mut App) {
 #[test]
 fn a_commit_above_the_stack_is_shown_whole_with_what_to_do_so_that_move_head_moves_head() {
     let (_tmp, db, src) = setup();
+    // On no branch, as on main it would be kept, and Move HEAD would move
+    // HEAD.
+    detach(&src);
     own(&src, &["Mine"]);
-    let (head, top) = (rev_in(&src, "HEAD"), rev_in(&src, "HEAD~1"));
+    let head = rev_in(&src, "HEAD");
     let mut app = open_in(&db, &src);
     // On HEAD's row, `?` says where to see why Move HEAD does not move HEAD;
     // on its item, what the item does.
@@ -10022,9 +10057,9 @@ fn a_commit_above_the_stack_is_shown_whole_with_what_to_do_so_that_move_head_mov
     // Chosen: the view, where HEAD is first, then the commit.
     open_why(&mut app);
     assert_eq!(why_lines(&app), [" where HEAD is, and why".to_string(), " commits only your checkout has".into(), format!("   ○ {} Mine", &head[..8])]);
-    assert_eq!(why_said(&app)[0], format!("HEAD of your checkout, on main at {}, is at patch 2 of s, then 1 commit not in the stack.", &head[..12]));
-    // The commit as git shows it, then what to do: HEAD on main, which
-    // keeps it.
+    assert_eq!(why_said(&app)[0], format!("HEAD of your checkout, detached at {}, is at patch 2 of s, then 1 commit not in the stack.", &head[..12]));
+    // The commit as git shows it, then what to do: a branch put on HEAD,
+    // which keeps it.
     keys(&mut app, &[KeyCode::Down]);
     let said = why_said(&app);
     assert_eq!(said[..3], ["the commit, as git show shows it".to_string(), format!("[commit {}: Mine | +Mine]", &head[..12]), String::new()]);
@@ -10032,67 +10067,50 @@ fn a_commit_above_the_stack_is_shown_whole_with_what_to_do_so_that_move_head_mov
         said[3..],
         [
             "stacked's comment".to_string(),
-            "This commit, after patch 2, is not one of the stack's patches: only your checkout has it. Move HEAD would move HEAD away from this commit, which stacked did not make: stacked never does that, as the commit may be yours. This commit stays on main, the branch HEAD is on: Move HEAD leaves main where it is, and so does `git switch --detach`.".into(),
+            "This commit, after patch 2, is not one of the stack's patches: only your checkout has it. Move HEAD would move HEAD away from this commit, which stacked did not make, and no branch or tag points to HEAD: once HEAD moved away, the commit would be left on no branch. stacked never does that, as the commit may be yours.".into(),
             String::new(),
             "What you can do:".into(),
             "Choose Reconcile with HEAD, in the menu of HEAD's line in the patches pane: it takes this commit into the stack, as patch 3, in an edit for your review. Once you accept the edit, HEAD is on the stack, and Move HEAD can move HEAD.".into(),
-            "Or, in your checkout:".into(),
-            "Go back to the commit of patch 2, the stack's last commit in your checkout:".into(),
-            format!("git switch --detach {}", &top[..12]),
-            "Then Move HEAD can move HEAD. `git switch main` takes you back to this commit whenever you want.".into(),
+            "Or put a branch on HEAD in your checkout, to keep this commit. The branch is named my-work here, but any name not taken will do:".into(),
+            format!("git branch my-work {}", &head[..12]),
+            "Then Move HEAD can move HEAD: it leaves my-work where it is, keeping it, and `git switch my-work` takes you back to this commit whenever you want.".into(),
         ]
     );
     // Drawn as a review is: the list, then the commit as a patch is, its
     // message and its file, and the command on a line of its own.
     let screen = draw(&mut app);
-    for drawn in [" why Move HEAD does not move HEAD", &format!(" commit {}, only in your checkout", &head[..12]), "✉ message", "x.txt", "+Mine", &format!("      git switch --detach {}", &top[..12])] {
+    for drawn in [" why Move HEAD does not move HEAD", &format!(" commit {}, only in your checkout", &head[..12]), "✉ message", "x.txt", "+Mine", &format!("      git branch my-work {}", &head[..12])] {
         assert!(screen.contains(drawn), "{drawn:?}: {screen}");
     }
-    // Done in the checkout: HEAD back on patch 2, main as it was. The view
-    // follows HEAD, and says that nothing keeps Move HEAD from moving HEAD
-    // now; chosen again, Move HEAD moves it.
-    git(&src, &["switch", "-q", "--detach", &top[..12]]);
+    // Nothing of it run: HEAD where it was.
+    assert_eq!(rev_in(&src, "HEAD"), head);
+    // Done in the checkout: the branch put on HEAD. The view follows HEAD,
+    // and says that nothing keeps Move HEAD from moving HEAD now; chosen
+    // again, Move HEAD moves it.
+    git(&src, &["branch", "my-work", &head[..12]]);
     app.look_at_head();
     app.settle();
     assert_eq!(why_lines(&app), [" where HEAD is, and why"]);
     assert_eq!(
         why_said(&app)[2],
-        "Nothing keeps Move HEAD from moving HEAD now: HEAD is on the stack with no marks, so Move HEAD may put HEAD at any patch. Press Esc, then choose Move HEAD… again to move HEAD."
+        "Nothing keeps Move HEAD from moving HEAD now: the branch my-work points to HEAD, keeping HEAD's commits as they are, so Move HEAD may put HEAD at any patch. Press Esc, then choose Move HEAD… again to move HEAD."
     );
-    assert_eq!(rev_in(&src, "main"), head);
     keys(&mut app, &[KeyCode::Esc]);
     assert_eq!(app.screen, Screen::Main);
     to_head_row(&mut app);
     choose(&mut app, "Move HEAD…");
     assert!(matches!(app.mode, Mode::MovingHead { to: 2 }), "{:?}", app.mode);
-    keys(&mut app, &[KeyCode::Esc]);
-    // A commit of its own on no branch: put on a branch first.
-    own(&src, &["Mine again"]);
-    let again = rev_in(&src, "HEAD");
-    app.look_at_head();
+    keys(&mut app, &[KeyCode::Enter]);
     app.settle();
-    open_why(&mut app);
-    keys(&mut app, &[KeyCode::Down]);
-    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &again[..12]), format!("git switch --detach {}", &top[..12])]);
-    let said = why_said(&app);
-    for line in [
-        "HEAD is on no branch, so no branch keeps this commit: once HEAD moves away from it, the commit is left on no branch.",
-        "Put this commit on a branch first, to keep it. The branch is named my-work here, but any name not taken will do:",
-        "Then go back to the commit of patch 2, the stack's last commit in your checkout:",
-        "Then Move HEAD can move HEAD. `git switch my-work` takes you back to this commit whenever you want.",
-    ] {
-        assert!(said.iter().any(|l| l.contains(line)), "{line:?}: {said:?}");
-    }
-    // Nothing of it run: HEAD where it was.
-    assert_eq!(rev_in(&src, "HEAD"), again);
+    assert_eq!(app.status, "HEAD is at patch 2 of s, detached");
+    assert_eq!((rev_in(&src, "my-work"), rev_in(&src, "HEAD")), (head, rev_in(&src, "main")));
 }
 
 #[test]
-fn a_fork_with_commits_only_the_checkout_has_lists_each_and_goes_back_to_the_stack_s_last_commit_there() {
+fn a_fork_with_commits_only_the_checkout_has_lists_each_and_puts_a_branch_on_head_to_keep_them() {
     let (_tmp, db, src) = four();
     // Forked after patch 2, on no branch, with two commits of its own.
     git(&src, &["checkout", "-q", "--detach", "main~2"]);
-    let patch2 = rev_in(&src, "HEAD");
     own(&src, &["Fix the thing", "Fix another thing"]);
     let (first, last) = (rev_in(&src, "HEAD~1"), rev_in(&src, "HEAD"));
     let mut app = open_in(&db, &src);
@@ -10107,18 +10125,16 @@ fn a_fork_with_commits_only_the_checkout_has_lists_each_and_goes_back_to_the_sta
         ]
     );
     assert_eq!(why_said(&app)[0], format!("HEAD of your checkout, detached at {}, is at patch 2 of s, then 2 commits not in the stack.", &last[..12]));
-    // Each commit, with the same comment: put them on a branch, then back to
-    // patch 2's commit.
-    let commands = [format!("git branch my-work {}", &last[..12]), format!("git switch --detach {}", &patch2[..12])];
+    // Each commit, with the same comment: a branch put on HEAD keeps them.
+    let commands = [format!("git branch my-work {}", &last[..12])];
     keys(&mut app, &[KeyCode::Down]);
     let said = why_said(&app);
     assert_eq!(said[1], format!("[commit {}: Fix the thing | +Fix the thing]", &first[..12]));
     for line in [
         "This commit is one of the 2 commits after patch 2 that are not the stack's patches: only your checkout has them.",
-        "Move HEAD would move HEAD away from these commits, which stacked did not make: stacked never does that, as the commits may be yours.",
-        "HEAD is on no branch, so no branch keeps these commits: once HEAD moves away from them, the commits are left on no branch.",
-        "Put these commits on a branch first, to keep them. The branch is named my-work here, but any name not taken will do:",
-        "Then Move HEAD can move HEAD. `git switch my-work` takes you back to these commits whenever you want.",
+        "Move HEAD would move HEAD away from these commits, which stacked did not make, and no branch or tag points to HEAD: once HEAD moved away, the commits would be left on no branch. stacked never does that, as the commits may be yours.",
+        "Put a branch on HEAD in your checkout, to keep these commits. The branch is named my-work here, but any name not taken will do:",
+        "Then Move HEAD can move HEAD: it leaves my-work where it is, keeping them, and `git switch my-work` takes you back to these commits whenever you want.",
     ] {
         assert!(said.iter().any(|l| l.contains(line)), "{line:?}: {said:?}");
     }
@@ -10131,9 +10147,8 @@ fn a_fork_with_commits_only_the_checkout_has_lists_each_and_goes_back_to_the_sta
     assert_eq!(app.head_why.as_ref().unwrap().here(), stacked::tui::head_why::Why::Own(1));
     keys(&mut app, &[KeyCode::Esc]);
     // Forked at the base, more commits than are listed: the first ten,
-    // then how many more; back to the base.
+    // then how many more.
     git(&src, &["checkout", "-q", "--detach", "main~4"]);
-    let base = rev_in(&src, "HEAD");
     let titles: Vec<String> = (1..=11).map(|n| format!("Mine {n}")).collect();
     own(&src, &titles.iter().map(String::as_str).collect::<Vec<_>>());
     app.look_at_head();
@@ -10146,13 +10161,9 @@ fn a_fork_with_commits_only_the_checkout_has_lists_each_and_goes_back_to_the_sta
     let tenth = rev_in(&src, "HEAD~1");
     let said = why_said(&app);
     assert_eq!(said[1], format!("[commit {}: Mine 10 | +Mine 10]", &tenth[..12]));
-    for line in [
-        "This commit is one of the 11 commits after the base that are not the stack's patches: only your checkout has them.",
-        "Then go back to the stack's base, as your checkout has none of the stack's patches:",
-    ] {
-        assert!(said.iter().any(|l| l.contains(line)), "{line:?}: {said:?}");
-    }
-    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &rev_in(&src, "HEAD")[..12]), format!("git switch --detach {}", &base[..12])]);
+    let line = "This commit is one of the 11 commits after the base that are not the stack's patches: only your checkout has them.";
+    assert!(said.iter().any(|l| l.contains(line)), "{line:?}: {said:?}");
+    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &rev_in(&src, "HEAD")[..12])]);
 }
 
 #[test]
@@ -10183,6 +10194,9 @@ fn a_commit_with_another_message_is_compared_with_its_patch_s_and_reconciled_or_
             format!("git rebase -i {}^", &first[..12]),
             "In the list it opens, change `pick` to `reword` on the first line, the commit's, then write the message of patch 1 as the stack has it.".into(),
             "Then Move HEAD can move HEAD.".into(),
+            "Or put a branch on HEAD in your checkout, which keeps this commit as it is. The branch is named my-work here, but any name not taken will do:".into(),
+            format!("git branch my-work {}", &rev_in(&src, "HEAD")[..12]),
+            "Then Move HEAD can move HEAD: it makes the commit again from the patch, and leaves my-work where it is, keeping this commit.".into(),
         ]
     );
     // Drawn as the reviews compare two messages: the patch's, then the
@@ -10199,10 +10213,10 @@ fn a_commit_with_another_message_is_compared_with_its_patch_s_and_reconciled_or_
     open_why(&mut app);
     assert_eq!(why_lines(&app)[1..], [" messages other than their patch's", "   ≠ 1 Bug 1 - shout two", "   ≠ 2 Bug 2 - add b"]);
     keys(&mut app, &[KeyCode::End]);
-    assert_eq!(why_commands(&app), ["git commit --amend"]);
+    assert_eq!(why_commands(&app), ["git commit --amend".to_string(), format!("git branch my-work {}", &rev_in(&src, "HEAD")[..12])]);
     let said = why_said(&app);
     assert!(said.iter().any(|l| l == "Then write the message of patch 2 as the stack has it."), "{said:?}");
-    assert_eq!(said.last().unwrap(), "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD.");
+    assert!(said.iter().any(|l| l == "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD."), "{said:?}");
 }
 
 #[cfg(feature = "moz-phab")]
@@ -10210,6 +10224,7 @@ fn a_commit_with_another_message_is_compared_with_its_patch_s_and_reconciled_or_
 fn a_commit_naming_a_revision_its_patch_does_not_locks_head_and_its_revision_is_reconciled_or_reworded_away() {
     let (_tmp, db, src) = setup();
     let trailer = "Differential Revision: https://phabricator.services.mozilla.com/D34";
+    detach(&src);
     git(&src, &["commit", "-q", "--amend", "-m", &format!("Bug 2 - add b\n\n{trailer}")]);
     let top = rev_in(&src, "HEAD");
     let mut app = open_in(&db, &src);
@@ -10222,7 +10237,7 @@ fn a_commit_naming_a_revision_its_patch_does_not_locks_head_and_its_revision_is_
         said[4..],
         [
             format!(
-                "The commit {} of your checkout has the diff of patch 2, but it names D34, which the patch does not name: above, the lines marked - are the patch's, and those marked + the commit's. HEAD is locked below this patch: Move HEAD never rewrites nor drops a commit that names a revision its patch does not name, so Move HEAD keeps this commit and the commits under it as they are, and puts HEAD nowhere below this patch. While the commit is marked, Move HEAD does not move HEAD at all: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it.",
+                "The commit {} of your checkout has the diff of patch 2, but it names D34, which the patch does not name: above, the lines marked - are the patch's, and those marked + the commit's. HEAD is locked below this patch: Move HEAD never rewrites nor drops a commit that names a revision its patch does not name, so Move HEAD keeps this commit and the commits under it as they are, and puts HEAD nowhere below this patch. While the commit is marked, Move HEAD does not move HEAD at all: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD.",
                 &top[..12]
             ),
             String::new(),
@@ -10232,6 +10247,9 @@ fn a_commit_naming_a_revision_its_patch_does_not_locks_head_and_its_revision_is_
             "git commit --amend".into(),
             "Then write the message of patch 2 as the stack has it.".into(),
             "Then Move HEAD can move HEAD.".into(),
+            "Or put a branch on HEAD in your checkout, which keeps this commit as it is. The branch is named my-work here, but any name not taken will do:".into(),
+            format!("git branch my-work {}", &top[..12]),
+            "Then Move HEAD can move HEAD, still nowhere below this patch while the commit is marked, and leaves my-work where it is.".into(),
         ]
     );
     // The revision's line drawn as the commit's alone.
@@ -10245,24 +10263,27 @@ fn a_commit_naming_a_revision_its_patch_does_not_locks_head_and_its_revision_is_
 fn head_on_another_base_is_said_against_the_stack_s_base_with_how_to_switch_there() {
     let (_tmp, db, src) = setup();
     let base = rev_in(&src, "main~2");
-    // An orphan branch, which shares no commit with the base.
+    // An orphan branch, which shares no commit with the base, HEAD then
+    // detached from it and the branch gone: nothing keeps its commit.
     git(&src, &["checkout", "-q", "--orphan", "other"]);
     git(&src, &["commit", "-qm", "Other"]);
+    detach(&src);
+    git(&src, &["branch", "-q", "-D", "other"]);
     let other = rev_in(&src, "HEAD");
     let mut app = open_in(&db, &src);
     open_why(&mut app);
-    assert_eq!(why_lines(&app), [" where HEAD is, and why", " HEAD on another base", "   ▶ HEAD other: off the stack"]);
-    assert_eq!(why_said(&app)[0], format!("HEAD of your checkout, on other at {}, is not on s: the stack's base is not below it.", &other[..12]));
+    assert_eq!(why_lines(&app), [" where HEAD is, and why".to_string(), " HEAD on another base".into(), format!("   ▶ HEAD {}: off the stack", &other[..8])]);
+    assert_eq!(why_said(&app)[0], format!("HEAD of your checkout, detached at {}, is not on s: the stack's base is not below it.", &other[..12]));
     assert_eq!(
         why_said(&app)[2],
-        "Move HEAD does not move HEAD from there: HEAD is not on the stack's base, nor where stacked last left it: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it."
+        "Move HEAD does not move HEAD from there: HEAD is not on the stack's base, nor where stacked last left it: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD."
     );
     keys(&mut app, &[KeyCode::Down]);
     assert_eq!(
         why_said(&app),
         [
             "HEAD and the stack's base".to_string(),
-            format!("HEAD      {}, on other: Other", &other[..12]),
+            format!("HEAD      {}, detached: Other", &other[..12]),
             format!("the base  {}: base", &base[..12]),
             String::new(),
             "They share no commit: HEAD's history is not the base's.".into(),
@@ -10270,18 +10291,18 @@ fn head_on_another_base_is_said_against_the_stack_s_base_with_how_to_switch_ther
             format!("○ {} Other", &other[..8]),
             String::new(),
             "stacked's comment".into(),
-            "Move HEAD moves HEAD along the stack: to its base, or to a patch, the patches under it applied there. From another base, Move HEAD would move HEAD away from the commits HEAD has there, and stacked never moves HEAD away from commits stacked did not make: those commits may be yours.".into(),
+            "Move HEAD moves HEAD along the stack: to its base, or to a patch, the patches under it applied there. From another base, Move HEAD would move HEAD away from the commits HEAD has there, and no branch or tag points to HEAD to keep them: stacked never moves HEAD away from commits stacked did not make while nothing keeps them, as those commits may be yours.".into(),
             String::new(),
             "What you can do, in your checkout:".into(),
             "Commit or stash the changes you have not committed, if you have any: Move HEAD does not move HEAD while files git tracks have changes.".into(),
-            "Then switch your checkout to the stack's base:".into(),
-            format!("git switch --detach {}", &base[..12]),
-            "Then Move HEAD can move HEAD to any patch of the stack. `git switch other` takes you back to HEAD's commits whenever you want.".into(),
+            "Put a branch on HEAD, to keep its commits. The branch is named my-work here, but any name not taken will do:".into(),
+            format!("git branch my-work {}", &other[..12]),
+            "Then Move HEAD can move HEAD to any patch of the stack: it leaves my-work where it is, and `git switch my-work` takes you back to HEAD's commits whenever you want.".into(),
             "Or keep HEAD where it is, and leave Move HEAD alone.".into(),
         ]
     );
     let screen = draw(&mut app);
-    for drawn in [" HEAD, not on the stack's base", &format!("HEAD      {}, on other: Other", &other[..12]), &format!("      git switch --detach {}", &base[..12])] {
+    for drawn in [" HEAD, not on the stack's base", &format!("HEAD      {}, detached: Other", &other[..12]), &format!("      git branch my-work {}", &other[..12])] {
         assert!(screen.contains(drawn), "{drawn:?}: {screen}");
     }
     // A history whose base is not its first commit: HEAD under the base, on
@@ -10324,8 +10345,12 @@ fn head_on_another_base_is_said_against_the_stack_s_base_with_how_to_switch_ther
             format!("○ {} Old work", &old[..8]),
         ]
     );
-    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &old[..12]), format!("git switch --detach {}", &base[..12])]);
-    assert!(why_said(&app).iter().any(|l| l == "Then Move HEAD can move HEAD to any patch of the stack. `git switch my-work` takes you back to HEAD's commits whenever you want."), "{:?}", why_said(&app));
+    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &old[..12])]);
+    assert!(
+        why_said(&app).iter().any(|l| l == "Then Move HEAD can move HEAD to any patch of the stack: it leaves my-work where it is, and `git switch my-work` takes you back to HEAD's commits whenever you want."),
+        "{:?}",
+        why_said(&app)
+    );
 }
 
 #[test]
@@ -10337,7 +10362,6 @@ fn several_things_that_keep_move_head_from_moving_head_are_a_line_each() {
     let first = rev_in(&src, "HEAD");
     git(&src, &["cherry-pick", "main~2"]);
     git(&src, &["cherry-pick", "main~1"]);
-    let patch3 = rev_in(&src, "HEAD");
     own(&src, &["Mine"]);
     let mine = rev_in(&src, "HEAD");
     let mut app = open_in(&db, &src);
@@ -10354,24 +10378,26 @@ fn several_things_that_keep_move_head_from_moving_head_are_a_line_each() {
     );
     assert_eq!(
         why_said(&app)[2],
-        "Move HEAD does not move HEAD from there: HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's and the commit of patch 1 has a message other than the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it."
+        "Move HEAD does not move HEAD from there: HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's and the commit of patch 1 has a message other than the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD."
     );
-    // Each with what to do about it, the other to deal with too.
+    // Each with what to do about it: a branch on HEAD deals with both, a
+    // reworded commit with its line alone.
     keys(&mut app, &[KeyCode::Down]);
-    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &mine[..12]), format!("git switch --detach {}", &patch3[..12])]);
+    assert_eq!(why_commands(&app), [format!("git branch my-work {}", &mine[..12])]);
     assert_eq!(
         why_said(&app).last().unwrap(),
-        "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD. `git switch my-work` takes you back to this commit whenever you want."
+        "Then Move HEAD can move HEAD: it leaves my-work where it is, keeping it, and `git switch my-work` takes you back to this commit whenever you want."
     );
     keys(&mut app, &[KeyCode::Down]);
-    assert_eq!(why_commands(&app), [format!("git rebase -i {}^", &first[..12])]);
+    assert_eq!(why_commands(&app), [format!("git rebase -i {}^", &first[..12]), format!("git branch my-work {}", &mine[..12])]);
     assert_eq!(why_said(&app)[1], "[Bug 1 - part 1 | Bug 1 - other words]");
-    assert_eq!(why_said(&app).last().unwrap(), "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD.");
+    assert!(why_said(&app).iter().any(|l| l == "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD."), "{:?}", why_said(&app));
 }
 
 #[test]
 fn the_view_of_why_move_head_does_not_move_head_is_read_with_the_arrows_and_esc_goes_back() {
     let (_tmp, db, src) = setup();
+    detach(&src);
     own(&src, &["Mine"]);
     let mut app = open_in(&db, &src);
     // From the stack's header too.
@@ -10421,7 +10447,8 @@ fn the_view_of_why_move_head_does_not_move_head_is_read_with_the_arrows_and_esc_
 #[test]
 fn this_checkout_is_grayed_for_edits_by_hand_while_move_head_would_not_move_head() {
     let (_tmp, db, src) = setup();
-    // A commit of yours on top: Move HEAD would not move HEAD.
+    // A commit of yours on top, on no branch: Move HEAD would not move HEAD.
+    detach(&src);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -10440,7 +10467,7 @@ fn this_checkout_is_grayed_for_edits_by_hand_while_move_head_would_not_move_head
     while !matches!(&app.mode, Mode::Menu(m) if m.sel == want) {
         key(&mut app, KeyCode::Down);
     }
-    let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it";
+    let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD";
     assert!(menu_note(&app).contains(&format!("Editing in this checkout (pwd) is grayed: {why}.")), "{}", menu_note(&app));
     key(&mut app, KeyCode::Right);
     assert!(draw(&mut app).contains("[ ] tmp/file  [ ] pwd  [x] .stacked/s"));
@@ -10987,7 +11014,7 @@ fn reconcile_with_head_takes_head_s_commits_on_top_of_the_whole_stack_as_new_pat
     }
     assert_eq!(
         crate_comment(&app),
-        ["If you reject this, the stack does not take HEAD's commit on top of it: it stays in your checkout alone, as it is, and Move HEAD does not move HEAD away from it. There is nothing to run."]
+        ["If you reject this, the stack does not take HEAD's commit on top of it: it stays in your checkout alone, as it is, and Move HEAD does not move HEAD away from it while no branch or tag points to HEAD. There is nothing to run."]
     );
     // Accepted: patch 3 is the commit, and HEAD is on the stack.
     keys(&mut app, &[KeyCode::Esc]);

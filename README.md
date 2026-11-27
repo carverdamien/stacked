@@ -297,10 +297,11 @@ by its hash, and which you can ask the agent about as any comment.
 `Move HEAD…` detaches HEAD at the stack's base, with the patches up to the
 one you pick applied as commits, and leaves the branch it was on where it
 was; `stacked head NAME --to N` does the same from the command line. It
-never replaces commits of yours: it moves HEAD only while HEAD is on the
+never loses commits of yours: it moves HEAD only while HEAD is on the
 stack (its commits the stack's patches, with their messages, and nothing
-above them) or exactly where stacked last left it, and while no file git
-tracks has changes. When it cannot, `Move HEAD…` shows why, and the git
+above them), exactly where stacked last left it, or pointed to by a
+branch or tag, which keeps HEAD's commits as they are, and while no file
+git tracks has changes. When it cannot, `Move HEAD…` shows why, and the git
 commands you can run so that it can. Once you accept a change, its review
 can also move HEAD to the new top of the stack, when HEAD was in sync with
 it.

@@ -3229,6 +3229,7 @@ mod tests {
                 above: vec![],
                 subjects: vec![],
             }),
+            refs: vec!["refs/heads/main".into()],
         };
         let names = |ours: Option<&str>, theirs: &str| Mark::Revision { theirs: theirs.into(), ours: ours.map(String::from) };
         assert_eq!(

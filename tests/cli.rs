@@ -1616,20 +1616,20 @@ fn head_is_said_against_the_stack() {
     assert_eq!(e.ok(&["head", "s"]), format!("HEAD, detached at {}, is at patch 2 of s\n", short("main~1")));
     git(&e.src, &["checkout", "-q", "base"]);
     assert!(e.ok(&["head", "s"]).ends_with("is at the base of s\n"));
-    // A commit on top that is not the stack's: Move HEAD would not move
-    // HEAD, and why is said.
-    git(&e.src, &["checkout", "-q", "main"]);
+    // A commit on top that is not the stack's, HEAD detached: Move HEAD
+    // would not move HEAD, and why is said.
+    git(&e.src, &["checkout", "-q", "--detach", "main"]);
     std::fs::write(e.src.join("c.txt"), "c\n").unwrap();
     git(&e.src, &["add", "c.txt"]);
     git(&e.src, &["commit", "-qm", "Mine"]);
     let out = e.ok(&["head", "s"]);
     assert!(
-        out.ends_with("is at patch 3 of s, then 1 commit not in the stack\n--to N is refused: HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it\n"),
+        out.ends_with("is at patch 3 of s, then 1 commit not in the stack\n--to N is refused: HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD\n"),
         "{out}"
     );
     // The same patch, its message other: still the stack's, by its diff;
     // its message said, and nothing of it goes into the stack.
-    git(&e.src, &["checkout", "-q", "--detach", "main~1"]);
+    git(&e.src, &["checkout", "-q", "--detach", "HEAD~1"]);
     git(&e.src, &["commit", "-q", "--amend", "-m", "Bug 3 - other words"]);
     let out = e.ok(&["head", "s"]);
     let said = "is at patch 3 of s\nthe message of patch 3 differs from its commit's: \"Bug 3 - other words\"\n--to N is refused: ";
@@ -1686,10 +1686,39 @@ fn head_moves_along_the_stack_detached_its_branch_as_it_was() {
     let reworded = sha("HEAD");
     let (fine, _, err) = e.run(&["head", "s", "--to", "2"]);
     assert!(
-        !fine && err.contains("HEAD has commits stacked did not make, as the commit of patch 1 has a message other than the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it; HEAD did not move"),
+        !fine && err.contains("HEAD has commits stacked did not make, as the commit of patch 1 has a message other than the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD; HEAD did not move"),
         "{err}"
     );
     assert_eq!(sha("HEAD"), reworded);
+}
+
+#[test]
+fn head_moves_from_anywhere_a_branch_or_tag_points_to_leaving_it_as_it_was() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    let sha = |rev: &str| git(&e.src, &["rev-parse", rev]).trim().to_string();
+    // A commit of yours on top of main, another message under it: main
+    // keeps them, so Move HEAD moves HEAD, and leaves main as it was.
+    git(&e.src, &["checkout", "-q", "main~1"]);
+    git(&e.src, &["checkout", "-q", "-B", "mine"]);
+    git(&e.src, &["commit", "-q", "--amend", "-m", "Bug 2 - other words"]);
+    std::fs::write(e.src.join("c.txt"), "c\n").unwrap();
+    git(&e.src, &["add", "c.txt"]);
+    git(&e.src, &["commit", "-qm", "Mine"]);
+    let mine = sha("mine");
+    assert!(!e.ok(&["head", "s"]).contains("refused"));
+    assert_eq!(e.ok(&["head", "s", "--to", "3"]), "HEAD is at patch 3 of s, detached: mine is as it was\n");
+    assert_eq!((sha("mine"), sha("HEAD^{tree}")), (mine.clone(), sha("main^{tree}")));
+    // Detached with commits of yours, a tag the only thing that keeps
+    // them: moved too; with none, refused.
+    git(&e.src, &["checkout", "-q", "--detach", "mine"]);
+    git(&e.src, &["branch", "-q", "-D", "mine"]);
+    let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's and the commit of patch 2 has a message other than the stack's";
+    let (fine, _, err) = e.run(&["head", "s", "--to", "3"]);
+    assert!(!fine && err.contains(why), "{err}");
+    git(&e.src, &["tag", "v1"]);
+    assert_eq!(e.ok(&["head", "s", "--to", "2"]), "HEAD is at patch 2 of s, detached\n");
+    assert_eq!((sha("v1"), sha("HEAD")), (mine, sha("main~1")));
 }
 
 /// The commit message of patch `k` (from 0) of stack `s`, `message` as a
@@ -1721,7 +1750,7 @@ fn head_moves_only_as_stacked_left_it_or_on_the_stack_with_no_mark() {
     git(&e.src, &["add", "c.txt"]);
     git(&e.src, &["commit", "-qm", "Mine"]);
     let mine = sha("HEAD");
-    let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it";
+    let why = "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD";
     let (fine, _, err) = e.run(&["head", "s", "--to", "3"]);
     assert!(!fine && err.contains(&format!("{why}; HEAD did not move")), "{err}");
     assert_eq!(sha("HEAD"), mine);
@@ -1776,8 +1805,9 @@ fn head_goes_nowhere_below_a_commit_that_names_a_revision_its_patch_does_not() {
     assert_eq!(sha("HEAD~1"), named);
     assert!(git(&e.src, &["log", "-1", "--format=%B", "HEAD~1"]).contains(&trailer("D34")));
     // A revision named outside stacked, as `moz-phab submit` names it:
-    // HEAD not where stacked left it, refused, and nothing lets it.
-    git(&e.src, &["checkout", "-q", "main"]);
+    // HEAD not where stacked left it, detached, refused, and nothing lets
+    // it.
+    git(&e.src, &["checkout", "-q", "--detach", "main"]);
     git(&e.src, &["commit", "-q", "--amend", "-m", &format!("Bug 3 - café, a very long title that format-patch will fold over more than one line\n\n{}", trailer("D35"))]);
     let (fine, _, err) = e.run(&["head", "s", "--to", "3"]);
     assert!(!fine && err.contains("the commit of patch 3 names D35, which the patch does not name: Move HEAD moves HEAD only when"), "{err}");
@@ -1798,7 +1828,9 @@ fn head_says_which_revision_each_side_names_when_their_messages_differ_by_it_alo
     let title = "Bug 3 - café, a very long title that format-patch will fold over more than one line";
     git(&e.src, &["commit", "-q", "--amend", "-m", &format!("{title}\n\n{}", trailer("D3"))]);
     e.ok(&["import", "s", "base"]);
-    // Reworded by hand without it, the rest of its message the patch's.
+    // Reworded by hand without it, the rest of its message the patch's,
+    // HEAD detached.
+    git(&e.src, &["checkout", "-q", "--detach"]);
     git(&e.src, &["commit", "-q", "--amend", "-m", title]);
     let out = e.ok(&["head", "s"]);
     let said = "is at patch 3 of s\npatch 3 names D3 in the stack and no revision in your workspace's commit\n--to N is refused: ";
@@ -5125,15 +5157,19 @@ fn a_file_is_edited_in_the_stack_s_worktree_or_in_this_checkout() {
     assert_eq!(last(), format!("+1 {} Bug 2 - add b", kept.display()));
     assert_eq!(git(&e.src, &["worktree", "list"]).lines().count(), 2);
 
-    // In this checkout: not while Move HEAD would not move HEAD, which on
-    // main forks from the stack the edits made at its base.
+    // In this checkout: not while Move HEAD would not move HEAD, which,
+    // detached on a commit of yours on main's, no branch or tag pointing
+    // to it, forks from the stack the edits made at its base.
+    git(&e.src, &["checkout", "-q", "--detach"]);
+    git(&e.src, &["commit", "-q", "--allow-empty", "-m", "Mine"]);
+    let mine = head();
     script(&sed_i("s/^newer$/fresh/", "$file"));
     let (fine, _, err) = edit(&["2", "--path", "b.txt", "--line", "1", "--in", "pwd"]);
     assert!(
-        !fine && err.contains("this checkout is not offered for edits by hand: HEAD has commits stacked did not make, as 3 commits after the base are not the stack's: Move HEAD moves HEAD only when"),
+        !fine && err.contains("this checkout is not offered for edits by hand: HEAD has commits stacked did not make, as 4 commits after the base are not the stack's: Move HEAD moves HEAD only when"),
         "{err}"
     );
-    assert_eq!((head(), branch()), (top.clone(), "main".to_string()));
+    assert_eq!(head(), mine);
     // Put on the stack's base, then moved to its top by stacked: moved to
     // patch 2 for the edit, then back there, the files of yours git does
     // not track left alone.

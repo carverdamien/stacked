@@ -105,11 +105,12 @@ fn sha8(sha: &str) -> &str {
     &sha[..8.min(sha.len())]
 }
 
-/// What Move HEAD does in case `c`, said.
-fn case_said(c: Case) -> &'static str {
+/// What Move HEAD does in case `c`, from HEAD `h`, said.
+fn case_said(c: Case, h: &Head) -> String {
     match c {
-        Case::AsLeft => "HEAD is as stacked last left it, so Move HEAD replaces HEAD with the stack as it is now",
-        Case::OnStack => "HEAD is on the stack with no marks, so Move HEAD may put HEAD at any patch",
+        Case::AsLeft => "HEAD is as stacked last left it, so Move HEAD replaces HEAD with the stack as it is now".into(),
+        Case::OnStack => "HEAD is on the stack with no marks, so Move HEAD may put HEAD at any patch".into(),
+        Case::Kept => format!("{} to HEAD, keeping HEAD's commits as they are, so Move HEAD may put HEAD at any patch", h.refs_point().unwrap_or_default()),
     }
 }
 
@@ -267,7 +268,7 @@ impl HeadWhy {
         let mut out = vec![Piece::Text(format!("HEAD of your checkout, {}, is {}.", h.git_said(), h.said(&self.name))), Piece::Blank];
         let why = match &self.moves.case {
             Ok(c) => {
-                out.push(Piece::Text(format!("Nothing keeps Move HEAD from moving HEAD now: {}. Press Esc, then choose Move HEAD… again to move HEAD.", case_said(*c))));
+                out.push(Piece::Text(format!("Nothing keeps Move HEAD from moving HEAD now: {}. Press Esc, then choose Move HEAD… again to move HEAD.", case_said(*c, h))));
                 return (" where HEAD is: nothing keeps Move HEAD from moving it".into(), out);
             }
             Err(why) => why,
@@ -334,24 +335,17 @@ impl HeadWhy {
                 crate::paint::thousands(n)
             ),
         };
-        // This commit, or these: the comment is of all of them.
-        let (these, it, are) = if n == 1 { ("this commit", "it", "is") } else { ("these commits", "them", "are") };
+        // This commit, or these: the comment is of all of them. HEAD is
+        // on no branch, and no branch or tag points to it: else Move HEAD
+        // would move HEAD.
+        let (these, it) = if n == 1 { ("this commit", "it") } else { ("these commits", "them") };
         let those = if n == 1 { "the commit" } else { "the commits" };
-        let branch = self.head.branch.clone();
-        let kept = match &branch {
-            Some(b) => format!(
-                "{} {} on {b}, the branch HEAD is on: Move HEAD leaves {b} where it is, and so does `git switch --detach`.",
-                capitalized(these),
-                if n == 1 { "stays" } else { "stay" }
-            ),
-            None => format!("HEAD is on no branch, so no branch keeps {these}: once HEAD moves away from {it}, {those} {are} left on no branch."),
-        };
         out.push(Piece::Text(format!(
-            "{which} Move HEAD would move HEAD away from {these}, which stacked did not make: stacked never does that, as {those} may be yours. {kept}"
+            "{which} Move HEAD would move HEAD away from {these}, which stacked did not make, and no branch or tag points to HEAD: once HEAD moved away, {those} would be left on no branch. stacked never does that, as {those} may be yours."
         )));
         // On top of the whole stack: taken into it, as Reconcile with HEAD
-        // does; or HEAD moved away from them in your checkout.
-        match k == self.patches.len() {
+        // does; or kept on a branch in your checkout.
+        let or = match k == self.patches.len() {
             true => {
                 let places = crate::head::patches_said(&(k..k + n).collect::<Vec<_>>());
                 out.extend([
@@ -360,26 +354,21 @@ impl HeadWhy {
                     Piece::Text(format!(
                         "Choose Reconcile with HEAD, in the menu of HEAD's line in the patches pane: it takes {these} into the stack, as {places}, in an edit for your review. Once you accept the edit, HEAD is on the stack, and Move HEAD can move HEAD."
                     )),
-                    Piece::Text("Or, in your checkout:".into()),
                 ]);
+                "Or put"
             }
-            false => out.extend([Piece::Blank, Piece::Text("What you can do, in your checkout:".into())]),
-        }
-        let back = if branch.is_some() { "Go back" } else { "Then go back" };
-        if branch.is_none() {
-            out.push(Piece::Text(format!(
-                "Put {these} on a branch first, to keep {it}. The branch is named {BRANCH} here, but any name not taken will do:"
-            )));
-            out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(on.above.last().unwrap_or(sha)))));
-        }
-        let (to, there) = match on.commits.last() {
-            Some(c) => (c.as_str(), format!("{back} to the commit of patch {k}, the stack's last commit in your checkout:")),
-            None => (self.base.as_str(), format!("{back} to the stack's base, as your checkout has none of the stack's patches:")),
+            false => {
+                out.extend([Piece::Blank, Piece::Text("What you can do:".into())]);
+                "Put"
+            }
         };
-        out.push(Piece::Text(there));
-        out.push(Piece::Command(format!("git switch --detach {}", sha12(to))));
-        let on = branch.unwrap_or_else(|| BRANCH.to_string());
-        out.push(Piece::Text(format!("{} `git switch {on}` takes you back to {these} whenever you want.", self.then_said(Why::Own(j)))));
+        out.push(Piece::Text(format!(
+            "{or} a branch on HEAD in your checkout, to keep {these}. The branch is named {BRANCH} here, but any name not taken will do:"
+        )));
+        out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&self.head.commit))));
+        out.push(Piece::Text(format!(
+            "Then Move HEAD can move HEAD: it leaves {BRANCH} where it is, keeping {it}, and `git switch {BRANCH}` takes you back to {these} whenever you want."
+        )));
         (format!(" commit {}, only in your checkout", sha12(sha)), out)
     }
 
@@ -447,6 +436,14 @@ impl HeadWhy {
             )));
         }
         out.push(Piece::Text(self.then_said(Why::Marked(k)).into()));
+        out.push(Piece::Text(format!(
+            "Or put a branch on HEAD in your checkout, which keeps this commit as it is. The branch is named {BRANCH} here, but any name not taken will do:"
+        )));
+        out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&self.head.commit))));
+        out.push(Piece::Text(match m {
+            Mark::Message => format!("Then Move HEAD can move HEAD: it makes the commit again from the patch, and leaves {BRANCH} where it is, keeping this commit."),
+            Mark::Revision { .. } => format!("Then Move HEAD can move HEAD, still nowhere below this patch while the commit is marked, and leaves {BRANCH} where it is."),
+        }));
         (title, out)
     }
 
@@ -518,30 +515,35 @@ impl HeadWhy {
         out.extend([
             Piece::Blank,
             Piece::Heading("stacked's comment".into()),
-            Piece::Text("Move HEAD moves HEAD along the stack: to its base, or to a patch, the patches under it applied there. From another base, Move HEAD would move HEAD away from the commits HEAD has there, and stacked never moves HEAD away from commits stacked did not make: those commits may be yours.".into()),
+            Piece::Text("Move HEAD moves HEAD along the stack: to its base, or to a patch, the patches under it applied there. From another base, Move HEAD would move HEAD away from the commits HEAD has there, and no branch or tag points to HEAD to keep them: stacked never moves HEAD away from commits stacked did not make while nothing keeps them, as those commits may be yours.".into()),
             Piece::Blank,
             Piece::Text("What you can do, in your checkout:".into()),
             Piece::Text("Commit or stash the changes you have not committed, if you have any: Move HEAD does not move HEAD while files git tracks have changes.".into()),
         ]);
-        // On no branch, with commits of its own, or not known yet to have none.
-        let own = !matches!(apart.and_then(|a| a.shared.as_ref()), Some((_, 0, _)));
-        if h.branch.is_none() && own {
-            out.push(Piece::Text(format!(
-                "HEAD is on no branch: put its commits on a branch first, to keep them. The branch is named {BRANCH} here, but any name not taken will do:"
-            )));
-            out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&h.commit))));
+        if let Some(a) = apart
+            && a.base.is_none()
+        {
+            out.push(Piece::Text(format!("Your checkout does not have the stack's base, {base}: fetch it into your checkout first.")));
         }
-        out.push(Piece::Text(match apart {
-            Some(a) if a.base.is_none() => format!("Your checkout does not have the stack's base, {base}: fetch it into your checkout first, then switch your checkout to it:"),
-            _ => "Then switch your checkout to the stack's base:".into(),
-        }));
-        out.push(Piece::Command(format!("git switch --detach {base}")));
-        let back = match &h.branch {
-            Some(b) => format!(" `git switch {b}` takes you back to HEAD's commits whenever you want."),
-            None if own => format!(" `git switch {BRANCH}` takes you back to HEAD's commits whenever you want."),
-            None => String::new(),
-        };
-        out.push(Piece::Text(format!("Then Move HEAD can move HEAD to any patch of the stack.{back}")));
+        // With commits of its own, or not known yet to have none: kept on
+        // a branch. Else nothing to keep: on the base.
+        let own = !matches!(apart.and_then(|a| a.shared.as_ref()), Some((_, 0, _)));
+        match own {
+            true => {
+                out.push(Piece::Text(format!(
+                    "Put a branch on HEAD, to keep its commits. The branch is named {BRANCH} here, but any name not taken will do:"
+                )));
+                out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&h.commit))));
+                out.push(Piece::Text(format!(
+                    "Then Move HEAD can move HEAD to any patch of the stack: it leaves {BRANCH} where it is, and `git switch {BRANCH}` takes you back to HEAD's commits whenever you want."
+                )));
+            }
+            false => {
+                out.push(Piece::Text("Switch your checkout to the stack's base:".into()));
+                out.push(Piece::Command(format!("git switch --detach {base}")));
+                out.push(Piece::Text("Then Move HEAD can move HEAD to any patch of the stack.".into()));
+            }
+        }
         out.push(Piece::Text("Or keep HEAD where it is, and leave Move HEAD alone.".into()));
         (" HEAD, not on the stack's base".into(), out)
     }
@@ -823,6 +825,7 @@ mod tests {
                 above: above.iter().map(|s| s.to_string()).collect(),
                 subjects: above.iter().map(|s| format!("Subject of {s}")).collect(),
             }),
+            refs: branch.iter().map(|b| format!("refs/heads/{b}")).collect(),
         }
     }
 
@@ -864,8 +867,8 @@ mod tests {
 
     #[test]
     fn each_thing_that_keeps_move_head_from_moving_head_is_a_line_of_the_list() {
-        let h = head("dddddddddddddddd", Some("main"), &["aaaaaaaaaaaaaaaa"], vec![(0, "Bug 1 - other words", Mark::Message)], &["cccccccccccccccc", "dddddddddddddddd"]);
-        let v = view(h);
+        let h = head("dddddddddddddddd", None, &["aaaaaaaaaaaaaaaa"], vec![(0, "Bug 1 - other words", Mark::Message)], &["cccccccccccccccc", "dddddddddddddddd"]);
+        let v = view(h.clone());
         assert_eq!(
             v.texts(),
             [
@@ -877,10 +880,22 @@ mod tests {
                 "   ≠ 1 Bug 1 - part 1",
             ]
         );
-        // On a branch: it keeps them; back to patch 1's commit.
-        assert_eq!(commands(&v, Why::Own(1)), ["git switch --detach aaaaaaaaaaaa"]);
-        // The commit below the top: reworded with a rebase.
-        assert_eq!(commands(&v, Why::Marked(0)), ["git rebase -i aaaaaaaaaaaa^"]);
+        // Kept on a branch put on HEAD.
+        assert_eq!(commands(&v, Why::Own(1)), ["git branch my-work dddddddddddd"]);
+        // The commit below the top: reworded with a rebase, or kept on a
+        // branch.
+        assert_eq!(commands(&v, Why::Marked(0)), ["git rebase -i aaaaaaaaaaaa^", "git branch my-work dddddddddddd"]);
+        // On a branch, or a tag pointing to HEAD: it keeps them, and
+        // nothing keeps Move HEAD from moving HEAD.
+        for (branch, refs, said) in [
+            (Some("main"), vec!["refs/heads/main"], "the branch main points to HEAD"),
+            (None, vec!["refs/heads/a", "refs/heads/b", "refs/tags/v1"], "the branches a and b and the tag v1 point to HEAD"),
+        ] {
+            let kept = Head { branch: branch.map(String::from), refs: refs.into_iter().map(String::from).collect(), ..h.clone() };
+            let v = view(kept);
+            assert_eq!(v.texts(), [" where HEAD is, and why"]);
+            assert!(matches!(&v.said(Why::Where).1[2], Piece::Text(t) if t.starts_with(&format!("Nothing keeps Move HEAD from moving HEAD now: {said}, keeping HEAD's commits as they are"))), "{:?}", v.said(Why::Where));
+        }
         // Nothing marked, nothing above: nothing keeps it, said.
         let v = view(head("aaaaaaaaaaaaaaaa", None, &["aaaaaaaaaaaaaaaa"], vec![], &[]));
         assert_eq!(v.texts(), [" where HEAD is, and why"]);
@@ -888,13 +903,18 @@ mod tests {
     }
 
     #[test]
-    fn detached_the_commits_only_the_checkout_has_are_put_on_a_branch_first_and_head_goes_back_to_the_base_with_no_patch() {
+    fn detached_the_commits_only_the_checkout_has_are_kept_on_a_branch_put_on_head() {
         let v = view(head("dddddddddddddddd", None, &[], vec![], &["cccccccccccccccc", "dddddddddddddddd"]));
-        assert_eq!(commands(&v, Why::Own(0)), ["git branch my-work dddddddddddd", "git switch --detach bbbbbbbbbbbb"]);
+        assert_eq!(commands(&v, Why::Own(0)), ["git branch my-work dddddddddddd"]);
         let texts: Vec<String> = v.said(Why::Own(0)).1.into_iter().filter_map(|p| if let Piece::Text(t) = p { Some(t) } else { None }).collect();
         assert!(texts[0].starts_with("This commit is one of the 2 commits after the base that are not the stack's patches: only your checkout has them. "), "{texts:?}");
-        assert!(texts.contains(&"Then go back to the stack's base, as your checkout has none of the stack's patches:".to_string()), "{texts:?}");
-        assert!(texts.last().is_some_and(|t| t == "Then Move HEAD can move HEAD. `git switch my-work` takes you back to these commits whenever you want."), "{texts:?}");
+        assert!(
+            texts.last().is_some_and(|t| t == "Then Move HEAD can move HEAD: it leaves my-work where it is, keeping them, and `git switch my-work` takes you back to these commits whenever you want."),
+            "{texts:?}"
+        );
+        // On another base, its commits not known yet: kept on a branch too.
+        let v = view(Head { at: At::Elsewhere, ..head("dddddddddddddddd", None, &[], vec![], &[]) });
+        assert_eq!(commands(&v, Why::Elsewhere), ["git branch my-work dddddddddddd"]);
     }
 
     #[test]
@@ -902,7 +922,7 @@ mod tests {
         let bang = Mark::Revision { theirs: "D34".into(), ours: None };
         let v = view(head("aaaaaaaaaaaaaaaa", None, &["aaaaaaaaaaaaaaaa"], vec![(0, "Bug 1 - part 1\n\nDifferential Revision: https://x/D34", bang)], &[]));
         assert_eq!(v.texts(), [" where HEAD is, and why", " revisions their patch does not name", "   ! 1 Bug 1 - part 1"]);
-        assert_eq!(commands(&v, Why::Marked(0)), ["git commit --amend"]);
+        assert_eq!(commands(&v, Why::Marked(0)), ["git commit --amend", "git branch my-work aaaaaaaaaaaa"]);
         let (title, pieces) = v.said(Why::Marked(0));
         assert_eq!(title, " the commit of patch 1, aaaaaaaaaaaa: it names D34");
         assert!(pieces.iter().any(|p| matches!(p, Piece::Text(t) if t.contains(" HEAD is locked below this patch: "))), "{pieces:?}");

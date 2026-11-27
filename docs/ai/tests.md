@@ -344,7 +344,10 @@ commands that read it,
 commit's, with moz-phab what each side names when they differ by the
 Differential Revision, then why `--to` would be refused, the flags that
 synced them once refused as unknown, `stacked head NAME --to N` moving
-HEAD only as stacked last left it or on the stack with no mark, where it
+HEAD only as stacked last left it, on the stack with no mark, or with a
+branch or tag pointing to it (commits of yours on top and another message
+under them on a branch, then detached with a tag alone, the branch and
+the tag left as they were), where it
 left HEAD remembered from one run to the next, the stack as it is now put
 there whatever it has become, and refused with why otherwise (a commit of
 yours on top, one reworded outside stacked), and, with moz-phab, never
@@ -1132,7 +1135,8 @@ how it clears, the bottom line saying only that `?` does, and on HEAD's
 row saying where HEAD is, its marks, the lock and which case of Move HEAD
 applies, or why none does and where to see why, its menu with Move HEAD
 not grayed, a click on it and Delete there doing nothing, `Move HEAD…`
-moving HEAD only as stacked last left it or on the stack with no mark,
+moving HEAD only as stacked last left it, on the stack with no mark, or
+with a branch or tag pointing to it (`?` on HEAD's row naming it),
 else offered all the same, `?` on it saying what it does, and opening the
 view of why (a commit of yours on top, one reworded outside stacked), HEAD
 as it was, a commit no one recorded taken as its patch when its message
@@ -1141,8 +1145,8 @@ HEAD, and not with another message or another diff, and moving it after a restar
 remembers, the stack moved on since, its place never below a commit that
 names a revision its patch does not (↑, Home and a click stopping there,
 `?` saying why), the view of why Move HEAD does not move HEAD (a commit
-above the stack, HEAD on its branch, then on none, shown whole with what
-to do; a fork with commits only the checkout has, each, the first ten
+above the stack on no branch, shown whole with what to do, a branch put
+on HEAD then letting Move HEAD move HEAD; a fork with commits only the checkout has, each, the first ten
 then how many more, forked at the base too; a commit marked `≠`, HEAD's
 own amended; one marked `!`, with moz-phab; HEAD on another base, sharing
 no commit, under the base, forked from below it; several at once, each

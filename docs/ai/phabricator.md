@@ -828,7 +828,8 @@ the message's last paragraph when that paragraph is trailers
 (`Reviewed-by: …`), else after an empty line. The workspace's commits are
 not touched: the patch's commit there then has a message other than the
 stack's, and `Move HEAD…` writes the stack's message, the trailer with it,
-there, while HEAD is where stacked last left it. When HEAD is
+there, while HEAD is where stacked last left it, or a branch or tag
+points to HEAD and keeps the commit as it was. When HEAD is
 on the stack and has the patch's commit, the diff is said to be that
 commit, made on the commit below it (on the stack's base for the bottom
 patch), with that commit's tree, as moz-phab says it. Else the diff is

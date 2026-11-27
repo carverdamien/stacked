@@ -1296,7 +1296,9 @@ fn a_message_s_long_lines_are_wrapped_from_its_patch_s_menu_in_the_browser_too()
 fn move_head_says_why_it_does_not_move_head_in_the_browser_too() {
     let (tmp, db) = setup();
     let src = tmp.path().join("src");
-    // A commit of yours on top: Move HEAD would not move HEAD.
+    // A commit of yours on top, on no branch: Move HEAD would not move
+    // HEAD.
+    git(&src, &["checkout", "-q", "--detach"]);
     std::fs::write(src.join("c.txt"), "c\n").unwrap();
     git(&src, &["add", "c.txt"]);
     git(&src, &["commit", "-qm", "Mine"]);
@@ -1333,7 +1335,7 @@ fn move_head_says_why_it_does_not_move_head_in_the_browser_too() {
     until(&mut events, "the view", |l| text(l).contains(" why Move HEAD does not move HEAD"));
     // ↓: the commit, then what to do, the command on a line of its own.
     ask(port, &host, &input, "k Down -\n");
-    until(&mut events, "the command", |l| text(l).contains("      git switch --detach "));
+    until(&mut events, "the command", |l| text(l).contains("      git branch my-work "));
     // Esc: back to the patches. Then quit, in the page.
     ask(port, &host, &input, "k Esc -\n");
     until(&mut events, "the patches again", |l| text(l).contains("└○ Mine"));
