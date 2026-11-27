@@ -347,14 +347,28 @@ is built leaves this file in the commit that builds it.
         saved comment stays an ordinary open comment on its line, asked
         about later as any comment.
       - A saved comment on a line the stack holds now, independent of the
-        work, stays whether the work is accepted, rejected or sent back. One
-        on a patch the work adds, or splits a patch into, lands with that
-        patch, the work accepted, and goes with it, the work rejected. The
-        work sent back, it waits on that patch, as a comment sent back on it
-        does: the next round's work keeping the patch (its change), the
-        comment is on the line the new version still has, or shown as on a
-        line the patch no longer has, never closed for it; it is closed
-        only once the stack does not take the patch.
+        work, stays whether the work is accepted, rejected or sent back.
+      - A comment opened in the review (2026-11-27: "Comments opened during
+        review can only go if I manually close them, they are never closed
+        automatically."; "I cannot reject work without closing first. But I
+        can send back and the open comments are carried over"), saved or
+        sent back, is closed only by you: `Take it back`, or closing it.
+        Nothing closes it for you, not the patch it is on going, nor To
+        build 15's closing of the comments a change leaves without a place:
+        on a line the patch no longer has, it is shown so, open.
+        - On a patch the work adds, or splits a patch into: the work
+          accepted, it lands with that patch. Leaving the stack without
+          that patch is refused while it is open, saying why (close it, or
+          take it back, first): rejecting the work, the operation that adds
+          the patch, `Reject all remaining and Close`, and accepting the
+          work with that operation rejected.
+        - The work sent back, it is carried over to the next round, on that
+          patch: on the line the round's version of the patch still has, or
+          shown as on a line the patch no longer has; the round's work no
+          longer holding the patch (its change), it stays open all the same,
+          listed under that round's `what you wrote` as on a patch the work
+          no longer holds, to close from there, and leaving the stack
+          without it is refused as above, until you close it.
       - A saved answer to the agent's reply goes into the thread after the
         reply as the review closes, the reply accepted, without asking
         again; the work sent back, it goes in after the reply too, as the
