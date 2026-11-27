@@ -696,17 +696,31 @@ is built leaves this file in the commit that builds it.
       - (f) In the terminal, StackED and the browser alike; in a patch's
         own view only, commenting and reading. The stack diff and the
         review stay as they are (Parked 1).
-      - (g) Tests in `tests/tui.rs`: a comment written on a dim line, its
+      - (g) **Long files do not offer it** (2026-11-27: "Long files don't
+        offer it"): a file shown as its hunks because it is too long to
+        show whole (`whole::MOST_LINES`, `MOST_IN_PATCH`) has no dim lines,
+        so no comment goes on a line in no hunk of it, by you or by the
+        agent.
+      - (h) **The agent may open comments on them** (2026-11-27: "agent may
+        open comments"): a comment of its own, in an answer, on a line in
+        no hunk of a file the patch touches, quoting the line as it quotes
+        any (`file`, `line`, `side`). `ask::opened_notes` looks it up with
+        `view::find_line` in the diff's lines alone (`note_lines`): it
+        looks in the file's other lines too, read as `whole.rs` reads them
+        (`check::versions`, as the answer is filed, not on the screen's
+        thread), a line of the diff first when both have the text, and the
+        comment takes the file key of (c). The prompt says so where it
+        says the agent may open comments on lines of the patch. A quote
+        found nowhere, or only in a long file's lines in no hunk, goes on
+        the patch's title line, as a quote found nowhere does today.
+      - (i) Tests in `tests/tui.rs`: a comment written on a dim line, its
         hunk's header and context with the hunks shown, one near the top
         of a file, one joining a real hunk, two sharing a hunk, a later
-        version whose hunk grows over the line; the docs,
-        `docs/ai/writing-comments.md` and `the-editor.md` where Enter on a
-        line in no hunk is described.
-    - **To settle:** a file shown as its hunks because it is too long to
-      show whole (`whole::MOST_LINES`, `MOST_IN_PATCH`) has no dim lines,
-      so no comment can be written on it this way; whether the agent may
-      open comments of its own on such lines (`view::find_line` reads only
-      the diff's lines).
+        version whose hunk grows over the line, a long file with no dim
+        line to write on, an agent's comment quoting a line in no hunk;
+        the docs, `docs/ai/writing-comments.md` and `the-editor.md` where
+        Enter on a line in no hunk is described, `asking-the-agent.md`
+        where the agent's own comments are.
 
 ## Parked
 
