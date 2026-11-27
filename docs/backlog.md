@@ -324,21 +324,40 @@ is built leaves this file in the commit that builds it.
       is closed, one the ask was about put back as it was. There is no way
       to keep a comment written there as an ordinary comment, open, for
       later.
-    - **The change:** each comment written in the review (opened there, or
-      a turn of yours in a thread there) is marked `send back` or `save`,
-      toggled on its line in the review's list (Space's menu, and Enter's
-      or a click's as the list's other marks are); `send back` as today;
-      `save`: it stays an ordinary open comment, on its line, not sent with
-      the work, so the review can be accepted or rejected with it, and it
-      is asked about later as any comment. The list shows the two apart
-      (`what you wrote, to send back` and `what you wrote, saved`).
-    - **To settle:** the default when a comment is written (send back, as
-      today); a saved comment on a patch the work adds, which the stack
-      holds only once the work is accepted (closed with the patch if the
-      work is rejected, as To build 15 would); a saved answer to the
-      agent's reply (it goes into the thread with the reply once accepted,
-      without asking again); and whether `Take it back` stays beside the
-      toggle.
+    - **The change** (settled 2026-11-27: "Single list: "What you
+      wrote". default save. ENTER toggles between save/send back. DELETE
+      open dialog."; "save on lines the stack currently holds (independant
+      of the work) survive rejection."; "DELETE is a shortcut to "Take it
+      back""):
+      - The review lists everything you wrote in it, opened there or a turn
+        of yours in a thread there, in one section, `what you wrote`, each
+        line marked `save` or `send back`.
+      - A comment, or an answer, is `save` when written. Enter on its line
+        toggles it between `save` and `send back` (and a click, as the
+        list's other marks are); Space's menu has the toggle too, and keeps
+        writing it again, which Enter no longer does.
+      - Delete on its line opens `Take it back`'s dialog, as Space's `Take
+        it back` (`Take your answer back`) does: a comment you opened there
+        is closed, and a comment the ask was about is as it was before you
+        wrote in it in the review.
+      - `send back` is as today: with one of them, the work is neither
+        accepted nor rejected, and Esc has `Send it back to the agent…`.
+      - `save`: it is not sent with the work. With only saved ones, the
+        review is accepted or rejected and closes as any. As it closes, a
+        saved comment stays an ordinary open comment on its line, asked
+        about later as any comment.
+      - A saved comment on a line the stack holds now, independent of the
+        work, stays whether the work is accepted, rejected or sent back. One
+        on a patch the work adds, or splits a patch into, lands with that
+        patch, the work accepted, and goes with it, the work rejected.
+      - A saved answer to the agent's reply goes into the thread after the
+        reply as the review closes, the reply accepted, without asking
+        again; the work sent back, it goes in after the reply too, as the
+        replies do. Rejecting that reply is refused while a saved answer
+        follows it, saying why (take the answer back, or mark it `send
+        back`, first); and so are the rejections that would reject it with
+        them: every operation of the change (the last of them), `Mark all
+        replies rejected`, and `Reject all remaining and Close`.
 
 19. **Every turn records the stack it was written on, and the agent is told**
     (2026-11-17: "replies should record on which version of the stack they
