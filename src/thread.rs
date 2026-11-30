@@ -145,7 +145,11 @@ pub struct Sent {
 impl Sent {
     /// As the turn is headed, after `you`: `sent back the agent's work, @r3`.
     pub fn said(&self) -> String {
-        let whose = if self.pull { "the pull's work" } else { "the agent's work" };
+        let whose = if self.pull {
+            "the pull's work"
+        } else {
+            "the agent's work"
+        };
         format!("sent back {whose}, @r{}", self.n)
     }
 
@@ -165,7 +169,10 @@ impl Sent {
             [w, n, p] if *w == SENT && *p == "pull" => (n, true),
             _ => return None,
         };
-        Some(Sent { n: n.parse().ok().filter(|&n| n > 0)?, pull })
+        Some(Sent {
+            n: n.parse().ok().filter(|&n| n > 0)?,
+            pull,
+        })
     }
 }
 
@@ -200,11 +207,17 @@ impl Turn {
         // read anew: that comment, quoted.
         if let Some(was) = &self.edit {
             return match self.anew {
-                true => format!("{whose} comment that said \"{}\", with its suggested edit", quoted(was)),
+                true => format!(
+                    "{whose} comment that said \"{}\", with its suggested edit",
+                    quoted(was)
+                ),
                 false => format!("{whose} edit of the comment that said \"{}\"", quoted(was)),
             };
         }
-        named_at(&format!("{whose} {}", if i == 0 { "comment" } else { "reply" }), &self.agent_asked())
+        named_at(
+            &format!("{whose} {}", if i == 0 { "comment" } else { "reply" }),
+            &self.agent_asked(),
+        )
     }
 
     /// The model and the effort the agent's run was asked with, on a turn
@@ -276,8 +289,14 @@ pub fn named_at(said: &str, at: &At) -> String {
 /// at max with claude-opus-5-5: "why?"`, `opened by the agent at max with
 /// claude-opus-5-5`; either alone as it had it. Nothing without either.
 pub fn asked_at(at: &At) -> String {
-    let effort = at.effort.as_ref().map_or(String::new(), |e| format!(" at {e}"));
-    let model = at.model.as_ref().map_or(String::new(), |m| format!(" with {m}"));
+    let effort = at
+        .effort
+        .as_ref()
+        .map_or(String::new(), |e| format!(" at {e}"));
+    let model = at
+        .model
+        .as_ref()
+        .map_or(String::new(), |m| format!(" with {m}"));
     format!("{effort}{model}")
 }
 
@@ -299,7 +318,14 @@ pub fn asked_on_said(since: crate::db::Since) -> Option<String> {
 fn quoted(text: &str) -> String {
     let first = text.lines().next().unwrap_or("").trim();
     match first.chars().count() > QUOTED {
-        true => format!("{}…", first.chars().take(QUOTED - 1).collect::<String>().trim_end()),
+        true => format!(
+            "{}…",
+            first
+                .chars()
+                .take(QUOTED - 1)
+                .collect::<String>()
+                .trim_end()
+        ),
         false => first.to_string(),
     }
 }
@@ -320,7 +346,10 @@ pub fn fence(line: &str) -> Option<(Role, String, bool, usize)> {
     }
     // What follows the backticks, as the fences of three name it.
     let s = &s[n..];
-    if let Some(rest) = s.strip_prefix(word(DELETED_OPEN)).and_then(|r| r.strip_prefix(' ')) {
+    if let Some(rest) = s
+        .strip_prefix(word(DELETED_OPEN))
+        .and_then(|r| r.strip_prefix(' '))
+    {
         let (who, tag) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
         let role = match who {
             "you" => Role::You,
@@ -330,7 +359,12 @@ pub fn fence(line: &str) -> Option<(Role, String, bool, usize)> {
         };
         return Some((role, tag.trim().to_string(), true, n));
     }
-    for (open, role) in [(AGENT_OPEN, Role::Agent), (AGENT_WAS, Role::Agent), (REVIEWER_OPEN, Role::Reviewer), (YOU_OPEN, Role::You)] {
+    for (open, role) in [
+        (AGENT_OPEN, Role::Agent),
+        (AGENT_WAS, Role::Agent),
+        (REVIEWER_OPEN, Role::Reviewer),
+        (YOU_OPEN, Role::You),
+    ] {
         let open = word(open);
         if s == open {
             return Some((role, String::new(), false, n));
@@ -372,7 +406,13 @@ pub fn fenced(open: &str, body: &str) -> String {
 /// quoted, so that none of them ends it.
 fn closed(role: Role, tag: &str, deleted: bool, body: &[&str]) -> Turn {
     let lines: Vec<&str> = if deleted {
-        body.iter().map(|l| l.strip_prefix("> ").or_else(|| l.strip_prefix('>')).unwrap_or(l)).collect()
+        body.iter()
+            .map(|l| {
+                l.strip_prefix("> ")
+                    .or_else(|| l.strip_prefix('>'))
+                    .unwrap_or(l)
+            })
+            .collect()
     } else {
         body.to_vec()
     };
@@ -388,7 +428,10 @@ fn closed(role: Role, tag: &str, deleted: bool, body: &[&str]) -> Turn {
     // `edit`, if it is one, or `anew`, if it is their comment read anew,
     // then the first line of the comment it takes the place of.
     let mut marks = (tag, false, None, false);
-    if let Some((who, rest)) = tag.split_once(' ').filter(|_| role == Role::Reviewer && !deleted) {
+    if let Some((who, rest)) = tag
+        .split_once(' ')
+        .filter(|_| role == Role::Reviewer && !deleted)
+    {
         let (redacted, rest) = match after_word(rest, REDACTED) {
             Some(rest) => (true, rest),
             None => (false, rest),
@@ -430,7 +473,9 @@ fn closed(role: Role, tag: &str, deleted: bool, body: &[&str]) -> Turn {
 fn way_and_effort(tag: &str) -> (String, At, Option<usize>) {
     let words: Vec<&str> = tag.split_whitespace().collect();
     let (words, stack) = match words.as_slice() {
-        [rest @ .., mark, rev] if *mark == STACK && rev.parse::<usize>().is_ok() => (rest, rev.parse::<usize>().ok()),
+        [rest @ .., mark, rev] if *mark == STACK && rev.parse::<usize>().is_ok() => {
+            (rest, rev.parse::<usize>().ok())
+        }
         all => (all, None),
     };
     let (words, effort) = match words {
@@ -558,8 +603,16 @@ pub fn said_by(t: &Turn) -> String {
         Role::Agent => agent_at(&t.agent_asked()),
         Role::Reviewer if t.edit.is_some() => t.name(1),
         Role::Reviewer => {
-            let who = t.tag.clone().filter(|w| !w.is_empty()).unwrap_or_else(|| "reviewer".into());
-            if t.redacted { format!("{who} ({REDACTED})") } else { who }
+            let who = t
+                .tag
+                .clone()
+                .filter(|w| !w.is_empty())
+                .unwrap_or_else(|| "reviewer".into());
+            if t.redacted {
+                format!("{who} ({REDACTED})")
+            } else {
+                who
+            }
         }
     }
 }
@@ -571,7 +624,11 @@ pub fn said_lines(text: &str) -> Vec<String> {
     for t in all_turns(text).into_iter().filter(|t| !t.deleted) {
         let who = said_by(&t);
         for (k, line) in t.body.lines().enumerate() {
-            out.push(if k == 0 { format!("{who}: {line}") } else { format!("  {line}") });
+            out.push(if k == 0 {
+                format!("{who}: {line}")
+            } else {
+                format!("  {line}")
+            });
         }
     }
     out
@@ -584,7 +641,9 @@ pub fn said_lines(text: &str) -> Vec<String> {
 pub fn replacing(turns: &[Turn], i: usize) -> Option<&Turn> {
     let t = turns.get(i)?;
     let first = t.body.lines().next().unwrap_or("").trim();
-    turns[i + 1..].iter().find(|n| n.role == Role::Reviewer && n.tag == t.tag && n.edit.as_deref() == Some(first))
+    turns[i + 1..]
+        .iter()
+        .find(|n| n.role == Role::Reviewer && n.tag == t.tag && n.edit.as_deref() == Some(first))
 }
 
 /// The turns of a stored comment that stand, those deleted left out: what
@@ -608,13 +667,35 @@ pub fn render_thread(turns: &[Turn]) -> String {
                     Some(tag) if !tag.is_empty() => format!(" {tag}"),
                     _ => String::new(),
                 };
-                let quoted: Vec<String> = t.body.lines().map(|l| if l.is_empty() { ">".to_string() } else { format!("> {l}") }).collect();
-                return format!("{DELETED_OPEN} {who}{tag}\n{}\n{FENCE_CLOSE}", quoted.join("\n"));
+                let quoted: Vec<String> = t
+                    .body
+                    .lines()
+                    .map(|l| {
+                        if l.is_empty() {
+                            ">".to_string()
+                        } else {
+                            format!("> {l}")
+                        }
+                    })
+                    .collect();
+                return format!(
+                    "{DELETED_OPEN} {who}{tag}\n{}\n{FENCE_CLOSE}",
+                    quoted.join("\n")
+                );
             }
             let open = match t.role {
                 // Sent work back with it: fenced, its fence naming the
                 // reference to that work.
-                Role::You if t.sent.is_some() => return fenced(&format!("{} {}", word(YOU_OPEN), t.sent.map(|s| s.tag()).unwrap_or_default()), &t.body),
+                Role::You if t.sent.is_some() => {
+                    return fenced(
+                        &format!(
+                            "{} {}",
+                            word(YOU_OPEN),
+                            t.sent.map(|s| s.tag()).unwrap_or_default()
+                        ),
+                        &t.body,
+                    );
+                }
                 Role::You => return yours(&t.body),
                 Role::Agent => word(AGENT_OPEN),
                 Role::Reviewer => word(REVIEWER_OPEN),
@@ -676,7 +757,14 @@ pub fn append_agent_on(text: &str, body: &str, tag: &str, at: &At, stack: Option
     appended(text, Role::Agent, body, Some(tag), at, stack)
 }
 
-fn appended(text: &str, role: Role, body: &str, tag: Option<&str>, at: &At, stack: Option<usize>) -> String {
+fn appended(
+    text: &str,
+    role: Role,
+    body: &str,
+    tag: Option<&str>,
+    at: &At,
+    stack: Option<usize>,
+) -> String {
     let mut turns = all_turns(text);
     turns.push(Turn {
         role,
@@ -698,7 +786,10 @@ fn appended(text: &str, role: Role, body: &str, tag: Option<&str>, at: &At, stac
 /// since the agent's or a reviewer's last turn, the comment itself if no
 /// one has answered it.
 pub fn last_mine(text: &str) -> Option<String> {
-    thread_turns(text).pop().filter(|t| t.role == Role::You).map(|t| t.body)
+    thread_turns(text)
+        .pop()
+        .filter(|t| t.role == Role::You)
+        .map(|t| t.body)
 }
 
 /// Where your last turn is among all the turns of `text`, those deleted
@@ -733,7 +824,9 @@ pub fn edit_turn(text: &str, i: usize, body: &str) -> Option<String> {
 /// of yours there, nor above.
 pub fn rewind_from(text: &str, i: usize) -> Option<usize> {
     let turns = all_turns(text);
-    (0..=i.min(turns.len().checked_sub(1)?)).rev().find(|&j| !turns[j].deleted && turns[j].role == Role::You)
+    (0..=i.min(turns.len().checked_sub(1)?))
+        .rev()
+        .find(|&j| !turns[j].deleted && turns[j].role == Role::You)
 }
 
 /// `text` rewound from turn `k` of all its turns: the turns before it as
@@ -779,7 +872,13 @@ pub fn rewound_lines(text: &str, k: usize) -> Vec<String> {
     let mut out = Vec::new();
     for t in all_turns(text).into_iter().skip(k).filter(|t| !t.deleted) {
         out.push(format!("# {}:", said_by(&t)));
-        out.extend(t.body.lines().map(|l| if l.trim().is_empty() { "#".to_string() } else { format!("#   {l}") }));
+        out.extend(t.body.lines().map(|l| {
+            if l.trim().is_empty() {
+                "#".to_string()
+            } else {
+                format!("#   {l}")
+            }
+        }));
     }
     out
 }
@@ -788,7 +887,10 @@ pub fn rewound_lines(text: &str, k: usize) -> Vec<String> {
 /// any other line is the user's, `#` or not.
 pub fn without_written(text: &str, wrote: &[String]) -> String {
     let wrote: std::collections::HashSet<&str> = wrote.iter().map(|l| l.trim_end()).collect();
-    let kept: Vec<&str> = text.lines().filter(|l| !wrote.contains(l.trim_end())).collect();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|l| !wrote.contains(l.trim_end()))
+        .collect();
     kept.join("\n").trim().to_string()
 }
 
@@ -820,14 +922,20 @@ pub fn last_reply_way(text: &str) -> Option<String> {
 /// The model and the effort the run of the agent's latest reply was asked
 /// with, as far as it says them.
 pub fn last_reply_at(text: &str) -> At {
-    thread_turns(text).into_iter().rfind(|t| t.role == Role::Agent).map_or_else(At::default, |t| t.agent_asked())
+    thread_turns(text)
+        .into_iter()
+        .rfind(|t| t.role == Role::Agent)
+        .map_or_else(At::default, |t| t.agent_asked())
 }
 
 /// The model and the effort the run of the agent's turn that opened
 /// comment `text` was asked with, if the agent's is its first turn, as far
 /// as it says them: those of a comment the agent opened.
 pub fn opened_at(text: &str) -> At {
-    thread_turns(text).into_iter().next().map_or_else(At::default, |t| t.agent_asked())
+    thread_turns(text)
+        .into_iter()
+        .next()
+        .map_or_else(At::default, |t| t.agent_asked())
 }
 
 /// The part each line of a comment plays, for colouring the editor.
@@ -890,77 +998,173 @@ mod tests {
         let said = "Should it read so?\n```agent\nI did it.\n```\nor not?";
         // Fenced as yours, with more backticks than its own: yours whole.
         let text = yours(said);
-        assert!(text.starts_with("````you\n") && text.ends_with("\n````"), "{text}");
+        assert!(
+            text.starts_with("````you\n") && text.ends_with("\n````"),
+            "{text}"
+        );
         let turns = thread_turns(&text);
         assert_eq!(turns.len(), 1, "{turns:?}");
         assert_eq!((turns[0].role, turns[0].body.as_str()), (Role::You, said));
         // A reply too, after the agent's; and written again.
-        let thread = append_turn(&append_turn("why?", Role::Agent, "Because.", Some("answer")), Role::You, said, None);
+        let thread = append_turn(
+            &append_turn("why?", Role::Agent, "Because.", Some("answer")),
+            Role::You,
+            said,
+            None,
+        );
         let turns = thread_turns(&thread);
-        assert_eq!(turns.iter().map(|t| t.role).collect::<Vec<_>>(), [Role::You, Role::Agent, Role::You]);
-        assert_eq!((turns[2].body.as_str(), last_mine(&thread).as_deref()), (said, Some(said)));
+        assert_eq!(
+            turns.iter().map(|t| t.role).collect::<Vec<_>>(),
+            [Role::You, Role::Agent, Role::You]
+        );
+        assert_eq!(
+            (turns[2].body.as_str(), last_mine(&thread).as_deref()),
+            (said, Some(said))
+        );
         let again = replace_last_turn(&thread, "```reviewer ann\nno").unwrap();
         assert_eq!(last_mine(&again).as_deref(), Some("```reviewer ann\nno"));
         // A code block of its own, or nothing to read as a fence: as
         // written.
-        for plain in ["plain ```code``` inline", "Like this:\n```rust\nfn f() {}\n```"] {
+        for plain in [
+            "plain ```code``` inline",
+            "Like this:\n```rust\nfn f() {}\n```",
+        ] {
             assert_eq!(yours(plain), plain);
         }
         // Its lines are yours, in the editor's colours.
         let lines: Vec<String> = text.lines().map(String::from).collect();
         let roles = thread_line_roles(&lines);
-        assert_eq!((roles[0], roles[lines.len() - 1]), (LineRole::Fence, LineRole::Fence));
-        assert!(roles[1..lines.len() - 1].iter().all(|r| *r == LineRole::You), "{roles:?}");
+        assert_eq!(
+            (roles[0], roles[lines.len() - 1]),
+            (LineRole::Fence, LineRole::Fence)
+        );
+        assert!(
+            roles[1..lines.len() - 1]
+                .iter()
+                .all(|r| *r == LineRole::You),
+            "{roles:?}"
+        );
     }
 
     #[test]
     fn your_last_turn_is_written_again() {
         let asked = "why so loud?";
         assert_eq!(last_mine(asked).as_deref(), Some("why so loud?"));
-        assert_eq!(replace_last_turn(asked, " why so loud, really? ").as_deref(), Some("why so loud, really?"));
+        assert_eq!(
+            replace_last_turn(asked, " why so loud, really? ").as_deref(),
+            Some("why so loud, really?")
+        );
         // Answered, and replied to twice: the replies since are one turn.
-        let text = append_turn(&append_turn(asked, Role::Agent, "It is a shout.", Some("answer")), Role::You, "louder", None);
+        let text = append_turn(
+            &append_turn(asked, Role::Agent, "It is a shout.", Some("answer")),
+            Role::You,
+            "louder",
+            None,
+        );
         let text = append_turn(&text, Role::You, "much louder", None);
         assert_eq!(last_mine(&text).as_deref(), Some("louder\nmuch louder"));
         let again = replace_last_turn(&text, "quieter").unwrap();
         let turns = thread_turns(&again);
         assert_eq!(turns.len(), 3);
-        assert_eq!((turns[1].role, turns[1].body.as_str(), turns[1].tag.as_deref()), (Role::Agent, "It is a shout.", Some("answer")));
-        assert_eq!((turns[2].role, turns[2].body.as_str()), (Role::You, "quieter"));
+        assert_eq!(
+            (
+                turns[1].role,
+                turns[1].body.as_str(),
+                turns[1].tag.as_deref()
+            ),
+            (Role::Agent, "It is a shout.", Some("answer"))
+        );
+        assert_eq!(
+            (turns[2].role, turns[2].body.as_str()),
+            (Role::You, "quieter")
+        );
         // The agent's last word, or a reviewer's: none of yours to edit.
         let answered = append_turn(asked, Role::Agent, "It is a shout.", Some("answer"));
-        assert_eq!((last_mine(&answered), replace_last_turn(&answered, "x")), (None, None));
-        assert_eq!(last_mine(&append_turn(asked, Role::Reviewer, "Agreed.", Some("ann"))), None);
+        assert_eq!(
+            (last_mine(&answered), replace_last_turn(&answered, "x")),
+            (None, None)
+        );
+        assert_eq!(
+            last_mine(&append_turn(asked, Role::Reviewer, "Agreed.", Some("ann"))),
+            None
+        );
     }
 
     #[test]
     fn any_turn_is_written_again_and_a_conversation_rewound_from_yours() {
-        let text = append_turn("hi", Role::Agent, "hi\n\n```rust\nlong code\n```", Some("answer"));
+        let text = append_turn(
+            "hi",
+            Role::Agent,
+            "hi\n\n```rust\nlong code\n```",
+            Some("answer"),
+        );
         let text = append_turn(&text, Role::You, "how are you", None);
         let text = append_turn(&text, Role::Reviewer, "Fine.", Some("ann"));
-        let names: Vec<String> = all_turns(&text).iter().enumerate().map(|(i, t)| t.name(i)).collect();
-        assert_eq!(names, ["your comment", "the agent's reply", "your reply", "ann's reply"]);
+        let names: Vec<String> = all_turns(&text)
+            .iter()
+            .enumerate()
+            .map(|(i, t)| t.name(i))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "your comment",
+                "the agent's reply",
+                "your reply",
+                "ann's reply"
+            ]
+        );
         // The agent's reply, trimmed to what is worth keeping.
         let trimmed = edit_turn(&text, 1, "hi").unwrap();
         let turns = thread_turns(&trimmed);
-        assert_eq!((turns[1].role, turns[1].body.as_str(), turns[1].tag.as_deref()), (Role::Agent, "hi", Some("answer")));
+        assert_eq!(
+            (
+                turns[1].role,
+                turns[1].body.as_str(),
+                turns[1].tag.as_deref()
+            ),
+            (Role::Agent, "hi", Some("answer"))
+        );
         assert_eq!(edit_turn(&text, 1, " "), None, "nothing to write: no edit");
         assert_eq!(edit_turn(&text, 9, "x"), None);
         // A rewind goes from your turn there, or from yours above.
-        assert_eq!((0..4).map(|i| rewind_from(&text, i)).collect::<Vec<_>>(), [Some(0), Some(0), Some(2), Some(2)]);
-        assert_eq!(rewind_from(&append_turn("", Role::Agent, "Look.", Some("answer")), 0), None, "none of yours");
+        assert_eq!(
+            (0..4).map(|i| rewind_from(&text, i)).collect::<Vec<_>>(),
+            [Some(0), Some(0), Some(2), Some(2)]
+        );
+        assert_eq!(
+            rewind_from(&append_turn("", Role::Agent, "Look.", Some("answer")), 0),
+            None,
+            "none of yours"
+        );
         // What goes is written as # lines, under who said it, that turn
         // included; the new text takes its place and that of all after it.
         let lines = rewound_lines(&text, 2);
         assert_eq!(lines, ["# you:", "#   how are you", "# ann:", "#   Fine."]);
         let edited = format!("how is it going?\n{}", lines.join("\n"));
         let again = rewind(&text, 2, &without_written(&edited, &lines)).unwrap();
-        let said: Vec<(Role, String)> = all_turns(&again).into_iter().map(|t| (t.role, t.body)).collect();
-        assert_eq!(said, [(Role::You, "hi".into()), (Role::Agent, "hi\n\n```rust\nlong code\n```".into()), (Role::You, "how is it going?".into())]);
+        let said: Vec<(Role, String)> = all_turns(&again)
+            .into_iter()
+            .map(|t| (t.role, t.body))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Role::You, "hi".into()),
+                (Role::Agent, "hi\n\n```rust\nlong code\n```".into()),
+                (Role::You, "how is it going?".into())
+            ]
+        );
         // Lines of yours starting with #, kept; with nothing of yours, nothing
         // changes.
-        assert_eq!(without_written(&format!("# Title\n{}", lines.join("\n")), &lines), "# Title");
-        assert_eq!(rewind(&text, 2, &without_written(&lines.join("\n"), &lines)), None);
+        assert_eq!(
+            without_written(&format!("# Title\n{}", lines.join("\n")), &lines),
+            "# Title"
+        );
+        assert_eq!(
+            rewind(&text, 2, &without_written(&lines.join("\n"), &lines)),
+            None
+        );
         // From the comment itself, the whole thread is written again.
         assert_eq!(all_turns(&rewind(&text, 0, "bye").unwrap()).len(), 1);
     }
@@ -970,23 +1174,53 @@ mod tests {
         // A code block whose fence names no language, as an agent writes one.
         let reply = "Shorter:\n\n```\n  returns the list.\n```\n\nThat is all.";
         let text = append_turn("Rewrite it.", Role::Agent, reply, Some("answer"));
-        assert!(text.contains("\n````agent answer\n") && text.ends_with("\n````"), "{text}");
+        assert!(
+            text.contains("\n````agent answer\n") && text.ends_with("\n````"),
+            "{text}"
+        );
         let text = append_turn(&text, Role::You, "Thanks.", None);
-        let said: Vec<(Role, String)> = all_turns(&text).into_iter().map(|t| (t.role, t.body)).collect();
-        assert_eq!(said, [(Role::You, "Rewrite it.".into()), (Role::Agent, reply.into()), (Role::You, "Thanks.".into())]);
+        let said: Vec<(Role, String)> = all_turns(&text)
+            .into_iter()
+            .map(|t| (t.role, t.body))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Role::You, "Rewrite it.".into()),
+                (Role::Agent, reply.into()),
+                (Role::You, "Thanks.".into())
+            ]
+        );
         // Fences longer still in it: one more backtick than they have.
         let text = fenced("reviewer ann", "````\nx\n````");
-        assert!(text.starts_with("`````reviewer ann\n") && text.ends_with("\n`````"), "{text}");
+        assert!(
+            text.starts_with("`````reviewer ann\n") && text.ends_with("\n`````"),
+            "{text}"
+        );
         let t = &thread_turns(&text)[0];
-        assert_eq!((t.role, t.body.as_str(), t.tag.as_deref()), (Role::Reviewer, "````\nx\n````", Some("ann")));
+        assert_eq!(
+            (t.role, t.body.as_str(), t.tag.as_deref()),
+            (Role::Reviewer, "````\nx\n````", Some("ann"))
+        );
         // None in it: three, as ever.
-        assert_eq!(fenced("agent answer", "Seen."), "```agent answer\nSeen.\n```");
+        assert_eq!(
+            fenced("agent answer", "Seen."),
+            "```agent answer\nSeen.\n```"
+        );
         // The editor colours its lines as the thread reads them.
-        let lines: Vec<String> = append_turn("hi", Role::Agent, reply, Some("answer")).lines().map(String::from).collect();
+        let lines: Vec<String> = append_turn("hi", Role::Agent, reply, Some("answer"))
+            .lines()
+            .map(String::from)
+            .collect();
         let roles = thread_line_roles(&lines);
         assert_eq!(roles[0], LineRole::You);
         assert_eq!(roles[1], LineRole::Fence);
-        assert!(roles[2..roles.len() - 1].iter().all(|r| *r == LineRole::Agent), "{roles:?}");
+        assert!(
+            roles[2..roles.len() - 1]
+                .iter()
+                .all(|r| *r == LineRole::Agent),
+            "{roles:?}"
+        );
         assert_eq!(roles.last(), Some(&LineRole::Fence));
     }
 
@@ -994,30 +1228,77 @@ mod tests {
     fn a_reviewer_s_edit_is_headed_by_what_it_edits_and_the_turn_it_replaces_is_redacted() {
         // As the fences have them: the comment, redacted; your reply; her
         // edit, the comment's first line on its fence.
-        let text = [fenced("reviewer ann redacted", "Hi Da"), "Hi ann! My name is Damien".to_string(), fenced("reviewer ann edit Hi Da", "Hi Damien!")].join("\n");
+        let text = [
+            fenced("reviewer ann redacted", "Hi Da"),
+            "Hi ann! My name is Damien".to_string(),
+            fenced("reviewer ann edit Hi Da", "Hi Damien!"),
+        ]
+        .join("\n");
         let turns = all_turns(&text);
         let names: Vec<String> = turns.iter().enumerate().map(|(i, t)| t.name(i)).collect();
-        assert_eq!(names, ["ann's comment (redacted)", "your reply", "ann's edit of the comment that said \"Hi Da\""]);
-        assert_eq!((turns[0].tag.as_deref(), turns[0].redacted, &turns[0].edit), (Some("ann"), true, &None));
-        assert_eq!((turns[2].tag.as_deref(), turns[2].redacted, turns[2].edit.as_deref()), (Some("ann"), false, Some("Hi Da")));
+        assert_eq!(
+            names,
+            [
+                "ann's comment (redacted)",
+                "your reply",
+                "ann's edit of the comment that said \"Hi Da\""
+            ]
+        );
+        assert_eq!(
+            (turns[0].tag.as_deref(), turns[0].redacted, &turns[0].edit),
+            (Some("ann"), true, &None)
+        );
+        assert_eq!(
+            (
+                turns[2].tag.as_deref(),
+                turns[2].redacted,
+                turns[2].edit.as_deref()
+            ),
+            (Some("ann"), false, Some("Hi Da"))
+        );
         // Written again as read; an edit redacted in its turn, both marks.
         assert_eq!(render_thread(&turns), text);
         let mut again = turns.clone();
         again[2].redacted = true;
         let both = render_thread(&again);
-        assert!(both.ends_with("```reviewer ann redacted edit Hi Da\nHi Damien!\n```"), "{both}");
-        assert_eq!(all_turns(&both)[2].name(2), "ann's edit of the comment that said \"Hi Da\" (redacted)");
+        assert!(
+            both.ends_with("```reviewer ann redacted edit Hi Da\nHi Damien!\n```"),
+            "{both}"
+        );
+        assert_eq!(
+            all_turns(&both)[2].name(2),
+            "ann's edit of the comment that said \"Hi Da\" (redacted)"
+        );
         // As a thread is read as lines, and as a rewind writes it: headed so.
-        assert_eq!(said_lines(&text), ["ann (redacted): Hi Da", "you: Hi ann! My name is Damien", "ann's edit of the comment that said \"Hi Da\": Hi Damien!"]);
-        assert_eq!(rewound_lines(&text, 2), ["# ann's edit of the comment that said \"Hi Da\":", "#   Hi Damien!"]);
+        assert_eq!(
+            said_lines(&text),
+            [
+                "ann (redacted): Hi Da",
+                "you: Hi ann! My name is Damien",
+                "ann's edit of the comment that said \"Hi Da\": Hi Damien!"
+            ]
+        );
+        assert_eq!(
+            rewound_lines(&text, 2),
+            [
+                "# ann's edit of the comment that said \"Hi Da\":",
+                "#   Hi Damien!"
+            ]
+        );
         // A long first line, quoted short; only the first line.
         let long = "This sentence is long enough that the heading of an edit of it must cut it short somewhere.";
         let t = &all_turns(&fenced(&format!("reviewer ann edit {long}"), "Shorter."))[0];
         assert_eq!(t.edit.as_deref(), Some(long));
-        assert_eq!(t.name(1), "ann's edit of the comment that said \"This sentence is long enough that the heading of an edit of…\"");
+        assert_eq!(
+            t.name(1),
+            "ann's edit of the comment that said \"This sentence is long enough that the heading of an edit of…\""
+        );
         // A reviewer's name and nothing else after it, as ever: a name.
         let t = &all_turns(&fenced("reviewer ann smith", "Hi."))[0];
-        assert_eq!((t.tag.as_deref(), t.redacted, &t.edit), (Some("ann smith"), false, &None));
+        assert_eq!(
+            (t.tag.as_deref(), t.redacted, &t.edit),
+            (Some("ann smith"), false, &None)
+        );
     }
 
     #[test]
@@ -1026,121 +1307,353 @@ mod tests {
         // read again with its suggested edit, the turn's first line on its
         // fence after `anew`.
         let now = "Hi Da\n\nann suggests this edit of line 2:\n```diff\n-hi\n+Hi\n```";
-        let text = [fenced("reviewer ann redacted", "Hi Da"), fenced("reviewer ann anew Hi Da", now)].join("\n");
+        let text = [
+            fenced("reviewer ann redacted", "Hi Da"),
+            fenced("reviewer ann anew Hi Da", now),
+        ]
+        .join("\n");
         let turns = all_turns(&text);
-        assert_eq!((turns[1].edit.as_deref(), turns[1].anew, turns[1].body.as_str()), (Some("Hi Da"), true, now));
+        assert_eq!(
+            (
+                turns[1].edit.as_deref(),
+                turns[1].anew,
+                turns[1].body.as_str()
+            ),
+            (Some("Hi Da"), true, now)
+        );
         let names: Vec<String> = turns.iter().enumerate().map(|(i, t)| t.name(i)).collect();
-        assert_eq!(names, ["ann's comment (redacted)", "ann's comment that said \"Hi Da\", with its suggested edit"]);
+        assert_eq!(
+            names,
+            [
+                "ann's comment (redacted)",
+                "ann's comment that said \"Hi Da\", with its suggested edit"
+            ]
+        );
         // Written again as read; the turn it replaces found by the line it
         // quotes, and an edit's not taken for it.
         assert_eq!(render_thread(&turns), text);
         assert!(replacing(&turns, 0).is_some_and(|t| t.anew));
-        let edited = [fenced("reviewer ann redacted", "Hi Da"), fenced("reviewer ann edit Hi Da", "Hi Damien!")].join("\n");
+        let edited = [
+            fenced("reviewer ann redacted", "Hi Da"),
+            fenced("reviewer ann edit Hi Da", "Hi Damien!"),
+        ]
+        .join("\n");
         assert!(replacing(&all_turns(&edited), 0).is_some_and(|t| !t.anew));
-        assert_eq!(said_lines(&text)[1], "ann's comment that said \"Hi Da\", with its suggested edit: Hi Da");
+        assert_eq!(
+            said_lines(&text)[1],
+            "ann's comment that said \"Hi Da\", with its suggested edit: Hi Da"
+        );
     }
 
     #[test]
     fn the_agent_s_turn_says_the_effort_its_run_was_asked_at_and_one_of_before_reads_as_ever() {
         // Filed at max: the effort on its fence, after the way it was asked.
         let text = append_agent("why so loud?", "It is a shout.", "answer", &at("max"));
-        assert_eq!(text, "why so loud?\n```agent answer effort max\nIt is a shout.\n```");
+        assert_eq!(
+            text,
+            "why so loud?\n```agent answer effort max\nIt is a shout.\n```"
+        );
         let t = &thread_turns(&text)[1];
-        assert_eq!((t.role, t.tag.as_deref(), t.effort.as_deref(), t.model.as_deref()), (Role::Agent, Some("answer"), Some("max"), None));
+        assert_eq!(
+            (
+                t.role,
+                t.tag.as_deref(),
+                t.effort.as_deref(),
+                t.model.as_deref()
+            ),
+            (Role::Agent, Some("answer"), Some("max"), None)
+        );
         // Headed and named with it; the way it was asked as it was.
-        assert_eq!((said_by(t), t.name(1)), ("agent(max)".to_string(), "the agent's reply (max)".to_string()));
-        assert_eq!((last_reply_way(&text).as_deref(), last_reply_at(&text)), (Some("answer"), at("max")));
-        assert_eq!(said_lines(&text), ["you: why so loud?", "agent(max): It is a shout."]);
-        assert_eq!(rewound_lines(&text, 0), ["# you:", "#   why so loud?", "# agent(max):", "#   It is a shout."]);
+        assert_eq!(
+            (said_by(t), t.name(1)),
+            (
+                "agent(max)".to_string(),
+                "the agent's reply (max)".to_string()
+            )
+        );
+        assert_eq!(
+            (last_reply_way(&text).as_deref(), last_reply_at(&text)),
+            (Some("answer"), at("max"))
+        );
+        assert_eq!(
+            said_lines(&text),
+            ["you: why so loud?", "agent(max): It is a shout."]
+        );
+        assert_eq!(
+            rewound_lines(&text, 0),
+            [
+                "# you:",
+                "#   why so loud?",
+                "# agent(max):",
+                "#   It is a shout."
+            ]
+        );
         // Written again, a reply added, a turn edited, a code block in one:
         // each turn keeps its own, or has none.
         let more = append_turn(&text, Role::You, "louder?", None);
         let more = append_agent(&more, "Louder:\n\n```\nSHOUT\n```", "change", &at("low"));
         let more = append_agent(&more, "As ever.", "answer", &At::default());
         let more = edit_turn(&more, 1, "It is a shout, really.").unwrap();
-        assert!(more.contains("\n````agent change effort low\nLouder:\n"), "{more}");
-        let marks: Vec<(String, Option<String>)> = all_turns(&more).into_iter().map(|t| (said_by(&t), t.effort)).collect();
+        assert!(
+            more.contains("\n````agent change effort low\nLouder:\n"),
+            "{more}"
+        );
+        let marks: Vec<(String, Option<String>)> = all_turns(&more)
+            .into_iter()
+            .map(|t| (said_by(&t), t.effort))
+            .collect();
         assert_eq!(
             marks,
-            [("you".into(), None), ("agent(max)".into(), Some("max".into())), ("you".into(), None), ("agent(low)".into(), Some("low".into())), ("agent".into(), None)]
+            [
+                ("you".into(), None),
+                ("agent(max)".into(), Some("max".into())),
+                ("you".into(), None),
+                ("agent(low)".into(), Some("low".into())),
+                ("agent".into(), None)
+            ]
         );
         assert_eq!(render_thread(&all_turns(&more)), more);
         // A turn of before: no effort, read and written as it was.
         let old = "why?\n```agent answer\nBecause.\n```\nthanks\n```claude change\nDone.\n```";
         let turns = all_turns(old);
-        assert!(turns.iter().all(|t| t.effort.is_none() && t.model.is_none()), "{turns:?}");
-        assert_eq!(turns.iter().enumerate().map(|(i, t)| t.name(i)).collect::<Vec<_>>(), ["your comment", "the agent's reply", "your reply", "the agent's reply"]);
-        assert_eq!(said_lines(old), ["you: why?", "agent: Because.", "you: thanks", "agent: Done."]);
-        assert_eq!((last_reply_way(old).as_deref(), last_reply_at(old)), (Some("change"), At::default()));
-        assert_eq!(render_thread(&turns), "why?\n```agent answer\nBecause.\n```\nthanks\n```agent change\nDone.\n```");
+        assert!(
+            turns
+                .iter()
+                .all(|t| t.effort.is_none() && t.model.is_none()),
+            "{turns:?}"
+        );
+        assert_eq!(
+            turns
+                .iter()
+                .enumerate()
+                .map(|(i, t)| t.name(i))
+                .collect::<Vec<_>>(),
+            [
+                "your comment",
+                "the agent's reply",
+                "your reply",
+                "the agent's reply"
+            ]
+        );
+        assert_eq!(
+            said_lines(old),
+            [
+                "you: why?",
+                "agent: Because.",
+                "you: thanks",
+                "agent: Done."
+            ]
+        );
+        assert_eq!(
+            (last_reply_way(old).as_deref(), last_reply_at(old)),
+            (Some("change"), At::default())
+        );
+        assert_eq!(
+            render_thread(&turns),
+            "why?\n```agent answer\nBecause.\n```\nthanks\n```agent change\nDone.\n```"
+        );
         // A comment the agent opened: its first turn says it, named the
         // agent's comment at it.
         let opened = fenced(&agent_open("answer", &at("xhigh"), None), "Look here.");
         assert_eq!(opened, "```agent answer effort xhigh\nLook here.\n```");
-        assert_eq!((opened_at(&opened), all_turns(&opened)[0].name(0)), (at("xhigh"), "the agent's comment (xhigh)".into()));
-        assert_eq!((opened_at("mine"), opened_at(&append_agent("mine", "Seen.", "answer", &at("max")))), (At::default(), At::default()));
+        assert_eq!(
+            (opened_at(&opened), all_turns(&opened)[0].name(0)),
+            (at("xhigh"), "the agent's comment (xhigh)".into())
+        );
+        assert_eq!(
+            (
+                opened_at("mine"),
+                opened_at(&append_agent("mine", "Seen.", "answer", &at("max")))
+            ),
+            (At::default(), At::default())
+        );
         // No way named, the effort alone; the opening words as ever.
         let none = At::default();
-        assert_eq!((agent_open("", &at("high"), None), agent_open("test", &none, None), agent_open("", &none, None)), ("agent effort high".into(), "agent test".into(), "agent".into()));
+        assert_eq!(
+            (
+                agent_open("", &at("high"), None),
+                agent_open("test", &none, None),
+                agent_open("", &none, None)
+            ),
+            (
+                "agent effort high".into(),
+                "agent test".into(),
+                "agent".into()
+            )
+        );
         let t = &all_turns("```agent effort high\nHm.\n```")[0];
-        assert_eq!((t.tag.as_deref(), t.effort.as_deref()), (Some(""), Some("high")));
+        assert_eq!(
+            (t.tag.as_deref(), t.effort.as_deref()),
+            (Some(""), Some("high"))
+        );
         // A reviewer's name and the word: a name, as ever.
         let t = &all_turns(&fenced("reviewer effort max", "Hi."))[0];
-        assert_eq!((t.tag.as_deref(), t.effort.as_deref(), said_by(t)), (Some("effort max"), None, "effort max".to_string()));
+        assert_eq!(
+            (t.tag.as_deref(), t.effort.as_deref(), said_by(t)),
+            (Some("effort max"), None, "effort max".to_string())
+        );
         // Said with it elsewhere, as what was asked ends with it.
-        assert_eq!((agent_at(&none), named_at("the agent's work", &none), asked_at(&none)), ("agent".into(), "the agent's work".into(), String::new()));
+        assert_eq!(
+            (
+                agent_at(&none),
+                named_at("the agent's work", &none),
+                asked_at(&none)
+            ),
+            ("agent".into(), "the agent's work".into(), String::new())
+        );
         assert_eq!(asked_at(&at("low")), " at low");
     }
 
     #[test]
-    fn the_agent_s_turn_says_the_model_its_run_was_asked_with_before_the_effort_and_one_of_before_reads_as_ever() {
+    fn the_agent_s_turn_says_the_model_its_run_was_asked_with_before_the_effort_and_one_of_before_reads_as_ever()
+     {
         // Filed with a model and at an effort: both on its fence, the model
         // first, after the way it was asked; the stack last.
         let both = At::new(Some("claude-opus-5-5"), Some("max"));
         let text = append_agent_on("why so loud?", "It is a shout.", "answer", &both, Some(12));
-        assert_eq!(text, "why so loud?\n```agent answer model claude-opus-5-5 effort max stack 12\nIt is a shout.\n```");
+        assert_eq!(
+            text,
+            "why so loud?\n```agent answer model claude-opus-5-5 effort max stack 12\nIt is a shout.\n```"
+        );
         let t = &thread_turns(&text)[1];
-        assert_eq!((t.tag.as_deref(), t.model.as_deref(), t.effort.as_deref(), t.stack), (Some("answer"), Some("claude-opus-5-5"), Some("max"), Some(12)));
+        assert_eq!(
+            (
+                t.tag.as_deref(),
+                t.model.as_deref(),
+                t.effort.as_deref(),
+                t.stack
+            ),
+            (
+                Some("answer"),
+                Some("claude-opus-5-5"),
+                Some("max"),
+                Some(12)
+            )
+        );
         // Headed and named with both, the model first; said after the word
         // that says it was asked, the effort first.
-        assert_eq!((said_by(t), t.name(1)), ("agent(claude-opus-5-5, max)".to_string(), "the agent's reply (claude-opus-5-5, max)".to_string()));
-        assert_eq!((last_reply_way(&text).as_deref(), last_reply_at(&text)), (Some("answer"), both.clone()));
+        assert_eq!(
+            (said_by(t), t.name(1)),
+            (
+                "agent(claude-opus-5-5, max)".to_string(),
+                "the agent's reply (claude-opus-5-5, max)".to_string()
+            )
+        );
+        assert_eq!(
+            (last_reply_way(&text).as_deref(), last_reply_at(&text)),
+            (Some("answer"), both.clone())
+        );
         assert_eq!(asked_at(&both), " at max with claude-opus-5-5");
-        assert_eq!(said_lines(&text), ["you: why so loud?", "agent(claude-opus-5-5, max): It is a shout."]);
+        assert_eq!(
+            said_lines(&text),
+            [
+                "you: why so loud?",
+                "agent(claude-opus-5-5, max): It is a shout."
+            ]
+        );
         // Written again with the thread, as it was.
-        let more = append_agent(&append_turn(&text, Role::You, "louder?", None), "Louder.", "change", &at("low"));
+        let more = append_agent(
+            &append_turn(&text, Role::You, "louder?", None),
+            "Louder.",
+            "change",
+            &at("low"),
+        );
         assert_eq!(render_thread(&all_turns(&more)), more);
         // The model alone, a way or none.
         let model = At::new(Some("claude-haiku-5-5"), None);
-        assert_eq!((agent_open("test", &model, None), agent_open("", &model, None)), ("agent test model claude-haiku-5-5".into(), "agent model claude-haiku-5-5".into()));
+        assert_eq!(
+            (
+                agent_open("test", &model, None),
+                agent_open("", &model, None)
+            ),
+            (
+                "agent test model claude-haiku-5-5".into(),
+                "agent model claude-haiku-5-5".into()
+            )
+        );
         let t = &all_turns("```agent model claude-haiku-5-5\nHm.\n```")[0];
-        assert_eq!((t.tag.as_deref(), t.agent_asked(), said_by(t)), (Some(""), model.clone(), "agent(claude-haiku-5-5)".to_string()));
-        assert_eq!((asked_at(&model), named_at("the agent's work", &model)), (" with claude-haiku-5-5".into(), "the agent's work (claude-haiku-5-5)".into()));
+        assert_eq!(
+            (t.tag.as_deref(), t.agent_asked(), said_by(t)),
+            (
+                Some(""),
+                model.clone(),
+                "agent(claude-haiku-5-5)".to_string()
+            )
+        );
+        assert_eq!(
+            (asked_at(&model), named_at("the agent's work", &model)),
+            (
+                " with claude-haiku-5-5".into(),
+                "the agent's work (claude-haiku-5-5)".into()
+            )
+        );
         // A comment the agent opened, with both.
         let opened = fenced(&agent_open("answer", &both, None), "Look here.");
-        assert_eq!((opened_at(&opened), all_turns(&opened)[0].name(0)), (both, "the agent's comment (claude-opus-5-5, max)".into()));
+        assert_eq!(
+            (opened_at(&opened), all_turns(&opened)[0].name(0)),
+            (both, "the agent's comment (claude-opus-5-5, max)".into())
+        );
         // A reviewer's name and the word: a name, as ever.
         let t = &all_turns(&fenced("reviewer model x", "Hi."))[0];
-        assert_eq!((t.tag.as_deref(), t.model.as_deref(), said_by(t)), (Some("model x"), None, "model x".to_string()));
+        assert_eq!(
+            (t.tag.as_deref(), t.model.as_deref(), said_by(t)),
+            (Some("model x"), None, "model x".to_string())
+        );
     }
 
     #[test]
     fn an_answer_s_turn_names_the_stack_it_was_asked_on_last_on_its_fence() {
         // Filed: the stack's rev last, after the effort, or alone.
-        let text = append_agent_on("why so loud?", "It is a shout.", "answer", &at("max"), Some(12));
-        assert_eq!(text, "why so loud?\n```agent answer effort max stack 12\nIt is a shout.\n```");
+        let text = append_agent_on(
+            "why so loud?",
+            "It is a shout.",
+            "answer",
+            &at("max"),
+            Some(12),
+        );
+        assert_eq!(
+            text,
+            "why so loud?\n```agent answer effort max stack 12\nIt is a shout.\n```"
+        );
         let t = &thread_turns(&text)[1];
-        assert_eq!((t.tag.as_deref(), t.effort.as_deref(), t.stack), (Some("answer"), Some("max"), Some(12)));
+        assert_eq!(
+            (t.tag.as_deref(), t.effort.as_deref(), t.stack),
+            (Some("answer"), Some("max"), Some(12))
+        );
         // Read as the way it was asked and the effort, as ever: the way, the
         // heading, what a thread read as lines says.
-        assert_eq!((last_reply_way(&text).as_deref(), last_reply_at(&text)), (Some("answer"), at("max")));
-        assert_eq!((said_by(t), t.name(1)), ("agent(max)".to_string(), "the agent's reply (max)".to_string()));
-        assert_eq!(said_lines(&text), ["you: why so loud?", "agent(max): It is a shout."]);
+        assert_eq!(
+            (last_reply_way(&text).as_deref(), last_reply_at(&text)),
+            (Some("answer"), at("max"))
+        );
+        assert_eq!(
+            (said_by(t), t.name(1)),
+            (
+                "agent(max)".to_string(),
+                "the agent's reply (max)".to_string()
+            )
+        );
+        assert_eq!(
+            said_lines(&text),
+            ["you: why so loud?", "agent(max): It is a shout."]
+        );
         let alone = all_turns("```agent answer stack 3\nSeen.\n```");
-        assert_eq!((alone[0].tag.as_deref(), alone[0].effort.as_deref(), alone[0].stack), (Some("answer"), None, Some(3)));
+        assert_eq!(
+            (
+                alone[0].tag.as_deref(),
+                alone[0].effort.as_deref(),
+                alone[0].stack
+            ),
+            (Some("answer"), None, Some(3))
+        );
         // Written again with the thread, each turn's kept; one of before, or
         // of another ask, names none.
-        let more = append_agent(&append_turn(&text, Role::You, "louder?", None), "Louder.", "change", &at("low"));
+        let more = append_agent(
+            &append_turn(&text, Role::You, "louder?", None),
+            "Louder.",
+            "change",
+            &at("low"),
+        );
         let stacks: Vec<Option<usize>> = all_turns(&more).into_iter().map(|t| t.stack).collect();
         assert_eq!(stacks, [None, Some(12), None, None]);
         assert_eq!(render_thread(&all_turns(&more)), more);
@@ -1149,10 +1662,23 @@ mod tests {
         assert_eq!((t.tag.as_deref(), t.stack), (Some("answer stack x"), None));
         // How old, said.
         use crate::db::Since;
-        let said: Vec<Option<String>> = [Since::Edits(0), Since::Edits(1), Since::Edits(2), Since::Elsewhere].into_iter().map(asked_on_said).collect();
+        let said: Vec<Option<String>> = [
+            Since::Edits(0),
+            Since::Edits(1),
+            Since::Edits(2),
+            Since::Elsewhere,
+        ]
+        .into_iter()
+        .map(asked_on_said)
+        .collect();
         assert_eq!(
             said,
-            [None, Some("on the stack 1 edit ago".into()), Some("on the stack 2 edits ago".into()), Some("on another version of the stack".into())]
+            [
+                None,
+                Some("on the stack 1 edit ago".into()),
+                Some("on the stack 2 edits ago".into()),
+                Some("on another version of the stack".into())
+            ]
         );
     }
 
@@ -1167,6 +1693,9 @@ mod tests {
         assert_eq!(said, ["hi", "how are you"]);
         // Kept as it was when the thread is written again.
         let more = append_turn(text, Role::You, "well?", None);
-        assert!(more.contains("```deleted agent answer\n> hello\n```"), "{more}");
+        assert!(
+            more.contains("```deleted agent answer\n> hello\n```"),
+            "{more}"
+        );
     }
 }

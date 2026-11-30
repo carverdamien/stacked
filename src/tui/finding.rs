@@ -110,7 +110,9 @@ fn aligned(written: &str, drawn: &[((usize, usize), char)]) -> Read {
                 j += 1;
             }
         }
-        let here = drawn.get(j).filter(|d| d.1 == c || (c.is_whitespace() && d.1.is_whitespace()));
+        let here = drawn
+            .get(j)
+            .filter(|d| d.1 == c || (c.is_whitespace() && d.1.is_whitespace()));
         out.at.push(here.map(|d| d.0));
         j += usize::from(here.is_some());
         out.text.push(folded(c));
@@ -173,7 +175,8 @@ impl App {
                 } else {
                     self.find_back(&f.back);
                     if !q.is_empty() {
-                        self.status = format!("nothing matches \"{q}\": the cursor is back where it was");
+                        self.status =
+                            format!("nothing matches \"{q}\": the cursor is back where it was");
                     }
                 }
                 return Effect::None;
@@ -245,9 +248,15 @@ impl App {
         if !matches!(&self.mode, Mode::Find(f) if f.seen != self.built) {
             return;
         }
-        let Mode::Find(mut f) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let Mode::Find(mut f) = std::mem::replace(&mut self.mode, Mode::Normal) else {
+            return;
+        };
         let q = f.folded();
-        let found = if q.is_empty() { Vec::new() } else { self.find_lines(&q) };
+        let found = if q.is_empty() {
+            Vec::new()
+        } else {
+            self.find_lines(&q)
+        };
         let here = self.line_of(self.cursor).0;
         match found.iter().position(|l| l.0 == here) {
             Some(n) => {
@@ -266,11 +275,19 @@ impl App {
     fn find_typed(&mut self, f: &mut Find) {
         self.middle_back(&f.back);
         let q = f.folded();
-        let found = if q.is_empty() { Vec::new() } else { self.find_lines(&q) };
+        let found = if q.is_empty() {
+            Vec::new()
+        } else {
+            self.find_lines(&q)
+        };
         f.matches = found.len();
         f.seen = self.built.clone();
         if found.is_empty() {
-            f.said = if q.is_empty() { String::new() } else { "nothing matches".into() };
+            f.said = if q.is_empty() {
+                String::new()
+            } else {
+                "nothing matches".into()
+            };
             return;
         }
         let from = self.line_of(self.cursor).0;
@@ -295,7 +312,11 @@ impl App {
             return;
         }
         let here = self.line_of(self.cursor).0;
-        let next = if forward { found.iter().position(|l| l.0 > here) } else { found.iter().rposition(|l| l.0 < here) };
+        let next = if forward {
+            found.iter().position(|l| l.0 > here)
+        } else {
+            found.iter().rposition(|l| l.0 < here)
+        };
         match (next, forward) {
             (Some(n), _) => self.find_on(f, &found, n, None),
             (None, true) => self.find_on(f, &found, 0, Some("top")),
@@ -392,7 +413,13 @@ impl App {
                 }
                 _ => 0,
             };
-            cells.extend(r.text.chars().enumerate().skip(skip).map(|(col, c)| (Some((i, col)), c)));
+            cells.extend(
+                r.text
+                    .chars()
+                    .enumerate()
+                    .skip(skip)
+                    .map(|(col, c)| (Some((i, col)), c)),
+            );
         }
         let written = match self.rows[first].msg_at {
             Some(k) if last > first && self.rows[first].kind == Kind::Msg => self.message_line(k),
@@ -400,7 +427,10 @@ impl App {
         };
         match written {
             Some(w) => {
-                let drawn: Vec<((usize, usize), char)> = cells.into_iter().filter_map(|(at, c)| Some((at?, c))).collect();
+                let drawn: Vec<((usize, usize), char)> = cells
+                    .into_iter()
+                    .filter_map(|(at, c)| Some((at?, c)))
+                    .collect();
                 aligned(&w, &drawn)
             }
             None => Read {
@@ -413,7 +443,12 @@ impl App {
     /// Line `k` of the message of the patch the middle shows, as written.
     fn message_line(&self, k: usize) -> Option<String> {
         let id = self.patch_id().filter(|_| !self.on_stack)?;
-        self.db.patch(&id).message.split('\n').nth(k).map(str::to_string)
+        self.db
+            .patch(&id)
+            .message
+            .split('\n')
+            .nth(k)
+            .map(str::to_string)
     }
 
     /// The lines of the middle that hold `q`, as the search compares it:
@@ -425,7 +460,11 @@ impl App {
             let (_, last) = self.line_of(first);
             let read = self.line_read(first, last);
             if let Some(&s) = starts(&read.text, q).first() {
-                let on = read.at[s..].iter().flatten().next().map_or(first, |at| at.0);
+                let on = read.at[s..]
+                    .iter()
+                    .flatten()
+                    .next()
+                    .map_or(first, |at| at.0);
                 out.push((first, on));
             }
             first = last + 1;
@@ -436,7 +475,13 @@ impl App {
     /// The matches of the search on row `i`, drawn from `(x, y)` of
     /// `area`, `w` wide: reversed from how the row is drawn; on the line
     /// the cursor is on, the match gone to, bold and underlined too.
-    pub(super) fn paint_found(&self, buf: &mut Buffer, area: Rect, (x, y, w): (usize, usize, usize), i: usize) {
+    pub(super) fn paint_found(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        (x, y, w): (usize, usize, usize),
+        i: usize,
+    ) {
         let Mode::Find(f) = &self.mode else { return };
         let q = f.folded();
         if q.is_empty() || i >= self.rows.len() || y >= area.height as usize {
@@ -463,13 +508,35 @@ impl App {
     /// search before, selected, reversed), what it found, and its keys.
     /// Where the cursor is: in what is typed.
     pub(super) fn draw_find(&self, buf: &mut Buffer, area: Rect) -> Option<(u16, u16)> {
-        let Mode::Find(f) = &self.mode else { return None };
+        let Mode::Find(f) = &self.mode else {
+            return None;
+        };
         let (w, y) = (area.width as usize, (area.height as usize).checked_sub(1)?);
         let (text, col) = f.ed.line();
-        let said = if f.said.is_empty() { String::new() } else { format!("   {}", f.said) };
-        put(buf, area, 0, y, w, &fit(&format!(" /{text}{said}   {}", self.hint()), w), color::status());
+        let said = if f.said.is_empty() {
+            String::new()
+        } else {
+            format!("   {}", f.said)
+        };
+        put(
+            buf,
+            area,
+            0,
+            y,
+            w,
+            &fit(&format!(" /{text}{said}   {}", self.hint()), w),
+            color::status(),
+        );
         if f.selected {
-            put(buf, area, 2, y, w.saturating_sub(2), &text, color::status().add_modifier(Modifier::REVERSED));
+            put(
+                buf,
+                area,
+                2,
+                y,
+                w.saturating_sub(2),
+                &text,
+                color::status().add_modifier(Modifier::REVERSED),
+            );
         }
         // A click on it is on nothing; out of it, Esc.
         spot_in(&self.spots, area, (0, y, w, 1), Spot::Box);
@@ -480,7 +547,11 @@ impl App {
     /// The search's keys: those going from match to match as the settings
     /// have them, the others as they are, whatever the settings map.
     pub(super) fn find_hint(&self, f: &Find) -> String {
-        let before = if self.finds.is_empty() { "" } else { " · ↑↓: the searches before" };
+        let before = if self.finds.is_empty() {
+            ""
+        } else {
+            " · ↑↓: the searches before"
+        };
         let key = |k: Key| self.cfg.keys.label(k).to_lowercase();
         match (f.query().is_empty(), f.matches) {
             (true, _) => format!("type what to look for{before} · esc: back"),
@@ -531,7 +602,10 @@ mod tests {
 
     #[test]
     fn a_match_is_found_whatever_its_case_each_after_the_one_before() {
-        assert_eq!(starts(&chars("Two, TWO and two"), &chars("two")), [0, 5, 13]);
+        assert_eq!(
+            starts(&chars("Two, TWO and two"), &chars("two")),
+            [0, 5, 13]
+        );
         assert_eq!(starts(&chars("aaaa"), &chars("aa")), [0, 2]);
         assert!(starts(&chars("two"), &chars("three")).is_empty());
         assert!(starts(&chars("two"), &[]).is_empty());
@@ -546,14 +620,27 @@ mod tests {
         let mut drawn = Vec::new();
         for (row, p) in pieces.iter().enumerate() {
             let skip = if row == 0 { 0 } else { 3 };
-            drawn.extend(p.chars().enumerate().skip(skip).map(|(col, c)| ((row, col), c)));
+            drawn.extend(
+                p.chars()
+                    .enumerate()
+                    .skip(skip)
+                    .map(|(col, c)| ((row, col), c)),
+            );
         }
         let read = aligned("A summary typed long", &drawn);
         assert_eq!(read.text.iter().collect::<String>(), "a summary typed long");
         let at = |k: usize| read.at[k];
-        assert_eq!((at(0), at(8), at(9), at(10)), (Some((0, 3)), Some((0, 11)), None, Some((1, 3))));
+        assert_eq!(
+            (at(0), at(8), at(9), at(10)),
+            (Some((0, 3)), Some((0, 11)), None, Some((1, 3)))
+        );
         // A word broken where the line ends: no blank between its halves.
-        let drawn: Vec<((usize, usize), char)> = "abc".chars().enumerate().map(|(c, ch)| ((0, c), ch)).chain("def".chars().enumerate().map(|(c, ch)| ((1, c), ch))).collect();
+        let drawn: Vec<((usize, usize), char)> = "abc"
+            .chars()
+            .enumerate()
+            .map(|(c, ch)| ((0, c), ch))
+            .chain("def".chars().enumerate().map(|(c, ch)| ((1, c), ch)))
+            .collect();
         let read = aligned("abcdef", &drawn);
         assert!(read.at.iter().all(Option::is_some));
         assert_eq!(read.at[3], Some((1, 0)));

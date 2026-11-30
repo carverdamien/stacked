@@ -108,7 +108,10 @@ pub enum Input {
     /// That button let go, over a cell if the mouse is over one.
     Up { at: Option<(u16, u16)> },
     /// The wheel turned over a cell, if the mouse is over one.
-    Wheel { at: Option<(u16, u16)>, turned: Turned },
+    Wheel {
+        at: Option<(u16, u16)>,
+        turned: Turned,
+    },
     /// The mouse over another cell.
     Hover(u16, u16),
     /// The mouse gone from the grid.
@@ -138,7 +141,12 @@ pub enum Output {
 pub fn run(path: &Path) -> Result<()> {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let session = Session::open(&path, &std::env::current_dir().unwrap_or_default())?;
-    windows::run(vec![windows::Opened { path, session }], Vec::new(), false, Arc::new(dialogs::System))
+    windows::run(
+        vec![windows::Opened { path, session }],
+        Vec::new(),
+        false,
+        Arc::new(dialogs::System),
+    )
 }
 
 /// StackED as the system opens its app (from the Dock or the Finder on
@@ -175,11 +183,19 @@ pub fn alert(text: &str) {
 /// editor draws well; its icon StackED's, the Dock's on macOS.
 fn builder(path: Option<&Path>) -> egui::ViewportBuilder {
     static ICON: OnceLock<Arc<egui::IconData>> = OnceLock::new();
-    let room = |cols: f32, rows: f32| vec2(cols * CELL.0 * FONT_SIZE + 2.0 * PAD, rows * CELL.1 * FONT_SIZE + 2.0 * PAD + BAR);
+    let room = |cols: f32, rows: f32| {
+        vec2(
+            cols * CELL.0 * FONT_SIZE + 2.0 * PAD,
+            rows * CELL.1 * FONT_SIZE + 2.0 * PAD + BAR,
+        )
+    };
     egui::ViewportBuilder::default()
         .with_title(path.map_or_else(|| "StackED".to_string(), windows::title))
         .with_app_id(crate::launcher::ID)
-        .with_icon(ICON.get_or_init(|| Arc::new(crate::icon::data(512))).clone())
+        .with_icon(
+            ICON.get_or_init(|| Arc::new(crate::icon::data(512)))
+                .clone(),
+        )
         .with_inner_size(room(120.0, 36.0))
         .with_min_inner_size(room(MIN.0 as f32, MIN.1 as f32))
 }
@@ -224,13 +240,17 @@ impl Session {
                 };
                 let _ = opened.send(Ok(()));
                 work(app, &inputs, &outputs, &|| {
-                    if let Some((ctx, id)) = &*wake.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+                    if let Some((ctx, id)) = &*wake
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    {
                         ctx.request_repaint_of(*id);
                     }
                 });
             })
             .map_err(|e| Error(format!("cannot start the editor: {e}")))?;
-        open.recv().map_err(|_| Error("the editor stopped as it opened".into()))??;
+        open.recv()
+            .map_err(|_| Error("the editor stopped as it opened".into()))??;
         Ok(Session {
             to: Some(to),
             from,
@@ -255,7 +275,10 @@ impl Session {
     /// From now on, what the editor sends wakes the viewport `id` of `ctx`:
     /// the window that shows it.
     fn wakes(&self, ctx: &egui::Context, id: egui::ViewportId) {
-        *self.waker.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((ctx.clone(), id));
+        *self
+            .waker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((ctx.clone(), id));
     }
 
     /// Sends the editor what was done in the window.
@@ -334,7 +357,11 @@ fn work(mut app: App, inputs: &Receiver<Input>, outputs: &Sender<Output>, wake: 
         };
         // All that came meanwhile, before it is drawn: a paste is many keys,
         // and a burst of the wheel, many turns, done as one.
-        for input in merged(first.into_iter().chain(std::iter::from_fn(|| inputs.try_recv().ok()))) {
+        for input in merged(
+            first
+                .into_iter()
+                .chain(std::iter::from_fn(|| inputs.try_recv().ok())),
+        ) {
             let effect = match input {
                 Input::Key(k) => app.key(k),
                 Input::Click { x, y, right } => app.click(x, y, right),
@@ -402,7 +429,15 @@ fn merged(inputs: impl IntoIterator<Item = Input>) -> impl Iterator<Item = Input
         inputs,
         |i| matches!(i, Input::Wheel { .. }),
         |a, b| match (a, b) {
-            (Input::Wheel { at, turned }, Input::Wheel { at: next, turned: more }) if at == next => turned.then(*more).map(|turned| Input::Wheel { at: *at, turned }),
+            (
+                Input::Wheel { at, turned },
+                Input::Wheel {
+                    at: next,
+                    turned: more,
+                },
+            ) if at == next => turned
+                .then(*more)
+                .map(|turned| Input::Wheel { at: *at, turned }),
             _ => None,
         },
     )
@@ -524,7 +559,8 @@ impl Window {
             // Whether the window is the active one, as egui has it for this
             // window's viewport: what eframe asks the window at each pass,
             // else what the window was last told.
-            let (mut events, focused) = ctx.input(|i| (i.events.clone(), i.viewport().focused.unwrap_or(i.focused)));
+            let (mut events, focused) =
+                ctx.input(|i| (i.events.clone(), i.viewport().focused.unwrap_or(i.focused)));
             // A menu open, or egui's text field with the focus: what is done
             // is theirs, and the mouse is gone from the grid.
             if menu_open || ctx.wants_keyboard_input() {
@@ -532,7 +568,14 @@ impl Window {
             }
             // ⌘ is the window's own on macOS, as egui knows the system.
             let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-            for input in inputs(&events, &grid, &mut self.pointer, focused, writing.is_some(), mac) {
+            for input in inputs(
+                &events,
+                &grid,
+                &mut self.pointer,
+                focused,
+                writing.is_some(),
+                mac,
+            ) {
                 self.session.send(input);
             }
         }
@@ -628,7 +671,12 @@ const GRID: [&str; 2] = ["Menlo", "DejaVu Sans Mono"];
 /// The families that draw what the grid's font and Hack lack (⟳), the first
 /// of them the system has: Apple Symbols on macOS; on Linux DejaVu Sans,
 /// else Noto's symbols.
-const SYMBOLS: [&str; 4] = ["Apple Symbols", "DejaVu Sans", "Noto Sans Symbols2", "Noto Sans Symbols"];
+const SYMBOLS: [&str; 4] = [
+    "Apple Symbols",
+    "DejaVu Sans",
+    "Noto Sans Symbols2",
+    "Noto Sans Symbols",
+];
 
 /// A face of a font of the system's: its family, its file's bytes, kept
 /// for as long as the program runs (egui holds its fonts so), and the
@@ -659,7 +707,10 @@ fn found() -> &'static ([Option<Found>; 4], Option<Found>) {
             let data = match files.get(&path) {
                 Some(data) => *data,
                 None => {
-                    let data: &'static [u8] = Box::leak(db.with_face_data(info.id, |data, _| data.to_vec())?.into_boxed_slice());
+                    let data: &'static [u8] = Box::leak(
+                        db.with_face_data(info.id, |data, _| data.to_vec())?
+                            .into_boxed_slice(),
+                    );
                     files.insert(path, data);
                     data
                 }
@@ -670,20 +721,38 @@ fn found() -> &'static ([Option<Found>; 4], Option<Found>) {
                 index: info.index,
             })
         };
-        let of = |family: &str| db.faces().filter(|i| i.families.iter().any(|(name, _)| name == family)).collect::<Vec<_>>();
-        let plain = |i: &&fontdb::FaceInfo| i.style == fontdb::Style::Normal && i.weight == fontdb::Weight::NORMAL;
+        let of = |family: &str| {
+            db.faces()
+                .filter(|i| i.families.iter().any(|(name, _)| name == family))
+                .collect::<Vec<_>>()
+        };
+        let plain = |i: &&fontdb::FaceInfo| {
+            i.style == fontdb::Style::Normal && i.weight == fontdb::Weight::NORMAL
+        };
         let mut faces: [Option<Found>; 4] = Default::default();
-        if let Some((family, all)) = GRID.into_iter().map(|f| (f, of(f))).find(|(_, all)| all.iter().any(plain)) {
+        if let Some((family, all)) = GRID
+            .into_iter()
+            .map(|f| (f, of(f)))
+            .find(|(_, all)| all.iter().any(plain))
+        {
             for face in Face::ALL {
                 let weight = if face.bold() { 700 } else { 400 };
                 let nearest = all
                     .iter()
-                    .filter(|i| (i.weight.0 >= 600) == face.bold() && (i.style != fontdb::Style::Normal) == face.italic())
+                    .filter(|i| {
+                        (i.weight.0 >= 600) == face.bold()
+                            && (i.style != fontdb::Style::Normal) == face.italic()
+                    })
                     .min_by_key(|i| i.weight.0.abs_diff(weight));
                 faces[face as usize] = nearest.and_then(|i| read(i, family));
             }
         }
-        let symbols = SYMBOLS.into_iter().find_map(|family| of(family).into_iter().find(plain).and_then(|i| read(i, family)));
+        let symbols = SYMBOLS.into_iter().find_map(|family| {
+            of(family)
+                .into_iter()
+                .find(plain)
+                .and_then(|i| read(i, family))
+        });
         (faces, symbols)
     })
 }
@@ -696,7 +765,11 @@ fn found() -> &'static ([Option<Found>; 4], Option<Found>) {
 /// others.
 fn fonts() -> (egui::FontDefinitions, [bool; 4]) {
     let mut defs = egui::FontDefinitions::default();
-    let own = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    let own = defs
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
     let (found, symbols) = found();
     let mut add = |name: String, f: &Found| {
         let data = egui::FontData {
@@ -707,7 +780,11 @@ fn fonts() -> (egui::FontDefinitions, [bool; 4]) {
         defs.font_data.insert(name.clone(), Arc::new(data));
         name
     };
-    let faces: [Option<String>; 4] = Face::ALL.map(|face| found[face as usize].as_ref().map(|f| add(format!("{} {face:?}", f.family), f)));
+    let faces: [Option<String>; 4] = Face::ALL.map(|face| {
+        found[face as usize]
+            .as_ref()
+            .map(|f| add(format!("{} {face:?}", f.family), f))
+    });
     let symbols = symbols.as_ref().map(|f| add(f.family.clone(), f));
     let mut regular: Vec<String> = faces[Face::Regular as usize].iter().cloned().collect();
     let mut own = own.into_iter();
@@ -756,7 +833,11 @@ fn colour(c: Color) -> Option<Color32> {
         Color::Indexed(i) if i < 232 => {
             let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
             let i = i - 16;
-            return Some(Color32::from_rgb(level(i / 36), level(i / 6 % 6), level(i % 6)));
+            return Some(Color32::from_rgb(
+                level(i / 36),
+                level(i / 6 % 6),
+                level(i % 6),
+            ));
         }
         Color::Indexed(i) => {
             let g = 8 + (i - 232) * 10;
@@ -789,12 +870,18 @@ impl Look {
         let m = cell.modifier;
         let (fg, bg) = match (colour(cell.fg), colour(cell.bg)) {
             // Reversed: the colours swapped, the window's own among them.
-            (fg, bg) if m.contains(Modifier::REVERSED) => (bg.unwrap_or(BG), Some(fg.unwrap_or(FG))),
+            (fg, bg) if m.contains(Modifier::REVERSED) => {
+                (bg.unwrap_or(BG), Some(fg.unwrap_or(FG)))
+            }
             (fg, bg) => (fg.unwrap_or(FG), bg),
         };
         Look {
             // Dim: part of the way to what is behind it.
-            fg: if m.contains(Modifier::DIM) { mix(fg, bg.unwrap_or(BG), DIM) } else { fg },
+            fg: if m.contains(Modifier::DIM) {
+                mix(fg, bg.unwrap_or(BG), DIM)
+            } else {
+                fg
+            },
             bg,
             face: Face::of(m.contains(Modifier::BOLD), m.contains(Modifier::ITALIC)),
             under: m.contains(Modifier::UNDERLINED),
@@ -894,7 +981,12 @@ fn drawn(c: char) -> Option<Drawn> {
 /// heavy one twice that: each arm from the cell's edge to past its centre,
 /// by half the line across it, so that corners close.
 fn strokes(d: Drawn, cell: egui::Rect, thick: f32) -> Vec<egui::Rect> {
-    let at = |fx: f32, fy: f32| pos2(cell.left() + fx * cell.width(), cell.top() + fy * cell.height());
+    let at = |fx: f32, fy: f32| {
+        pos2(
+            cell.left() + fx * cell.width(),
+            cell.top() + fy * cell.height(),
+        )
+    };
     match d {
         Drawn::Block([l, t, r, b]) => vec![egui::Rect::from_min_max(at(l, t), at(r, b))],
         Drawn::Arms([l, r, u, d]) => {
@@ -903,16 +995,28 @@ fn strokes(d: Drawn, cell: egui::Rect, thick: f32) -> Vec<egui::Rect> {
             let (h, v) = (half(u.max(d)), half(l.max(r)));
             let mut out = Vec::new();
             if l > 0 {
-                out.push(egui::Rect::from_min_max(pos2(cell.left(), c.y - half(l)), pos2(c.x + h, c.y + half(l))));
+                out.push(egui::Rect::from_min_max(
+                    pos2(cell.left(), c.y - half(l)),
+                    pos2(c.x + h, c.y + half(l)),
+                ));
             }
             if r > 0 {
-                out.push(egui::Rect::from_min_max(pos2(c.x - h, c.y - half(r)), pos2(cell.right(), c.y + half(r))));
+                out.push(egui::Rect::from_min_max(
+                    pos2(c.x - h, c.y - half(r)),
+                    pos2(cell.right(), c.y + half(r)),
+                ));
             }
             if u > 0 {
-                out.push(egui::Rect::from_min_max(pos2(c.x - half(u), cell.top()), pos2(c.x + half(u), c.y + v)));
+                out.push(egui::Rect::from_min_max(
+                    pos2(c.x - half(u), cell.top()),
+                    pos2(c.x + half(u), c.y + v),
+                ));
             }
             if d > 0 {
-                out.push(egui::Rect::from_min_max(pos2(c.x - half(d), c.y - v), pos2(c.x + half(d), cell.bottom())));
+                out.push(egui::Rect::from_min_max(
+                    pos2(c.x - half(d), c.y - v),
+                    pos2(c.x + half(d), cell.bottom()),
+                ));
             }
             out
         }
@@ -952,7 +1056,11 @@ struct Line {
 /// The screen `buf` as the window paints it, the cursor at `cursor`;
 /// `fits` says whether a character is a cell wide in a face, as the grid's
 /// cells are. A wide character covers its next cell, as in a terminal.
-fn painted(buf: &Buffer, cursor: Option<(u16, u16)>, mut fits: impl FnMut(char, Face) -> bool) -> Painted {
+fn painted(
+    buf: &Buffer,
+    cursor: Option<(u16, u16)>,
+    mut fits: impl FnMut(char, Face) -> bool,
+) -> Painted {
     let mut out = Painted {
         cursor,
         ..Painted::default()
@@ -970,7 +1078,12 @@ fn painted(buf: &Buffer, cursor: Option<(u16, u16)>, mut fits: impl FnMut(char, 
             if let Some(bg) = look.bg {
                 match out.fills.last_mut() {
                     Some(f) if f.y == y && f.x + f.w == x && f.colour == bg => f.w += w,
-                    _ => out.fills.push(Fill { x, y, w, colour: bg }),
+                    _ => out.fills.push(Fill {
+                        x,
+                        y,
+                        w,
+                        colour: bg,
+                    }),
                 }
             }
             for through in [false, true] {
@@ -987,7 +1100,10 @@ fn painted(buf: &Buffer, cursor: Option<(u16, u16)>, mut fits: impl FnMut(char, 
                     }
                 }
             }
-            let text: String = symbol.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+            let text: String = symbol
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
             let mut chars = text.chars();
             let one = match (chars.next(), chars.next()) {
                 (None, _) => Some(' '),
@@ -1074,7 +1190,9 @@ impl Grid {
     /// The cells of `cell` points that fit in `area`, inside its room.
     fn new(area: egui::Rect, cell: Vec2) -> Grid {
         let fit = |room: f32, size: f32| match size > 0.0 {
-            true => ((room - 2.0 * PAD) / size).floor().clamp(1.0, u16::MAX as f32) as u16,
+            true => ((room - 2.0 * PAD) / size)
+                .floor()
+                .clamp(1.0, u16::MAX as f32) as u16,
             false => 1,
         };
         Grid {
@@ -1087,7 +1205,10 @@ impl Grid {
 
     /// The cell at `pos`, if it is on one.
     fn cell_at(&self, pos: Pos2) -> Option<(u16, u16)> {
-        let (x, y) = ((pos.x - self.origin.x) / self.cell.x, (pos.y - self.origin.y) / self.cell.y);
+        let (x, y) = (
+            (pos.x - self.origin.x) / self.cell.x,
+            (pos.y - self.origin.y) / self.cell.y,
+        );
         let on = x >= 0.0 && y >= 0.0 && x < self.cols as f32 && y < self.rows as f32;
         on.then_some((x as u16, y as u16))
     }
@@ -1095,8 +1216,13 @@ impl Grid {
     /// The cell nearest `pos`: the one it is on, else one on the grid's
     /// edge, as a drag past it selects up to there.
     fn nearest(&self, pos: Pos2) -> (u16, u16) {
-        let at = |p: f32, origin: f32, size: f32, n: u16| ((p - origin) / size).floor().clamp(0.0, (n - 1) as f32) as u16;
-        (at(pos.x, self.origin.x, self.cell.x, self.cols), at(pos.y, self.origin.y, self.cell.y, self.rows))
+        let at = |p: f32, origin: f32, size: f32, n: u16| {
+            ((p - origin) / size).floor().clamp(0.0, (n - 1) as f32) as u16
+        };
+        (
+            at(pos.x, self.origin.x, self.cell.x, self.cols),
+            at(pos.y, self.origin.y, self.cell.y, self.rows),
+        )
     }
 
     /// The left of column `x`, the top of row `y`.
@@ -1155,7 +1281,12 @@ struct Selection {
 /// else the whole `screen`.
 fn region_at(regions: &[Rect], at: (u16, u16), screen: Rect) -> Rect {
     let at = ratatui::layout::Position::new(at.0, at.1);
-    regions.iter().rev().find(|r| r.contains(at)).copied().unwrap_or(screen)
+    regions
+        .iter()
+        .rev()
+        .find(|r| r.contains(at))
+        .copied()
+        .unwrap_or(screen)
 }
 
 /// The cells `s` selects in `region`, a row at a time: the row, and its
@@ -1167,11 +1298,19 @@ fn selected_rows(s: &Selection, region: Rect) -> Vec<(u16, u16, u16)> {
     let (left, right) = (region.x, region.right() - 1);
     let kept = |(x, y): (u16, u16)| (x.clamp(left, right), y.clamp(region.y, region.bottom() - 1));
     let (a, b) = (kept(s.from), kept(s.to));
-    let (first, last) = if (a.1, a.0) <= (b.1, b.0) { (a, b) } else { (b, a) };
+    let (first, last) = if (a.1, a.0) <= (b.1, b.0) {
+        (a, b)
+    } else {
+        (b, a)
+    };
     (first.1..=last.1)
         .map(|y| match s.block {
             true => (y, a.0.min(b.0), a.0.max(b.0)),
-            false => (y, if y == first.1 { first.0 } else { left }, if y == last.1 { last.0 } else { right }),
+            false => (
+                y,
+                if y == first.1 { first.0 } else { left },
+                if y == last.1 { last.0 } else { right },
+            ),
         })
         .collect()
 }
@@ -1210,7 +1349,9 @@ impl Pointer {
         if away {
             return self.over.take().map(|_| Input::Unhover);
         }
-        let at = grid.cell_at(self.seen.take()?).filter(|_| self.down.is_none() && self.dragging.is_none())?;
+        let at = grid
+            .cell_at(self.seen.take()?)
+            .filter(|_| self.down.is_none() && self.dragging.is_none())?;
         self.over = Some(at);
         Some(Input::Hover(at.0, at.1))
     }
@@ -1252,7 +1393,14 @@ impl Pointer {
 /// editor drags what is pressed (`Pointer::drags`, HEAD's row): the press,
 /// each other cell the mouse goes over with the button down, and the
 /// button let go are the editor's, and nothing is selected.
-fn inputs(events: &[egui::Event], grid: &Grid, pointer: &mut Pointer, focused: bool, writing: bool, mac: bool) -> Vec<Input> {
+fn inputs(
+    events: &[egui::Event],
+    grid: &Grid,
+    pointer: &mut Pointer,
+    focused: bool,
+    writing: bool,
+    mac: bool,
+) -> Vec<Input> {
     let mut out = Vec::new();
     out.extend(pointer.focus(focused, grid));
     // The last key pressed: whether what alt typed with it is its own.
@@ -1280,19 +1428,31 @@ fn inputs(events: &[egui::Event], grid: &Grid, pointer: &mut Pointer, focused: b
                 out.extend(key.map(Input::Key));
             }
             egui::Event::Text(text) | egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
-                let keys: Vec<Input> = text.chars().filter(|c| !c.is_control()).map(|c| Input::Key(typed(c, last))).collect();
+                let keys: Vec<Input> = text
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .map(|c| Input::Key(typed(c, last)))
+                    .collect();
                 if !keys.is_empty() {
                     pointer.selected = None;
                 }
                 out.extend(keys);
             }
-            egui::Event::Paste(text) if writing => out.extend(pasted(text).into_iter().map(Input::Key)),
+            egui::Event::Paste(text) if writing => {
+                out.extend(pasted(text).into_iter().map(Input::Key))
+            }
             // ⌘C, ctrl-c elsewhere (egui's copy): the text selected; with
             // none, elsewhere than on macOS, the editor's ctrl-c all the
             // same, as ctrl-x is.
             egui::Event::Copy if pointer.selected.is_some() => pointer.copy = true,
-            egui::Event::Copy if !mac => out.push(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))),
-            egui::Event::Cut if !mac => out.push(Input::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL))),
+            egui::Event::Copy if !mac => out.push(Input::Key(KeyEvent::new(
+                KeyCode::Char('c'),
+                KeyModifiers::CONTROL,
+            ))),
+            egui::Event::Cut if !mac => out.push(Input::Key(KeyEvent::new(
+                KeyCode::Char('x'),
+                KeyModifiers::CONTROL,
+            ))),
             // Pressed where the editor drags from: each other cell the mouse
             // goes over said, for the editor to drag HEAD there.
             egui::Event::PointerMoved(pos) if pointer.dragging.is_some() => {
@@ -1357,7 +1517,12 @@ fn inputs(events: &[egui::Event], grid: &Grid, pointer: &mut Pointer, focused: b
                     (false, true) => {
                         pointer.selected = None;
                         let at = grid.cell_at(*pos);
-                        let drags = |&(x, y): &(u16, u16)| pointer.drags.iter().any(|r| r.contains(ratatui::layout::Position::new(x, y)));
+                        let drags = |&(x, y): &(u16, u16)| {
+                            pointer
+                                .drags
+                                .iter()
+                                .any(|r| r.contains(ratatui::layout::Position::new(x, y)))
+                        };
                         if let Some(at) = at.filter(drags) {
                             pointer.dragging = Some(at);
                             out.push(Input::Down { x: at.0, y: at.1 });
@@ -1370,13 +1535,19 @@ fn inputs(events: &[egui::Event], grid: &Grid, pointer: &mut Pointer, focused: b
                     // over selected.
                     (false, false) if pointer.dragging.is_some() => {
                         pointer.dragging = None;
-                        out.push(Input::Up { at: grid.cell_at(*pos) });
+                        out.push(Input::Up {
+                            at: grid.cell_at(*pos),
+                        });
                     }
                     (false, false) => {
                         if let Some((from, block)) = pointer.down.take() {
                             let to = grid.nearest(*pos);
                             match pointer.selected.is_none() && to == from {
-                                true => out.push(Input::Click { x: from.0, y: from.1, right }),
+                                true => out.push(Input::Click {
+                                    x: from.0,
+                                    y: from.1,
+                                    right,
+                                }),
                                 false => pointer.selected = Some(Selection { from, to, block }),
                             }
                         }
@@ -1385,7 +1556,10 @@ fn inputs(events: &[egui::Event], grid: &Grid, pointer: &mut Pointer, focused: b
             }
             egui::Event::MouseWheel { unit, delta, .. } => {
                 if let Some(turned) = pointer.wheel(*unit, delta.y) {
-                    out.push(Input::Wheel { at: pointer.at.and_then(|p| grid.cell_at(p)), turned });
+                    out.push(Input::Wheel {
+                        at: pointer.at.and_then(|p| grid.cell_at(p)),
+                        turned,
+                    });
                 }
             }
             _ => {}
@@ -1403,7 +1577,11 @@ fn pressed(key: egui::Key, mods: egui::Modifiers, mac: bool) -> Option<KeyEvent>
         return None;
     }
     let mut m = KeyModifiers::NONE;
-    for (on, k) in [(mods.ctrl, KeyModifiers::CONTROL), (mods.alt, KeyModifiers::ALT), (mods.shift, KeyModifiers::SHIFT)] {
+    for (on, k) in [
+        (mods.ctrl, KeyModifiers::CONTROL),
+        (mods.alt, KeyModifiers::ALT),
+        (mods.shift, KeyModifiers::SHIFT),
+    ] {
         if on {
             m |= k;
         }
@@ -1461,8 +1639,16 @@ fn key_char(key: egui::Key) -> Option<char> {
 /// the key typed its own character rather than one alt made of it (on
 /// macOS, option types ∂ for d, é for e then e).
 fn typed(c: char, last: Option<(egui::Key, egui::Modifiers)>) -> KeyEvent {
-    let alt = last.is_some_and(|(key, m)| m.alt && !m.ctrl && key_char(key) == Some(c.to_ascii_lowercase()));
-    KeyEvent::new(KeyCode::Char(c), if alt { KeyModifiers::ALT } else { KeyModifiers::NONE })
+    let alt = last
+        .is_some_and(|(key, m)| m.alt && !m.ctrl && key_char(key) == Some(c.to_ascii_lowercase()));
+    KeyEvent::new(
+        KeyCode::Char(c),
+        if alt {
+            KeyModifiers::ALT
+        } else {
+            KeyModifiers::NONE
+        },
+    )
 }
 
 /// Text pasted, as the keys that type it: a line's end Enter, a tab a
@@ -1500,9 +1686,16 @@ fn paint(painter: &egui::Painter, grid: &Grid, p: &Painted, real: &[bool; 4]) {
             italics: made && t.face.italic(),
             ..Default::default()
         };
-        let galley = painter.layout_job(egui::text::LayoutJob::single_section(t.text.clone(), format));
+        let galley = painter.layout_job(egui::text::LayoutJob::single_section(
+            t.text.clone(),
+            format,
+        ));
         let at = grid.area(t.x, t.y, t.w, 1);
-        let x = if t.alone { at.center().x - galley.size().x / 2.0 } else { at.left() };
+        let x = if t.alone {
+            at.center().x - galley.size().x / 2.0
+        } else {
+            at.left()
+        };
         let pos = pos2(x, at.top()).round_to_pixels(ppp);
         if made && t.face.bold() {
             painter.galley(pos + vec2(pixel, 0.0), galley.clone(), t.colour);
@@ -1520,11 +1713,23 @@ fn paint(painter: &egui::Painter, grid: &Grid, p: &Painted, real: &[bool; 4]) {
     for l in &p.lines {
         let at = grid.area(l.x, l.y, l.w, 1);
         let y = at.top() + at.height() * if l.through { 0.57 } else { 0.9 };
-        over.add_colored_rect(snap(egui::Rect::from_min_max(pos2(at.left(), y), pos2(at.right(), y + thick))), l.colour);
+        over.add_colored_rect(
+            snap(egui::Rect::from_min_max(
+                pos2(at.left(), y),
+                pos2(at.right(), y + thick),
+            )),
+            l.colour,
+        );
     }
     if let Some((x, y)) = p.cursor {
         let at = grid.area(x, y, 1, 1);
-        over.add_colored_rect(snap(egui::Rect::from_min_size(at.min, vec2(2.0 * thick, at.height()))), FG);
+        over.add_colored_rect(
+            snap(egui::Rect::from_min_size(
+                at.min,
+                vec2(2.0 * thick, at.height()),
+            )),
+            FG,
+        );
     }
     painter.add(egui::Shape::mesh(over));
 }
@@ -1563,35 +1768,90 @@ mod tests {
 
     #[test]
     fn a_burst_of_the_wheel_over_one_cell_one_way_is_done_as_one_turn() {
-        let wheel = |at, n| Input::Wheel { at, turned: Turned::Lines(n) };
-        let burst = vec![wheel(Some((1, 1)), 1), wheel(Some((1, 1)), 2), wheel(Some((1, 1)), -1), wheel(Some((1, 1)), -1)];
-        assert_eq!(merged(burst).collect::<Vec<_>>(), [wheel(Some((1, 1)), 3), wheel(Some((1, 1)), -2)]);
+        let wheel = |at, n| Input::Wheel {
+            at,
+            turned: Turned::Lines(n),
+        };
+        let burst = vec![
+            wheel(Some((1, 1)), 1),
+            wheel(Some((1, 1)), 2),
+            wheel(Some((1, 1)), -1),
+            wheel(Some((1, 1)), -1),
+        ];
+        assert_eq!(
+            merged(burst).collect::<Vec<_>>(),
+            [wheel(Some((1, 1)), 3), wheel(Some((1, 1)), -2)]
+        );
         // Over another cell, or with something else between: turns of their
         // own. Pages and lines are not added.
-        let pages = Input::Wheel { at: None, turned: Turned::Pages(1) };
-        let mixed = vec![wheel(Some((1, 1)), 1), wheel(Some((2, 1)), 1), Input::Hover(2, 2), wheel(Some((2, 1)), 1), wheel(None, 1), pages.clone()];
+        let pages = Input::Wheel {
+            at: None,
+            turned: Turned::Pages(1),
+        };
+        let mixed = vec![
+            wheel(Some((1, 1)), 1),
+            wheel(Some((2, 1)), 1),
+            Input::Hover(2, 2),
+            wheel(Some((2, 1)), 1),
+            wheel(None, 1),
+            pages.clone(),
+        ];
         assert_eq!(merged(mixed.clone()).collect::<Vec<_>>(), mixed);
     }
 
     #[test]
     fn colours_are_the_terminals() {
         assert_eq!(colour(Color::Reset), None, "the window's own");
-        assert_eq!(colour(Color::Green), Some(Color32::from_rgb(0x0d, 0xbc, 0x79)));
+        assert_eq!(
+            colour(Color::Green),
+            Some(Color32::from_rgb(0x0d, 0xbc, 0x79))
+        );
         assert_eq!(colour(Color::Indexed(12)), colour(Color::LightBlue));
-        assert_eq!(colour(Color::Indexed(196)), Some(Color32::from_rgb(0xff, 0, 0)));
-        assert_eq!(colour(Color::Indexed(238)), Some(Color32::from_rgb(0x44, 0x44, 0x44)));
-        assert_eq!(colour(Color::Rgb(1, 2, 3)), Some(Color32::from_rgb(1, 2, 3)));
+        assert_eq!(
+            colour(Color::Indexed(196)),
+            Some(Color32::from_rgb(0xff, 0, 0))
+        );
+        assert_eq!(
+            colour(Color::Indexed(238)),
+            Some(Color32::from_rgb(0x44, 0x44, 0x44))
+        );
+        assert_eq!(
+            colour(Color::Rgb(1, 2, 3)),
+            Some(Color32::from_rgb(1, 2, 3))
+        );
     }
 
     #[test]
     fn a_screen_is_painted_as_a_terminal_draws_it() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 3));
-        buf.set_string(0, 0, "ab c", Style::new().fg(Color::Green).add_modifier(Modifier::BOLD));
+        buf.set_string(
+            0,
+            0,
+            "ab c",
+            Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+        );
         buf.set_string(5, 0, "日→x", Style::new().bg(Color::Indexed(238)));
         buf.set_string(0, 1, "rev", Style::new().add_modifier(Modifier::REVERSED));
-        buf.set_string(4, 1, "dim", Style::new().fg(Color::Rgb(200, 100, 0)).add_modifier(Modifier::DIM | Modifier::UNDERLINED));
-        buf.set_string(8, 1, "it", Style::new().add_modifier(Modifier::ITALIC | Modifier::HIDDEN));
-        buf.set_string(0, 2, "e\u{301}q", Style::new().add_modifier(Modifier::ITALIC | Modifier::CROSSED_OUT));
+        buf.set_string(
+            4,
+            1,
+            "dim",
+            Style::new()
+                .fg(Color::Rgb(200, 100, 0))
+                .add_modifier(Modifier::DIM | Modifier::UNDERLINED),
+        );
+        buf.set_string(
+            8,
+            1,
+            "it",
+            Style::new().add_modifier(Modifier::ITALIC | Modifier::HIDDEN),
+        );
+        buf.set_string(
+            0,
+            2,
+            "e\u{301}q",
+            Style::new().add_modifier(Modifier::ITALIC | Modifier::CROSSED_OUT),
+        );
         // Only ASCII fits the grid here: → is drawn alone.
         let p = painted(&buf, Some((3, 2)), |c, _| c.is_ascii());
         let text = |x, y, w, text: &str, colour, face, alone| Text {
@@ -1626,15 +1886,37 @@ mod tests {
         assert_eq!(
             p.fills,
             [
-                Fill { x: 5, y: 0, w: 4, colour: grey },
-                Fill { x: 0, y: 1, w: 3, colour: FG },
+                Fill {
+                    x: 5,
+                    y: 0,
+                    w: 4,
+                    colour: grey
+                },
+                Fill {
+                    x: 0,
+                    y: 1,
+                    w: 3,
+                    colour: FG
+                },
             ]
         );
         assert_eq!(
             p.lines,
             [
-                Line { x: 4, y: 1, w: 3, colour: dim, through: false },
-                Line { x: 0, y: 2, w: 2, colour: FG, through: true },
+                Line {
+                    x: 4,
+                    y: 1,
+                    w: 3,
+                    colour: dim,
+                    through: false
+                },
+                Line {
+                    x: 0,
+                    y: 2,
+                    w: 2,
+                    colour: FG,
+                    through: true
+                },
             ]
         );
         assert_eq!(p.cursor, Some((3, 2)));
@@ -1646,7 +1928,12 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 4, 3));
         buf.set_string(0, 0, "┌─┐", Style::new().fg(Color::Blue));
         buf.set_string(0, 1, "│x│▏", Style::new().fg(Color::Blue));
-        buf.set_string(0, 2, "└─┘", Style::new().fg(Color::Blue).add_modifier(Modifier::HIDDEN));
+        buf.set_string(
+            0,
+            2,
+            "└─┘",
+            Style::new().fg(Color::Blue).add_modifier(Modifier::HIDDEN),
+        );
         let p = painted(&buf, None, |_, _| true);
         let at: Vec<(u16, u16, Drawn)> = p.drawn.iter().map(|d| (d.x, d.y, d.what)).collect();
         assert_eq!(
@@ -1663,7 +1950,13 @@ mod tests {
         );
         assert!(p.drawn.iter().all(|d| d.colour == PALETTE[4]));
         // What is drawn is not written; the run goes on over it.
-        assert_eq!(p.texts.iter().map(|t| (t.x, t.y, t.text.as_str())).collect::<Vec<_>>(), [(1, 1, "x")]);
+        assert_eq!(
+            p.texts
+                .iter()
+                .map(|t| (t.x, t.y, t.text.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, 1, "x")]
+        );
         assert_eq!(drawn('█'), Some(Drawn::Block([0.0, 0.0, 1.0, 1.0])));
         assert_eq!(drawn('▁'), Some(Drawn::Block([0.0, 0.875, 1.0, 1.0])));
         assert_eq!(drawn('a'), None);
@@ -1694,14 +1987,38 @@ mod tests {
     fn keys_are_sent_as_the_terminal_sends_them() {
         let none = Modifiers::NONE;
         let k = |code, m| Some(key(code, m));
-        assert_eq!(pressed(Key::Enter, none, true), k(KeyCode::Enter, KeyModifiers::NONE));
-        assert_eq!(pressed(Key::Escape, none, true), k(KeyCode::Esc, KeyModifiers::NONE));
-        assert_eq!(pressed(Key::Tab, Modifiers::SHIFT, true), k(KeyCode::BackTab, KeyModifiers::NONE));
-        assert_eq!(pressed(Key::ArrowDown, Modifiers::SHIFT, true), k(KeyCode::Down, KeyModifiers::SHIFT));
-        assert_eq!(pressed(Key::ArrowLeft, Modifiers::ALT, true), k(KeyCode::Left, KeyModifiers::ALT));
-        assert_eq!(pressed(Key::F5, none, true), k(KeyCode::F(5), KeyModifiers::NONE));
-        assert_eq!(pressed(Key::C, Modifiers::CTRL, true), k(KeyCode::Char('c'), KeyModifiers::CONTROL));
-        assert_eq!(pressed(Key::Minus, Modifiers::CTRL | Modifiers::SHIFT, true), k(KeyCode::Char('-'), KeyModifiers::CONTROL));
+        assert_eq!(
+            pressed(Key::Enter, none, true),
+            k(KeyCode::Enter, KeyModifiers::NONE)
+        );
+        assert_eq!(
+            pressed(Key::Escape, none, true),
+            k(KeyCode::Esc, KeyModifiers::NONE)
+        );
+        assert_eq!(
+            pressed(Key::Tab, Modifiers::SHIFT, true),
+            k(KeyCode::BackTab, KeyModifiers::NONE)
+        );
+        assert_eq!(
+            pressed(Key::ArrowDown, Modifiers::SHIFT, true),
+            k(KeyCode::Down, KeyModifiers::SHIFT)
+        );
+        assert_eq!(
+            pressed(Key::ArrowLeft, Modifiers::ALT, true),
+            k(KeyCode::Left, KeyModifiers::ALT)
+        );
+        assert_eq!(
+            pressed(Key::F5, none, true),
+            k(KeyCode::F(5), KeyModifiers::NONE)
+        );
+        assert_eq!(
+            pressed(Key::C, Modifiers::CTRL, true),
+            k(KeyCode::Char('c'), KeyModifiers::CONTROL)
+        );
+        assert_eq!(
+            pressed(Key::Minus, Modifiers::CTRL | Modifiers::SHIFT, true),
+            k(KeyCode::Char('-'), KeyModifiers::CONTROL)
+        );
         // A character typed: its text says it.
         assert_eq!(pressed(Key::A, none, true), None);
         assert_eq!(pressed(Key::Space, none, true), None);
@@ -1719,13 +2036,28 @@ mod tests {
             command: true,
             ..none
         };
-        assert_eq!(pressed(Key::C, ctrl, false), k(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert_eq!(
+            pressed(Key::C, ctrl, false),
+            k(KeyCode::Char('c'), KeyModifiers::CONTROL)
+        );
         // Alt typing a character of its own, on macOS, types it; alt with a
         // key's own character is alt-that.
-        assert_eq!(typed('∂', Some((Key::D, Modifiers::ALT))), key(KeyCode::Char('∂'), KeyModifiers::NONE));
-        assert_eq!(typed('d', Some((Key::D, Modifiers::ALT))), key(KeyCode::Char('d'), KeyModifiers::ALT));
-        assert_eq!(typed('D', Some((Key::D, Modifiers::ALT | Modifiers::SHIFT))), key(KeyCode::Char('D'), KeyModifiers::ALT));
-        assert_eq!(typed('?', None), key(KeyCode::Char('?'), KeyModifiers::NONE));
+        assert_eq!(
+            typed('∂', Some((Key::D, Modifiers::ALT))),
+            key(KeyCode::Char('∂'), KeyModifiers::NONE)
+        );
+        assert_eq!(
+            typed('d', Some((Key::D, Modifiers::ALT))),
+            key(KeyCode::Char('d'), KeyModifiers::ALT)
+        );
+        assert_eq!(
+            typed('D', Some((Key::D, Modifiers::ALT | Modifiers::SHIFT))),
+            key(KeyCode::Char('D'), KeyModifiers::ALT)
+        );
+        assert_eq!(
+            typed('?', None),
+            key(KeyCode::Char('?'), KeyModifiers::NONE)
+        );
         assert_eq!(
             pasted("a\r\nb\tc\u{7}"),
             [
@@ -1741,14 +2073,23 @@ mod tests {
     #[test]
     fn the_window_s_events_are_the_editor_s_input() {
         // Cells of 10 by 20 points, from (6, 6): 8 by 4 of them.
-        let grid = Grid::new(egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)), vec2(10.0, 20.0));
+        let grid = Grid::new(
+            egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)),
+            vec2(10.0, 20.0),
+        );
         assert_eq!((grid.cols, grid.rows), (8, 4));
         assert_eq!(grid.cell_at(pos2(6.0, 6.0)), Some((0, 0)));
         assert_eq!(grid.cell_at(pos2(16.0, 26.0)), Some((1, 1)));
-        assert_eq!(grid.cell_at(pos2(5.0, 30.0)), None, "in the room around the grid");
+        assert_eq!(
+            grid.cell_at(pos2(5.0, 30.0)),
+            None,
+            "in the room around the grid"
+        );
         assert_eq!(grid.cell_at(pos2(86.0, 30.0)), None, "past its last column");
         let mut pointer = Pointer::default();
-        let mut run = |events: Vec<egui::Event>, writing: bool, mac: bool| inputs(&events, &grid, &mut pointer, true, writing, mac);
+        let mut run = |events: Vec<egui::Event>, writing: bool, mac: bool| {
+            inputs(&events, &grid, &mut pointer, true, writing, mac)
+        };
         let moved = |x, y| egui::Event::PointerMoved(pos2(x, y));
         let click = |button, pressed, modifiers| egui::Event::PointerButton {
             pos: pos2(16.0, 26.0),
@@ -1763,10 +2104,26 @@ mod tests {
         };
         // Over another cell: said once; off the grid, or gone: said too.
         assert_eq!(
-            run(vec![moved(16.0, 26.0), moved(17.0, 27.0), moved(200.0, 200.0), egui::Event::PointerGone], false, true),
+            run(
+                vec![
+                    moved(16.0, 26.0),
+                    moved(17.0, 27.0),
+                    moved(200.0, 200.0),
+                    egui::Event::PointerGone
+                ],
+                false,
+                true
+            ),
             [Input::Hover(1, 1), Input::Unhover]
         );
-        assert_eq!(run(vec![moved(26.0, 6.0), egui::Event::PointerGone], false, true), [Input::Hover(2, 0), Input::Unhover]);
+        assert_eq!(
+            run(
+                vec![moved(26.0, 6.0), egui::Event::PointerGone],
+                false,
+                true
+            ),
+            [Input::Hover(2, 0), Input::Unhover]
+        );
         // A click once let go where it was pressed; the right button, and
         // ctrl-click on macOS, a right click on its press.
         let ctrl = Modifiers::CTRL;
@@ -1783,38 +2140,107 @@ mod tests {
                 true
             ),
             [
-                Input::Click { x: 1, y: 1, right: false },
-                Input::Click { x: 1, y: 1, right: true },
-                Input::Click { x: 1, y: 1, right: true },
+                Input::Click {
+                    x: 1,
+                    y: 1,
+                    right: false
+                },
+                Input::Click {
+                    x: 1,
+                    y: 1,
+                    right: true
+                },
+                Input::Click {
+                    x: 1,
+                    y: 1,
+                    right: true
+                },
             ]
         );
-        assert_eq!(run(vec![click(egui::PointerButton::Primary, true, ctrl)], false, false), []);
         assert_eq!(
-            run(vec![click(egui::PointerButton::Primary, false, ctrl)], false, false),
-            [Input::Click { x: 1, y: 1, right: false }]
+            run(
+                vec![click(egui::PointerButton::Primary, true, ctrl)],
+                false,
+                false
+            ),
+            []
+        );
+        assert_eq!(
+            run(
+                vec![click(egui::PointerButton::Primary, false, ctrl)],
+                false,
+                false
+            ),
+            [Input::Click {
+                x: 1,
+                y: 1,
+                right: false
+            }]
         );
         // The wheel, over the cell the mouse was last seen over: a line for
         // 40 points, with what it turned before, down; more than 0 brings
         // what is above, a line up. Pages as pages.
         let wheeled = |at, turned| Input::Wheel { at, turned };
-        assert_eq!(run(vec![moved(16.0, 26.0), wheel(egui::MouseWheelUnit::Point, -30.0)], false, true), [Input::Hover(1, 1)]);
-        assert_eq!(run(vec![wheel(egui::MouseWheelUnit::Point, -30.0)], false, true), [wheeled(Some((1, 1)), Turned::Lines(1))]);
-        assert_eq!(run(vec![wheel(egui::MouseWheelUnit::Point, 100.0)], false, true), [wheeled(Some((1, 1)), Turned::Lines(-2))]);
         assert_eq!(
-            run(vec![wheel(egui::MouseWheelUnit::Line, -1.0), wheel(egui::MouseWheelUnit::Page, 1.0)], false, true),
-            [wheeled(Some((1, 1)), Turned::Lines(1)), wheeled(Some((1, 1)), Turned::Pages(-1))]
+            run(
+                vec![moved(16.0, 26.0), wheel(egui::MouseWheelUnit::Point, -30.0)],
+                false,
+                true
+            ),
+            [Input::Hover(1, 1)]
+        );
+        assert_eq!(
+            run(vec![wheel(egui::MouseWheelUnit::Point, -30.0)], false, true),
+            [wheeled(Some((1, 1)), Turned::Lines(1))]
+        );
+        assert_eq!(
+            run(vec![wheel(egui::MouseWheelUnit::Point, 100.0)], false, true),
+            [wheeled(Some((1, 1)), Turned::Lines(-2))]
+        );
+        assert_eq!(
+            run(
+                vec![
+                    wheel(egui::MouseWheelUnit::Line, -1.0),
+                    wheel(egui::MouseWheelUnit::Page, 1.0)
+                ],
+                false,
+                true
+            ),
+            [
+                wheeled(Some((1, 1)), Turned::Lines(1)),
+                wheeled(Some((1, 1)), Turned::Pages(-1))
+            ]
         );
         // While a comment is written as well: the editor scrolls its box with
         // them, or takes them for ↑↓.
-        assert_eq!(run(vec![wheel(egui::MouseWheelUnit::Line, -2.0)], true, true), [wheeled(Some((1, 1)), Turned::Lines(2))]);
+        assert_eq!(
+            run(vec![wheel(egui::MouseWheelUnit::Line, -2.0)], true, true),
+            [wheeled(Some((1, 1)), Turned::Lines(2))]
+        );
         // Off the grid, or gone from the window: over no cell.
         assert_eq!(
-            run(vec![moved(200.0, 200.0), wheel(egui::MouseWheelUnit::Line, -1.0)], false, true),
+            run(
+                vec![moved(200.0, 200.0), wheel(egui::MouseWheelUnit::Line, -1.0)],
+                false,
+                true
+            ),
             [Input::Unhover, wheeled(None, Turned::Lines(1))]
         );
         assert_eq!(
-            run(vec![moved(26.0, 6.0), egui::Event::PointerGone, wheel(egui::MouseWheelUnit::Line, 1.0)], false, true),
-            [Input::Hover(2, 0), Input::Unhover, wheeled(None, Turned::Lines(-1))]
+            run(
+                vec![
+                    moved(26.0, 6.0),
+                    egui::Event::PointerGone,
+                    wheel(egui::MouseWheelUnit::Line, 1.0)
+                ],
+                false,
+                true
+            ),
+            [
+                Input::Hover(2, 0),
+                Input::Unhover,
+                wheeled(None, Turned::Lines(-1))
+            ]
         );
         // A key and the text it types: the text; ctrl, the key.
         let press = |key, modifiers| egui::Event::Key {
@@ -1835,17 +2261,31 @@ mod tests {
                 false,
                 true
             ),
-            [plain(KeyCode::Char('1')), Input::Key(key(KeyCode::Char('c'), KeyModifiers::CONTROL)), plain(KeyCode::Up)]
+            [
+                plain(KeyCode::Char('1')),
+                Input::Key(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+                plain(KeyCode::Up)
+            ]
         );
         // A paste types, while text is written; elsewhere, nothing.
-        assert_eq!(run(vec![egui::Event::Paste("a\nb".into())], false, true), []);
+        assert_eq!(
+            run(vec![egui::Event::Paste("a\nb".into())], false, true),
+            []
+        );
         assert_eq!(
             run(vec![egui::Event::Paste("a\nb".into())], true, true),
-            [plain(KeyCode::Char('a')), plain(KeyCode::Enter), plain(KeyCode::Char('b'))]
+            [
+                plain(KeyCode::Char('a')),
+                plain(KeyCode::Enter),
+                plain(KeyCode::Char('b'))
+            ]
         );
         // Copy and cut: ctrl-c and ctrl-x elsewhere than on macOS, where
         // they are ⌘C and ⌘X.
-        assert_eq!(run(vec![egui::Event::Copy, egui::Event::Cut], false, true), []);
+        assert_eq!(
+            run(vec![egui::Event::Copy, egui::Event::Cut], false, true),
+            []
+        );
         assert_eq!(
             run(vec![egui::Event::Copy], false, false),
             [Input::Key(key(KeyCode::Char('c'), KeyModifiers::CONTROL))]
@@ -1855,9 +2295,14 @@ mod tests {
     #[test]
     fn a_drag_selects_text_which_copy_copies() {
         // Cells of 10 by 20 points, from (6, 6): 8 by 4 of them.
-        let grid = Grid::new(egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)), vec2(10.0, 20.0));
+        let grid = Grid::new(
+            egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)),
+            vec2(10.0, 20.0),
+        );
         let mut pointer = Pointer::default();
-        let run = |pointer: &mut Pointer, events: Vec<egui::Event>, mac: bool| inputs(&events, &grid, pointer, true, false, mac);
+        let run = |pointer: &mut Pointer, events: Vec<egui::Event>, mac: bool| {
+            inputs(&events, &grid, pointer, true, false, mac)
+        };
         let on = |x: u16, y: u16| pos2(6.0 + 10.0 * x as f32 + 1.0, 6.0 + 20.0 * y as f32 + 1.0);
         let button = |pos, pressed, modifiers| egui::Event::PointerButton {
             pos,
@@ -1866,29 +2311,76 @@ mod tests {
             modifiers,
         };
         let drag = |from: Pos2, to: Pos2, modifiers| {
-            vec![button(from, true, modifiers), egui::Event::PointerMoved(to), button(to, false, modifiers)]
+            vec![
+                button(from, true, modifiers),
+                egui::Event::PointerMoved(to),
+                button(to, false, modifiers),
+            ]
         };
         // Dragged with the button down: no click, and the mouse over nothing;
         // what it went over selected, from where it was pressed.
-        assert_eq!(run(&mut pointer, drag(on(1, 1), on(3, 2), Modifiers::NONE), true), []);
-        assert_eq!(pointer.selected, Some(Selection { from: (1, 1), to: (3, 2), block: false }));
+        assert_eq!(
+            run(
+                &mut pointer,
+                drag(on(1, 1), on(3, 2), Modifiers::NONE),
+                true
+            ),
+            []
+        );
+        assert_eq!(
+            pointer.selected,
+            Some(Selection {
+                from: (1, 1),
+                to: (3, 2),
+                block: false
+            })
+        );
         // With alt, a block of it; past the grid, up to its edge.
-        run(&mut pointer, drag(on(2, 0), pos2(500.0, 500.0), Modifiers::ALT), true);
-        assert_eq!(pointer.selected, Some(Selection { from: (2, 0), to: (7, 3), block: true }));
+        run(
+            &mut pointer,
+            drag(on(2, 0), pos2(500.0, 500.0), Modifiers::ALT),
+            true,
+        );
+        assert_eq!(
+            pointer.selected,
+            Some(Selection {
+                from: (2, 0),
+                to: (7, 3),
+                block: true
+            })
+        );
         // Copied with ⌘C, ctrl-c elsewhere: the editor's ctrl-c then is not.
         assert_eq!(run(&mut pointer, vec![egui::Event::Copy], false), []);
         assert!(std::mem::take(&mut pointer.copy));
         assert_eq!(run(&mut pointer, vec![egui::Event::Copy], true), []);
-        assert!(std::mem::take(&mut pointer.copy) && pointer.selected.is_some(), "kept, to copy again");
+        assert!(
+            std::mem::take(&mut pointer.copy) && pointer.selected.is_some(),
+            "kept, to copy again"
+        );
         // A key for the editor: the selection gone. A click too, once let go
         // where it was pressed.
-        assert_eq!(run(&mut pointer, vec![egui::Event::Text("j".into())], true), [plain(KeyCode::Char('j'))]);
+        assert_eq!(
+            run(&mut pointer, vec![egui::Event::Text("j".into())], true),
+            [plain(KeyCode::Char('j'))]
+        );
         assert_eq!(pointer.selected, None);
-        run(&mut pointer, drag(on(1, 1), on(2, 1), Modifiers::NONE), true);
+        run(
+            &mut pointer,
+            drag(on(1, 1), on(2, 1), Modifiers::NONE),
+            true,
+        );
         assert!(pointer.selected.is_some());
         assert_eq!(
-            run(&mut pointer, drag(on(1, 1), on(1, 1), Modifiers::NONE), true),
-            [Input::Click { x: 1, y: 1, right: false }]
+            run(
+                &mut pointer,
+                drag(on(1, 1), on(1, 1), Modifiers::NONE),
+                true
+            ),
+            [Input::Click {
+                x: 1,
+                y: 1,
+                right: false
+            }]
         );
         assert_eq!(pointer.selected, None);
         // Nothing selected: ctrl-c is the editor's, elsewhere than on macOS.
@@ -1901,9 +2393,14 @@ mod tests {
     #[test]
     fn the_mouse_is_followed_only_while_the_window_is_the_active_one() {
         // Cells of 10 by 20 points, from (6, 6): 8 by 4 of them.
-        let grid = Grid::new(egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)), vec2(10.0, 20.0));
+        let grid = Grid::new(
+            egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)),
+            vec2(10.0, 20.0),
+        );
         let mut pointer = Pointer::default();
-        let run = |pointer: &mut Pointer, events: Vec<egui::Event>, focused: bool| inputs(&events, &grid, pointer, focused, false, true);
+        let run = |pointer: &mut Pointer, events: Vec<egui::Event>, focused: bool| {
+            inputs(&events, &grid, pointer, focused, false, true)
+        };
         let on = |x: u16, y: u16| pos2(6.0 + 10.0 * x as f32 + 1.0, 6.0 + 20.0 * y as f32 + 1.0);
         let moved = |x, y| egui::Event::PointerMoved(on(x, y));
         let button = |pos, pressed| egui::Event::PointerButton {
@@ -1912,7 +2409,10 @@ mod tests {
             pressed,
             modifiers: Modifiers::NONE,
         };
-        assert_eq!(run(&mut pointer, vec![moved(1, 1)], true), [Input::Hover(1, 1)]);
+        assert_eq!(
+            run(&mut pointer, vec![moved(1, 1)], true),
+            [Input::Hover(1, 1)]
+        );
         // No longer the active window: the mouse said gone at once, then not
         // followed.
         assert_eq!(run(&mut pointer, vec![], false), [Input::Unhover]);
@@ -1925,41 +2425,100 @@ mod tests {
             modifiers: Modifiers::NONE,
         };
         assert_eq!(
-            run(&mut pointer, vec![button(on(3, 2), true), button(on(3, 2), false), wheel], false),
-            [Input::Click { x: 3, y: 2, right: false }, Input::Wheel { at: Some((3, 2)), turned: Turned::Lines(1) }]
+            run(
+                &mut pointer,
+                vec![button(on(3, 2), true), button(on(3, 2), false), wheel],
+                false
+            ),
+            [
+                Input::Click {
+                    x: 3,
+                    y: 2,
+                    right: false
+                },
+                Input::Wheel {
+                    at: Some((3, 2)),
+                    turned: Turned::Lines(1)
+                }
+            ]
         );
         // The active window again: the mouse said over the cell where it was
         // last seen, at once, then followed.
         assert_eq!(run(&mut pointer, vec![], true), [Input::Hover(3, 2)]);
-        assert_eq!(run(&mut pointer, vec![moved(4, 2)], true), [Input::Hover(4, 2)]);
+        assert_eq!(
+            run(&mut pointer, vec![moved(4, 2)], true),
+            [Input::Hover(4, 2)]
+        );
         // Gone from the window meanwhile, or not seen over it since: the
         // mouse followed from its next movement.
-        assert_eq!(run(&mut pointer, vec![moved(5, 2), egui::Event::PointerGone], false), [Input::Unhover]);
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![moved(5, 2), egui::Event::PointerGone],
+                false
+            ),
+            [Input::Unhover]
+        );
         assert_eq!(run(&mut pointer, vec![], true), []);
-        assert_eq!(run(&mut pointer, vec![moved(5, 3)], true), [Input::Hover(5, 3)]);
+        assert_eq!(
+            run(&mut pointer, vec![moved(5, 3)], true),
+            [Input::Hover(5, 3)]
+        );
         assert_eq!(run(&mut pointer, vec![], false), [Input::Unhover]);
         assert_eq!(run(&mut pointer, vec![], true), []);
-        assert_eq!(run(&mut pointer, vec![moved(5, 3)], true), [Input::Hover(5, 3)]);
+        assert_eq!(
+            run(&mut pointer, vec![moved(5, 3)], true),
+            [Input::Hover(5, 3)]
+        );
         // Pressed while the window is not the active one, then dragged once
         // it is: the mouse said over nothing while its button is down, and
         // what it went over selected, as ever.
-        assert_eq!(run(&mut pointer, vec![moved(2, 0), button(on(2, 0), true)], false), [Input::Unhover]);
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![moved(2, 0), button(on(2, 0), true)],
+                false
+            ),
+            [Input::Unhover]
+        );
         assert_eq!(run(&mut pointer, vec![], true), []);
-        assert_eq!(run(&mut pointer, vec![moved(4, 0), button(on(4, 0), false)], true), []);
-        assert_eq!(pointer.selected, Some(Selection { from: (2, 0), to: (4, 0), block: false }));
-        assert_eq!(run(&mut pointer, vec![moved(4, 1)], true), [Input::Hover(4, 1)]);
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![moved(4, 0), button(on(4, 0), false)],
+                true
+            ),
+            []
+        );
+        assert_eq!(
+            pointer.selected,
+            Some(Selection {
+                from: (2, 0),
+                to: (4, 0),
+                block: false
+            })
+        );
+        assert_eq!(
+            run(&mut pointer, vec![moved(4, 1)], true),
+            [Input::Hover(4, 1)]
+        );
     }
 
     #[test]
     fn a_press_where_the_editor_drags_is_the_editor_s_and_every_other_drag_selects_text() {
         // Cells of 10 by 20 points, from (6, 6): 8 by 4 of them; HEAD's row
         // the third, where the screen sent says a press is held for a drag.
-        let grid = Grid::new(egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)), vec2(10.0, 20.0));
+        let grid = Grid::new(
+            egui::Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)),
+            vec2(10.0, 20.0),
+        );
         let mut pointer = Pointer {
             drags: vec![Rect::new(0, 2, 8, 1)],
             ..Pointer::default()
         };
-        let run = |pointer: &mut Pointer, events: Vec<egui::Event>| inputs(&events, &grid, pointer, true, false, true);
+        let run = |pointer: &mut Pointer, events: Vec<egui::Event>| {
+            inputs(&events, &grid, pointer, true, false, true)
+        };
         let on = |x: u16, y: u16| pos2(6.0 + 10.0 * x as f32 + 1.0, 6.0 + 20.0 * y as f32 + 1.0);
         let moved = |x, y| egui::Event::PointerMoved(on(x, y));
         let button = |pos, pressed| egui::Event::PointerButton {
@@ -1971,31 +2530,79 @@ mod tests {
         // Pressed there: the editor's, nothing selected; each other cell the
         // mouse goes over with the button down, said once; let go, said with
         // the cell it is over.
-        assert_eq!(run(&mut pointer, vec![button(on(1, 2), true)]), [Input::Down { x: 1, y: 2 }]);
         assert_eq!(
-            run(&mut pointer, vec![moved(1, 2), moved(3, 1), moved(3, 1), moved(4, 0)]),
+            run(&mut pointer, vec![button(on(1, 2), true)]),
+            [Input::Down { x: 1, y: 2 }]
+        );
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![moved(1, 2), moved(3, 1), moved(3, 1), moved(4, 0)]
+            ),
             [Input::Drag { x: 3, y: 1 }, Input::Drag { x: 4, y: 0 }]
         );
-        assert_eq!(run(&mut pointer, vec![button(on(4, 0), false)]), [Input::Up { at: Some((4, 0)) }]);
+        assert_eq!(
+            run(&mut pointer, vec![button(on(4, 0), false)]),
+            [Input::Up { at: Some((4, 0)) }]
+        );
         assert_eq!(pointer.selected, None);
         // Let go where it was pressed: the editor's too, which clicks there;
         // let go off the grid, over no cell.
         assert_eq!(
-            run(&mut pointer, vec![button(on(2, 2), true), button(on(2, 2), false)]),
+            run(
+                &mut pointer,
+                vec![button(on(2, 2), true), button(on(2, 2), false)]
+            ),
             [Input::Down { x: 2, y: 2 }, Input::Up { at: Some((2, 2)) }]
         );
         assert_eq!(
-            run(&mut pointer, vec![button(on(2, 2), true), button(pos2(500.0, 500.0), false)]),
+            run(
+                &mut pointer,
+                vec![button(on(2, 2), true), button(pos2(500.0, 500.0), false)]
+            ),
             [Input::Down { x: 2, y: 2 }, Input::Up { at: None }]
         );
         // Anywhere else, a drag selects text as ever, and a press let go
         // where it was pressed is a click.
-        assert_eq!(run(&mut pointer, vec![button(on(1, 1), true), moved(3, 1), button(on(3, 1), false)]), []);
-        assert_eq!(pointer.selected, Some(Selection { from: (1, 1), to: (3, 1), block: false }));
-        assert_eq!(run(&mut pointer, vec![button(on(1, 3), true), button(on(1, 3), false)]), [Input::Click { x: 1, y: 3, right: false }]);
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![button(on(1, 1), true), moved(3, 1), button(on(3, 1), false)]
+            ),
+            []
+        );
+        assert_eq!(
+            pointer.selected,
+            Some(Selection {
+                from: (1, 1),
+                to: (3, 1),
+                block: false
+            })
+        );
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![button(on(1, 3), true), button(on(1, 3), false)]
+            ),
+            [Input::Click {
+                x: 1,
+                y: 3,
+                right: false
+            }]
+        );
         // No row of the editor's to drag: as anywhere else.
         pointer.drags.clear();
-        assert_eq!(run(&mut pointer, vec![button(on(1, 2), true), button(on(1, 2), false)]), [Input::Click { x: 1, y: 2, right: false }]);
+        assert_eq!(
+            run(
+                &mut pointer,
+                vec![button(on(1, 2), true), button(on(1, 2), false)]
+            ),
+            [Input::Click {
+                x: 1,
+                y: 2,
+                right: false
+            }]
+        );
     }
 
     #[test]
@@ -2003,7 +2610,11 @@ mod tests {
         // Two panes, a line between them, and the bar above them.
         let mut buf = Buffer::empty(Rect::new(0, 0, 20, 4));
         buf.set_string(0, 0, " bar: 3/5 lines", Style::new());
-        for (y, left, right) in [(1, "patch one", "fn one() {"), (2, "patch two", "    1 +"), (3, "", "}")] {
+        for (y, left, right) in [
+            (1, "patch one", "fn one() {"),
+            (2, "patch two", "    1 +"),
+            (3, "", "}"),
+        ] {
             buf.set_string(0, y, left, Style::new());
             buf.set_string(9, y, "│", Style::new());
             buf.set_string(10, y, right, Style::new());
@@ -2046,7 +2657,11 @@ mod tests {
         (session, inputs, outputs)
     }
 
-    fn frame(ctx: &egui::Context, window: &mut Window, events: Vec<egui::Event>) -> egui::FullOutput {
+    fn frame(
+        ctx: &egui::Context,
+        window: &mut Window,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
             events,
@@ -2058,7 +2673,12 @@ mod tests {
     /// A frame, as `frame` runs one, the window the active one or not as
     /// `focused` says, which eframe says twice: in the input, and in the
     /// viewport's info.
-    fn frame_focused(ctx: &egui::Context, window: &mut Window, focused: bool, events: Vec<egui::Event>) -> egui::FullOutput {
+    fn frame_focused(
+        ctx: &egui::Context,
+        window: &mut Window,
+        focused: bool,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
             events,
@@ -2078,7 +2698,9 @@ mod tests {
         out.shapes
             .iter()
             .filter_map(|s| match &s.shape {
-                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.fallback_color, t.pos)),
+                egui::Shape::Text(t) => {
+                    Some((t.galley.text().to_string(), t.fallback_color, t.pos))
+                }
                 _ => None,
             })
             .collect()
@@ -2096,19 +2718,35 @@ mod tests {
         frame(&ctx, &mut window, vec![]);
         let cell = window.cell;
         assert!(cell.x > 5.0 && cell.y > cell.x, "{cell:?}");
-        let (cols, rows) = (((800.0 - 2.0 * PAD) / cell.x) as u16, ((600.0 - 2.0 * PAD) / cell.y) as u16);
-        assert_eq!(inputs.try_iter().collect::<Vec<_>>(), [Input::Size(cols, rows)]);
+        let (cols, rows) = (
+            ((800.0 - 2.0 * PAD) / cell.x) as u16,
+            ((600.0 - 2.0 * PAD) / cell.y) as u16,
+        );
+        assert_eq!(
+            inputs.try_iter().collect::<Vec<_>>(),
+            [Input::Size(cols, rows)]
+        );
         // The editor's screen, painted: its text in its colours, on its
         // cells; what is behind it, filled.
         let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
         buf.set_string(2, 0, "hello", Style::new().fg(Color::Green));
         buf.set_string(0, 1, "picked", Style::new().bg(Color::Blue));
-        outputs.send(Output::Screen(buf.clone(), None, vec![], vec![])).unwrap();
+        outputs
+            .send(Output::Screen(buf.clone(), None, vec![], vec![]))
+            .unwrap();
         let out = frame(&ctx, &mut window, vec![]);
         let painted = texts(&out);
         let at = |x: u16, y: u16| pos2(PAD + x as f32 * cell.x, PAD + y as f32 * cell.y);
-        assert!(painted.iter().any(|(t, c, pos)| t == "hello" && *c == PALETTE[2] && pos.distance(at(2, 0)) < 1.0), "{painted:?}");
-        assert!(painted.iter().any(|(t, c, _)| t == "picked" && *c == FG), "{painted:?}");
+        assert!(
+            painted.iter().any(|(t, c, pos)| t == "hello"
+                && *c == PALETTE[2]
+                && pos.distance(at(2, 0)) < 1.0),
+            "{painted:?}"
+        );
+        assert!(
+            painted.iter().any(|(t, c, _)| t == "picked" && *c == FG),
+            "{painted:?}"
+        );
         let filled = out.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Mesh(m) => m.vertices.iter().any(|v| v.color == PALETTE[4]),
             _ => false,
@@ -2129,45 +2767,90 @@ mod tests {
             pressed: true,
             modifiers: Modifiers::NONE,
         };
-        frame(&ctx, &mut window, vec![press.clone(), egui::Event::Text("x".into()), click]);
+        frame(
+            &ctx,
+            &mut window,
+            vec![press.clone(), egui::Event::Text("x".into()), click],
+        );
         assert_eq!(
             inputs.try_iter().collect::<Vec<_>>(),
-            [plain(KeyCode::Down), plain(KeyCode::Char('x')), Input::Click { x: 3, y: 1, right: true }]
+            [
+                plain(KeyCode::Down),
+                plain(KeyCode::Char('x')),
+                Input::Click {
+                    x: 3,
+                    y: 1,
+                    right: true
+                }
+            ]
         );
         // While text is written, the cursor is painted, and a paste types.
-        outputs.send(Output::Screen(buf.clone(), Some((4, 1)), vec![], vec![])).unwrap();
+        outputs
+            .send(Output::Screen(buf.clone(), Some((4, 1)), vec![], vec![]))
+            .unwrap();
         let out = frame(&ctx, &mut window, vec![egui::Event::Paste("ok".into())]);
-        assert_eq!(inputs.try_iter().collect::<Vec<_>>(), [plain(KeyCode::Char('o')), plain(KeyCode::Char('k'))]);
-        assert!(out.platform_output.ime.is_some(), "an input method composes where text is written");
+        assert_eq!(
+            inputs.try_iter().collect::<Vec<_>>(),
+            [plain(KeyCode::Char('o')), plain(KeyCode::Char('k'))]
+        );
+        assert!(
+            out.platform_output.ime.is_some(),
+            "an input method composes where text is written"
+        );
         // A face the fonts lack is made: bold drawn twice, a pixel apart.
         let mut bold = buf.clone();
         bold.set_string(0, 2, "strong", Style::new().add_modifier(Modifier::BOLD));
-        outputs.send(Output::Screen(bold, None, vec![], vec![])).unwrap();
+        outputs
+            .send(Output::Screen(bold, None, vec![], vec![]))
+            .unwrap();
         window.real = [true, false, false, false];
         let out = frame(&ctx, &mut window, vec![]);
-        let strong: Vec<Pos2> = texts(&out).into_iter().filter(|(t, ..)| t == "strong").map(|(.., pos)| pos).collect();
+        let strong: Vec<Pos2> = texts(&out)
+            .into_iter()
+            .filter(|(t, ..)| t == "strong")
+            .map(|(.., pos)| pos)
+            .collect();
         assert_eq!(strong.len(), 2, "{strong:?}");
-        assert!((strong[0].x - strong[1].x).abs() == 1.0 && strong[0].y == strong[1].y, "{strong:?}");
+        assert!(
+            (strong[0].x - strong[1].x).abs() == 1.0 && strong[0].y == strong[1].y,
+            "{strong:?}"
+        );
         // $EDITOR runs: nothing is sent the editor until its next screen.
         outputs.send(Output::Editing).unwrap();
         let out = frame(&ctx, &mut window, vec![press.clone()]);
         assert_eq!(inputs.try_iter().count(), 0);
-        assert!(texts(&out).iter().any(|(t, ..)| t.contains("StackED goes on once vim exits")), "it says what it waits for");
-        outputs.send(Output::Screen(buf, None, vec![], vec![])).unwrap();
+        assert!(
+            texts(&out)
+                .iter()
+                .any(|(t, ..)| t.contains("StackED goes on once vim exits")),
+            "it says what it waits for"
+        );
+        outputs
+            .send(Output::Screen(buf, None, vec![], vec![]))
+            .unwrap();
         frame(&ctx, &mut window, vec![press]);
-        assert_eq!(inputs.try_iter().collect::<Vec<_>>(), [plain(KeyCode::Down)]);
+        assert_eq!(
+            inputs.try_iter().collect::<Vec<_>>(),
+            [plain(KeyCode::Down)]
+        );
         // The window grown: the grid's new size sent.
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| window.frame(ctx));
-        assert_eq!(inputs.try_iter().collect::<Vec<_>>(), [Input::Size(((1000.0 - 2.0 * PAD) / cell.x) as u16, rows)]);
+        assert_eq!(
+            inputs.try_iter().collect::<Vec<_>>(),
+            [Input::Size(((1000.0 - 2.0 * PAD) / cell.x) as u16, rows)]
+        );
         // The editor quit: the window closes.
         outputs.send(Output::Bye).unwrap();
         let out = frame(&ctx, &mut window, vec![]);
         let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
-        assert!(commands.contains(&egui::ViewportCommand::Close), "{commands:?}");
+        assert!(
+            commands.contains(&egui::ViewportCommand::Close),
+            "{commands:?}"
+        );
     }
 
     #[test]
@@ -2179,17 +2862,29 @@ mod tests {
         let mut window = Window::with(session, real, program("vim"), None);
         frame(&ctx, &mut window, vec![]);
         let cell = window.cell;
-        let Some(Input::Size(cols, rows)) = inputs.try_iter().next() else { panic!("no size") };
+        let Some(Input::Size(cols, rows)) = inputs.try_iter().next() else {
+            panic!("no size")
+        };
         // A pane of patches, and one of code beside it.
         let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
         buf.set_string(0, 1, "patch one", Style::new());
         buf.set_string(10, 1, "let x = 1;", Style::new());
         buf.set_string(0, 2, "patch two", Style::new());
         buf.set_string(10, 2, "let y = 2;", Style::new());
-        let regions = vec![Rect::new(0, 1, 9, rows - 2), Rect::new(10, 1, cols - 10, rows - 2)];
-        outputs.send(Output::Screen(buf, None, regions, vec![])).unwrap();
+        let regions = vec![
+            Rect::new(0, 1, 9, rows - 2),
+            Rect::new(10, 1, cols - 10, rows - 2),
+        ];
+        outputs
+            .send(Output::Screen(buf, None, regions, vec![]))
+            .unwrap();
         frame(&ctx, &mut window, vec![]);
-        let at = |x: u16, y: u16| pos2(PAD + (x as f32 + 0.5) * cell.x, PAD + (y as f32 + 0.5) * cell.y);
+        let at = |x: u16, y: u16| {
+            pos2(
+                PAD + (x as f32 + 0.5) * cell.x,
+                PAD + (y as f32 + 0.5) * cell.y,
+            )
+        };
         let button = |pos, pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -2198,15 +2893,28 @@ mod tests {
         };
         // Dragged from the x of the first line to the 2 of the second:
         // nothing sent the editor, and what it went over lit.
-        let out = frame(&ctx, &mut window, vec![button(at(14, 1), true), egui::Event::PointerMoved(at(18, 2)), button(at(18, 2), false)]);
+        let out = frame(
+            &ctx,
+            &mut window,
+            vec![
+                button(at(14, 1), true),
+                egui::Event::PointerMoved(at(18, 2)),
+                button(at(18, 2), false),
+            ],
+        );
         assert_eq!(inputs.try_iter().collect::<Vec<_>>(), []);
-        let lit = out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == SELECTED));
+        let lit = out
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == SELECTED));
         assert!(lit, "what is selected, lit");
         // ⌘C: copied, the code only.
         let out = frame(&ctx, &mut window, vec![egui::Event::Copy]);
         let copied = &out.platform_output.commands;
         assert!(
-            copied.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == "x = 1;\nlet y = 2")),
+            copied
+                .iter()
+                .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == "x = 1;\nlet y = 2")),
             "{copied:?}"
         );
     }
@@ -2220,34 +2928,71 @@ mod tests {
         let mut window = Window::with(session, real, program("vim"), None);
         frame(&ctx, &mut window, vec![]);
         let cell = window.cell;
-        let Some(Input::Size(cols, rows)) = inputs.try_iter().next() else { panic!("no size") };
-        let on = |x: u16, y: u16| pos2(PAD + (x as f32 + 0.5) * cell.x, PAD + (y as f32 + 0.5) * cell.y);
+        let Some(Input::Size(cols, rows)) = inputs.try_iter().next() else {
+            panic!("no size")
+        };
+        let on = |x: u16, y: u16| {
+            pos2(
+                PAD + (x as f32 + 0.5) * cell.x,
+                PAD + (y as f32 + 0.5) * cell.y,
+            )
+        };
         let moved = |x, y| egui::Event::PointerMoved(on(x, y));
         let pass = |window: &mut Window, focused: bool, events: Vec<egui::Event>| {
             frame_focused(&ctx, window, focused, events);
             inputs.try_iter().collect::<Vec<_>>()
         };
-        assert_eq!(pass(&mut window, true, vec![moved(2, 1)]), [Input::Hover(2, 1)]);
+        assert_eq!(
+            pass(&mut window, true, vec![moved(2, 1)]),
+            [Input::Hover(2, 1)]
+        );
         // Another window made the active one: the hover gone at once, and the
         // mouse not followed over this one, where a click is sent all the
         // same.
-        assert_eq!(pass(&mut window, false, vec![egui::Event::WindowFocused(false), moved(3, 1)]), [Input::Unhover]);
+        assert_eq!(
+            pass(
+                &mut window,
+                false,
+                vec![egui::Event::WindowFocused(false), moved(3, 1)]
+            ),
+            [Input::Unhover]
+        );
         let right = egui::Event::PointerButton {
             pos: on(4, 1),
             button: egui::PointerButton::Secondary,
             pressed: true,
             modifiers: Modifiers::NONE,
         };
-        assert_eq!(pass(&mut window, false, vec![moved(4, 1), right]), [Input::Click { x: 4, y: 1, right: true }]);
+        assert_eq!(
+            pass(&mut window, false, vec![moved(4, 1), right]),
+            [Input::Click {
+                x: 4,
+                y: 1,
+                right: true
+            }]
+        );
         // This one the active window again: the mouse said over the cell
         // where it was last seen, at once.
-        assert_eq!(pass(&mut window, true, vec![egui::Event::WindowFocused(true)]), [Input::Hover(4, 1)]);
+        assert_eq!(
+            pass(&mut window, true, vec![egui::Event::WindowFocused(true)]),
+            [Input::Hover(4, 1)]
+        );
         // `$EDITOR` runs, and its terminal becomes the active window: nothing
         // is sent meanwhile, and the hover goes once the editor's next screen
         // comes.
         outputs.send(Output::Editing).unwrap();
-        assert_eq!(pass(&mut window, false, vec![egui::Event::WindowFocused(false)]), []);
-        outputs.send(Output::Screen(Buffer::empty(Rect::new(0, 0, cols, rows)), None, vec![], vec![])).unwrap();
+        assert_eq!(
+            pass(&mut window, false, vec![egui::Event::WindowFocused(false)]),
+            []
+        );
+        outputs
+            .send(Output::Screen(
+                Buffer::empty(Rect::new(0, 0, cols, rows)),
+                None,
+                vec![],
+                vec![],
+            ))
+            .unwrap();
         assert_eq!(pass(&mut window, false, vec![]), [Input::Unhover]);
         // Where egui has no viewport's info to say it, the input says whether
         // the window is the active one: it is, as in the frames of the other
@@ -2292,18 +3037,29 @@ mod tests {
         match &found[Face::Regular as usize] {
             Some(f) => {
                 assert!(GRID.contains(&f.family.as_str()), "{}", f.family);
-                assert_eq!(chain[..2], [format!("{} Regular", f.family), "Hack".to_string()]);
+                assert_eq!(
+                    chain[..2],
+                    [format!("{} Regular", f.family), "Hack".to_string()]
+                );
                 assert_eq!(real, found.each_ref().map(|f| f.is_some()));
             }
-            None => assert_eq!((chain[0].as_str(), real), ("Hack", [true, false, false, false])),
+            None => assert_eq!(
+                (chain[0].as_str(), real),
+                ("Hack", [true, false, false, false])
+            ),
         }
         // Where macOS keeps Menlo, the grid is Menlo, its own bold and
         // italics, then Apple Symbols, as it always was; where Linux keeps
         // DejaVu Sans Mono, the grid is that, DejaVu Sans after it.
-        let first = found[Face::Regular as usize].as_ref().map(|f| f.family.as_str());
+        let first = found[Face::Regular as usize]
+            .as_ref()
+            .map(|f| f.family.as_str());
         let symbols = symbols.as_ref().map(|f| f.family.as_str());
         if Path::new("/System/Library/Fonts/Menlo.ttc").exists() {
-            assert_eq!((first, real, symbols), (Some("Menlo"), [true; 4], Some("Apple Symbols")));
+            assert_eq!(
+                (first, real, symbols),
+                (Some("Menlo"), [true; 4], Some("Apple Symbols"))
+            );
         }
         if Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf").exists() {
             assert_eq!(first, Some("DejaVu Sans Mono"));
@@ -2319,7 +3075,10 @@ mod tests {
         let drawn = "·…─↑↓→←│−↕●⇢✓○–▶↗⇗↪•◇◌└┼⋯✗┘⟳≡◆✉▲▼⇣✎▏┌┐▎▸‹›█";
         for face in Face::ALL {
             let font = FontId::new(FONT_SIZE, face.family());
-            let missing: String = drawn.chars().filter(|c| !ctx.fonts_mut(|f| f.has_glyph(&font, *c))).collect();
+            let missing: String = drawn
+                .chars()
+                .filter(|c| !ctx.fonts_mut(|f| f.has_glyph(&font, *c)))
+                .collect();
             assert_eq!(missing, "", "{face:?}, with {symbols:?}");
         }
     }

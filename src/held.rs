@@ -170,8 +170,12 @@ impl Taken {
         }
         let pulled = self.diff;
         match &self.remade {
-            Some(m) if !m.is_empty() && resolved => out.push("its conflicts resolved by hand".into()),
-            Some(m) if !m.is_empty() && pulled => out.push("its conflicts with the patches under it marked".into()),
+            Some(m) if !m.is_empty() && resolved => {
+                out.push("its conflicts resolved by hand".into())
+            }
+            Some(m) if !m.is_empty() && pulled => {
+                out.push("its conflicts with the patches under it marked".into())
+            }
             Some(m) if !m.is_empty() => out.push("no longer applies on the pulled version".into()),
             Some(_) if pulled => out.push("made again on the patches under it".into()),
             Some(_) => out.push("made again on the pulled version".into()),
@@ -382,16 +386,29 @@ impl Reply {
             (None, None, Some(run)) => db.named_of_work(name, run, &self.text),
             _ => return std::borrow::Cow::Borrowed(self),
         };
-        std::borrow::Cow::Owned(Reply { text, ..self.clone() })
+        std::borrow::Cow::Owned(Reply {
+            text,
+            ..self.clone()
+        })
     }
 
     /// What it says in its thread: its text, and, in work older stacked
     /// landed, why the comment needed more than its patch (`promote`,
     /// deprecated) as a paragraph after it.
     pub fn text_said(&self) -> String {
-        match self.promote.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
-            Some(why) if self.text.trim().is_empty() => format!("This needs more than the patch: {why}"),
-            Some(why) => format!("{}\n\nThis needs more than the patch: {why}", self.text.trim_end()),
+        match self
+            .promote
+            .as_deref()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+        {
+            Some(why) if self.text.trim().is_empty() => {
+                format!("This needs more than the patch: {why}")
+            }
+            Some(why) => format!(
+                "{}\n\nThis needs more than the patch: {why}",
+                self.text.trim_end()
+            ),
             None => self.text.clone(),
         }
     }
@@ -431,7 +448,10 @@ impl Reply {
     /// the agent's, as far as its run had them.
     pub fn asked_with(&self) -> crate::thread::At {
         match self.reviewer {
-            None => crate::thread::At::new(self.model.as_deref(), self.effort.map(crate::db::Effort::name)),
+            None => crate::thread::At::new(
+                self.model.as_deref(),
+                self.effort.map(crate::db::Effort::name),
+            ),
             Some(_) => crate::thread::At::default(),
         }
     }
@@ -449,15 +469,32 @@ impl Reply {
 fn edited(text: &str, who: &str, was: &str, now: &str, anew: bool) -> String {
     // Each line as it ends aside: Phabricator's may end with a carriage
     // return, a turn's lines do not.
-    let plain = |s: &str| s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+    let plain = |s: &str| {
+        s.lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_string()
+    };
     let was = plain(was);
     let mut turns = all_turns(text);
-    let at = turns
-        .iter()
-        .rposition(|t| t.role == Role::Reviewer && !t.deleted && !t.redacted && t.tag.as_deref() == Some(who) && plain(&t.body) == was);
+    let at = turns.iter().rposition(|t| {
+        t.role == Role::Reviewer
+            && !t.deleted
+            && !t.redacted
+            && t.tag.as_deref() == Some(who)
+            && plain(&t.body) == was
+    });
     let edit = at.map(|i| {
         turns[i].redacted = true;
-        turns[i].body.lines().next().unwrap_or("").trim().to_string()
+        turns[i]
+            .body
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string()
     });
     let anew = anew && edit.is_some();
     turns.push(Turn {
@@ -495,7 +532,10 @@ pub fn linted(r: &Run) -> bool {
 
 /// The stack the change of work `r` was made from, which alone takes it.
 fn made_from(r: &Run, h: &Held) -> Option<usize> {
-    h.stack.as_ref().and_then(|c| c.from).or_else(|| crate::ask::info(r).map(|i| i.from))
+    h.stack
+        .as_ref()
+        .and_then(|c| c.from)
+        .or_else(|| crate::ask::info(r).map(|i| i.from))
 }
 
 /// Holds `patches`, what an edit by hand makes of stack `name`, for your
@@ -508,10 +548,21 @@ fn made_from(r: &Run, h: &Held) -> Option<usize> {
 /// operation of its change needs is worked out once it is filed, no lock
 /// held (`work_out`): none of what that work held, which was another
 /// change's.
-pub fn hold_by_hand(db: &mut Db, name: &str, patches: Vec<String>, op: &str, of: &str, said: &str, work: Option<&str>) -> Result<String> {
+pub fn hold_by_hand(
+    db: &mut Db,
+    name: &str,
+    patches: Vec<String>,
+    op: &str,
+    of: &str,
+    said: &str,
+    work: Option<&str>,
+) -> Result<String> {
     let id = crate::db::unique();
     let Some(work) = work else {
-        let (from, s) = db.head(name).map(|(rev, s)| (rev, s.clone())).ok_or_else(|| Error(format!("no stack {name}")))?;
+        let (from, s) = db
+            .head(name)
+            .map(|(rev, s)| (rev, s.clone()))
+            .ok_or_else(|| Error(format!("no stack {name}")))?;
         let held = Held {
             at: now(),
             stack: Some(Change {
@@ -536,14 +587,21 @@ pub fn hold_by_hand(db: &mut Db, name: &str, patches: Vec<String>, op: &str, of:
         return Ok(id);
     };
     let (r, h, mut v) = under_review(db, work)?;
-    let c = h.stack.clone().ok_or_else(|| Error(format!("run {work} holds no change of the stack to edit")))?;
+    let c = h
+        .stack
+        .clone()
+        .ok_or_else(|| Error(format!("run {work} holds no change of the stack to edit")))?;
     let mut edits = h.edits.clone();
     edits.push(said.into());
     let held = Held {
         stack: Some(Change {
             patches,
             op: format!("{}; {op}", c.op),
-            of: if c.of == of { c.of.clone() } else { "the stack".into() },
+            of: if c.of == of {
+                c.of.clone()
+            } else {
+                "the stack".into()
+            },
             from: made_from(&r, &h),
             ..c
         }),
@@ -561,7 +619,13 @@ pub fn hold_by_hand(db: &mut Db, name: &str, patches: Vec<String>, op: &str, of:
     // The patches that should not change you typed accept for before an
     // edit by hand of yours that this work was: they go on with it.
     if !v.confirmed.is_empty() {
-        db.set_review(&id, Review { confirmed: v.confirmed.clone(), ..Default::default() })?;
+        db.set_review(
+            &id,
+            Review {
+                confirmed: v.confirmed.clone(),
+                ..Default::default()
+            },
+        )?;
     }
     v.closed = true;
     v.marks.insert(Part::Stack.key(), false);
@@ -653,7 +717,11 @@ impl Held {
         out.extend((0..self.opened.len()).map(Part::Opened));
         #[cfg(feature = "try-push")]
         out.extend((0..self.tasks.len()).map(Part::Task));
-        out.extend((0..self.replies.len()).filter(|k| !self.replies[*k].read).map(Part::Reply));
+        out.extend(
+            (0..self.replies.len())
+                .filter(|k| !self.replies[*k].read)
+                .map(Part::Reply),
+        );
         out
     }
 
@@ -666,32 +734,60 @@ impl Held {
     /// The replies to comment (change, id), by their places, the first
     /// first: the work's own, then its follow-ups'.
     pub fn replies_to(&self, change: &str, id: &str) -> Vec<usize> {
-        (0..self.replies.len()).filter(|&k| self.replies[k].change == change && self.replies[k].id == id).collect()
+        (0..self.replies.len())
+            .filter(|&k| self.replies[k].change == change && self.replies[k].id == id)
+            .collect()
     }
 
     /// Whether reply `k` is the last one to its comment: the one that
     /// answers what was said before it there, and the one to answer.
     pub fn last_reply(&self, k: usize) -> bool {
-        self.replies.get(k).is_some_and(|rp| self.replies_to(&rp.change, &rp.id).last() == Some(&k))
+        self.replies
+            .get(k)
+            .is_some_and(|rp| self.replies_to(&rp.change, &rp.id).last() == Some(&k))
     }
 
     /// Thread `text` of comment (change, id), of stack `name`, as it would
     /// be once its replies held here are in it (`Reply::filed`), but those `taken` already, which it holds: each
     /// in turn, and your answer after each.
-    pub fn thread_but(&self, db: &Db, name: &str, change: &str, id: &str, text: &str, taken: &[usize]) -> String {
-        self.replies_to(change, id).into_iter().filter(|k| !taken.contains(k)).fold(text.to_string(), |t, k| self.replies[k].filed(db, name).after(&t))
+    pub fn thread_but(
+        &self,
+        db: &Db,
+        name: &str,
+        change: &str,
+        id: &str,
+        text: &str,
+        taken: &[usize],
+    ) -> String {
+        self.replies_to(change, id)
+            .into_iter()
+            .filter(|k| !taken.contains(k))
+            .fold(text.to_string(), |t, k| {
+                self.replies[k].filed(db, name).after(&t)
+            })
     }
 
     /// Thread `text` of the comment reply `k` is to as it would be once
     /// that reply is in it: after the replies before it there, but those
     /// `taken` already, each with your answer after it.
-    pub fn thread_upto(&self, db: &Db, name: &str, k: usize, text: &str, taken: &[usize]) -> String {
-        let Some(rp) = self.replies.get(k) else { return text.to_string() };
+    pub fn thread_upto(
+        &self,
+        db: &Db,
+        name: &str,
+        k: usize,
+        text: &str,
+        taken: &[usize],
+    ) -> String {
+        let Some(rp) = self.replies.get(k) else {
+            return text.to_string();
+        };
         self.replies_to(&rp.change, &rp.id)
             .into_iter()
             .take_while(|&j| j <= k)
             .filter(|j| !taken.contains(j))
-            .fold(text.to_string(), |t, j| self.replies[j].filed(db, name).after(&t))
+            .fold(text.to_string(), |t, j| {
+                self.replies[j].filed(db, name).after(&t)
+            })
     }
 
     /// The comments its follow-ups were asked about.
@@ -706,7 +802,12 @@ impl Held {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.stack.is_none() && self.replies.is_empty() && self.opened.is_empty() && self.no_tasks() && self.lint.is_none() && self.bug.is_none()
+        self.stack.is_none()
+            && self.replies.is_empty()
+            && self.opened.is_empty()
+            && self.no_tasks()
+            && self.lint.is_none()
+            && self.bug.is_none()
     }
 
     /// Whether it holds no task of a try push's: it never does, built
@@ -729,7 +830,13 @@ impl Held {
         if let Some(c) = &self.stack {
             out.push(format!("a change of {}", c.of));
         }
-        let replies: Vec<&Reply> = self.replies.iter().enumerate().filter(|(k, rp)| !taken.contains(k) && !rp.read).map(|(_, rp)| rp).collect();
+        let replies: Vec<&Reply> = self
+            .replies
+            .iter()
+            .enumerate()
+            .filter(|(k, rp)| !taken.contains(k) && !rp.read)
+            .map(|(_, rp)| rp)
+            .collect();
         let edits = replies.iter().filter(|rp| rp.is_edit()).count();
         let anew = replies.iter().filter(|rp| rp.is_anew()).count();
         if replies.len() > edits + anew {
@@ -742,12 +849,23 @@ impl Held {
             out.push(count(anew, "suggested edit", "suggested edits"));
         }
         if !self.opened.is_empty() {
-            out.push(count(self.opened.len(), "opened comment", "opened comments"));
+            out.push(count(
+                self.opened.len(),
+                "opened comment",
+                "opened comments",
+            ));
         }
         // A try push's tasks first, as they are what it brings.
         #[cfg(feature = "try-push")]
         if !self.tasks.is_empty() {
-            out.insert(0, count(self.tasks.len(), "task to push to try", "tasks to push to try"));
+            out.insert(
+                0,
+                count(
+                    self.tasks.len(),
+                    "task to push to try",
+                    "tasks to push to try",
+                ),
+            );
         }
         // A bug's draft first too, as it is what it brings.
         if self.bug.is_some() {
@@ -762,7 +880,11 @@ impl Held {
             out.push(FOUND.to_string());
         }
         if !self.tools.is_empty() {
-            out.push(count(self.tools.len(), "tool the agent could not use", "tools the agent could not use"));
+            out.push(count(
+                self.tools.len(),
+                "tool the agent could not use",
+                "tools the agent could not use",
+            ));
         }
         out.join(", ")
     }
@@ -774,7 +896,11 @@ impl Held {
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 /// What a build and test asked as a follow-up brings into the review, as
@@ -797,21 +923,30 @@ pub fn waiting(db: &Db, r: &Run) -> bool {
 /// The runs of stack `name` whose work waits for review, the first landed
 /// first.
 pub fn queue<'a>(db: &'a Db, name: &str) -> Vec<&'a Run> {
-    let mut out: Vec<&Run> = db.live_runs().into_iter().filter(|r| r.stack == name && waiting(db, r)).collect();
+    let mut out: Vec<&Run> = db
+        .live_runs()
+        .into_iter()
+        .filter(|r| r.stack == name && waiting(db, r))
+        .collect();
     out.sort_by_key(|r| r.held.as_ref().map_or(0, |h| h.at));
     out
 }
 
 /// The run whose change of stack `name` waits for review, if one does.
 pub fn change_waiting<'a>(db: &'a Db, name: &str) -> Option<&'a Run> {
-    queue(db, name).into_iter().find(|r| r.held.as_ref().is_some_and(|h| h.stack.is_some()))
+    queue(db, name)
+        .into_iter()
+        .find(|r| r.held.as_ref().is_some_and(|h| h.stack.is_some()))
 }
 
 /// The parts of the work run `r` holds still to accept or reject: those
 /// of a reply taken already left out.
 pub fn parts_left(db: &Db, r: &Run) -> Vec<Part> {
     let Some(h) = &r.held else { return vec![] };
-    let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
+    let taken = db
+        .review(&r.id)
+        .map(|v| v.taken.clone())
+        .unwrap_or_default();
     let replied = replied_opened(db, r);
     h.parts()
         .into_iter()
@@ -826,11 +961,16 @@ pub fn parts_left(db: &Db, r: &Run) -> Vec<Part> {
 /// sent back as you mark it; no longer the work's to accept or reject.
 /// Taken back, it is closed, and the work's again.
 pub fn replied_opened(db: &Db, r: &Run) -> HashSet<usize> {
-    let Some(h) = &r.held else { return HashSet::new() };
+    let Some(h) = &r.held else {
+        return HashSet::new();
+    };
     h.opened
         .iter()
         .enumerate()
-        .filter(|(_, n)| db.note(&n.change, &n.id).is_some_and(|d| d.review.as_deref() == Some(r.id.as_str())))
+        .filter(|(_, n)| {
+            db.note(&n.change, &n.id)
+                .is_some_and(|d| d.review.as_deref() == Some(r.id.as_str()))
+        })
         .map(|(k, _)| k)
         .collect()
 }
@@ -840,8 +980,13 @@ pub fn replied_opened(db: &Db, r: &Run) -> HashSet<usize> {
 /// ask was about that are still open (`1 asking comment to close or
 /// keep`), and whether the agent brought nothing back.
 pub fn left(db: &Db, r: &Run) -> String {
-    let Some(h) = &r.held else { return String::new() };
-    let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
+    let Some(h) = &r.held else {
+        return String::new();
+    };
+    let taken = db
+        .review(&r.id)
+        .map(|v| v.taken.clone())
+        .unwrap_or_default();
     let parts = h.said_but(&taken);
     if !parts.is_empty() {
         return parts;
@@ -849,7 +994,10 @@ pub fn left(db: &Db, r: &Run) -> String {
     let mut out = Vec::new();
     let open = asking_open(db, r).len();
     if open > 0 {
-        out.push(format!("{} to close or keep", count(open, "asking comment", "asking comments")));
+        out.push(format!(
+            "{} to close or keep",
+            count(open, "asking comment", "asking comments")
+        ));
     }
     if h.is_empty() {
         out.push("nothing brought back".to_string());
@@ -882,8 +1030,13 @@ pub fn nothing_back(open: usize, asked: usize) -> String {
 pub fn replies_waiting(db: &Db) -> HashMap<(String, String), (String, usize)> {
     let mut out = HashMap::new();
     for r in db.live_runs() {
-        let Some(h) = r.held.as_ref().filter(|_| waiting(db, r)) else { continue };
-        let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
+        let Some(h) = r.held.as_ref().filter(|_| waiting(db, r)) else {
+            continue;
+        };
+        let taken = db
+            .review(&r.id)
+            .map(|v| v.taken.clone())
+            .unwrap_or_default();
         for (k, rp) in h.replies.iter().enumerate() {
             if !taken.contains(&k) {
                 out.insert((rp.change.clone(), rp.id.clone()), (r.id.clone(), k));
@@ -898,16 +1051,29 @@ pub fn replies_waiting(db: &Db) -> HashMap<(String, String), (String, usize)> {
 pub fn reply_waiting(db: &Db, change: &str, id: &str) -> Option<(String, usize)> {
     db.live_runs().into_iter().find_map(|r| {
         let h = r.held.as_ref().filter(|_| waiting(db, r))?;
-        let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
-        let k = h.replies.iter().enumerate().position(|(k, rp)| rp.change == change && rp.id == id && !taken.contains(&k))?;
+        let taken = db
+            .review(&r.id)
+            .map(|v| v.taken.clone())
+            .unwrap_or_default();
+        let k = h
+            .replies
+            .iter()
+            .enumerate()
+            .position(|(k, rp)| rp.change == change && rp.id == id && !taken.contains(&k))?;
         Some((r.id.clone(), k))
     })
 }
 
 /// What run `id` brought back, and its review as saved.
 fn under_review(db: &Db, id: &str) -> Result<(Run, Held, Review)> {
-    let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-    let h = r.held.clone().ok_or_else(|| Error(format!("run {id} holds nothing to review")))?;
+    let r = db
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {id}")))?;
+    let h = r
+        .held
+        .clone()
+        .ok_or_else(|| Error(format!("run {id} holds nothing to review")))?;
     let v = db.review(id).cloned().unwrap_or_default();
     if v.closed {
         return err(format!("run {id} is reviewed already"));
@@ -942,7 +1108,10 @@ pub fn goes<'a>(db: &'a Db, name: &str, rp: &'a Reply) -> Goes<'a> {
     // or back. Known by its first comment, which the thread holds wherever
     // it is: as the pull kept the thread, else as its id names it.
     let kept = rp.closed.as_ref().map(|c| &c.note);
-    let first = kept.and_then(|n| n.remote.first()).map(String::as_str).or_else(|| rp.id.strip_prefix("phab:"));
+    let first = kept
+        .and_then(|n| n.remote.first())
+        .map(String::as_str)
+        .or_else(|| rp.id.strip_prefix("phab:"));
     if let Some(n) = first.and_then(|f| holding(db, name, f)) {
         return Goes::Open(n);
     }
@@ -958,13 +1127,19 @@ pub fn goes<'a>(db: &'a Db, name: &str, rp: &'a Reply) -> Goes<'a> {
 /// The open comment of stack `name` that holds remote comment `remote`, if
 /// one does.
 fn holding<'a>(db: &'a Db, name: &str, remote: &str) -> Option<&'a Note> {
-    db.stack_notes(name).into_iter().find(|n| n.remote.iter().any(|r| r == remote))
+    db.stack_notes(name)
+        .into_iter()
+        .find(|n| n.remote.iter().any(|r| r == remote))
 }
 
 /// Comment (change, id) as its history has it last open, if it ever was:
 /// the whole history read.
 fn last_open(db: &Db, change: &str, id: &str) -> Option<Note> {
-    db.note_history(change, id).into_iter().rev().find(|(_, n)| !n.text.is_empty()).map(|(_, n)| n.clone())
+    db.note_history(change, id)
+        .into_iter()
+        .rev()
+        .find(|(_, n)| !n.text.is_empty())
+        .map(|(_, n)| n.clone())
 }
 
 /// The thread of reviewer's reply `rp`, of work on stack `name`, which you
@@ -975,12 +1150,21 @@ fn last_open(db: &Db, change: &str, id: &str) -> Option<Note> {
 /// not reopened. The thread, and whether it reopened it; none if it never
 /// was.
 fn reopen(db: &mut Db, name: &str, rp: &Reply) -> Result<Option<(Note, bool)>> {
-    let kept = rp.closed.as_ref().filter(|c| db.note_rev(&rp.change, &rp.id) == Some(c.rev)).map(|c| c.note.clone());
-    let Some(was) = kept.or_else(|| last_open(db, &rp.change, &rp.id)) else { return Ok(None) };
+    let kept = rp
+        .closed
+        .as_ref()
+        .filter(|c| db.note_rev(&rp.change, &rp.id) == Some(c.rev))
+        .map(|c| c.note.clone());
+    let Some(was) = kept.or_else(|| last_open(db, &rp.change, &rp.id)) else {
+        return Ok(None);
+    };
     if let Some(n) = was.remote.first().and_then(|f| holding(db, name, f)) {
         return Ok(Some((n.clone(), false)));
     }
-    let n = Note { queued: None, ..was };
+    let n = Note {
+        queued: None,
+        ..was
+    };
     db.set_note(n.clone())?;
     Ok(Some((n, true)))
 }
@@ -1007,7 +1191,11 @@ fn apply_reply(db: &mut Db, name: &str, rp: &Reply) -> Result<bool> {
         let mut remote = n.remote.clone();
         remote.extend(rp.remote.clone());
         // The agent's answer ends a failed ask; a reviewer's reply does not.
-        let failed = if rp.reviewer.is_some() { n.failed.clone() } else { None };
+        let failed = if rp.reviewer.is_some() {
+            n.failed.clone()
+        } else {
+            None
+        };
         let rp = &rp.filed(db, name);
         n = Note {
             text: rp.after(&n.text),
@@ -1025,7 +1213,9 @@ fn apply_reply(db: &mut Db, name: &str, rp: &Reply) -> Result<bool> {
 /// comment opened that they go with, and it does not go on from work that
 /// waits for review, which is reviewed first. If not, why.
 pub fn can_take(db: &Db, r: &Run) -> Result<()> {
-    let Some(h) = &r.held else { return err(format!("run {} holds nothing to review", r.id)) };
+    let Some(h) = &r.held else {
+        return err(format!("run {} holds nothing to review", r.id));
+    };
     if h.stack.is_some() && pulled(r) {
         return err("this reply goes with the patches pulled with it: review them together");
     }
@@ -1033,20 +1223,32 @@ pub fn can_take(db: &Db, r: &Run) -> Result<()> {
         return err("this reply goes with the agent's change of the stack: review them together");
     }
     if !h.opened.is_empty() {
-        let opened = if pulled(r) { "the new comments pulled with it" } else { "the comments the agent opened" };
-        return err(format!("this reply goes with {opened}: review them together"));
+        let opened = if pulled(r) {
+            "the new comments pulled with it"
+        } else {
+            "the comments the agent opened"
+        };
+        return err(format!(
+            "this reply goes with {opened}: review them together"
+        ));
     }
     if !h.no_tasks() {
-        return err("this reply goes with the tasks the agent selected for a try push: review them together");
+        return err(
+            "this reply goes with the tasks the agent selected for a try push: review them together",
+        );
     }
     if h.offers_tools() {
         return err("this reply goes with the tools the agent could not use: review them together");
     }
     if crate::ask::guessing(db, r).is_some() {
-        return err("this reply goes on from the work landed before it, which waits for your review: review that one first");
+        return err(
+            "this reply goes on from the work landed before it, which waits for your review: review that one first",
+        );
     }
     if !h.follow_ups.is_empty() || !crate::ask::follow_ups_going(db, &r.id).is_empty() {
-        return err("this reply goes with a follow-up you asked from its review: review them together");
+        return err(
+            "this reply goes with a follow-up you asked from its review: review them together",
+        );
     }
     Ok(())
 }
@@ -1058,7 +1260,10 @@ pub fn can_take(db: &Db, r: &Run) -> Result<()> {
 pub fn take(db: &mut Db, id: &str, k: usize) -> Result<()> {
     let (r, h, mut v) = under_review(db, id)?;
     can_take(db, &r)?;
-    let rp = h.replies.get(k).ok_or_else(|| Error(format!("run {id} holds no reply {k}")))?;
+    let rp = h
+        .replies
+        .get(k)
+        .ok_or_else(|| Error(format!("run {id} holds no reply {k}")))?;
     if v.taken.contains(&k) {
         return Ok(());
     }
@@ -1124,12 +1329,16 @@ pub const NONE_SENT: &str = "what you wrote in its review is saved, none of it m
 
 /// What refusing to reject a comment pulled from Phabricator says: each is
 /// filed as its pull's review closes.
-pub const FILED: &str = "a comment pulled from Phabricator cannot be rejected: close the review to file it";
+pub const FILED: &str =
+    "a comment pulled from Phabricator cannot be rejected: close the review to file it";
 
 /// Whether `marks` rejects a comment of work `h`, a part other than its
 /// change of the stack, whose operations a pull's review marks as any.
 fn rejects(h: &Held, marks: &BTreeMap<String, bool>) -> bool {
-    h.parts().iter().filter(|p| **p != Part::Stack).any(|p| marks.get(&p.key()) == Some(&false))
+    h.parts()
+        .iter()
+        .filter(|p| **p != Part::Stack)
+        .any(|p| marks.get(&p.key()) == Some(&false))
 }
 
 /// The marks of the review of the work run `r` holds, as saved; of a
@@ -1141,12 +1350,25 @@ fn rejects(h: &Held, marks: &BTreeMap<String, bool>) -> bool {
 /// that mark, once each is marked on its own (`operations::of_review`); a
 /// change marked as one keeps it.
 pub fn marks(db: &Db, r: &Run) -> BTreeMap<String, bool> {
-    let mut marks = db.review(&r.id).map(|v| v.marks.clone()).unwrap_or_default();
+    let mut marks = db
+        .review(&r.id)
+        .map(|v| v.marks.clone())
+        .unwrap_or_default();
     if pulled(r) {
-        marks.extend(r.held.iter().flat_map(Held::parts).filter(|p| *p != Part::Stack).map(|p| (p.key(), true)));
+        marks.extend(
+            r.held
+                .iter()
+                .flat_map(Held::parts)
+                .filter(|p| *p != Part::Stack)
+                .map(|p| (p.key(), true)),
+        );
     }
     if let Some(&m) = marks.get(&Part::Stack.key())
-        && let Some(ops) = r.held.as_ref().and_then(|h| crate::operations::of_review(db, r, h)).filter(|o| !o.whole())
+        && let Some(ops) = r
+            .held
+            .as_ref()
+            .and_then(|h| crate::operations::of_review(db, r, h))
+            .filter(|o| !o.whole())
     {
         marks.remove(&Part::Stack.key());
         if !marks.keys().any(|k| crate::operations::is_key(k)) {
@@ -1186,7 +1408,11 @@ fn yours_but(db: &Db, r: &Run, busy: &HashSet<(String, String)>) -> (Vec<(String
         .map(|n| (n.change.clone(), n.id.clone()))
         .filter(|at| !busy.contains(at))
         .collect();
-    let answers = h.map_or(0, |h| answered(h, busy).len() + h.task_answers() + h.tools.iter().filter(|t| t.answer.is_some()).count());
+    let answers = h.map_or(0, |h| {
+        answered(h, busy).len()
+            + h.task_answers()
+            + h.tools.iter().filter(|t| t.answer.is_some()).count()
+    });
     (opened, answers)
 }
 
@@ -1227,9 +1453,17 @@ pub fn sends_answer(marks: &BTreeMap<String, bool>, k: usize) -> bool {
 pub fn sent_in(db: &Db, r: &Run, marks: &BTreeMap<String, bool>) -> (Vec<(String, String)>, usize) {
     let busy = crate::ask::following(db, &r.id);
     let (opened, _) = yours_but(db, r, &busy);
-    let opened = opened.into_iter().filter(|(c, i)| sends_note(marks, c, i)).collect();
+    let opened = opened
+        .into_iter()
+        .filter(|(c, i)| sends_note(marks, c, i))
+        .collect();
     let answers = r.held.as_ref().map_or(0, |h| {
-        answered(h, &busy).into_iter().filter(|&k| sends_answer(marks, k)).count() + h.task_answers() + h.tools.iter().filter(|t| t.answer.is_some()).count()
+        answered(h, &busy)
+            .into_iter()
+            .filter(|&k| sends_answer(marks, k))
+            .count()
+            + h.task_answers()
+            + h.tools.iter().filter(|t| t.answer.is_some()).count()
     });
     (opened, answers)
 }
@@ -1256,7 +1490,9 @@ pub fn answered(h: &Held, busy: &HashSet<(String, String)>) -> Vec<usize> {
     (0..h.replies.len())
         .filter(|&k| {
             let rp = &h.replies[k];
-            rp.answer.is_some() && h.last_reply(k) && !busy.contains(&(rp.change.clone(), rp.id.clone()))
+            rp.answer.is_some()
+                && h.last_reply(k)
+                && !busy.contains(&(rp.change.clone(), rp.id.clone()))
         })
         .collect()
 }
@@ -1270,7 +1506,12 @@ fn in_review(db: &Db, r: &Run) -> Vec<(String, String)> {
     for change in added_changes(db, r) {
         notes.extend(db.notes(&change));
     }
-    out.extend(notes.into_iter().filter(|n| n.review.as_deref() == Some(r.id.as_str())).map(|n| (n.change.clone(), n.id.clone())));
+    out.extend(
+        notes
+            .into_iter()
+            .filter(|n| n.review.as_deref() == Some(r.id.as_str()))
+            .map(|n| (n.change.clone(), n.id.clone())),
+    );
     out.extend(r.held.iter().flat_map(Held::followed));
     let mut seen: Vec<(String, String)> = Vec::new();
     for at in out {
@@ -1302,7 +1543,12 @@ fn said_back(h: &Held, marks: &BTreeMap<String, bool>) -> Option<String> {
 /// reviewer's; and the first that asked, while something goes back with it
 /// (`said_back`, as `marks` mark the tools). Not one a follow-up going is
 /// asked about (`busy`), nor one waiting its turn.
-pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashSet<(String, String)>) -> Vec<(String, String)> {
+pub fn going_back(
+    db: &Db,
+    r: &Run,
+    marks: &BTreeMap<String, bool>,
+    busy: &HashSet<(String, String)>,
+) -> Vec<(String, String)> {
     let Some(h) = &r.held else { return vec![] };
     // Your answers saved go into their threads, not back to the agent.
     let mut h = h.clone();
@@ -1312,10 +1558,17 @@ pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashS
         }
     }
     let h = &h;
-    let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
+    let taken = db
+        .review(&r.id)
+        .map(|v| v.taken.clone())
+        .unwrap_or_default();
     // Waiting its turn in a follow-up of this work, not counted as busy: as
     // it would be once that follow-up is stopped, off the queue.
-    let queued = |n: &Note| n.queued.clone().filter(|q| !(q.follow && q.on.as_deref() == Some(r.id.as_str())));
+    let queued = |n: &Note| {
+        n.queued
+            .clone()
+            .filter(|q| !(q.follow && q.on.as_deref() == Some(r.id.as_str())))
+    };
     let mut out: Vec<(String, String)> = Vec::new();
     let first = asking_open(db, r).first().map(|(_, n)| (*n).clone());
     if said_back(h, marks).is_some()
@@ -1329,9 +1582,14 @@ pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashS
         if out.contains(&at) || busy.contains(&at) {
             continue;
         }
-        let Some(n) = db.note(&at.0, &at.1) else { continue };
+        let Some(n) = db.note(&at.0, &at.1) else {
+            continue;
+        };
         // Written in the review, and saved: it stays, an ordinary comment.
-        if n.review.as_deref() == Some(r.id.as_str()) && h.replies_to(&n.change, &n.id).is_empty() && !sends_note(marks, &n.change, &n.id) {
+        if n.review.as_deref() == Some(r.id.as_str())
+            && h.replies_to(&n.change, &n.id).is_empty()
+            && !sends_note(marks, &n.change, &n.id)
+        {
             continue;
         }
         let would = Note {
@@ -1351,7 +1609,9 @@ pub fn going_back(db: &Db, r: &Run, marks: &BTreeMap<String, bool>, busy: &HashS
 /// splits a patch into, and those a round sent back carries from the work
 /// it goes on from. None for work that does not change the stack.
 fn added_changes(db: &Db, r: &Run) -> Vec<String> {
-    let Some(c) = r.held.as_ref().and_then(|h| h.stack.as_ref()) else { return vec![] };
+    let Some(c) = r.held.as_ref().and_then(|h| h.stack.as_ref()) else {
+        return vec![];
+    };
     let held = held_changes(db, &r.stack);
     let mut out: Vec<String> = Vec::new();
     for id in &c.patches {
@@ -1365,7 +1625,14 @@ fn added_changes(db: &Db, r: &Run) -> Vec<String> {
 
 /// The changes of the patches stack `name` holds: none for no stack.
 fn held_changes(db: &Db, name: &str) -> std::collections::HashSet<String> {
-    db.stack(name).map(|s| s.patches.iter().map(|id| db.patch(id).change.clone()).collect()).unwrap_or_default()
+    db.stack(name)
+        .map(|s| {
+            s.patches
+                .iter()
+                .map(|id| db.patch(id).change.clone())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Takes back what you wrote in the review of run `id` on comment (change,
@@ -1374,7 +1641,10 @@ fn held_changes(db: &Db, name: &str) -> std::collections::HashSet<String> {
 /// reviewer's, the agent's) is as it was then, its history read for it.
 /// Whether it was a thread from before.
 pub fn take_back(db: &mut Db, id: &str, change: &str, note: &str) -> Result<bool> {
-    let n = db.note(change, note).cloned().ok_or_else(|| Error("the comment is gone".into()))?;
+    let n = db
+        .note(change, note)
+        .cloned()
+        .ok_or_else(|| Error("the comment is gone".into()))?;
     if crate::ask::following(db, id).contains(&(change.to_string(), note.to_string())) {
         return err(FOLLOWING);
     }
@@ -1388,7 +1658,12 @@ pub fn take_back(db: &mut Db, id: &str, change: &str, note: &str) -> Result<bool
         .cloned();
     match before {
         Some(was) => db.set_note(Note { time: now(), ..was }).map(|_| true),
-        None => db.set_note(Note { text: String::new(), ..n }).map(|_| false),
+        None => db
+            .set_note(Note {
+                text: String::new(),
+                ..n
+            })
+            .map(|_| false),
     }
 }
 
@@ -1412,10 +1687,15 @@ pub fn answer(db: &mut Db, id: &str, k: usize, text: &str) -> Result<()> {
     if k < h.replies.len() && !h.last_reply(k) {
         return err(LATER_REPLY);
     }
-    if h.replies.get(k).is_some_and(|rp| crate::ask::following(db, id).contains(&(rp.change.clone(), rp.id.clone()))) {
+    if h.replies.get(k).is_some_and(|rp| {
+        crate::ask::following(db, id).contains(&(rp.change.clone(), rp.id.clone()))
+    }) {
         return err(FOLLOWING);
     }
-    let rp = h.replies.get_mut(k).ok_or_else(|| Error(format!("run {id} holds no reply {k}")))?;
+    let rp = h
+        .replies
+        .get_mut(k)
+        .ok_or_else(|| Error(format!("run {id} holds no reply {k}")))?;
     rp.answer = Some(text.trim().to_string()).filter(|t| !t.is_empty());
     db.add_run(Run { held: Some(h), ..r }).map(|_| ())
 }
@@ -1425,7 +1705,10 @@ pub fn answer(db: &mut Db, id: &str, k: usize, text: &str) -> Result<()> {
 #[cfg(feature = "try-push")]
 pub fn answer_task(db: &mut Db, id: &str, k: usize, text: &str) -> Result<()> {
     let (r, mut h, _) = under_review(db, id)?;
-    let t = h.tasks.get_mut(k).ok_or_else(|| Error(format!("run {id} holds no task {k}")))?;
+    let t = h
+        .tasks
+        .get_mut(k)
+        .ok_or_else(|| Error(format!("run {id} holds no task {k}")))?;
     t.answer = Some(text.trim().to_string()).filter(|t| !t.is_empty());
     db.add_run(Run { held: Some(h), ..r }).map(|_| ())
 }
@@ -1435,7 +1718,10 @@ pub fn answer_task(db: &mut Db, id: &str, k: usize, text: &str) -> Result<()> {
 /// back.
 pub fn answer_tool(db: &mut Db, id: &str, k: usize, text: &str) -> Result<()> {
     let (r, mut h, _) = under_review(db, id)?;
-    let t = h.tools.get_mut(k).ok_or_else(|| Error(format!("run {id} holds no tool {k}")))?;
+    let t = h
+        .tools
+        .get_mut(k)
+        .ok_or_else(|| Error(format!("run {id} holds no tool {k}")))?;
     t.answer = Some(text.trim().to_string()).filter(|t| !t.is_empty());
     db.add_run(Run { held: Some(h), ..r }).map(|_| ())
 }
@@ -1472,12 +1758,18 @@ pub struct Round {
 pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Result<Round> {
     let (r, h, mut v) = under_review(db, id)?;
     if crate::ask::guessing(db, &r).is_some() {
-        return err("this work goes on from the work landed before it, which waits for your review: review that one first");
+        return err(
+            "this work goes on from the work landed before it, which waits for your review: review that one first",
+        );
     }
     if pulled(&r) {
         return send_back_pull(db, id);
     }
-    let i = crate::ask::info(&r).ok_or_else(|| Error(format!("run {id} is not the agent's work: there is no one to send it back to")))?;
+    let i = crate::ask::info(&r).ok_or_else(|| {
+        Error(format!(
+            "run {id} is not the agent's work: there is no one to send it back to"
+        ))
+    })?;
     // What the work holds, as its review says it, before any of it goes.
     let what = left(db, &r);
     // What went with a follow-up going goes back too: it is stopped.
@@ -1489,7 +1781,9 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     if opened.is_empty() && answers == 0 && work.is_empty() && always.is_empty() {
         return err(match yours_but(db, &r, &none) {
             (o, a) if !o.is_empty() || a > 0 => NONE_SENT,
-            _ => "you wrote nothing in its review to send back, nor allowed a tool the agent could not use: accept or reject it",
+            _ => {
+                "you wrote nothing in its review to send back, nor allowed a tool the agent could not use: accept or reject it"
+            }
         });
     }
     // What goes back, as you marked it: what you saved stays where it is.
@@ -1500,7 +1794,8 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     // What is allowed from now on is saved for the next round to use, once
     // nothing stops the work going back. Where it cannot be, it is allowed
     // for this work instead, the agent told so.
-    let early = (!always.is_empty() && crate::refusals::local_of(db, &r).is_err()).then(|| crate::refusals::settle(db, &r, &mut marks, true));
+    let early = (!always.is_empty() && crate::refusals::local_of(db, &r).is_err())
+        .then(|| crate::refusals::settle(db, &r, &mut marks, true));
     let stopped = crate::ask::stop_follow_ups(db, id, crate::ask::FOLLOW_SENT)?;
     for (k, rp) in h.replies.iter().enumerate() {
         if !v.taken.contains(&k) {
@@ -1510,7 +1805,10 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     let replied = replied_opened(db, &r);
     for (k, n) in h.opened.iter().enumerate() {
         if marks.get(&Part::Opened(k).key()) != Some(&false) && !replied.contains(&k) {
-            db.set_note(Note { time: now(), ..n.clone() })?;
+            db.set_note(Note {
+                time: now(),
+                ..n.clone()
+            })?;
         }
     }
     // A try push's: your answers to the reasons of its tasks; and the tools
@@ -1519,15 +1817,26 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     // still open, as one: with it, that comment is asked again. How you
     // marked each, the next round is told, and given what you allowed.
     #[cfg(feature = "try-push")]
-    v.marks.extend(marks.iter().filter(|(k, _)| matches!(Part::of_key(k), Some(Part::Task(_)))).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| matches!(Part::of_key(k), Some(Part::Task(_))))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     if let Some(said) = said_back(&h, &marks)
         && let Some(n) = asking_open(db, &r).first().map(|(_, n)| (*n).clone())
     {
-        db.set_note(Note { text: append_turn(&n.text, Role::You, &said, None), ..n })?;
+        db.set_note(Note {
+            text: append_turn(&n.text, Role::You, &said, None),
+            ..n
+        })?;
     }
     let mut notes: Vec<(String, String)> = Vec::new();
     for at in in_review(db, &r) {
-        if !notes.contains(&at) && back.contains(&at) && db.note(&at.0, &at.1).is_some_and(crate::ask::sendable) {
+        if !notes.contains(&at)
+            && back.contains(&at)
+            && db.note(&at.0, &at.1).is_some_and(crate::ask::sendable)
+        {
             notes.push(at);
         }
     }
@@ -1542,10 +1851,19 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
         None => crate::refusals::settle(db, &r, &mut marks, true),
     };
     v.marks.retain(|k, _| !crate::refusals::is_key(k));
-    v.marks.extend(marks.iter().filter(|(k, _)| crate::refusals::is_key(k)).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| crate::refusals::is_key(k))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     // Asked together, as they were, unless they reach past the place the
     // ask was about.
-    let places: HashSet<crate::ask::Scope> = notes.iter().filter_map(|(c, i)| db.note(c, i)).map(crate::ask::scope_of).collect();
+    let places: HashSet<crate::ask::Scope> = notes
+        .iter()
+        .filter_map(|(c, i)| db.note(c, i))
+        .map(crate::ask::scope_of)
+        .collect();
     let whole = match &i.scope {
         crate::ask::Scope::Stack => notes.iter().any(|(c, _)| !c.starts_with("stack:")),
         place => places.len() > 1 || places.iter().any(|p| p != place),
@@ -1556,7 +1874,11 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     let dropped = crate::ask::guessed_wrong(db, id, "sent back")?;
     let n = notes.len();
     db.add_run(Run {
-        summary: format!("reviewed: sent back to the agent, {}{}", count(n, "comment to ask again", "comments to ask again"), settled.said(i.way)),
+        summary: format!(
+            "reviewed: sent back to the agent, {}{}",
+            count(n, "comment to ask again", "comments to ask again"),
+            settled.said(i.way)
+        ),
         ..r
     })?;
     Ok(Round {
@@ -1581,15 +1903,30 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
 /// review said it, and the state the stack is on, which its stack diff is
 /// drawn from. `pull` for a pull's work. A turn that already sent work back
 /// (the work did not answer it) is left as it is.
-fn sent_back_ref(db: &mut Db, r: &Run, h: &Held, change: &str, note: &str, what: &str, pull: bool) -> Result<()> {
-    let Some(n) = db.note(change, note).cloned() else { return Ok(()) };
-    let Some(at) = crate::thread::last_mine_at(&n.text) else { return Ok(()) };
+fn sent_back_ref(
+    db: &mut Db,
+    r: &Run,
+    h: &Held,
+    change: &str,
+    note: &str,
+    what: &str,
+    pull: bool,
+) -> Result<()> {
+    let Some(n) = db.note(change, note).cloned() else {
+        return Ok(());
+    };
+    let Some(at) = crate::thread::last_mine_at(&n.text) else {
+        return Ok(());
+    };
     let mut turns = all_turns(&n.text);
     if turns[at].sent.is_some() {
         return Ok(());
     }
     // Counted as `stacked comments` counts them: from 1, those that stand.
-    let replied = h.replies.iter().any(|rp| rp.change == change && rp.id == note);
+    let replied = h
+        .replies
+        .iter()
+        .any(|rp| rp.change == change && rp.id == note);
     let turn = turns[..at]
         .iter()
         .filter(|t| !t.deleted)
@@ -1624,7 +1961,12 @@ fn sent_back_ref(db: &mut Db, r: &Run, h: &Held, change: &str, note: &str, what:
 /// hold a conflict it marked, said with what to do, when one does: the
 /// review does not close with them.
 pub fn marked_said(db: &Db, patches: &[String]) -> Option<String> {
-    let at: Vec<usize> = patches.iter().enumerate().filter(|(_, id)| marked(db.patch(id))).map(|(k, _)| k).collect();
+    let at: Vec<usize> = patches
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| marked(db.patch(id)))
+        .map(|(k, _)| k)
+        .collect();
     match at.as_slice() {
         [] => None,
         [k] => Some(format!(
@@ -1649,15 +1991,32 @@ pub fn marked_said(db: &Db, patches: &[String]) -> Option<String> {
 /// conflict marked.
 pub fn handed_over(db: &Db, r: &Run, h: &Held) -> Option<(Vec<usize>, Note)> {
     let c = h.stack.as_ref()?;
-    let at: Vec<usize> = c.patches.iter().enumerate().filter(|(_, p)| marked(db.patch(p))).map(|(k, _)| k).collect();
-    let files = |k: usize| taken(r, &db.patch(&c.patches[k]).change).and_then(|t| t.remade.clone()).unwrap_or_default();
-    let markers = format!("`<<<<<<< {}`, `=======` and `>>>>>>>`", crate::ops::PULL_OURS);
+    let at: Vec<usize> = c
+        .patches
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| marked(db.patch(p)))
+        .map(|(k, _)| k)
+        .collect();
+    let files = |k: usize| {
+        taken(r, &db.patch(&c.patches[k]).change)
+            .and_then(|t| t.remade.clone())
+            .unwrap_or_default()
+    };
+    let markers = format!(
+        "`<<<<<<< {}`, `=======` and `>>>>>>>`",
+        crate::ops::PULL_OURS
+    );
     let note = match at.as_slice() {
         [] => return None,
         [k] => {
             let p = db.patch(&c.patches[*k]);
             let fs = files(*k);
-            let shown = if fs.is_empty() { String::new() } else { format!(", in {}", crate::head::and(&fs)) };
+            let shown = if fs.is_empty() {
+                String::new()
+            } else {
+                format!(", in {}", crate::head::and(&fs))
+            };
             Note {
                 change: p.change.clone(),
                 id: format!("p{}", crate::db::unique()),
@@ -1679,7 +2038,12 @@ pub fn handed_over(db: &Db, r: &Run, h: &Held) -> Option<(Vec<usize>, Note)> {
                     let p = db.patch(&c.patches[k]);
                     match fs.is_empty() {
                         true => format!("patch {} ({})", k + 1, p.title()),
-                        false => format!("patch {} ({}), in {}", k + 1, p.title(), crate::head::and(&fs)),
+                        false => format!(
+                            "patch {} ({}), in {}",
+                            k + 1,
+                            p.title(),
+                            crate::head::and(&fs)
+                        ),
                     }
                 })
                 .collect();
@@ -1708,7 +2072,9 @@ pub fn handed_over(db: &Db, r: &Run, h: &Held) -> Option<(Vec<usize>, Note)> {
 fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
     let (r, h, mut v) = under_review(db, id)?;
     let Some((at, note)) = handed_over(db, &r, &h) else {
-        return err("no patch of this pull's change holds a conflict it marked: there is nothing to send back to the agent, so accept or reject it");
+        return err(
+            "no patch of this pull's change holds a conflict it marked: there is nothing to send back to the agent, so accept or reject it",
+        );
     };
     let what = left(db, &r);
     let mut reopened = 0;
@@ -1720,7 +2086,10 @@ fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
     let held_now = held_changes(db, &r.stack);
     for n in &h.opened {
         if held_now.contains(&n.change) || n.on_stack() {
-            db.set_note(Note { time: now(), ..n.clone() })?;
+            db.set_note(Note {
+                time: now(),
+                ..n.clone()
+            })?;
         }
     }
     db.set_note(note.clone())?;
@@ -1729,12 +2098,18 @@ fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
     v.closed = true;
     db.set_review(id, v)?;
     let dropped = crate::ask::guessed_wrong(db, id, "sent back")?;
-    let mut said = format!("reviewed: its change sent back to the agent, to rework {}", crate::head::patches_said(&at));
+    let mut said = format!(
+        "reviewed: its change sent back to the agent, to rework {}",
+        crate::head::patches_said(&at)
+    );
     if !h.opened.is_empty() || !h.replies.is_empty() {
         said += "; the comments it pulled filed";
     }
     if reopened > 0 {
-        said += &format!("; {}", count(reopened, "comment reopened", "comments reopened"));
+        said += &format!(
+            "; {}",
+            count(reopened, "comment reopened", "comments reopened")
+        );
     }
     db.add_run(Run { summary: said, ..r })?;
     Ok(Round {
@@ -1765,9 +2140,15 @@ fn send_back_pull(db: &mut Db, id: &str) -> Result<Round> {
 pub fn follow_up(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Result<Round> {
     let (r, mut h, mut v) = under_review(db, id)?;
     if crate::ask::guessing(db, &r).is_some() {
-        return err("this work goes on from the work landed before it, which waits for your review: review that one first");
+        return err(
+            "this work goes on from the work landed before it, which waits for your review: review that one first",
+        );
     }
-    let i = crate::ask::info(&r).ok_or_else(|| Error(format!("run {id} is not the agent's work: there is no one to ask")))?;
+    let i = crate::ask::info(&r).ok_or_else(|| {
+        Error(format!(
+            "run {id} is not the agent's work: there is no one to ask"
+        ))
+    })?;
     let mut marks = marks.clone();
     let notes = going_back(db, &r, &marks, &crate::ask::following(db, id));
     if notes.is_empty() {
@@ -1777,7 +2158,11 @@ pub fn follow_up(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
     if let Some(said) = said_back(&h, &marks)
         && let Some(n) = asking_open(db, &r).first().map(|(_, n)| (*n).clone())
     {
-        match h.replies_to(&n.change, &n.id).into_iter().rfind(|k| !v.taken.contains(k)) {
+        match h
+            .replies_to(&n.change, &n.id)
+            .into_iter()
+            .rfind(|k| !v.taken.contains(k))
+        {
             Some(k) => {
                 let rp = &mut h.replies[k];
                 rp.answer = Some(match rp.answer.take() {
@@ -1805,9 +2190,19 @@ pub fn follow_up(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
         })?;
     }
     v.marks.retain(|k, _| !crate::refusals::is_key(k));
-    v.marks.extend(marks.iter().filter(|(k, _)| crate::refusals::is_key(k)).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| crate::refusals::is_key(k))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     #[cfg(feature = "try-push")]
-    v.marks.extend(marks.iter().filter(|(k, _)| matches!(Part::of_key(k), Some(Part::Task(_)))).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| matches!(Part::of_key(k), Some(Part::Task(_))))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     db.set_review(id, v)?;
     Ok(Round {
         notes,
@@ -1832,15 +2227,29 @@ pub fn follow_up(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
 /// tools alone come in. What came in, said, for the follow-up's run; none
 /// if it is no follow-up, if the work no longer waits for your review, or
 /// if, failed, it brought nothing that comes in.
-pub fn come_in(db: &mut Db, f: &Run, i: &crate::ask::Info, brought: &Held, ok: bool) -> Result<Option<String>> {
-    let Some(on) = i.on.as_deref().filter(|_| i.follow) else { return Ok(None) };
-    let Some(w) = db.run(on).cloned().filter(|w| waiting(db, w)) else { return Ok(None) };
+pub fn come_in(
+    db: &mut Db,
+    f: &Run,
+    i: &crate::ask::Info,
+    brought: &Held,
+    ok: bool,
+) -> Result<Option<String>> {
+    let Some(on) = i.on.as_deref().filter(|_| i.follow) else {
+        return Ok(None);
+    };
+    let Some(w) = db.run(on).cloned().filter(|w| waiting(db, w)) else {
+        return Ok(None);
+    };
     let mut h = w.held.clone().unwrap_or_default();
     // What came in, as a work of its own would say it.
     let mut came = Held::default();
     if ok {
         let read = i.way == crate::db::Way::Test;
-        came.replies = brought.replies.iter().map(|rp| Reply { read, ..rp.clone() }).collect();
+        came.replies = brought
+            .replies
+            .iter()
+            .map(|rp| Reply { read, ..rp.clone() })
+            .collect();
         h.replies.extend(came.replies.iter().cloned());
         let found = if read { brought.opened.clone() } else { vec![] };
         if !read {
@@ -1862,7 +2271,11 @@ pub fn come_in(db: &mut Db, f: &Run, i: &crate::ask::Info, brought: &Held, ok: b
             way: i.way,
             effort: i.effort,
             model: i.model.clone(),
-            asked: i.notes.iter().map(|sh| (sh.change.clone(), sh.id.clone())).collect(),
+            asked: i
+                .notes
+                .iter()
+                .map(|sh| (sh.change.clone(), sh.id.clone()))
+                .collect(),
             found,
         };
         came.follow_ups.push(follow.clone());
@@ -1880,9 +2293,13 @@ pub fn come_in(db: &mut Db, f: &Run, i: &crate::ask::Info, brought: &Held, ok: b
     db.add_run(Run { held: Some(h), ..w })?;
     let said = came.said();
     Ok(Some(match (ok, said.is_empty()) {
-        (true, true) => "the agent brought nothing back into the review of the work it follows up".to_string(),
+        (true, true) => {
+            "the agent brought nothing back into the review of the work it follows up".to_string()
+        }
         (true, false) => format!("its work came into the review of the work it follows up: {said}"),
-        (false, _) => format!("the tools it could not use came into the review of the work it follows up: {said}"),
+        (false, _) => format!(
+            "the tools it could not use came into the review of the work it follows up: {said}"
+        ),
     }))
 }
 
@@ -1927,7 +2344,9 @@ pub fn answer_key(m: AnswerMark, run: &str) -> String {
 
 /// How `marks` mark the answer of run `run`, if they do.
 pub fn answer_mark(marks: &BTreeMap<String, bool>, run: &str) -> Option<AnswerMark> {
-    AnswerMark::ALL.into_iter().find(|m| marks.get(&answer_key(*m, run)) == Some(&true))
+    AnswerMark::ALL
+        .into_iter()
+        .find(|m| marks.get(&answer_key(*m, run)) == Some(&true))
 }
 
 /// The answer of run `run` marked `m` in `marks`, in place of how it was.
@@ -1941,7 +2360,10 @@ pub fn set_answer_mark(marks: &mut BTreeMap<String, bool>, run: &str, m: AnswerM
 /// Whether `key` is a review's mark of an answer made on the stack before
 /// the change.
 pub fn is_answer_key(key: &str) -> bool {
-    AnswerMark::ALL.iter().any(|m| key.strip_prefix(m.word()).is_some_and(|rest| rest.starts_with(' ')))
+    AnswerMark::ALL.iter().any(|m| {
+        key.strip_prefix(m.word())
+            .is_some_and(|rest| rest.starts_with(' '))
+    })
 }
 
 /// What the answer of run `r` was asked about, as a review's list says a
@@ -1951,11 +2373,20 @@ pub fn is_answer_key(key: &str) -> bool {
 /// on every redraw.
 pub fn answer_about(db: &Db, r: &Run) -> String {
     let notes = crate::ask::asked_about(r);
-    let Some((change, id)) = notes.first() else { return "no comment".into() };
+    let Some((change, id)) = notes.first() else {
+        return "no comment".into();
+    };
     let mut out = match db.note(change, id) {
         Some(n) => {
-            let at = if n.on_stack() { "the stack".to_string() } else { n.where_said() };
-            let words = crate::thread::thread_turns(&n.text).first().map(|t| crate::markdown::first_line(&t.body)).unwrap_or_default();
+            let at = if n.on_stack() {
+                "the stack".to_string()
+            } else {
+                n.where_said()
+            };
+            let words = crate::thread::thread_turns(&n.text)
+                .first()
+                .map(|t| crate::markdown::first_line(&t.body))
+                .unwrap_or_default();
             format!("{at} · {words}")
         }
         None => "a comment closed since".into(),
@@ -1971,7 +2402,11 @@ pub fn answer_about(db: &Db, r: &Run) -> String {
 /// Whether the answer of run `r` is running, else landed and waiting for
 /// your review, said: `running`, `waiting for your review`.
 pub fn answer_state(r: &Run) -> &'static str {
-    if r.state == crate::db::RunState::Started { "running" } else { "waiting for your review" }
+    if r.state == crate::db::RunState::Started {
+        "running"
+    } else {
+        "waiting for your review"
+    }
 }
 
 /// What refusing to close a review with its change accepted says, while
@@ -1979,7 +2414,10 @@ pub fn answer_state(r: &Run) -> &'static str {
 /// keep, restart or stop: each by its run, where it stands, and what it was
 /// asked about; and where to mark them.
 fn unmarked_said(db: &Db, unmarked: &[&Run]) -> String {
-    let each: Vec<String> = unmarked.iter().map(|r| format!("{} ({}, on {})", r.id, answer_state(r), answer_about(db, r))).collect();
+    let each: Vec<String> = unmarked
+        .iter()
+        .map(|r| format!("{} ({}, on {})", r.id, answer_state(r), answer_about(db, r)))
+        .collect();
     let (n, is) = match unmarked.len() {
         1 => ("1 answer".to_string(), "is"),
         n => (format!("{n} answers"), "are"),
@@ -1993,13 +2431,19 @@ fn unmarked_said(db: &Db, unmarked: &[&Run]) -> String {
 /// The comments the ask of run `r` was about, by (change, id): an agent's
 /// work's; none for a pull's, or an edit by hand's.
 pub fn asking_of(r: &Run) -> Vec<(String, String)> {
-    crate::ask::info(r).map(|i| i.notes.into_iter().map(|sh| (sh.change, sh.id)).collect()).unwrap_or_default()
+    crate::ask::info(r)
+        .map(|i| i.notes.into_iter().map(|sh| (sh.change, sh.id)).collect())
+        .unwrap_or_default()
 }
 
 /// The comments the ask of run `r` was about that are still open, neither
 /// closed nor gone, each with its place among them.
 pub fn asking_open<'a>(db: &'a Db, r: &Run) -> Vec<(usize, &'a Note)> {
-    asking_of(r).into_iter().enumerate().filter_map(|(k, (c, i))| Some((k, db.note(&c, &i)?))).collect()
+    asking_of(r)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(k, (c, i))| Some((k, db.note(&c, &i)?)))
+        .collect()
 }
 
 /// Closes run `id`'s review: each part as marked in `marks`, those left
@@ -2017,18 +2461,31 @@ pub fn asking_open<'a>(db: &'a Db, r: &Run) -> Vec<(usize, &'a Note)> {
 /// goes as `marks` mark it, kept, restarted or stopped (`answer_mark`), and
 /// none may be left unmarked: `rest` marks none of them. What came of it,
 /// said.
-pub fn close(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: Option<bool>) -> Result<String> {
+pub fn close(
+    db: &mut Db,
+    id: &str,
+    marks: &BTreeMap<String, bool>,
+    rest: Option<bool>,
+) -> Result<String> {
     close_with(db, id, marks, rest, false)
 }
 
 /// As `close`, the comments the ask was about that `marks` marks to close
 /// closed too, done with, once their replies are in their threads; with
 /// `asking`, every one of them.
-pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: Option<bool>, asking: bool) -> Result<String> {
+pub fn close_with(
+    db: &mut Db,
+    id: &str,
+    marks: &BTreeMap<String, bool>,
+    rest: Option<bool>,
+    asking: bool,
+) -> Result<String> {
     let (r, h, mut v) = under_review(db, id)?;
     // Gone on from work under review, guessing: that one is reviewed first.
     if crate::ask::guessing(db, &r).is_some() {
-        return err("this work goes on from the work landed before it, which waits for your review: review that one first");
+        return err(
+            "this work goes on from the work landed before it, which waits for your review: review that one first",
+        );
     }
     // What you marked to send back is for the agent: it goes back to it.
     // What you saved stays, and the review closes with it.
@@ -2051,13 +2508,18 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // One the work opened that you replied to is yours, not the work's.
     let replied = replied_opened(db, &r);
     for p in h.parts() {
-        if matches!(p, Part::Reply(k) if v.taken.contains(&k)) || matches!(p, Part::Opened(k) if replied.contains(&k)) {
+        if matches!(p, Part::Reply(k) if v.taken.contains(&k))
+            || matches!(p, Part::Opened(k) if replied.contains(&k))
+        {
             continue;
         }
-        let unmarked = || err("not every part is marked yet: mark each, or accept or reject all that remain");
+        let unmarked =
+            || err("not every part is marked yet: mark each, or accept or reject all that remain");
         if let (Part::Stack, Some(ops)) = (p, &ops) {
             for o in ops.marked() {
-                let Some(m) = ops.mark(marks, o).or(rest) else { return unmarked() };
+                let Some(m) = ops.mark(marks, o).or(rest) else {
+                    return unmarked();
+                };
                 all.insert(o.key.clone(), m);
             }
             continue;
@@ -2066,7 +2528,9 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
             all.insert(p.key(), true);
             continue;
         }
-        let Some(m) = marks.get(&p.key()).copied().or(rest) else { return unmarked() };
+        let Some(m) = marks.get(&p.key()).copied().or(rest) else {
+            return unmarked();
+        };
         all.insert(p.key(), m);
     }
     let taken = h.stack.as_ref().map(|_| match &ops {
@@ -2095,7 +2559,9 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     let accepted = matches!(change, Some((_, Accepted::Whole | Accepted::Part)));
     let from = made_from(&r, &h);
     if accepted && db.head(&r.stack).map(|(rev, _)| rev) != from {
-        return err("the stack changed since this change was made from it: it can only be rejected");
+        return err(
+            "the stack changed since this change was made from it: it can only be rejected",
+        );
     }
     // Accepted in part: the stack the operations accepted leave, which must
     // apply, before anything is done. The editor checks it first, away from
@@ -2112,9 +2578,15 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
                 ..s.clone()
             };
             if let Err(e) = db.verify(&made) {
-                return err(format!("the stack the operations you accepted leave does not apply: {}", e.0));
+                return err(format!(
+                    "the stack the operations you accepted leave does not apply: {}",
+                    e.0
+                ));
             }
-            Some((made, format!("{}; rejected: {}", c.op, ops.rejected_said(&all))))
+            Some((
+                made,
+                format!("{}; rejected: {}", c.op, ops.rejected_said(&all)),
+            ))
         }
         _ => None,
     };
@@ -2136,8 +2608,12 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
             false => all.get(&Part::Reply(k).key()) == Some(&true) || v.taken.contains(&k),
         };
         if rp.answer.is_some() && !goes {
-            let at = db.note(&rp.change, &rp.id).map_or("a comment".to_string(), |n| n.where_said());
-            return err(format!("you answered the agent's reply on {at}: it cannot be rejected while your answer follows it; take your answer back, or mark it send back, first"));
+            let at = db
+                .note(&rp.change, &rp.id)
+                .map_or("a comment".to_string(), |n| n.where_said());
+            return err(format!(
+                "you answered the agent's reply on {at}: it cannot be rejected while your answer follows it; take your answer back, or mark it send back, first"
+            ));
         }
     }
     let after: HashSet<String> = match taking {
@@ -2145,14 +2621,34 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
         None => held_changes(db, &r.stack),
     };
     let before = held_changes(db, &r.stack);
-    let mut leaving: Vec<String> = h.stack.iter().flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone())).collect();
-    leaving.extend(asking_of(&r).into_iter().chain(h.followed()).map(|(c, _)| c));
-    leaving.retain(|c| !before.contains(c) && !after.contains(c) && *c != crate::db::stack_change(&r.stack));
+    let mut leaving: Vec<String> = h
+        .stack
+        .iter()
+        .flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone()))
+        .collect();
+    leaving.extend(
+        asking_of(&r)
+            .into_iter()
+            .chain(h.followed())
+            .map(|(c, _)| c),
+    );
+    leaving.retain(|c| {
+        !before.contains(c) && !after.contains(c) && *c != crate::db::stack_change(&r.stack)
+    });
     leaving.sort();
     leaving.dedup();
     // One the ask was about, marked to close with the review, you close.
-    let closing: Vec<(String, String)> = asking_of(&r).into_iter().enumerate().filter(|(k, _)| asking || marks.get(&asking_key(*k)) == Some(&true)).map(|(_, at)| at).collect();
-    if let Some(n) = leaving.iter().flat_map(|c| db.notes(c)).find(|n| n.review.is_some() && !closing.contains(&(n.change.clone(), n.id.clone()))) {
+    let closing: Vec<(String, String)> = asking_of(&r)
+        .into_iter()
+        .enumerate()
+        .filter(|(k, _)| asking || marks.get(&asking_key(*k)) == Some(&true))
+        .map(|(_, at)| at)
+        .collect();
+    if let Some(n) = leaving
+        .iter()
+        .flat_map(|c| db.notes(c))
+        .find(|n| n.review.is_some() && !closing.contains(&(n.change.clone(), n.id.clone())))
+    {
         return err(format!(
             "you wrote a comment in a review on {}, a patch the stack does not take as this review closes: close it, or take it back, first",
             n.where_said()
@@ -2166,7 +2662,10 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
         true => crate::ask::answers_left(db, &r.stack, id),
         false => vec![],
     };
-    let unmarked: Vec<&Run> = left.iter().filter(|a| answer_mark(marks, &a.id).is_none()).collect();
+    let unmarked: Vec<&Run> = left
+        .iter()
+        .filter(|a| answer_mark(marks, &a.id).is_none())
+        .collect();
     if !unmarked.is_empty() {
         return err(unmarked_said(db, &unmarked));
     }
@@ -2198,7 +2697,10 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
             continue;
         }
         if let Some(n) = db.note(&c, &i).cloned() {
-            db.set_note(Note { text: String::new(), ..n })?;
+            db.set_note(Note {
+                text: String::new(),
+                ..n
+            })?;
             closed += 1;
         }
     }
@@ -2231,12 +2733,19 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // The lines marked read in the review: on each version of a patch the
     // stack now holds, its patch accepted, or left as it was; the others
     // dropped, as their patches are.
-    let holds: BTreeSet<String> = db.stack(&r.stack).map(|s| s.patches.iter().cloned().collect()).unwrap_or_default();
+    let holds: BTreeSet<String> = db
+        .stack(&r.stack)
+        .map(|s| s.patches.iter().cloned().collect())
+        .unwrap_or_default();
     let mut read_lines = 0;
     for m in v.read.iter().filter(|m| holds.contains(&m.patch)) {
         let change = db.patch(&m.patch).change.clone();
         let before = db.read_keys(&change);
-        read_lines += m.keys.iter().filter(|k| !crate::view::is_section_key(k) && !before.contains(*k)).count();
+        read_lines += m
+            .keys
+            .iter()
+            .filter(|k| !crate::view::is_section_key(k) && !before.contains(*k))
+            .count();
         db.mark_read(&change, m.keys.clone())?;
     }
     // The patches the work adds that the stack held neither before nor
@@ -2245,9 +2754,22 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // follow-ups were about that are on such a patch (one that work it went
     // on from added).
     let held_after = held_changes(db, &r.stack);
-    let mut dropped: Vec<String> = h.stack.iter().flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone())).collect();
-    dropped.extend(asking_of(&r).into_iter().chain(h.followed()).map(|(c, _)| c));
-    dropped.retain(|c| !held_before.contains(c) && !held_after.contains(c) && *c != crate::db::stack_change(&r.stack));
+    let mut dropped: Vec<String> = h
+        .stack
+        .iter()
+        .flat_map(|c| c.patches.iter().map(|p| db.patch(p).change.clone()))
+        .collect();
+    dropped.extend(
+        asking_of(&r)
+            .into_iter()
+            .chain(h.followed())
+            .map(|(c, _)| c),
+    );
+    dropped.retain(|c| {
+        !held_before.contains(c)
+            && !held_after.contains(c)
+            && *c != crate::db::stack_change(&r.stack)
+    });
     dropped.sort();
     dropped.dedup();
     // What went on from it, guessing it would be accepted: right, or wrong.
@@ -2259,7 +2781,11 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     let wrong = |db: &mut Db, why: &str, again: &mut Vec<String>| -> Result<()> {
         let n = crate::ask::guessed_wrong(db, id, why)?;
         if n > 0 {
-            again.push(count(n, "edit that went on from it asked again", "edits that went on from it asked again"));
+            again.push(count(
+                n,
+                "edit that went on from it asked again",
+                "edits that went on from it asked again",
+            ));
         }
         Ok(())
     };
@@ -2278,8 +2804,13 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // A pull's new threads, on a patch the stack holds now: one on a patch it
     // added that the stack does not take is pulled again with it, next time.
     for (k, n) in h.opened.iter().enumerate() {
-        if all.get(&Part::Opened(k).key()) == Some(&true) && (!pull || held_after.contains(&n.change) || n.on_stack()) {
-            db.set_note(Note { time: now(), ..n.clone() })?;
+        if all.get(&Part::Opened(k).key()) == Some(&true)
+            && (!pull || held_after.contains(&n.change) || n.on_stack())
+        {
+            db.set_note(Note {
+                time: now(),
+                ..n.clone()
+            })?;
         }
     }
     // Every comment on a patch the stack does not take is closed with the
@@ -2290,29 +2821,46 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     for c in &dropped {
         let open: Vec<Note> = db.notes(c).into_iter().cloned().collect();
         for n in open {
-            db.set_note(Note { text: String::new(), ..n })?;
+            db.set_note(Note {
+                text: String::new(),
+                ..n
+            })?;
             with_patch += 1;
         }
     }
     // Each operation as it went; the change as a whole too, unless it went
     // in part, as a stacked of before reads it.
-    v.marks.retain(|k, _| !crate::operations::is_key(k) && k != "stack");
+    v.marks
+        .retain(|k, _| !crate::operations::is_key(k) && k != "stack");
     match change.map(|(_, t)| t) {
         Some(Accepted::Whole) => v.marks.insert(Part::Stack.key(), true),
         Some(Accepted::Nothing) => v.marks.insert(Part::Stack.key(), false),
         _ => None,
     };
     v.marks.extend(all);
-    v.marks.extend(marks.iter().filter(|(k, _)| k.starts_with("asking ")).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| k.starts_with("asking "))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     // The answers made on the stack before it, as they went: those of the
     // marks saved that went nowhere left out.
     v.marks.retain(|k, _| !is_answer_key(k));
-    v.marks.extend(left.iter().filter_map(|a| Some((answer_key(answer_mark(marks, &a.id)?, &a.id), true))));
+    v.marks.extend(
+        left.iter()
+            .filter_map(|a| Some((answer_key(answer_mark(marks, &a.id)?, &a.id), true))),
+    );
     // The tools the agent could not use as you marked them: what you allowed
     // from now on saved, accepted or rejected; what you allowed for this
     // work ends here.
     v.marks.retain(|k, _| !crate::refusals::is_key(k));
-    v.marks.extend(marks.iter().filter(|(k, _)| crate::refusals::is_key(k)).map(|(k, m)| (k.clone(), *m)));
+    v.marks.extend(
+        marks
+            .iter()
+            .filter(|(k, _)| crate::refusals::is_key(k))
+            .map(|(k, m)| (k.clone(), *m)),
+    );
     let settled = crate::refusals::settle(db, &r, &mut v.marks, false);
     // A follow-up asked from the review that is still going: stopped, what
     // it would bring back thrown away unseen, its comments saying so, once
@@ -2322,33 +2870,58 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     db.set_review(id, v.clone())?;
     // Nothing brought back: no part to say, but the tools it could not use.
     // What the linter reported and fixed nothing of is only read.
-    let taken_said = change.and_then(|(_, t)| (t == Accepted::Part).then(|| ops.as_ref().map(|o| part_said(o, &v.marks)))).flatten();
+    let taken_said = change
+        .and_then(|(_, t)| {
+            (t == Accepted::Part).then(|| ops.as_ref().map(|o| part_said(o, &v.marks)))
+        })
+        .flatten();
     let mut said = match (h.is_empty(), said_of(&h, &v.marks, taken_said)) {
         (true, s) if s.is_empty() => NOTHING_BACK.to_string(),
         (true, s) => format!("{NOTHING_BACK}; {s}"),
-        (false, s) if s.is_empty() && h.lint.is_some() => "what the linter reported, read".to_string(),
+        (false, s) if s.is_empty() && h.lint.is_some() => {
+            "what the linter reported, read".to_string()
+        }
         (false, s) => s,
     };
     if reopened > 0 {
-        said += &format!("; {}", count(reopened, "comment reopened", "comments reopened"));
+        said += &format!(
+            "; {}",
+            count(reopened, "comment reopened", "comments reopened")
+        );
     }
     if let Some(i) = crate::ask::info(&r) {
         said += &settled.said(i.way);
     }
     if closed > 0 {
-        said += &format!("; {}", count(closed, "asking comment closed", "asking comments closed"));
+        said += &format!(
+            "; {}",
+            count(closed, "asking comment closed", "asking comments closed")
+        );
     }
     if read_lines > 0 {
-        said += &format!("; {}", count(read_lines, "line marked read", "lines marked read"));
+        said += &format!(
+            "; {}",
+            count(read_lines, "line marked read", "lines marked read")
+        );
     }
     if with_patch > 0 {
-        said += &format!("; {}", count(with_patch, "comment closed with its rejected patch", "comments closed with their rejected patches"));
+        said += &format!(
+            "; {}",
+            count(
+                with_patch,
+                "comment closed with its rejected patch",
+                "comments closed with their rejected patches"
+            )
+        );
     }
     for a in again {
         said += &format!("; {a}");
     }
     if stopped > 0 {
-        said += &format!("; {}", count(stopped, "follow-up stopped", "follow-ups stopped"));
+        said += &format!(
+            "; {}",
+            count(stopped, "follow-up stopped", "follow-ups stopped")
+        );
     }
     db.add_run(Run {
         summary: format!("reviewed: {said}"),
@@ -2364,7 +2937,12 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
 /// which checks no stack of its own: accepted whole, the stack the change
 /// makes was checked as the work landed; rejected, the stack stays as it
 /// is; marked as a whole, its change is one. A pull's change as any.
-pub fn closing_stands(db: &Db, id: &str, marks: &BTreeMap<String, bool>, rest: Option<bool>) -> Option<(crate::operations::Ops, BTreeSet<String>)> {
+pub fn closing_stands(
+    db: &Db,
+    id: &str,
+    marks: &BTreeMap<String, bool>,
+    rest: Option<bool>,
+) -> Option<(crate::operations::Ops, BTreeSet<String>)> {
     let r = db.run(id)?;
     let ops = crate::operations::of_review(db, r, r.held.as_ref()?).filter(|o| !o.whole())?;
     let mut all = BTreeMap::new();
@@ -2385,8 +2963,15 @@ pub fn closing_stands(db: &Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
 /// the stack the operations accepted leave applies (`Ops::closing`); if
 /// not, the refusal, saying why (`refused_closing`). None when it applies,
 /// or when the close checks no stack of its own (`closing_stands`).
-pub fn closing_check(db: &Db, id: &str, marks: &BTreeMap<String, bool>, rest: Option<bool>) -> Result<Option<String>> {
-    let Some((ops, stands)) = closing_stands(db, id, marks, rest) else { return Ok(None) };
+pub fn closing_check(
+    db: &Db,
+    id: &str,
+    marks: &BTreeMap<String, bool>,
+    rest: Option<bool>,
+) -> Result<Option<String>> {
+    let Some((ops, stands)) = closing_stands(db, id, marks, rest) else {
+        return Ok(None);
+    };
     Ok(ops.closing(db, &stands)?.map(|why| refused_closing(&why)))
 }
 
@@ -2409,7 +2994,12 @@ const NOT_THESE: &str = "the stack it went on from changed as it landed";
 /// with no lock held, if it is for that change from that stack; else why
 /// not, so that the change is marked as a whole. None for work that changes
 /// nothing of the stack. Nothing is checked here.
-pub fn needs_filed(db: &Db, r: &Run, h: &Held, worked: Option<crate::operations::Needs>) -> Option<crate::operations::Needs> {
+pub fn needs_filed(
+    db: &Db,
+    r: &Run,
+    h: &Held,
+    worked: Option<crate::operations::Needs>,
+) -> Option<crate::operations::Needs> {
     let of = crate::operations::of_landed(db, r, h)?.digest();
     let failed = |why: &str| crate::operations::Needs {
         of: of.clone(),
@@ -2433,17 +3023,28 @@ pub fn needs_filed(db: &Db, r: &Run, h: &Held, worked: Option<crate::operations:
 pub fn work_out(path: &Path, id: &str) -> Result<()> {
     let db = Db::load(path)?;
     let Some(r) = db.run(id) else { return Ok(()) };
-    let Some(h) = r.held.as_ref() else { return Ok(()) };
-    let Some(ops) = crate::operations::of_landed(&db, r, h) else { return Ok(()) };
+    let Some(h) = r.held.as_ref() else {
+        return Ok(());
+    };
+    let Some(ops) = crate::operations::of_landed(&db, r, h) else {
+        return Ok(());
+    };
     if h.needs.as_ref().is_some_and(|n| n.of == ops.digest()) {
         return Ok(());
     }
     let needs = ops.needs(&db);
     Db::edit(path, |db| {
-        let Some(r) = db.run(id).cloned() else { return Ok(()) };
-        let Some(mut h) = r.held.clone() else { return Ok(()) };
+        let Some(r) = db.run(id).cloned() else {
+            return Ok(());
+        };
+        let Some(mut h) = r.held.clone() else {
+            return Ok(());
+        };
         let now = crate::operations::of_landed(db, &r, &h).map(|o| o.digest());
-        if !waiting(db, &r) || now.as_deref() != Some(needs.of.as_str()) || h.needs.as_ref() == Some(&needs) {
+        if !waiting(db, &r)
+            || now.as_deref() != Some(needs.of.as_str())
+            || h.needs.as_ref() == Some(&needs)
+        {
             return Ok(());
         }
         h.needs = Some(needs);
@@ -2454,8 +3055,17 @@ pub fn work_out(path: &Path, id: &str) -> Result<()> {
 /// The tasks of the try push work `h` that `marks` accepts, those it does
 /// not mark as `rest` says, in their order.
 #[cfg(feature = "try-push")]
-pub fn accepted_tasks(h: &Held, marks: &BTreeMap<String, bool>, rest: Option<bool>) -> Vec<crate::try_push::Task> {
-    h.tasks.iter().enumerate().filter(|(k, _)| marks.get(&Part::Task(*k).key()).copied().or(rest) == Some(true)).map(|(_, t)| t.clone()).collect()
+pub fn accepted_tasks(
+    h: &Held,
+    marks: &BTreeMap<String, bool>,
+    rest: Option<bool>,
+) -> Vec<crate::try_push::Task> {
+    h.tasks
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| marks.get(&Part::Task(*k).key()).copied().or(rest) == Some(true))
+        .map(|(_, t)| t.clone())
+        .collect()
 }
 
 /// How much of a change of the stack a review takes: every operation,
@@ -2473,7 +3083,10 @@ enum Accepted {
 fn part_said(ops: &crate::operations::Ops, marks: &BTreeMap<String, bool>) -> String {
     let (yes, no, _) = ops.counts(marks);
     let accepted = count(yes, "operation", "operations");
-    format!("its change accepted in part, {accepted} accepted and {no} rejected ({})", ops.rejected_said(marks))
+    format!(
+        "its change accepted in part, {accepted} accepted and {no} rejected ({})",
+        ops.rejected_said(marks)
+    )
 }
 
 /// What a review made of the work held, by its marks: `its change
@@ -2497,14 +3110,23 @@ fn said_of(h: &Held, marks: &BTreeMap<String, bool>, part: Option<String>) -> St
     // Not a build and test's, asked as a follow-up, which was to read; each
     // as what it is, a reply, an edit, or a comment read again with its
     // suggested edit.
-    let replies = |of: fn(&Reply) -> bool| (0..h.replies.len()).filter(|&k| !h.replies[k].read && of(&h.replies[k])).map(Part::Reply).collect::<Vec<_>>();
+    let replies = |of: fn(&Reply) -> bool| {
+        (0..h.replies.len())
+            .filter(|&k| !h.replies[k].read && of(&h.replies[k]))
+            .map(Part::Reply)
+            .collect::<Vec<_>>()
+    };
     #[cfg(feature = "try-push")]
     let tasks: Vec<Part> = (0..h.tasks.len()).map(Part::Task).collect();
     #[cfg(not(feature = "try-push"))]
     let tasks: Vec<Part> = Vec::new();
     for (one, many, parts) in [
         ("task", "tasks", tasks),
-        ("opened comment", "opened comments", (0..h.opened.len()).map(Part::Opened).collect::<Vec<_>>()),
+        (
+            "opened comment",
+            "opened comments",
+            (0..h.opened.len()).map(Part::Opened).collect::<Vec<_>>(),
+        ),
         ("reply", "replies", replies(|rp| rp.was.is_none())),
         ("edited comment", "edited comments", replies(Reply::is_edit)),
         ("suggested edit", "suggested edits", replies(Reply::is_anew)),
@@ -2533,11 +3155,22 @@ fn said_of(h: &Held, marks: &BTreeMap<String, bool>, part: Option<String>) -> St
 pub fn tools_said(h: &Held, marks: &BTreeMap<String, bool>) -> Option<String> {
     use crate::refusals::{Allow, state};
     let noted = h.tools.iter().filter(|t| !t.offered()).count();
-    let of = |a: Allow| h.tools.iter().enumerate().filter(|(k, t)| t.offered() && state(marks, *k) == a).count();
-    let parts: Vec<(usize, &str)> = [(of(Allow::Always), "allowed from now on"), (of(Allow::Work), "allowed for this work"), (of(Allow::Refused), "refused"), (noted, "noted")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .collect();
+    let of = |a: Allow| {
+        h.tools
+            .iter()
+            .enumerate()
+            .filter(|(k, t)| t.offered() && state(marks, *k) == a)
+            .count()
+    };
+    let parts: Vec<(usize, &str)> = [
+        (of(Allow::Always), "allowed from now on"),
+        (of(Allow::Work), "allowed for this work"),
+        (of(Allow::Refused), "refused"),
+        (noted, "noted"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .collect();
     let ((n, first), rest) = parts.split_first()?;
     let mut out = format!("{} {first}", count(*n, "tool", "tools"));
     for (n, what) in rest {
@@ -2560,12 +3193,26 @@ mod tests {
             ..Default::default()
         };
         let ann = |text: &str| fenced("reviewer ann", text);
-        let turns = |text: &str| all_turns(text).iter().enumerate().map(|(i, t)| (t.name(i), t.body.clone())).collect::<Vec<_>>();
-        let named = |pairs: &[(&str, &str)]| pairs.iter().map(|(n, b)| (n.to_string(), b.to_string())).collect::<Vec<_>>();
+        let turns = |text: &str| {
+            all_turns(text)
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (t.name(i), t.body.clone()))
+                .collect::<Vec<_>>()
+        };
+        let named = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(n, b)| (n.to_string(), b.to_string()))
+                .collect::<Vec<_>>()
+        };
         // Nothing after her comment: it stays, redacted, her edit after it
         // quoting it.
         let once = edit("Hi Da", "Hi Damien").after(&ann("Hi Da"));
-        assert_eq!(once, "```reviewer ann redacted\nHi Da\n```\n```reviewer ann edit Hi Da\nHi Damien\n```");
+        assert_eq!(
+            once,
+            "```reviewer ann redacted\nHi Da\n```\n```reviewer ann edit Hi Da\nHi Damien\n```"
+        );
         // Edited again: the latest version's turn redacted in its turn, the
         // new edit quoting it.
         let twice = edit("Hi Damien", "Hi Damien!").after(&once);
@@ -2573,8 +3220,14 @@ mod tests {
             turns(&twice),
             named(&[
                 ("ann's comment (redacted)", "Hi Da"),
-                ("ann's edit of the comment that said \"Hi Da\" (redacted)", "Hi Damien"),
-                ("ann's edit of the comment that said \"Hi Damien\"", "Hi Damien!"),
+                (
+                    "ann's edit of the comment that said \"Hi Da\" (redacted)",
+                    "Hi Damien"
+                ),
+                (
+                    "ann's edit of the comment that said \"Hi Damien\"",
+                    "Hi Damien!"
+                ),
             ])
         );
         // Your reply after it: it stays after what it answered, the edit
@@ -2586,36 +3239,62 @@ mod tests {
             named(&[
                 ("ann's comment (redacted)", "Hi Da"),
                 ("your reply", "Hi ann! My name is Damien"),
-                ("ann's edit of the comment that said \"Hi Da\"", "Hi Damien!"),
+                (
+                    "ann's edit of the comment that said \"Hi Da\"",
+                    "Hi Damien!"
+                ),
             ])
         );
         // Phabricator's lines end with a carriage return, a turn's do not;
         // bob's turn saying the same is not hers.
-        let text = [ann("Fine.\nBut why?"), "Because.".to_string(), fenced("reviewer bob", "Fine.\nBut why?")].join("\n");
+        let text = [
+            ann("Fine.\nBut why?"),
+            "Because.".to_string(),
+            fenced("reviewer bob", "Fine.\nBut why?"),
+        ]
+        .join("\n");
         assert_eq!(
             edit("Fine.\r\nBut why?", "Fine, but why?").after(&text),
             "```reviewer ann redacted\nFine.\nBut why?\n```\nBecause.\n```reviewer bob\nFine.\nBut why?\n```\n```reviewer ann edit Fine.\nFine, but why?\n```"
         );
         // Its turn gone, rewound away say: the edit is ann's last turn,
         // nothing redacted.
-        assert_eq!(edit("Never said.", "Said now.").after(&text), format!("{text}\n```reviewer ann\nSaid now.\n```"));
+        assert_eq!(
+            edit("Never said.", "Said now.").after(&text),
+            format!("{text}\n```reviewer ann\nSaid now.\n```")
+        );
         // Said as what it is.
         let reply = Reply {
             reviewer: Some("ann".into()),
             ..Default::default()
         };
-        assert_eq!((edit("a", "b").said(), reply.said(), Reply::default().said()), ("ann's edit".into(), "ann's reply".into(), "the agent's reply".into()));
+        assert_eq!(
+            (edit("a", "b").said(), reply.said(), Reply::default().said()),
+            (
+                "ann's edit".into(),
+                "ann's reply".into(),
+                "the agent's reply".into()
+            )
+        );
         let h = Held {
             replies: vec![edit("a", "b"), reply],
             ..Default::default()
         };
         assert_eq!(h.said(), "1 reply, 1 edited comment");
-        let marks = [("reply 0".to_string(), true), ("reply 1".to_string(), false)].into();
-        assert_eq!(said(&h, &marks), "1 reply rejected; 1 edited comment accepted");
+        let marks = [
+            ("reply 0".to_string(), true),
+            ("reply 1".to_string(), false),
+        ]
+        .into();
+        assert_eq!(
+            said(&h, &marks),
+            "1 reply rejected; 1 edited comment accepted"
+        );
     }
 
     #[test]
-    fn a_comment_read_again_with_its_suggested_edit_takes_the_place_of_its_turn_said_for_what_it_is() {
+    fn a_comment_read_again_with_its_suggested_edit_takes_the_place_of_its_turn_said_for_what_it_is()
+     {
         // ann's comment filed without the suggested edit Phabricator gives
         // with it, read again with it: no one edited it, though it takes the
         // place of her turn as an edit does.
@@ -2626,25 +3305,51 @@ mod tests {
             anew: true,
             ..Default::default()
         };
-        let now = "Shout less.\n\nann suggests this edit of line 2:\n```diff\n-LINE 2\n+line 2\n```";
+        let now =
+            "Shout less.\n\nann suggests this edit of line 2:\n```diff\n-LINE 2\n+line 2\n```";
         let text = anew("Shout less.", now).after(&fenced("reviewer ann", "Shout less."));
-        assert_eq!(text, format!("```reviewer ann redacted\nShout less.\n```\n{}", fenced("reviewer ann anew Shout less.", now)));
-        let names: Vec<String> = all_turns(&text).iter().enumerate().map(|(i, t)| t.name(i)).collect();
-        assert_eq!(names, ["ann's comment (redacted)", "ann's comment that said \"Shout less.\", with its suggested edit"]);
+        assert_eq!(
+            text,
+            format!(
+                "```reviewer ann redacted\nShout less.\n```\n{}",
+                fenced("reviewer ann anew Shout less.", now)
+            )
+        );
+        let names: Vec<String> = all_turns(&text)
+            .iter()
+            .enumerate()
+            .map(|(i, t)| t.name(i))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "ann's comment (redacted)",
+                "ann's comment that said \"Shout less.\", with its suggested edit"
+            ]
+        );
         // Said so wherever it is named, and counted apart from edits.
-        let edit = Reply { anew: false, ..anew("a", "b") };
+        let edit = Reply {
+            anew: false,
+            ..anew("a", "b")
+        };
         let reply = Reply {
             reviewer: Some("ann".into()),
             ..Default::default()
         };
-        assert_eq!((anew("a", "b").said(), edit.said()), ("ann's suggested edit".into(), "ann's edit".into()));
+        assert_eq!(
+            (anew("a", "b").said(), edit.said()),
+            ("ann's suggested edit".into(), "ann's edit".into())
+        );
         let h = Held {
             replies: vec![anew("a", "b"), edit, reply, anew("c", "d")],
             ..Default::default()
         };
         assert_eq!(h.said(), "1 reply, 1 edited comment, 2 suggested edits");
         let marks: BTreeMap<String, bool> = (0..4).map(|k| (format!("reply {k}"), true)).collect();
-        assert_eq!(said(&h, &marks), "1 reply accepted; 1 edited comment accepted; 2 suggested edits accepted");
+        assert_eq!(
+            said(&h, &marks),
+            "1 reply accepted; 1 edited comment accepted; 2 suggested edits accepted"
+        );
     }
 
     /// A database at `path` holding ann's thread `phab:a1` on change `c`,
@@ -2664,12 +3369,21 @@ mod tests {
         Db::create(path).unwrap();
         Db::edit(path, |db| {
             db.set_note(open.clone())?;
-            db.set_note(Note { text: String::new(), ..open.clone() })?;
+            db.set_note(Note {
+                text: String::new(),
+                ..open.clone()
+            })?;
             let kept = Closed {
                 rev: db.note_rev("c", "phab:a1").unwrap(),
                 note: db.note_history("c", "phab:a1")[0].1.clone(),
             };
-            let replies = replies.into_iter().map(|rp| Reply { closed: Some(kept.clone()), ..rp }).collect();
+            let replies = replies
+                .into_iter()
+                .map(|rp| Reply {
+                    closed: Some(kept.clone()),
+                    ..rp
+                })
+                .collect();
             pull_run(db, run, replies)?;
             Ok(kept.note)
         })
@@ -2696,7 +3410,10 @@ mod tests {
             let notes = serde_json::json!([{"label": "c1", "change": "c", "id": "n"}]);
             serde_json::from_value(serde_json::json!({"way": way, "scope": "stack", "from": 0, "notes": notes, "on": "w", "follow": true})).unwrap()
         };
-        let follow = |id: &str| Run { id: id.into(), ..Default::default() };
+        let follow = |id: &str| Run {
+            id: id.into(),
+            ..Default::default()
+        };
         let work = |db: &Db| db.run("w").unwrap().held.clone().unwrap();
         Db::edit(&path, |db| {
             // The work: a reply, which you answered in its review, and a
@@ -2755,7 +3472,11 @@ mod tests {
             what: "pull".into(),
             stack: "s".into(),
             state: crate::db::RunState::Done,
-            held: Some(Held { at: now(), replies, ..Default::default() }),
+            held: Some(Held {
+                at: now(),
+                replies,
+                ..Default::default()
+            }),
             ..Default::default()
         })
         .map(|_| ())
@@ -2785,26 +3506,64 @@ mod tests {
         assert_eq!(goes(&db, "s", rp), Goes::Reopens(Some(&open)));
         // The agent's to it would go nowhere: none is closed while the agent
         // has it, nor while its reply waits.
-        let agent_s = Reply { reviewer: None, ..rp.clone() };
+        let agent_s = Reply {
+            reviewer: None,
+            ..rp.clone()
+        };
         assert_eq!(goes(&db, "s", &agent_s), Goes::Nowhere);
         drop(db);
         // A pull's parts are not rejected, a mark or the rest.
         let reject = [("reply 0".to_string(), false)].into();
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &reject, None)).unwrap_err().0, FILED);
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), Some(false))).unwrap_err().0, FILED);
-        assert_eq!(Db::edit(&path, |db| save(db, "pull-1", &reject)).unwrap_err().0, FILED);
+        assert_eq!(
+            Db::edit(&path, |db| close(db, "pull-1", &reject, None))
+                .unwrap_err()
+                .0,
+            FILED
+        );
+        assert_eq!(
+            Db::edit(&path, |db| close(
+                db,
+                "pull-1",
+                &Default::default(),
+                Some(false)
+            ))
+            .unwrap_err()
+            .0,
+            FILED
+        );
+        assert_eq!(
+            Db::edit(&path, |db| save(db, "pull-1", &reject))
+                .unwrap_err()
+                .0,
+            FILED
+        );
         // Closed, every part accepted: the thread reopened as it was, not
         // asked again, then her reply its last turn, its comment's id kept.
         let said = Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap();
         assert_eq!(said, "1 reply accepted; 1 comment reopened");
         let db = Db::load(&path).unwrap();
         let n = db.note("c", "phab:a1").unwrap();
-        assert_eq!(n.text, format!("{}\nBecause.\n{}", fenced("reviewer ann", "Why?"), fenced("reviewer ann", "Still?")));
-        assert_eq!((n.remote.clone(), n.queued.clone(), n.line.as_str()), (vec!["a1".to_string(), "a2".to_string()], None, "+x"));
+        assert_eq!(
+            n.text,
+            format!(
+                "{}\nBecause.\n{}",
+                fenced("reviewer ann", "Why?"),
+                fenced("reviewer ann", "Still?")
+            )
+        );
+        assert_eq!(
+            (n.remote.clone(), n.queued.clone(), n.line.as_str()),
+            (vec!["a1".to_string(), "a2".to_string()], None, "+x")
+        );
         // Reopened, then replied to: as `Reopen it` reopens it, then as her
         // reply is filed in a thread open.
         let history = db.note_history("c", "phab:a1");
-        let last: Vec<&str> = history.iter().rev().take(2).map(|(_, n)| n.text.as_str()).collect();
+        let last: Vec<&str> = history
+            .iter()
+            .rev()
+            .take(2)
+            .map(|(_, n)| n.text.as_str())
+            .collect();
         assert_eq!(last, [n.text.as_str(), open.text.as_str()]);
     }
 
@@ -2816,7 +3575,12 @@ mod tests {
         // Taken at once: reopened, the review closed with it.
         Db::edit(&path, |db| take(db, "pull-1", 0)).unwrap();
         let db = Db::load(&path).unwrap();
-        assert!(db.note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
+        assert!(
+            db.note("c", "phab:a1")
+                .unwrap()
+                .text
+                .ends_with(&fenced("reviewer ann", "Still?"))
+        );
         assert!(db.review("pull-1").is_some_and(|v| v.closed));
         drop(db);
         // Sent back with the agent's work, its replies filed: one of a
@@ -2868,9 +3632,21 @@ mod tests {
         let round = Db::edit(&path, |db| send_back(db, "work-1", &marks)).unwrap();
         assert_eq!(round.notes, [("c".to_string(), "+y".to_string())]);
         let db = Db::load(&path).unwrap();
-        assert!(db.note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
+        assert!(
+            db.note("c", "phab:a1")
+                .unwrap()
+                .text
+                .ends_with(&fenced("reviewer ann", "Still?"))
+        );
         // Your answer, the turn that sends the work back, headed so.
-        assert!(db.note("c", "+y").unwrap().text.ends_with("```agent answer\nBecause of x.\n```\n```you sent 1\nAnd z?\n```"), "{}", db.note("c", "+y").unwrap().text);
+        assert!(
+            db.note("c", "+y")
+                .unwrap()
+                .text
+                .ends_with("```agent answer\nBecause of x.\n```\n```you sent 1\nAnd z?\n```"),
+            "{}",
+            db.note("c", "+y").unwrap().text
+        );
     }
 
     #[test]
@@ -2881,21 +3657,51 @@ mod tests {
         // Reopened since, written to, closed again: as its history has it
         // last open, your reply in.
         Db::edit(&path, |db| {
-            let more = Note { text: format!("{}\nAnd then?", open.text), ..open.clone() };
+            let more = Note {
+                text: format!("{}\nAnd then?", open.text),
+                ..open.clone()
+            };
             db.set_note(more.clone())?;
-            db.set_note(Note { text: String::new(), ..more })
+            db.set_note(Note {
+                text: String::new(),
+                ..more
+            })
         })
         .unwrap();
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(), "1 reply accepted; 1 comment reopened");
-        let n = Db::load(&path).unwrap().note("c", "phab:a1").unwrap().clone();
-        assert_eq!(n.text, format!("{}\nAnd then?\n{}", open.text, fenced("reviewer ann", "Still?")));
+        assert_eq!(
+            Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(),
+            "1 reply accepted; 1 comment reopened"
+        );
+        let n = Db::load(&path)
+            .unwrap()
+            .note("c", "phab:a1")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            n.text,
+            format!(
+                "{}\nAnd then?\n{}",
+                open.text,
+                fenced("reviewer ann", "Still?")
+            )
+        );
         // Open again since: the reply goes in it, nothing reopened.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         let open = closed_thread(&path, "pull-1", vec![ann_says("Still?", "a2")]);
         Db::edit(&path, |db| db.set_note(open.clone())).unwrap();
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(), "1 reply accepted");
-        assert!(Db::load(&path).unwrap().note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
+        assert_eq!(
+            Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(),
+            "1 reply accepted"
+        );
+        assert!(
+            Db::load(&path)
+                .unwrap()
+                .note("c", "phab:a1")
+                .unwrap()
+                .text
+                .ends_with(&fenced("reviewer ann", "Still?"))
+        );
         // Moved to the stack's comments since, open there: the reply goes
         // there, the thread not reopened on its patch.
         let tmp = tempfile::tempdir().unwrap();
@@ -2906,16 +3712,30 @@ mod tests {
                 change: crate::db::stack_change("s"),
                 id: "moved:x".into(),
                 line: String::new(),
-                moved: Some(crate::db::Moved { change: "c".into(), id: "phab:a1".into(), ..Default::default() }),
+                moved: Some(crate::db::Moved {
+                    change: "c".into(),
+                    id: "phab:a1".into(),
+                    ..Default::default()
+                }),
                 ..open.clone()
             })
         })
         .unwrap();
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(), "1 reply accepted");
+        assert_eq!(
+            Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(),
+            "1 reply accepted"
+        );
         let db = Db::load(&path).unwrap();
-        assert!(db.note("c", "phab:a1").is_none(), "not reopened where it was");
+        assert!(
+            db.note("c", "phab:a1").is_none(),
+            "not reopened where it was"
+        );
         let moved = db.note(&crate::db::stack_change("s"), "moved:x").unwrap();
-        assert!(moved.text.ends_with(&fenced("reviewer ann", "Still?")) && moved.remote.contains(&"a2".to_string()), "{moved:?}");
+        assert!(
+            moved.text.ends_with(&fenced("reviewer ann", "Still?"))
+                && moved.remote.contains(&"a2".to_string()),
+            "{moved:?}"
+        );
     }
 
     #[test]
@@ -2935,18 +3755,35 @@ mod tests {
         };
         Db::append(&path, &[crate::db::Record::Stack(stack)]).unwrap();
         let rev = Db::load(&path).unwrap().end_rev();
-        Db::edit(&path, |db| db.restore_head("s", Some(rev), "again".into()).map(|_| ())).unwrap();
+        Db::edit(&path, |db| {
+            db.restore_head("s", Some(rev), "again".into()).map(|_| ())
+        })
+        .unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(db.read_from_checkpoint(), (true, false));
         // Where the reply goes, as the review shows it: the thread as the
         // pull kept it, the history not read.
         let rp = &db.run("pull-1").unwrap().held.as_ref().unwrap().replies[0];
         assert_eq!(goes(&db, "s", rp), Goes::Reopens(Some(&open)));
-        assert_eq!(db.read_from_checkpoint(), (true, false), "nothing has read the whole history");
+        assert_eq!(
+            db.read_from_checkpoint(),
+            (true, false),
+            "nothing has read the whole history"
+        );
         drop(db);
         // Accepted, reopened from it.
-        assert_eq!(Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(), "1 reply accepted; 1 comment reopened");
-        assert!(Db::load(&path).unwrap().note("c", "phab:a1").unwrap().text.ends_with(&fenced("reviewer ann", "Still?")));
+        assert_eq!(
+            Db::edit(&path, |db| close(db, "pull-1", &Default::default(), None)).unwrap(),
+            "1 reply accepted; 1 comment reopened"
+        );
+        assert!(
+            Db::load(&path)
+                .unwrap()
+                .note("c", "phab:a1")
+                .unwrap()
+                .text
+                .ends_with(&fenced("reviewer ann", "Still?"))
+        );
     }
 
     #[test]
@@ -2954,49 +3791,111 @@ mod tests {
         use crate::db::{Patch, Record, Stack};
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
-        let patches: Vec<Patch> = ["a", "b", "c"].iter().map(|c| Patch::new(c.to_string(), None, None, format!("{c}\n"), String::new())).collect();
-        let stack = |patches: Vec<String>, parent: Option<usize>| Record::Stack(Stack { name: "s".into(), patches, base: None, repo: None, parent, op: "edit".into(), time: 0 });
+        let patches: Vec<Patch> = ["a", "b", "c"]
+            .iter()
+            .map(|c| Patch::new(c.to_string(), None, None, format!("{c}\n"), String::new()))
+            .collect();
+        let stack = |patches: Vec<String>, parent: Option<usize>| {
+            Record::Stack(Stack {
+                name: "s".into(),
+                patches,
+                base: None,
+                repo: None,
+                parent,
+                op: "edit".into(),
+                time: 0,
+            })
+        };
         let ids: Vec<String> = patches.iter().map(|p| p.id.clone()).collect();
         let mut recs: Vec<Record> = patches.into_iter().map(Record::Patch).collect();
         recs.push(stack(ids.clone(), None));
         let change = crate::db::stack_change("s");
-        recs.push(Record::Comment(Note { change: change.clone(), id: "n".into(), text: "which?".into(), ..Default::default() }));
+        recs.push(Record::Comment(Note {
+            change: change.clone(),
+            id: "n".into(),
+            text: "which?".into(),
+            ..Default::default()
+        }));
         Db::append(&path, &recs).unwrap();
         // The agent read the stack as it was then.
         let read = Db::load(&path).unwrap().head("s").unwrap().0;
         // Since: b dropped, c moved to the bottom.
-        Db::append(&path, &[stack(vec![ids[2].clone(), ids[0].clone()], Some(read))]).unwrap();
+        Db::append(
+            &path,
+            &[stack(vec![ids[2].clone(), ids[0].clone()], Some(read))],
+        )
+        .unwrap();
         let dropped = Db::load(&path).unwrap().end_rev();
         let said = "@p1, @p2 and @p3.";
-        let agent = Reply { change: change.clone(), id: "n".into(), text: said.into(), tag: "answer".into(), read_on: Some(read), ..Default::default() };
+        let agent = Reply {
+            change: change.clone(),
+            id: "n".into(),
+            text: said.into(),
+            tag: "answer".into(),
+            read_on: Some(read),
+            ..Default::default()
+        };
         Db::edit(&path, |db| apply_reply(db, "s", &agent).map(|_| ())).unwrap();
-        let last = |path: &Path| all_turns(&Db::load(path).unwrap().note(&change, "n").unwrap().text).last().unwrap().body.clone();
+        let last = |path: &Path| {
+            all_turns(&Db::load(path).unwrap().note(&change, "n").unwrap().text)
+                .last()
+                .unwrap()
+                .body
+                .clone()
+        };
         assert_eq!(last(&path), format!("@p2, @p2@s{dropped} and @p1."));
         // A reviewer's, as it is.
-        let ann = Reply { text: said.into(), reviewer: Some("ann".into()), read_on: Some(read), ..agent.clone() };
+        let ann = Reply {
+            text: said.into(),
+            reviewer: Some("ann".into()),
+            read_on: Some(read),
+            ..agent.clone()
+        };
         Db::edit(&path, |db| apply_reply(db, "s", &ann).map(|_| ())).unwrap();
         assert_eq!(last(&path), said);
         // On the stack as it is, as it is.
-        let now = Reply { read_on: Some(dropped), ..agent.clone() };
+        let now = Reply {
+            read_on: Some(dropped),
+            ..agent.clone()
+        };
         Db::edit(&path, |db| apply_reply(db, "s", &now).map(|_| ())).unwrap();
         assert_eq!(last(&path), said);
         // A round on work that adds w under c and drops a: c, w, then b's
         // place gone. Its reply names the work's patches.
         let w = Patch::new("w".into(), None, None, "w\n".into(), String::new());
-        let held = Held { stack: Some(Change { patches: vec![ids[2].clone(), w.id.clone()], ..Default::default() }), ..Default::default() };
-        let run = crate::db::Run { id: "work".into(), held: Some(held), ..Default::default() };
+        let held = Held {
+            stack: Some(Change {
+                patches: vec![ids[2].clone(), w.id.clone()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let run = crate::db::Run {
+            id: "work".into(),
+            held: Some(held),
+            ..Default::default()
+        };
         Db::append(&path, &[Record::Patch(w.clone()), Record::Run(run)]).unwrap();
-        let round = Reply { text: "@p1 and @p2.".into(), read_on: None, read_work: Some("work".into()), ..agent };
+        let round = Reply {
+            text: "@p1 and @p2.".into(),
+            read_on: None,
+            read_work: Some("work".into()),
+            ..agent
+        };
         // The change rejected: c by its place, w as of the work.
         Db::edit(&path, |db| apply_reply(db, "s", &round).map(|_| ())).unwrap();
         assert_eq!(last(&path), "@p1 and @p2@wwork.");
-        assert_eq!(Db::load(&path).unwrap().work_change("work", 2), Some("w".into()));
+        assert_eq!(
+            Db::load(&path).unwrap().work_change("work", 2),
+            Some("w".into())
+        );
         // Accepted in the same save, after the reply goes in, as closing
         // the review does: each by its place in the stack it makes.
         Db::edit(&path, |db| {
             apply_reply(db, "s", &round)?;
             let parent = db.head("s").map(|(rev, _)| rev);
-            db.push_unchecked(stack(vec![ids[2].clone(), w.id.clone()], parent)).map(|_| ())
+            db.push_unchecked(stack(vec![ids[2].clone(), w.id.clone()], parent))
+                .map(|_| ())
         })
         .unwrap();
         assert_eq!(last(&path), "@p1 and @p2.");
@@ -3009,12 +3908,27 @@ mod tests {
             replies: vec![Reply::default(), Reply::default()],
             ..Default::default()
         };
-        assert_eq!((h.said_but(&[1]), h.said_but(&[0, 1])), ("1 reply".to_string(), String::new()));
+        assert_eq!(
+            (h.said_but(&[1]), h.said_but(&[0, 1])),
+            ("1 reply".to_string(), String::new())
+        );
         // Nothing brought back: which of the comments asked about are open.
         assert_eq!(nothing_back(0, 1), "the agent brought nothing back");
-        assert_eq!(nothing_back(1, 1), "the agent brought nothing back, and the comment it was asked about is still open");
-        assert_eq!(nothing_back(2, 2), "the agent brought nothing back, and the 2 comments it was asked about are still open");
-        assert_eq!(nothing_back(1, 3), "the agent brought nothing back, and 1 of the 3 comments it was asked about is still open");
-        assert_eq!(nothing_back(2, 3), "the agent brought nothing back, and 2 of the 3 comments it was asked about are still open");
+        assert_eq!(
+            nothing_back(1, 1),
+            "the agent brought nothing back, and the comment it was asked about is still open"
+        );
+        assert_eq!(
+            nothing_back(2, 2),
+            "the agent brought nothing back, and the 2 comments it was asked about are still open"
+        );
+        assert_eq!(
+            nothing_back(1, 3),
+            "the agent brought nothing back, and 1 of the 3 comments it was asked about is still open"
+        );
+        assert_eq!(
+            nothing_back(2, 3),
+            "the agent brought nothing back, and 2 of the 3 comments it was asked about are still open"
+        );
     }
 }

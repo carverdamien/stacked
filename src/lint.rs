@@ -69,10 +69,12 @@ pub const KIND: &str = "lint";
 pub const MACH: &str = "./mach lint --fix";
 
 /// Why a stack is not linted when its checkout has no linter.
-pub const NO_LINTER: &str = "No linter is set for this checkout: `stacked setup lint COMMAND` sets one.";
+pub const NO_LINTER: &str =
+    "No linter is set for this checkout: `stacked setup lint COMMAND` sets one.";
 
 /// Why a stack is not linted when its checkout's linter is turned off.
-pub const OFF: &str = "Lint is turned off for this checkout: `stacked setup lint COMMAND` sets a linter again.";
+pub const OFF: &str =
+    "Lint is turned off for this checkout: `stacked setup lint COMMAND` sets a linter again.";
 
 /// Why a stack with no patch is not linted.
 pub const EMPTY: &str = "The stack has no patch to lint.";
@@ -232,7 +234,10 @@ pub fn words(command: &str) -> std::result::Result<Vec<String>, String> {
 /// `words` written as one command that `words` splits back into them: each
 /// as it is where a shell would read it so, else between single quotes.
 pub fn quoted(words: &[String]) -> String {
-    let one = |w: &str| match !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%^".contains(c)) {
+    let one = |w: &str| match !w.is_empty()
+        && w.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%^".contains(c))
+    {
         true => w.to_string(),
         false => format!("'{}'", w.replace('\'', "'\\''")),
     };
@@ -311,12 +316,16 @@ pub fn step_of(r: &Run) -> Option<Step> {
 
 /// The lint job of stack `name` under way, waiting or running, if one is.
 pub fn pending<'a>(db: &'a Db, name: &str) -> Option<&'a Run> {
-    db.live_runs().into_iter().find(|r| r.stack == name && job_of(r).is_some())
+    db.live_runs()
+        .into_iter()
+        .find(|r| r.stack == name && job_of(r).is_some())
 }
 
 /// Whether a lint job runs, of any stack of the database.
 pub fn running(db: &Db) -> bool {
-    db.live_runs().into_iter().any(|r| job_of(r).is_some_and(|j| j.step == Step::Running))
+    db.live_runs()
+        .into_iter()
+        .any(|r| job_of(r).is_some_and(|j| j.step == Step::Running))
 }
 
 /// The lint jobs waiting their turn, the first asked first: each its run,
@@ -356,7 +365,12 @@ pub fn ask(db_path: &Path, name: &str) -> Result<String> {
         if s.patches.is_empty() {
             return err(EMPTY);
         }
-        db.verify(&s).map_err(|e| Error(format!("the stack is not linted: {}", e.0.trim_end_matches("; nothing changed"))))?;
+        db.verify(&s).map_err(|e| {
+            Error(format!(
+                "the stack is not linted: {}",
+                e.0.trim_end_matches("; nothing changed")
+            ))
+        })?;
         let linter = linter_of(db, name);
         let Some(command) = linter.command().map(String::from) else {
             return err(linter.why_not().unwrap_or(NO_LINTER));
@@ -386,8 +400,14 @@ pub fn ask(db_path: &Path, name: &str) -> Result<String> {
 /// running from now on, of the stack as it is now, started by this process
 /// until its own says its pid.
 pub(crate) fn claim(db: &mut Db, id: &str) -> Result<()> {
-    let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-    let mut j = r.lint.clone().ok_or_else(|| Error(format!("run {id} is not a lint job")))?;
+    let r = db
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {id}")))?;
+    let mut j = r
+        .lint
+        .clone()
+        .ok_or_else(|| Error(format!("run {id} is not a lint job")))?;
     let Some((rev, n)) = db.head(&r.stack).map(|(rev, s)| (rev, s.patches.len())) else {
         return db
             .add_run(Run {
@@ -415,7 +435,9 @@ static STAND_IN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None)
 /// process starts, its arguments as the command gives them: the tests set
 /// their stand-in here, as they share their process.
 pub fn stand_in(program: &Path) {
-    *STAND_IN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program.to_path_buf());
+    *STAND_IN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program.to_path_buf());
 }
 
 /// Starts lint job `id`, claimed, away from here: `stacked lint-job ID`, a
@@ -426,14 +448,22 @@ pub fn stand_in(program: &Path) {
 /// them (what the job starts once it lands runs with them).
 pub fn start(db_path: &Path, id: &str) -> Result<()> {
     let exe = crate::ask::stacked_exe()?;
-    let db_abs = db_path.canonicalize().map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
+    let db_abs = db_path
+        .canonicalize()
+        .map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
     let mut c = Command::new(&exe);
     c.arg("-f").arg(&db_abs).arg("lint-job").arg(id);
     c.current_dir(db_abs.parent().unwrap_or(Path::new("/")));
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     crate::home::get().pass_on(&mut c);
     c.env("STACKED_TODO", crate::ask::plans(&db_abs));
-    if let Some(p) = STAND_IN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+    if let Some(p) = STAND_IN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+    {
         c.env("STACKED_LINT", p);
     }
     if let Some(claude) = crate::ask::claude_stand_in() {
@@ -448,14 +478,23 @@ pub fn start(db_path: &Path, id: &str) -> Result<()> {
             Ok(())
         });
     }
-    let child = c.spawn().map_err(|e| Error(format!("{}: {e}", exe.display())))?;
+    let child = c
+        .spawn()
+        .map_err(|e| Error(format!("{}: {e}", exe.display())))?;
     let pid = child.id();
     crate::ask::keep_started(child);
     // Its pid written, for an orphan to be found: unless it wrote it itself,
     // or is over.
     Db::edit(db_path, |db| {
-        if let Some(r) = db.run(id).filter(|r| r.state == RunState::Started && r.pid.is_none() && job_of(r).is_some()).cloned() {
-            db.add_run(Run { pid: Some(pid), ..r })?;
+        if let Some(r) = db
+            .run(id)
+            .filter(|r| r.state == RunState::Started && r.pid.is_none() && job_of(r).is_some())
+            .cloned()
+        {
+            db.add_run(Run {
+                pid: Some(pid),
+                ..r
+            })?;
         }
         Ok(())
     })
@@ -463,14 +502,21 @@ pub fn start(db_path: &Path, id: &str) -> Result<()> {
 
 /// Ends lint job `id`, which could not be started, with why.
 pub fn not_started(db_path: &Path, id: &str, why: &str) {
-    let _ = end(db_path, id, RunState::Failed, &format!("could not start: {why}"));
+    let _ = end(
+        db_path,
+        id,
+        RunState::Failed,
+        &format!("could not start: {why}"),
+    );
 }
 
 /// Ends lint job `id` as `state` says, `why` its summary, nothing landed:
 /// unless it is over already.
 fn end(db_path: &Path, id: &str, state: RunState, why: &str) -> Result<()> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).filter(|r| r.state == RunState::Started).cloned() else { return Ok(()) };
+        let Some(r) = db.run(id).filter(|r| r.state == RunState::Started).cloned() else {
+            return Ok(());
+        };
         db.add_run(Run {
             state,
             summary: why.to_string(),
@@ -504,8 +550,13 @@ pub fn stop(db_path: &Path, id: &str) -> Result<(Run, bool)> {
         Stop(u32),
     }
     let then = Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-        let Some(mut j) = job_of(&r).cloned() else { return Ok(Then::Over(Box::new(r), false)) };
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let Some(mut j) = job_of(&r).cloned() else {
+            return Ok(Then::Over(Box::new(r), false));
+        };
         let over = |db: &mut Db, r: Run, summary: &str| -> Result<Then> {
             let r = Run {
                 state: RunState::Failed,
@@ -526,9 +577,14 @@ pub fn stop(db_path: &Path, id: &str) -> Result<(Run, bool)> {
             db.add_event(id, serde_json::json!({"type": "text", "text": said}))?;
         }
         // Its process not started yet: it does nothing once it is.
-        let Some(pid) = r.pid else { return over(db, r, STOPPED) };
+        let Some(pid) = r.pid else {
+            return over(db, r, STOPPED);
+        };
         j.stopping = true;
-        db.add_run(Run { lint: Some(Box::new(j)), ..r })?;
+        db.add_run(Run {
+            lint: Some(Box::new(j)),
+            ..r
+        })?;
         Ok(Then::Stop(pid))
     })?;
     let pid = match then {
@@ -537,7 +593,10 @@ pub fn stop(db_path: &Path, id: &str) -> Result<(Run, bool)> {
     };
     crate::ask::stop_group(pid);
     end(db_path, id, RunState::Failed, STOPPED)?;
-    let run = Db::load(db_path)?.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+    let run = Db::load(db_path)?
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {id}")))?;
     let stopped = run.state == RunState::Failed && run.summary == STOPPED;
     Ok((run, stopped))
 }
@@ -555,9 +614,20 @@ pub fn orphans(db_path: &Path, db: &Db) -> usize {
             (None, Some(starter)) => !crate::ask::alive(starter),
             (None, None) => now() - r.time > 120,
         })
-        .map(|r| (r.id.clone(), if job_of(r).is_some_and(|j| j.stopping) { STOPPED } else { "the process linting the stack is gone: nothing landed" }))
+        .map(|r| {
+            (
+                r.id.clone(),
+                if job_of(r).is_some_and(|j| j.stopping) {
+                    STOPPED
+                } else {
+                    "the process linting the stack is gone: nothing landed"
+                },
+            )
+        })
         .collect();
-    gone.iter().filter(|(id, said)| end(db_path, id, RunState::Failed, said).is_ok()).count()
+    gone.iter()
+        .filter(|(id, said)| end(db_path, id, RunState::Failed, said).is_ok())
+        .count()
 }
 
 /// Runs lint job `id`, in the process `start` started: the stack linted
@@ -567,7 +637,10 @@ pub fn run(db_path: &Path, id: &str) -> Result<()> {
     // Its pid, for an orphan to be found; nothing done if it is over
     // already, or being stopped.
     let started = Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
         if !job_of(&r).is_some_and(|j| j.step == Step::Running && !j.stopping) {
             return Ok(None);
         }
@@ -598,7 +671,10 @@ fn needs_of(db_path: &Path, r: &Run, l: &Linted) -> Option<crate::operations::Ne
     for p in &l.patches {
         patches.push(dry.add_patch(p.clone()).ok()?);
     }
-    let next = Stack { patches, ..s.clone() };
+    let next = Stack {
+        patches,
+        ..s.clone()
+    };
     Some(crate::operations::of(&dry, &s, &next).needs(&dry))
 }
 
@@ -607,7 +683,11 @@ fn needs_of(db_path: &Path, r: &Run, l: &Linted) -> Option<crate::operations::Ne
 /// it, checked to apply; or why it could not be.
 fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     let id = r.id.as_str();
-    let job = r.lint.as_deref().cloned().ok_or("the run is not a lint job")?;
+    let job = r
+        .lint
+        .as_deref()
+        .cloned()
+        .ok_or("the run is not a lint job")?;
     let db = Db::load(db_path).map_err(|e| e.0)?;
     let rev = job.rev.ok_or("the lint job has no stack to lint")?;
     let s = db.node(rev).map_err(|e| e.0)?.clone();
@@ -620,8 +700,12 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     // is; not while the linter runs.
     let (at, program, args) = {
         let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
-        let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
-        let at = take_worktree(db_path, id, &repo, &dir, &|text| crate::ask::say_in(db_path, id, &text)).map_err(|e| e.0)?;
+        let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref())
+            .map_err(|e| e.0)?;
+        let at = take_worktree(db_path, id, &repo, &dir, &|text| {
+            crate::ask::say_in(db_path, id, &text)
+        })
+        .map_err(|e| e.0)?;
         let (program, args) = program(&words, &at)?;
         // Its own, kept from the job before: what that left thrown away, and
         // the lock of git's that a job stopped as git wrote its index left.
@@ -636,16 +720,30 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
         crate::worktree_lock::hold(&repo, &at, id, &s.name, std::process::id()).map_err(|e| e.0)?;
         (at, program, args)
     };
-    let mut linter = |at: &Path, files: &[String], place: usize| -> std::result::Result<Ran, String> {
-        let _ = update(db_path, id, |j| j.at = place + 1);
-        step(format!("{} {}", job.command, quoted(files)));
-        run_linter(db_path, id, &program, &args, files, at)
-    };
+    let mut linter =
+        |at: &Path, files: &[String], place: usize| -> std::result::Result<Ran, String> {
+            let _ = update(db_path, id, |j| j.at = place + 1);
+            step(format!("{} {}", job.command, quoted(files)));
+            run_linter(db_path, id, &program, &args, files, at)
+        };
     let said = |text: &str| say(db_path, id, text);
-    let linted = lint_stack(&repo, &base, &patches, &at, &job.command, &mut linter, &said)?;
+    let linted = lint_stack(
+        &repo,
+        &base,
+        &patches,
+        &at,
+        &job.command,
+        &mut linter,
+        &said,
+    )?;
     // The stack it makes applies, as any stack must.
     let all: Vec<&Patch> = linted.patches.iter().collect();
-    crate::check::stack(&s, &all).map_err(|e| format!("the stack with the linter's fixes does not apply: {}", e.0.trim_end_matches("; nothing changed")))?;
+    crate::check::stack(&s, &all).map_err(|e| {
+        format!(
+            "the stack with the linter's fixes does not apply: {}",
+            e.0.trim_end_matches("; nothing changed")
+        )
+    })?;
     Ok(linted)
 }
 
@@ -654,9 +752,16 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
 /// a comment on the patch on top if there is one; or what it reported alone,
 /// to read; or nothing, said in its run's summary; or why it failed. Once
 /// you stopped it, nothing of it lands: it is stopped.
-fn land(db_path: &Path, id: &str, done: std::result::Result<Linted, String>, needs: Option<crate::operations::Needs>) -> Result<()> {
+fn land(
+    db_path: &Path,
+    id: &str,
+    done: std::result::Result<Linted, String>,
+    needs: Option<crate::operations::Needs>,
+) -> Result<()> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).filter(|r| r.state == RunState::Started).cloned() else { return Ok(()) };
+        let Some(r) = db.run(id).filter(|r| r.state == RunState::Started).cloned() else {
+            return Ok(());
+        };
         let (state, summary, held) = if r.lint.as_deref().is_some_and(|j| j.stopping) {
             (RunState::Failed, STOPPED.to_string(), None)
         } else {
@@ -685,10 +790,18 @@ fn land(db_path: &Path, id: &str, done: std::result::Result<Linted, String>, nee
 /// job took it: it is not edited meanwhile, but if it is, nothing lands.
 /// `needs`, what each operation of its change needs, worked out before with
 /// no lock held, is stored with it, if it is for that change.
-fn landed(db: &mut Db, r: &Run, done: std::result::Result<Linted, String>, needs: Option<crate::operations::Needs>) -> std::result::Result<(String, Option<Held>), String> {
+fn landed(
+    db: &mut Db,
+    r: &Run,
+    done: std::result::Result<Linted, String>,
+    needs: Option<crate::operations::Needs>,
+) -> std::result::Result<(String, Option<Held>), String> {
     let l = done?;
     let job = r.lint.as_deref().ok_or("the run is not a lint job")?;
-    let (head, s) = db.head(&r.stack).map(|(rev, s)| (rev, s.clone())).ok_or_else(|| format!("the stack {} is gone: nothing landed", r.stack))?;
+    let (head, s) = db
+        .head(&r.stack)
+        .map(|(rev, s)| (rev, s.clone()))
+        .ok_or_else(|| format!("the stack {} is gone: nothing landed", r.stack))?;
     if job.rev != Some(head) {
         return Err("the stack changed while the linter ran: nothing landed, and the stack can be linted again".into());
     }
@@ -729,7 +842,10 @@ fn landed(db: &mut Db, r: &Run, done: std::result::Result<Linted, String>, needs
         return Ok((format!("landed: {op}"), Some(Held { needs, ..held })));
     }
     if !l.report.errors.is_empty() {
-        let summary = format!("the linter fixed nothing, and reported what it did not fix: {}", l.report.errors_said());
+        let summary = format!(
+            "the linter fixed nothing, and reported what it did not fix: {}",
+            l.report.errors_said()
+        );
         let held = Held {
             at: now(),
             lint: Some(Box::new(l.report)),
@@ -744,8 +860,12 @@ fn landed(db: &mut Db, r: &Run, done: std::result::Result<Linted, String>, needs
 /// over.
 fn update(db_path: &Path, id: &str, change: impl FnOnce(&mut Job)) -> Result<()> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).filter(|r| job_of(r).is_some()).cloned() else { return Ok(()) };
-        let Some(mut j) = r.lint.clone() else { return Ok(()) };
+        let Some(r) = db.run(id).filter(|r| job_of(r).is_some()).cloned() else {
+            return Ok(());
+        };
+        let Some(mut j) = r.lint.clone() else {
+            return Ok(());
+        };
         change(&mut j);
         db.add_run(Run { lint: Some(j), ..r }).map(|_| ())
     })
@@ -758,7 +878,13 @@ const STEP: &str = "stacked";
 /// Appends `text` to run `id`'s stream, as an event of type `kind`.
 fn record(db_path: &Path, id: &str, kind: &str, text: &str) {
     let event = serde_json::json!({"type": kind, "text": text});
-    let _ = Db::append(db_path, &[Record::Event { run: id.into(), event }]);
+    let _ = Db::append(
+        db_path,
+        &[Record::Event {
+            run: id.into(),
+            event,
+        }],
+    );
 }
 
 /// What stacked itself says in run `id`'s stream: `stacked: …`.
@@ -772,7 +898,13 @@ fn say(db_path: &Path, id: &str, text: &str) {
 /// running there. Written as its worktree, so that no other job takes it;
 /// locked by the caller once it is made. `repo`, the stack's checkout,
 /// whose repository's worktrees git lists once (`ask::for_take`).
-fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
+fn take_worktree(
+    db_path: &Path,
+    id: &str,
+    repo: &Path,
+    dir: &Path,
+    say: &dyn Fn(String),
+) -> Result<PathBuf> {
     let listed = crate::ask::for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
@@ -783,15 +915,22 @@ fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn
         }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
-            let busy = db
-                .live_runs()
-                .iter()
-                .any(|r| r.id != id && job_of(r).is_some_and(|j| j.step == Step::Running && j.worktree.as_deref() == Some(path.as_str())));
+            let busy = db.live_runs().iter().any(|r| {
+                r.id != id
+                    && job_of(r).is_some_and(|j| {
+                        j.step == Step::Running && j.worktree.as_deref() == Some(path.as_str())
+                    })
+            });
             if busy {
                 return Ok(false);
             }
-            let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-            let Some(mut j) = r.lint.clone() else { return err(format!("run {id} is not a lint job")) };
+            let r = db
+                .run(id)
+                .cloned()
+                .ok_or_else(|| Error(format!("no run {id}")))?;
+            let Some(mut j) = r.lint.clone() else {
+                return err(format!("run {id} is not a lint job"));
+            };
             j.worktree = Some(path.clone());
             db.add_run(Run { lint: Some(j), ..r })?;
             Ok(true)
@@ -809,13 +948,25 @@ fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn
 /// finds it. Never the command's own from a process that keeps nothing, as
 /// the tests' own: there, only a stand-in runs.
 fn program(words: &[String], at: &Path) -> std::result::Result<(PathBuf, Vec<String>), String> {
-    let given = std::env::var_os("STACKED_LINT").filter(|p| !p.is_empty()).map(PathBuf::from);
-    program_of(words, at, given, crate::home::get().dir == Path::new(crate::home::NOWHERE))
+    let given = std::env::var_os("STACKED_LINT")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
+    program_of(
+        words,
+        at,
+        given,
+        crate::home::get().dir == Path::new(crate::home::NOWHERE),
+    )
 }
 
 /// As `program`, the stand-in `given` if any, and whether this process
 /// keeps nothing (`nowhere`) said.
-fn program_of(words: &[String], at: &Path, given: Option<PathBuf>, nowhere: bool) -> std::result::Result<(PathBuf, Vec<String>), String> {
+fn program_of(
+    words: &[String],
+    at: &Path,
+    given: Option<PathBuf>,
+    nowhere: bool,
+) -> std::result::Result<(PathBuf, Vec<String>), String> {
     let (first, rest) = words.split_first().ok_or("the lint command is empty")?;
     match given {
         Some(p) => Ok((p, rest.to_vec())),
@@ -837,15 +988,35 @@ pub struct Ran {
 /// `files`: its stdin closed, so that it reads nothing; its output not held
 /// back (Python's, by `PYTHONUNBUFFERED`, as mach's). Each line it writes is
 /// in run `id`'s stream as it comes.
-fn run_linter(db_path: &Path, id: &str, program: &Path, args: &[String], files: &[String], at: &Path) -> std::result::Result<Ran, String> {
+fn run_linter(
+    db_path: &Path,
+    id: &str,
+    program: &Path,
+    args: &[String],
+    files: &[String],
+    at: &Path,
+) -> std::result::Result<Ran, String> {
     let mut c = Command::new(program);
-    c.args(args).args(files).current_dir(at).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(args)
+        .args(files)
+        .current_dir(at)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     c.env("PYTHONUNBUFFERED", "1");
-    let mut child = c.spawn().map_err(|e| format!("{} could not be run: {e}", program.display()))?;
+    let mut child = c
+        .spawn()
+        .map_err(|e| format!("{} could not be run: {e}", program.display()))?;
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let mut readers = Vec::new();
-    let out: Option<Box<dyn std::io::Read + Send>> = child.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>);
-    let err: Option<Box<dyn std::io::Read + Send>> = child.stderr.take().map(|e| Box::new(e) as Box<dyn std::io::Read + Send>);
+    let out: Option<Box<dyn std::io::Read + Send>> = child
+        .stdout
+        .take()
+        .map(|o| Box::new(o) as Box<dyn std::io::Read + Send>);
+    let err: Option<Box<dyn std::io::Read + Send>> = child
+        .stderr
+        .take()
+        .map(|e| Box::new(e) as Box<dyn std::io::Read + Send>);
     for pipe in [out, err].into_iter().flatten() {
         let tx = tx.clone();
         readers.push(std::thread::spawn(move || {
@@ -875,8 +1046,13 @@ fn run_linter(db_path: &Path, id: &str, program: &Path, args: &[String], files: 
     for r in readers {
         let _ = r.join();
     }
-    let status = child.wait().map_err(|e| format!("{}: {e}", program.display()))?;
-    Ok(Ran { code: status.code(), lines })
+    let status = child
+        .wait()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
+    Ok(Ran {
+        code: status.code(),
+        lines,
+    })
 }
 
 /// `line` as the stream shows it: the colours of a terminal's escapes taken
@@ -950,7 +1126,9 @@ impl Errors {
             (None, Some(k)) => format!("the top of the stack, from patch {} on", k + 1),
             (None, None) => "the top of the stack".into(),
         };
-        let exit = self.code.map_or("killed".to_string(), |c| format!("exited with {c}"));
+        let exit = self
+            .code
+            .map_or("killed".to_string(), |c| format!("exited with {c}"));
         format!("{at} · {} · {exit}", self.files.join(", "))
     }
 }
@@ -961,7 +1139,11 @@ impl Report {
     /// (./mach lint --fix)`.
     pub fn said(&self) -> String {
         let in_patches = (!self.fixed.is_empty()).then(|| crate::head::patches_said(&self.fixed));
-        let on_top = self.stopped.as_ref().filter(|_| self.on_top).map(|s| format!("a patch on top from patch {} on", s.at + 1));
+        let on_top = self
+            .stopped
+            .as_ref()
+            .filter(|_| self.on_top)
+            .map(|s| format!("a patch on top from patch {} on", s.at + 1));
         let what = match (in_patches, on_top) {
             (Some(p), Some(t)) => format!("in {p}, and {t}"),
             (Some(p), None) => format!("in {p}"),
@@ -975,7 +1157,10 @@ impl Report {
     /// patch on top`.
     pub fn of(&self) -> String {
         match (self.fixed.is_empty(), self.on_top) {
-            (false, true) => format!("{}, and a patch on top", crate::head::patches_said(&self.fixed)),
+            (false, true) => format!(
+                "{}, and a patch on top",
+                crate::head::patches_said(&self.fixed)
+            ),
             (false, false) => crate::head::patches_said(&self.fixed),
             (true, _) => "a patch on top".into(),
         }
@@ -1007,7 +1192,10 @@ impl Report {
         }
         let mut lines: Vec<String> = ran.lines.iter().take(KEPT_LINES).cloned().collect();
         if ran.lines.len() > KEPT_LINES {
-            lines.push(format!("… and {} lines more: the run's stream has them all", ran.lines.len() - KEPT_LINES));
+            lines.push(format!(
+                "… and {} lines more: the run's stream has them all",
+                ran.lines.len() - KEPT_LINES
+            ));
         }
         self.errors.push(Errors {
             at,
@@ -1042,7 +1230,15 @@ pub type Linting<'a> = dyn FnMut(&Path, &[String], usize) -> std::result::Result
 /// fixes cannot be kept so, none is, and the linter runs once more at the
 /// top, those patches as stored, on their files: what it changes goes in a
 /// patch on top. What it came to; or why it could not be done.
-pub fn lint_stack(repo: &Path, base: &str, patches: &[Patch], at: &Path, command: &str, lint: &mut Linting<'_>, say: &dyn Fn(&str)) -> std::result::Result<Linted, String> {
+pub fn lint_stack(
+    repo: &Path,
+    base: &str,
+    patches: &[Patch],
+    at: &Path,
+    command: &str,
+    lint: &mut Linting<'_>,
+    say: &dyn Fn(&str),
+) -> std::result::Result<Linted, String> {
     let n = patches.len();
     let mut kept: Vec<Patch> = patches.to_vec();
     let mut report = Report {
@@ -1051,29 +1247,47 @@ pub fn lint_stack(repo: &Path, base: &str, patches: &[Patch], at: &Path, command
     };
     let mut stopped: Option<usize> = None;
     for k in 0..n {
-        am(at, &patches[k]).map_err(|e| format!("patch {} does not apply in the lint worktree: {}", k + 1, e.0))?;
+        am(at, &patches[k]).map_err(|e| {
+            format!(
+                "patch {} does not apply in the lint worktree: {}",
+                k + 1,
+                e.0
+            )
+        })?;
         let files = existing(at, &patches[k].diff);
         if files.is_empty() {
-            say(&format!("patch {} of {n}: none of its files is there to lint", k + 1));
+            say(&format!(
+                "patch {} of {n}: none of its files is there to lint",
+                k + 1
+            ));
             continue;
         }
         let ran = lint(at, &files, k)?;
         report.note(Some(k), &files, &ran);
         let changed = changes(at).map_err(|e| e.0)?;
         if changed.is_empty() {
-            say(&format!("patch {} of {n}: the linter changed nothing", k + 1));
+            say(&format!(
+                "patch {} of {n}: the linter changed nothing",
+                k + 1
+            ));
             continue;
         }
         match fold(repo, base, &kept, patches, k, at, &changed) {
             Ok(new) => {
                 amend(at).map_err(|e| e.0)?;
-                say(&format!("patch {} of {n}: the linter's fixes are folded into it", k + 1));
+                say(&format!(
+                    "patch {} of {n}: the linter's fixes are folded into it",
+                    k + 1
+                ));
                 kept[k] = new;
                 report.fixed.push(k);
             }
             Err(why) => {
                 discard(at).map_err(|e| e.0)?;
-                say(&format!("patch {} of {n}: none of the linter's fixes is kept, as {why}; from there on, they go in a patch on top", k + 1));
+                say(&format!(
+                    "patch {} of {n}: none of the linter's fixes is kept, as {why}; from there on, they go in a patch on top",
+                    k + 1
+                ));
                 report.stopped = Some(Stopped { at: k, why });
                 stopped = Some(k);
                 break;
@@ -1083,7 +1297,13 @@ pub fn lint_stack(repo: &Path, base: &str, patches: &[Patch], at: &Path, command
     let mut out = kept;
     if let Some(k) = stopped {
         for (j, p) in patches.iter().enumerate().skip(k + 1) {
-            am(at, p).map_err(|e| format!("patch {} does not apply in the lint worktree: {}", j + 1, e.0))?;
+            am(at, p).map_err(|e| {
+                format!(
+                    "patch {} does not apply in the lint worktree: {}",
+                    j + 1,
+                    e.0
+                )
+            })?;
         }
         let mut files: Vec<String> = Vec::new();
         for p in &patches[k..] {
@@ -1098,16 +1318,32 @@ pub fn lint_stack(repo: &Path, base: &str, patches: &[Patch], at: &Path, command
             report.note(None, &files, &ran);
             if !changes(at).map_err(|e| e.0)?.is_empty() {
                 let diff = staged(at).map_err(|e| e.0)?;
-                out.push(on_top(command, k, n, &report.stopped.as_ref().map(|s| s.why.clone()).unwrap_or_default(), diff));
+                out.push(on_top(
+                    command,
+                    k,
+                    n,
+                    &report
+                        .stopped
+                        .as_ref()
+                        .map(|s| s.why.clone())
+                        .unwrap_or_default(),
+                    diff,
+                ));
                 report.on_top = true;
-                say(&format!("the top of the stack: the linter's fixes from patch {} on are in a patch on top", k + 1));
+                say(&format!(
+                    "the top of the stack: the linter's fixes from patch {} on are in a patch on top",
+                    k + 1
+                ));
             } else {
                 say("the top of the stack: the linter changed nothing");
             }
             discard(at).map_err(|e| e.0)?;
         }
     }
-    Ok(Linted { patches: out, report })
+    Ok(Linted {
+        patches: out,
+        report,
+    })
 }
 
 /// The patch on top that holds `diff`, the fixes the linter (`command`)
@@ -1144,7 +1380,15 @@ fn on_top(command: &str, k: usize, n: usize, why: &str, diff: String) -> Patch {
 /// fixes add or delete a file, change one that is not text or its mode,
 /// touch a file the patch renames or copies, or would keep a patch above
 /// from applying.
-fn fold(repo: &Path, base: &str, kept: &[Patch], stored: &[Patch], k: usize, at: &Path, changed: &[Changed]) -> std::result::Result<Patch, String> {
+fn fold(
+    repo: &Path,
+    base: &str,
+    kept: &[Patch],
+    stored: &[Patch],
+    k: usize,
+    at: &Path,
+    changed: &[Changed],
+) -> std::result::Result<Patch, String> {
     for c in changed {
         match c.status {
             'M' => {}
@@ -1163,7 +1407,10 @@ fn fold(repo: &Path, base: &str, kept: &[Patch], stored: &[Patch], k: usize, at:
     let secs = sections(&p.diff);
     for c in changed {
         if secs.iter().any(|s| s.path == c.path && s.moved()) {
-            return Err(format!("they are to {}, which the patch renames or copies", c.path));
+            return Err(format!(
+                "they are to {}, which the patch renames or copies",
+                c.path
+            ));
         }
     }
     let mut fresh = Vec::new();
@@ -1174,8 +1421,18 @@ fn fold(repo: &Path, base: &str, kept: &[Patch], stored: &[Patch], k: usize, at:
     if !diff.lines().any(|l| l.starts_with("diff --git ")) {
         return Err("they would leave it changing nothing".into());
     }
-    let new = crate::ops::revise(p, Draft { diff, ..Draft::from(p) });
-    let below: Vec<&str> = kept[..k].iter().map(|p| p.diff.as_str()).chain([new.diff.as_str()]).collect();
+    let new = crate::ops::revise(
+        p,
+        Draft {
+            diff,
+            ..Draft::from(p)
+        },
+    );
+    let below: Vec<&str> = kept[..k]
+        .iter()
+        .map(|p| p.diff.as_str())
+        .chain([new.diff.as_str()])
+        .collect();
     let above: Vec<&str> = stored[k + 1..].iter().map(|p| p.diff.as_str()).collect();
     let every: Vec<&str> = below.iter().chain(&above).copied().collect();
     let also: Vec<&str> = changed.iter().map(|c| c.path.as_str()).collect();
@@ -1186,7 +1443,10 @@ fn fold(repo: &Path, base: &str, kept: &[Patch], stored: &[Patch], k: usize, at:
     for c in changed {
         let made = pad.text(&c.path).map_err(|e| e.0)?;
         if made.as_deref() != Some(index_text(at, &c.path).map_err(|e| e.0)?.as_str()) {
-            return Err(format!("written as a new version of it, they would not leave {} as the linter did", c.path));
+            return Err(format!(
+                "written as a new version of it, they would not leave {} as the linter did",
+                c.path
+            ));
         }
     }
     if let Err(j) = pad.apply_each(&above) {
@@ -1206,7 +1466,10 @@ struct Section {
 impl Section {
     /// Whether it renames or copies its file.
     fn moved(&self) -> bool {
-        self.text.lines().take_while(|l| !l.starts_with("@@")).any(|l| l.starts_with("rename from ") || l.starts_with("copy from "))
+        self.text
+            .lines()
+            .take_while(|l| !l.starts_with("@@"))
+            .any(|l| l.starts_with("rename from ") || l.starts_with("copy from "))
     }
 }
 
@@ -1237,7 +1500,12 @@ fn sections(diff: &str) -> Vec<Section> {
 /// after them, in `fresh`'s order.
 fn spliced(secs: &[Section], fresh: &[(String, String)]) -> String {
     let mut out = String::new();
-    let now = |path: &str| fresh.iter().find(|(p, _)| p == path).map(|(_, t)| t.as_str());
+    let now = |path: &str| {
+        fresh
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, t)| t.as_str())
+    };
     for s in secs {
         match now(&s.path).filter(|_| !s.path.is_empty()) {
             Some(text) => out.push_str(text),
@@ -1260,7 +1528,10 @@ fn spliced(secs: &[Section], fresh: &[(String, String)]) -> String {
 fn existing(at: &Path, diff: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in crate::diff::paths(diff) {
-        if !p.is_empty() && !out.contains(&p) && std::fs::symlink_metadata(at.join(&p)).is_ok_and(|m| m.is_file()) {
+        if !p.is_empty()
+            && !out.contains(&p)
+            && std::fs::symlink_metadata(at.join(&p)).is_ok_and(|m| m.is_file())
+        {
             out.push(p);
         }
     }
@@ -1312,7 +1583,11 @@ fn wgit_in(at: &Path, args: &[&str], stdin: Option<&str>) -> Result<String> {
 /// does not apply.
 fn am(at: &Path, p: &Patch) -> Result<()> {
     let mbox = crate::mbox::format_mbox(&[p]);
-    if let Err(e) = wgit_in(at, &["am", "--quiet", "--keep-non-patch", "--keep-cr"], Some(&mbox)) {
+    if let Err(e) = wgit_in(
+        at,
+        &["am", "--quiet", "--keep-non-patch", "--keep-cr"],
+        Some(&mbox),
+    ) {
         let _ = wgit(at, &["am", "--abort"]);
         return Err(e);
     }
@@ -1323,16 +1598,36 @@ fn am(at: &Path, p: &Patch) -> Result<()> {
 /// as git has it against HEAD.
 fn changes(at: &Path) -> Result<Vec<Changed>> {
     wgit(at, &["add", "-A"])?;
-    let raw = wgit(at, &["diff", "--cached", "--raw", "-z", "--no-renames", "HEAD"])?;
-    let num = wgit(at, &["diff", "--cached", "--numstat", "-z", "--no-renames", "HEAD"])?;
-    let binary: Vec<&str> = num.split('\0').filter_map(|e| e.strip_prefix("-\t-\t")).collect();
+    let raw = wgit(
+        at,
+        &["diff", "--cached", "--raw", "-z", "--no-renames", "HEAD"],
+    )?;
+    let num = wgit(
+        at,
+        &[
+            "diff",
+            "--cached",
+            "--numstat",
+            "-z",
+            "--no-renames",
+            "HEAD",
+        ],
+    )?;
+    let binary: Vec<&str> = num
+        .split('\0')
+        .filter_map(|e| e.strip_prefix("-\t-\t"))
+        .collect();
     let mut out = Vec::new();
     let mut fields = raw.split('\0');
     while let Some(meta) = fields.next() {
-        let Some(meta) = meta.strip_prefix(':') else { continue };
+        let Some(meta) = meta.strip_prefix(':') else {
+            continue;
+        };
         let Some(path) = fields.next() else { break };
         let m: Vec<&str> = meta.split(' ').collect();
-        let [old_mode, new_mode, _, _, status] = m[..] else { continue };
+        let [old_mode, new_mode, _, _, status] = m[..] else {
+            continue;
+        };
         out.push(Changed {
             path: path.to_string(),
             status: status.chars().next().unwrap_or('?'),
@@ -1372,7 +1667,18 @@ fn section_now(at: &Path, path: &str) -> Result<String> {
 fn staged(at: &Path) -> Result<String> {
     wgit(
         at,
-        &["diff", "--cached", "--binary", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD"],
+        &[
+            "diff",
+            "--cached",
+            "--binary",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "HEAD",
+        ],
     )
 }
 
@@ -1384,7 +1690,11 @@ fn index_text(at: &Path, path: &str) -> Result<String> {
 
 /// What is added in worktree `at` made part of its HEAD's commit.
 fn amend(at: &Path) -> Result<()> {
-    wgit(at, &["commit", "--quiet", "--amend", "--no-edit", "--no-verify"]).map(|_| ())
+    wgit(
+        at,
+        &["commit", "--quiet", "--amend", "--no-edit", "--no-verify"],
+    )
+    .map(|_| ())
 }
 
 /// What the linter changed in worktree `at` thrown away: the worktree as
@@ -1402,19 +1712,38 @@ mod tests {
     fn a_command_is_split_as_a_shell_splits_its_words() {
         let w = |s: &str| words(s).unwrap();
         assert_eq!(w("./mach lint --fix"), ["./mach", "lint", "--fix"]);
-        assert_eq!(w("  lint  'a b'  \"c \\\"d\\\"\" e\\ f ''"), ["lint", "a b", "c \"d\"", "e f", ""]);
+        assert_eq!(
+            w("  lint  'a b'  \"c \\\"d\\\"\" e\\ f ''"),
+            ["lint", "a b", "c \"d\"", "e f", ""]
+        );
         // Nothing else of a shell's: a pipe, a variable, a glob are words.
-        assert_eq!(w("lint | tee $OUT *.js"), ["lint", "|", "tee", "$OUT", "*.js"]);
-        assert!(words("lint 'open").unwrap_err().contains("has a ' that nothing closes"));
+        assert_eq!(
+            w("lint | tee $OUT *.js"),
+            ["lint", "|", "tee", "$OUT", "*.js"]
+        );
+        assert!(
+            words("lint 'open")
+                .unwrap_err()
+                .contains("has a ' that nothing closes")
+        );
         assert!(words("lint \"open").is_err());
         assert!(w("   ").is_empty());
         // Written back so that it splits into them again.
-        for each in [vec!["./mach", "lint", "--fix"], vec!["my lint", "it's", "", "a\"b", "$X"]] {
+        for each in [
+            vec!["./mach", "lint", "--fix"],
+            vec!["my lint", "it's", "", "a\"b", "$X"],
+        ] {
             let each: Vec<String> = each.into_iter().map(String::from).collect();
             assert_eq!(words(&quoted(&each)).unwrap(), each, "{}", quoted(&each));
         }
-        assert_eq!(quoted(&["./mach".into(), "lint".into(), "--fix".into()]), "./mach lint --fix");
-        assert_eq!(quoted(&["my lint".into(), "it's".into()]), "'my lint' 'it'\\''s'");
+        assert_eq!(
+            quoted(&["./mach".into(), "lint".into(), "--fix".into()]),
+            "./mach lint --fix"
+        );
+        assert_eq!(
+            quoted(&["my lint".into(), "it's".into()]),
+            "'my lint' 'it'\\''s'"
+        );
     }
 
     #[test]
@@ -1423,13 +1752,26 @@ mod tests {
         let words: Vec<String> = ["./mach", "lint", "--fix"].map(String::from).to_vec();
         let stand_in = PathBuf::from("/tests/lint.sh");
         // The stand-in in the command's place, its arguments as they are.
-        assert_eq!(program_of(&words, at, Some(stand_in.clone()), true).unwrap(), (stand_in, vec!["lint".to_string(), "--fix".to_string()]));
+        assert_eq!(
+            program_of(&words, at, Some(stand_in.clone()), true).unwrap(),
+            (stand_in, vec!["lint".to_string(), "--fix".to_string()])
+        );
         // Else, from the tests' own processes, nothing.
-        assert!(program_of(&words, at, None, true).unwrap_err().contains("only a stand-in for it is"));
+        assert!(
+            program_of(&words, at, None, true)
+                .unwrap_err()
+                .contains("only a stand-in for it is")
+        );
         // Elsewhere: a path in the worktree, or one found on PATH.
-        assert_eq!(program_of(&words, at, None, false).unwrap().0, at.join("./mach"));
+        assert_eq!(
+            program_of(&words, at, None, false).unwrap().0,
+            at.join("./mach")
+        );
         let eslint: Vec<String> = ["eslint", "--fix"].map(String::from).to_vec();
-        assert_eq!(program_of(&eslint, at, None, false).unwrap().0, PathBuf::from("eslint"));
+        assert_eq!(
+            program_of(&eslint, at, None, false).unwrap().0,
+            PathBuf::from("eslint")
+        );
         assert!(program_of(&[], at, None, false).is_err());
     }
 
@@ -1440,23 +1782,59 @@ mod tests {
             fixed: vec![0, 1, 3],
             ..Default::default()
         };
-        assert_eq!(r.said(), "lint fixes in patches 1, 2 and 4 (./mach lint --fix)");
+        assert_eq!(
+            r.said(),
+            "lint fixes in patches 1, 2 and 4 (./mach lint --fix)"
+        );
         assert_eq!(r.of(), "patches 1, 2 and 4");
-        r.stopped = Some(Stopped { at: 4, why: "they would keep patch 6 from applying".into() });
+        r.stopped = Some(Stopped {
+            at: 4,
+            why: "they would keep patch 6 from applying".into(),
+        });
         r.on_top = true;
-        assert_eq!(r.said(), "lint fixes in patches 1, 2 and 4, and a patch on top from patch 5 on (./mach lint --fix)");
+        assert_eq!(
+            r.said(),
+            "lint fixes in patches 1, 2 and 4, and a patch on top from patch 5 on (./mach lint --fix)"
+        );
         assert_eq!(r.of(), "patches 1, 2 and 4, and a patch on top");
         r.fixed.clear();
-        assert_eq!(r.said(), "lint fixes in a patch on top from patch 5 on (./mach lint --fix)");
+        assert_eq!(
+            r.said(),
+            "lint fixes in a patch on top from patch 5 on (./mach lint --fix)"
+        );
         assert_eq!(r.of(), "a patch on top");
         // What it reported, kept when it exited otherwise than with 0.
-        r.note(Some(1), &["a.txt".into()], &Ran { code: Some(0), lines: vec!["fine".into()] });
+        r.note(
+            Some(1),
+            &["a.txt".into()],
+            &Ran {
+                code: Some(0),
+                lines: vec!["fine".into()],
+            },
+        );
         assert!(r.errors.is_empty());
-        r.note(Some(1), &["a.txt".into()], &Ran { code: Some(1), lines: vec!["a.txt:2: bad".into()] });
-        r.note(None, &["a.txt".into(), "b.txt".into()], &Ran { code: None, lines: vec![] });
+        r.note(
+            Some(1),
+            &["a.txt".into()],
+            &Ran {
+                code: Some(1),
+                lines: vec!["a.txt:2: bad".into()],
+            },
+        );
+        r.note(
+            None,
+            &["a.txt".into(), "b.txt".into()],
+            &Ran {
+                code: None,
+                lines: vec![],
+            },
+        );
         assert_eq!(r.errors_said(), "at patch 2 and at the top of the stack");
         assert_eq!(r.errors[0].said(Some(4)), "patch 2 · a.txt · exited with 1");
-        assert_eq!(r.errors[1].said(Some(4)), "the top of the stack, from patch 5 on · a.txt, b.txt · killed");
+        assert_eq!(
+            r.errors[1].said(Some(4)),
+            "the top of the stack, from patch 5 on · a.txt, b.txt · killed"
+        );
     }
 
     #[test]
@@ -1465,13 +1843,20 @@ mod tests {
         let b = "diff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0..3\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+bee\n";
         let moved = "diff --git a/o.txt b/n.txt\nsimilarity index 90%\nrename from o.txt\nrename to n.txt\n";
         let secs = sections(&format!("{a}{b}{moved}"));
-        assert_eq!(secs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["a.txt", "b.txt", "n.txt"]);
+        assert_eq!(
+            secs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+            ["a.txt", "b.txt", "n.txt"]
+        );
         assert_eq!((secs[0].moved(), secs[2].moved()), (false, true));
         let b2 = "diff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0..4\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+BEE\n";
         let c = "diff --git a/c.txt b/c.txt\nindex 5..6 100644\n--- a/c.txt\n+++ b/c.txt\n@@ -1 +1 @@\n-x \n+x\n";
         // b.txt written now in its place, c.txt after the rest; a.txt as it
         // was, and one whose file the fixes put back as before, gone.
-        let fresh = [("b.txt".to_string(), b2.to_string()), ("c.txt".to_string(), c.to_string()), ("n.txt".to_string(), String::new())];
+        let fresh = [
+            ("b.txt".to_string(), b2.to_string()),
+            ("c.txt".to_string(), c.to_string()),
+            ("n.txt".to_string(), String::new()),
+        ];
         assert_eq!(spliced(&secs, &fresh), format!("{a}{b2}{c}"));
         assert_eq!(spliced(&secs, &[]), format!("{a}{b}{moved}"));
     }
@@ -1487,14 +1872,21 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "committer@example.com")
             .output()
             .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
     /// A repository whose base has `files`, then a commit for each of
     /// `commits` (the files it writes, whole): its folder, the base, and the
     /// commits as stacked keeps them, as patches.
-    fn stack(files: &[(&str, &str)], commits: &[&[(&str, &str)]]) -> (tempfile::TempDir, PathBuf, String, Vec<Patch>) {
+    fn stack(
+        files: &[(&str, &str)],
+        commits: &[&[(&str, &str)]],
+    ) -> (tempfile::TempDir, PathBuf, String, Vec<Patch>) {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir(&repo).unwrap();
@@ -1513,10 +1905,25 @@ mod tests {
                 std::fs::write(repo.join(f), text).unwrap();
             }
             git(&repo, &["add", "."]);
-            git(&repo, &["commit", "-qm", &format!("Bug {} - patch {}", k + 1, k + 1)]);
+            git(
+                &repo,
+                &["commit", "-qm", &format!("Bug {} - patch {}", k + 1, k + 1)],
+            );
         }
-        let mail = git(&repo, &["format-patch", "--stdout", "--keep-subject", &format!("{base}..HEAD")]);
-        let patches = crate::mbox::parse_mbox(&mail).unwrap().into_iter().map(crate::ops::new_patch).collect();
+        let mail = git(
+            &repo,
+            &[
+                "format-patch",
+                "--stdout",
+                "--keep-subject",
+                &format!("{base}..HEAD"),
+            ],
+        );
+        let patches = crate::mbox::parse_mbox(&mail)
+            .unwrap()
+            .into_iter()
+            .map(crate::ops::new_patch)
+            .collect();
         (tmp, repo, base, patches)
     }
 
@@ -1526,19 +1933,28 @@ mod tests {
     /// A stand-in for a linter: each line of each file given loses the
     /// white space it ends with; a line holding `NOT-LINTABLE` is reported,
     /// and the run exits with 1. Its runs kept in `calls`.
-    fn strip(calls: &std::cell::RefCell<Calls>) -> impl FnMut(&Path, &[String], usize) -> std::result::Result<Ran, String> + '_ {
+    fn strip(
+        calls: &std::cell::RefCell<Calls>,
+    ) -> impl FnMut(&Path, &[String], usize) -> std::result::Result<Ran, String> + '_ {
         move |at: &Path, files: &[String], place: usize| {
             calls.borrow_mut().push((place, files.to_vec()));
-            let mut ran = Ran { code: Some(0), lines: vec![] };
+            let mut ran = Ran {
+                code: Some(0),
+                lines: vec![],
+            };
             for f in files {
                 let text = std::fs::read_to_string(at.join(f)).unwrap();
                 for (no, l) in text.lines().enumerate() {
                     if l.contains("NOT-LINTABLE") {
-                        ran.lines.push(format!("{f}:{}: NOT-LINTABLE cannot be fixed", no + 1));
+                        ran.lines
+                            .push(format!("{f}:{}: NOT-LINTABLE cannot be fixed", no + 1));
                         ran.code = Some(1);
                     }
                 }
-                let fixed: String = text.lines().map(|l| format!("{}\n", l.trim_end())).collect();
+                let fixed: String = text
+                    .lines()
+                    .map(|l| format!("{}\n", l.trim_end()))
+                    .collect();
                 std::fs::write(at.join(f), fixed).unwrap();
             }
             Ok(ran)
@@ -1547,11 +1963,23 @@ mod tests {
 
     /// The stack `patches` linted with `strip`, in a worktree beside the
     /// repository: what it came to, the runs of the linter, and the worktree.
-    fn linted(repo: &Path, base: &str, patches: &[Patch]) -> (std::result::Result<Linted, String>, Calls, PathBuf) {
+    fn linted(
+        repo: &Path,
+        base: &str,
+        patches: &[Patch],
+    ) -> (std::result::Result<Linted, String>, Calls, PathBuf) {
         let at = repo.with_file_name("lint");
         crate::git::ready(repo, &at, base, "", 0, &|_| {}).unwrap();
         let calls = std::cell::RefCell::new(Vec::new());
-        let done = lint_stack(repo, base, patches, &at, "lint --fix", &mut strip(&calls), &|_| {});
+        let done = lint_stack(
+            repo,
+            base,
+            patches,
+            &at,
+            "lint --fix",
+            &mut strip(&calls),
+            &|_| {},
+        );
         (done, calls.into_inner(), at)
     }
 
@@ -1568,24 +1996,43 @@ mod tests {
         let lines: String = (1..=20).map(|n| format!("line {n}\n")).collect();
         let one = lines.replace("line 2\n", "TWO  \n");
         let two = one.replace("line 18\n", "EIGHTEEN \n");
-        let (_tmp, repo, base, patches) = stack(&[("a.txt", &lines)], &[&[("a.txt", &one)], &[("a.txt", &two), ("b.txt", "bee  \n")]]);
+        let (_tmp, repo, base, patches) = stack(
+            &[("a.txt", &lines)],
+            &[&[("a.txt", &one)], &[("a.txt", &two), ("b.txt", "bee  \n")]],
+        );
         let (done, calls, at) = linted(&repo, &base, &patches);
         let l = done.unwrap();
         // Each patch linted at its place, on its files.
-        assert_eq!(calls, [(0, vec!["a.txt".to_string()]), (1, vec!["a.txt".to_string(), "b.txt".to_string()])]);
+        assert_eq!(
+            calls,
+            [
+                (0, vec!["a.txt".to_string()]),
+                (1, vec!["a.txt".to_string(), "b.txt".to_string()])
+            ]
+        );
         assert_eq!(l.report.fixed, [0, 1]);
         assert_eq!((l.report.stopped.clone(), l.report.on_top), (None, false));
         assert_eq!(l.patches.len(), 2);
         // Line 2's fix in patch 1, which wrote it; line 18's and b.txt's in
         // patch 2: as the linter left them, at each place.
-        assert_eq!(leave(&repo, &base, &l.patches[..1], "a.txt"), one.replace("TWO  \n", "TWO\n"));
-        assert_eq!(leave(&repo, &base, &l.patches, "a.txt"), two.replace("TWO  \n", "TWO\n").replace("EIGHTEEN \n", "EIGHTEEN\n"));
+        assert_eq!(
+            leave(&repo, &base, &l.patches[..1], "a.txt"),
+            one.replace("TWO  \n", "TWO\n")
+        );
+        assert_eq!(
+            leave(&repo, &base, &l.patches, "a.txt"),
+            two.replace("TWO  \n", "TWO\n")
+                .replace("EIGHTEEN \n", "EIGHTEEN\n")
+        );
         assert_eq!(leave(&repo, &base, &l.patches, "b.txt"), "bee\n");
         // Patch 2's new version does not hold patch 1's fix again; each keeps
         // its change and message, a new version of its own.
         assert!(!l.patches[1].diff.contains("TWO"), "{}", l.patches[1].diff);
         for (new, old) in l.patches.iter().zip(&patches) {
-            assert_eq!((&new.change, &new.message, &new.author), (&old.change, &old.message, &old.author));
+            assert_eq!(
+                (&new.change, &new.message, &new.author),
+                (&old.change, &old.message, &old.author)
+            );
             assert_ne!(new.id, old.id);
         }
         // The worktree holds the stack linted, nothing else.
@@ -1597,33 +2044,57 @@ mod tests {
         let lines: String = (1..=10).map(|n| format!("line {n}\n")).collect();
         // Patch 1 writes line 2 with white space at its end; patch 2 changes
         // line 3, its context line 2 as patch 1 wrote it.
-        let one = lines.replace("line 2\n", "TWO  \n").replace("line 9\n", "NINE \n");
+        let one = lines
+            .replace("line 2\n", "TWO  \n")
+            .replace("line 9\n", "NINE \n");
         let two = one.replace("line 3\n", "THREE\n");
         let three = two.replace("line 7\n", "SEVEN \n");
-        let (_tmp, repo, base, patches) = stack(&[("a.txt", &lines)], &[&[("a.txt", &one)], &[("a.txt", &two)], &[("a.txt", &three)]]);
+        let (_tmp, repo, base, patches) = stack(
+            &[("a.txt", &lines)],
+            &[&[("a.txt", &one)], &[("a.txt", &two)], &[("a.txt", &three)]],
+        );
         let (done, calls, at) = linted(&repo, &base, &patches);
         let l = done.unwrap();
         // Patch 1 linted at its place, its fixes not kept; then the top, on
         // the files of every patch from patch 1 on.
-        assert_eq!(calls, [(0, vec!["a.txt".to_string()]), (3, vec!["a.txt".to_string()])]);
+        assert_eq!(
+            calls,
+            [
+                (0, vec!["a.txt".to_string()]),
+                (3, vec!["a.txt".to_string()])
+            ]
+        );
         assert!(l.report.fixed.is_empty());
         let stopped = l.report.stopped.clone().unwrap();
-        assert_eq!((stopped.at, stopped.why.as_str()), (0, "they would keep patch 2 from applying"));
+        assert_eq!(
+            (stopped.at, stopped.why.as_str()),
+            (0, "they would keep patch 2 from applying")
+        );
         assert!(l.report.on_top);
-        assert_eq!(l.report.said(), "lint fixes in a patch on top from patch 1 on (lint --fix)");
+        assert_eq!(
+            l.report.said(),
+            "lint fixes in a patch on top from patch 1 on (lint --fix)"
+        );
         // The patches as stored, then the patch on top, which leaves the file
         // as the linter left it at the top.
         assert_eq!(l.patches[..3], patches[..]);
         let top = &l.patches[3];
         assert_eq!(top.title(), ON_TOP);
         // Its body, wrapped at 72 columns, read as one paragraph.
-        assert!(top.message.lines().all(|l| l.chars().count() <= 72), "{}", top.message);
+        assert!(
+            top.message.lines().all(|l| l.chars().count() <= 72),
+            "{}",
+            top.message
+        );
         let body = top.message.lines().skip(2).collect::<Vec<_>>().join(" ");
         assert_eq!(
             body,
             "`lint --fix` made these fixes at the top of the stack, on the files of patches 1 to 3. Its fixes for patch 1 were not folded into it, as they would keep patch 2 from applying, so none was folded in from patch 1 on. Fold each into the patch it belongs to, keeping every patch applying, then drop this patch."
         );
-        let fixed: String = three.lines().map(|l| format!("{}\n", l.trim_end())).collect();
+        let fixed: String = three
+            .lines()
+            .map(|l| format!("{}\n", l.trim_end()))
+            .collect();
         assert_eq!(leave(&repo, &base, &l.patches, "a.txt"), fixed);
         assert_eq!(git(&at, &["status", "--porcelain"]), "");
     }
@@ -1633,7 +2104,10 @@ mod tests {
         let lines: String = (1..=10).map(|n| format!("line {n}\n")).collect();
         let one = lines.replace("line 2\n", "two\n");
         let two = one.replace("line 8\n", "eight NOT-LINTABLE\n");
-        let (_tmp, repo, base, patches) = stack(&[("a.txt", &lines)], &[&[("a.txt", &one)], &[("a.txt", &two)]]);
+        let (_tmp, repo, base, patches) = stack(
+            &[("a.txt", &lines)],
+            &[&[("a.txt", &one)], &[("a.txt", &two)]],
+        );
         let (done, calls, _at) = linted(&repo, &base, &patches);
         let l = done.unwrap();
         assert_eq!(calls.len(), 2);
@@ -1642,28 +2116,41 @@ mod tests {
         // Patch 2's run reported the line it could not fix.
         assert_eq!(l.report.errors.len(), 1);
         assert_eq!(l.report.errors[0].at, Some(1));
-        assert_eq!(l.report.errors[0].lines, ["a.txt:8: NOT-LINTABLE cannot be fixed"]);
+        assert_eq!(
+            l.report.errors[0].lines,
+            ["a.txt:8: NOT-LINTABLE cannot be fixed"]
+        );
     }
 
     #[test]
     fn a_fix_that_adds_a_file_is_not_folded_but_goes_on_top() {
-        let (_tmp, repo, base, patches) = stack(&[("a.txt", "a\n")], &[&[("a.txt", "a \n")], &[("b.txt", "b\n")]]);
+        let (_tmp, repo, base, patches) = stack(
+            &[("a.txt", "a\n")],
+            &[&[("a.txt", "a \n")], &[("b.txt", "b\n")]],
+        );
         let at = repo.with_file_name("lint");
         crate::git::ready(&repo, &at, &base, "", 0, &|_| {}).unwrap();
         // A linter that leaves a file of its own, and fixes a.txt.
-        let mut lint = |at: &Path, files: &[String], _: usize| -> std::result::Result<Ran, String> {
-            if files.iter().any(|f| f == "a.txt") {
-                std::fs::write(at.join("a.txt"), "a\n").unwrap();
-                std::fs::write(at.join("lint.log"), "linted\n").unwrap();
-            }
-            Ok(Ran { code: Some(0), lines: vec![] })
-        };
+        let mut lint =
+            |at: &Path, files: &[String], _: usize| -> std::result::Result<Ran, String> {
+                if files.iter().any(|f| f == "a.txt") {
+                    std::fs::write(at.join("a.txt"), "a\n").unwrap();
+                    std::fs::write(at.join("lint.log"), "linted\n").unwrap();
+                }
+                Ok(Ran {
+                    code: Some(0),
+                    lines: vec![],
+                })
+            };
         let l = lint_stack(&repo, &base, &patches, &at, "lint", &mut lint, &|_| {}).unwrap();
         let stopped = l.report.stopped.clone().unwrap();
         assert_eq!((stopped.at, stopped.why.as_str()), (0, "they add lint.log"));
         // Both on top: the file it added, and a.txt's fix.
         assert_eq!(l.patches.len(), 3);
         let top = &l.patches[2].diff;
-        assert!(top.contains("+++ b/lint.log") && top.contains("+++ b/a.txt"), "{top}");
+        assert!(
+            top.contains("+++ b/lint.log") && top.contains("+++ b/a.txt"),
+            "{top}"
+        );
     }
 }

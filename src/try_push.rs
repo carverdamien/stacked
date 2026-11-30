@@ -81,7 +81,8 @@ pub use crate::paint::thousands;
 /// which would split it into terms.
 fn label_of(text: &str) -> Option<String> {
     let t = text.trim();
-    (!t.is_empty() && !t.chars().any(|c| c.is_whitespace() || c.is_control())).then(|| t.to_string())
+    (!t.is_empty() && !t.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .then(|| t.to_string())
 }
 
 /// The tasks the agent's answer `answer` (its last JSON object) selects,
@@ -93,7 +94,11 @@ fn label_of(text: &str) -> Option<String> {
 /// left out.
 pub fn tasks_of(answer: Option<&Map<String, Value>>) -> (Vec<Task>, Option<u32>) {
     let mut out: Vec<Task> = Vec::new();
-    let given = answer.and_then(|o| o.get("tasks")).and_then(Value::as_array).cloned().unwrap_or_default();
+    let given = answer
+        .and_then(|o| o.get("tasks"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     for t in &given {
         let (label, why) = match t {
             Value::String(s) => (label_of(s), String::new()),
@@ -105,7 +110,11 @@ pub fn tasks_of(answer: Option<&Map<String, Value>>) -> (Vec<Task>, Option<u32>)
         };
         let Some(label) = label else { continue };
         if !out.iter().any(|k| k.label == label) {
-            out.push(Task { label, why: why.trim().to_string(), answer: None });
+            out.push(Task {
+                label,
+                why: why.trim().to_string(),
+                answer: None,
+            });
         }
     }
     let rebuild = answer
@@ -166,7 +175,11 @@ pub const TASKS: &str = "mach-tasks.txt";
 /// own it downloads the task graph into.
 pub fn labels(tasks: std::result::Result<&Path, &str>, graph: Option<&Path>) -> String {
     match tasks {
-        Ok(file) => format!("{}{}", listed(file), graph.map(ci_hints).unwrap_or_default()),
+        Ok(file) => format!(
+            "{}{}",
+            listed(file),
+            graph.map(ci_hints).unwrap_or_default()
+        ),
         Err(why) => format!(
             " stacked could not list the tasks mach can push from this stack: {}.{}",
             why.trim().trim_end_matches('.'),
@@ -247,7 +260,10 @@ fn ci_checked(graph: &Path) -> String {
 /// `word` as sh reads it as one word: as it is, when it is only letters,
 /// digits and `-_./=:`; else between single quotes.
 fn quoted(word: &str) -> String {
-    match word.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:".contains(c)) {
+    match word
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_./=:".contains(c))
+    {
         true => word.to_string(),
         false => format!("'{}'", word.replace('\'', "'\\''")),
     }
@@ -278,18 +294,27 @@ pub fn schema(written: &Value) -> Vec<(&'static str, Value)> {
     });
     vec![
         ("tasks", serde_json::json!({"type": "array", "items": task})),
-        ("rebuild", serde_json::json!({"type": "integer", "minimum": REBUILDS.start(), "maximum": REBUILDS.end()})),
+        (
+            "rebuild",
+            serde_json::json!({"type": "integer", "minimum": REBUILDS.start(), "maximum": REBUILDS.end()}),
+        ),
     ]
 }
 
 /// What a round asked again of a try push is told it selected before:
 /// each task, as the user marked it (`mark`, by its place), with why, and
 /// what the user answered to that; and how many times each was to run.
-pub fn chosen_said(tasks: &[Task], rebuild: Option<u32>, mark: &dyn Fn(usize) -> Option<bool>) -> String {
+pub fn chosen_said(
+    tasks: &[Task],
+    rebuild: Option<u32>,
+    mark: &dyn Fn(usize) -> Option<bool>,
+) -> String {
     if tasks.is_empty() {
         return String::new();
     }
-    let mut out = String::from("\n\nThe tasks you selected then, each as the user marked it, with why you selected it and what the user answered:");
+    let mut out = String::from(
+        "\n\nThe tasks you selected then, each as the user marked it, with why you selected it and what the user answered:",
+    );
     for (k, t) in tasks.iter().enumerate() {
         let marked = match mark(k) {
             Some(true) => "accepted",
@@ -297,7 +322,11 @@ pub fn chosen_said(tasks: &[Task], rebuild: Option<u32>, mark: &dyn Fn(usize) ->
             None => "not marked",
         };
         let (why, _) = crate::refs::split(&t.why);
-        let why = if why.trim().is_empty() { "no reason given".to_string() } else { why.trim().to_string() };
+        let why = if why.trim().is_empty() {
+            "no reason given".to_string()
+        } else {
+            why.trim().to_string()
+        };
         out += &format!("\n- `{}` ({marked}): {why}", t.label);
         if let Some(a) = &t.answer {
             out += &format!("\n  The user answered: {}", a.trim());
@@ -313,9 +342,12 @@ pub fn chosen_said(tasks: &[Task], rebuild: Option<u32>, mark: &dyn Fn(usize) ->
 /// comment that asked, as a turn of yours, once the work goes back to the
 /// agent: each task's label, then what you answered. None without any.
 pub fn answers_turn(tasks: &[Task]) -> Option<String> {
-    let answered: Vec<String> =
-        tasks.iter().filter_map(|t| Some(format!("- `{}`: {}", t.label, t.answer.as_deref()?.trim()))).collect();
-    (!answered.is_empty()).then(|| format!("On the tasks the agent selected:\n{}", answered.join("\n")))
+    let answered: Vec<String> = tasks
+        .iter()
+        .filter_map(|t| Some(format!("- `{}`: {}", t.label, t.answer.as_deref()?.trim())))
+        .collect();
+    (!answered.is_empty())
+        .then(|| format!("On the tasks the agent selected:\n{}", answered.join("\n")))
 }
 
 /// The tasks a try push pushes, said: `the task you accepted`, `the 3
@@ -429,7 +461,10 @@ impl Push {
     /// The model and the effort the agent that selected its tasks was asked
     /// with, to say.
     fn asked_with(&self) -> crate::thread::At {
-        crate::thread::At::new(self.model.as_deref(), self.effort.map(crate::db::Effort::name))
+        crate::thread::At::new(
+            self.model.as_deref(),
+            self.effort.map(crate::db::Effort::name),
+        )
     }
 }
 
@@ -482,7 +517,11 @@ impl Seen {
             0 => String::new(),
             n => format!(", {n} failed"),
         };
-        format!("{} of {} tasks done{failed}", thousands(self.done), thousands(self.total))
+        format!(
+            "{} of {} tasks done{failed}",
+            thousands(self.done),
+            thousands(self.total)
+        )
     }
 
     /// How many were not seen on Treeherder.
@@ -538,7 +577,9 @@ pub fn progress_said(p: &Push) -> String {
     match (&p.revision, &p.seen, &p.lando_status) {
         (Some(_), Some(seen), _) => seen.said(),
         (Some(_), None, _) => "pushed, its tasks not on Treeherder yet".into(),
-        (None, _, Some(status)) => format!("Lando has it: {}", status.to_lowercase().replace('_', " ")),
+        (None, _, Some(status)) => {
+            format!("Lando has it: {}", status.to_lowercase().replace('_', " "))
+        }
         (None, _, None) if p.trouble.is_some() => "pushed, Lando not read yet".into(),
         (None, _, None) => "pushed, Lando not looked at yet".into(),
     }
@@ -550,7 +591,11 @@ pub fn locks(db: &Db) -> Vec<((String, String), String)> {
     db.live_runs()
         .into_iter()
         .filter(|r| r.state == RunState::Started)
-        .filter_map(|r| r.push.as_ref().map(|p| ((p.change.clone(), p.id.clone()), r.id.clone())))
+        .filter_map(|r| {
+            r.push
+                .as_ref()
+                .map(|p| ((p.change.clone(), p.id.clone()), r.id.clone()))
+        })
         .collect()
 }
 
@@ -562,8 +607,17 @@ pub fn asker(db: &Db, r: &Run) -> Option<crate::ask::Info> {
     if own.way == crate::db::Way::Try {
         return Some(own);
     }
-    let followed = r.held.as_ref().and_then(|h| h.follow_ups.iter().rev().find(|f| f.way == crate::db::Way::Try));
-    Some(followed.and_then(|f| crate::ask::info(db.run(&f.run)?)).unwrap_or(own))
+    let followed = r.held.as_ref().and_then(|h| {
+        h.follow_ups
+            .iter()
+            .rev()
+            .find(|f| f.way == crate::db::Way::Try)
+    });
+    Some(
+        followed
+            .and_then(|f| crate::ask::info(db.run(&f.run)?))
+            .unwrap_or(own),
+    )
 }
 
 /// Under the lock: the try push of `accepted`, the tasks the review of work
@@ -572,13 +626,24 @@ pub fn asker(db: &Db, r: &Run) -> Option<crate::ask::Info> {
 /// that asked (`asker`), or every patch for a comment on the stack.
 /// `launch` starts it.
 pub fn begin(db: &mut Db, work: &str, accepted: &[Task], rebuild: Option<u32>) -> Result<String> {
-    let r = db.run(work).cloned().ok_or_else(|| Error(format!("no run {work}")))?;
+    let r = db
+        .run(work)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {work}")))?;
     let i = asker(db, &r).ok_or_else(|| Error(format!("run {work} is not an ask")))?;
-    let asked = i.notes.first().ok_or_else(|| Error("the try push was asked about no comment: nothing is pushed".into()))?;
-    if db.note(&asked.change, &asked.id).is_none_or(|n| n.text.is_empty()) {
+    let asked = i.notes.first().ok_or_else(|| {
+        Error("the try push was asked about no comment: nothing is pushed".into())
+    })?;
+    if db
+        .note(&asked.change, &asked.id)
+        .is_none_or(|n| n.text.is_empty())
+    {
         return err("the comment that asked for the try push is closed: nothing is pushed");
     }
-    let (rev, s) = db.head(&r.stack).map(|(rev, s)| (rev, s.clone())).ok_or_else(|| Error(format!("no stack {}", r.stack)))?;
+    let (rev, s) = db
+        .head(&r.stack)
+        .map(|(rev, s)| (rev, s.clone()))
+        .ok_or_else(|| Error(format!("no stack {}", r.stack)))?;
     let (patches, whole) = match &i.scope {
         crate::ask::Scope::Stack => (s.patches.len(), true),
         crate::ask::Scope::Patch(c) => {
@@ -629,7 +694,9 @@ static MACH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 /// Runs `program` as mach from now on, in the pushes this process starts:
 /// the tests set their stand-in here, as they share their process.
 pub fn stand_in(program: &Path) {
-    *MACH.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program.to_path_buf());
+    *MACH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program.to_path_buf());
 }
 
 /// The tests' stand-in for mach, if they set one (`stand_in`): what a
@@ -637,7 +704,9 @@ pub fn stand_in(program: &Path) {
 /// a push's, and the wrapper of a try push ask, which lists the tasks mach
 /// can push before its agent starts.
 pub(crate) fn mach_stand_in() -> Option<PathBuf> {
-    MACH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    MACH.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// Starts try push `id` away from here: `stacked try-push ID`, a process of
@@ -650,11 +719,15 @@ pub(crate) fn mach_stand_in() -> Option<PathBuf> {
 /// make its worktree ready (`pushing`).
 pub fn launch(db_path: &Path, id: &str) -> Result<()> {
     let exe = crate::ask::stacked_exe()?;
-    let db_abs = db_path.canonicalize().map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
+    let db_abs = db_path
+        .canonicalize()
+        .map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
     let mut c = Command::new(&exe);
     c.arg("-f").arg(&db_abs).arg("try-push").arg(id);
     c.current_dir(db_abs.parent().unwrap_or(Path::new("/")));
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     crate::home::get().pass_on(&mut c);
     if let Some(mach) = mach_stand_in() {
         c.env("STACKED_MACH", mach);
@@ -667,16 +740,24 @@ pub fn launch(db_path: &Path, id: &str) -> Result<()> {
             Ok(())
         });
     }
-    let child = c.spawn().map_err(|e| Error(format!("{}: {e}", exe.display())))?;
+    let child = c
+        .spawn()
+        .map_err(|e| Error(format!("{}: {e}", exe.display())))?;
     let pid = child.id();
     crate::ask::keep_started(child);
     // Its pid written, for a stop to find it: unless it wrote it itself, or
     // is past needing one.
     Db::edit(db_path, |db| {
-        if let Some(r) = db.run(id).filter(|r| r.state == RunState::Started && r.pid.is_none()).cloned()
+        if let Some(r) = db
+            .run(id)
+            .filter(|r| r.state == RunState::Started && r.pid.is_none())
+            .cloned()
             && r.push.as_ref().is_some_and(|p| p.step != Step::Pushed)
         {
-            db.add_run(Run { pid: Some(pid), ..r })?;
+            db.add_run(Run {
+                pid: Some(pid),
+                ..r
+            })?;
         }
         Ok(())
     })
@@ -725,11 +806,17 @@ pub fn push(db_path: &Path, id: &str) -> Result<()> {
     // Its pid, for a stop to find it; nothing done if it is over already
     // (stopped as it started).
     let started = Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
         if r.state != RunState::Started || r.push.is_none() {
             return Ok(None);
         }
-        db.add_run(Run { pid: Some(std::process::id()), ..r.clone() })?;
+        db.add_run(Run {
+            pid: Some(std::process::id()),
+            ..r.clone()
+        })?;
         Ok(Some(r))
     })?;
     let Some(r) = started else { return Ok(()) };
@@ -749,13 +836,27 @@ pub fn push(db_path: &Path, id: &str) -> Result<()> {
 /// if it was not.
 fn pushing(db_path: &Path, r: &Run, scratch: &Scratch) -> std::result::Result<(), Failure> {
     let id = r.id.as_str();
-    let p = r.push.clone().ok_or_else(|| Failure::before("the run is not a try push"))?;
+    let p = r
+        .push
+        .clone()
+        .ok_or_else(|| Failure::before("the run is not a try push"))?;
     let db = Db::load(db_path)?;
     let s = db.node(p.rev)?.clone();
     let step = |text: String| record(db_path, id, STEP, &text);
     let at = prepared(db_path, id, &db, &s, p.patches, &step)?;
     let n = p.patches;
-    say(db_path, id, &format!("mach would push the stack's {} alone, on its base", if n == 1 { "patch".to_string() } else { format!("{n} patches") }));
+    say(
+        db_path,
+        id,
+        &format!(
+            "mach would push the stack's {} alone, on its base",
+            if n == 1 {
+                "patch".to_string()
+            } else {
+                format!("{n} patches")
+            }
+        ),
+    );
     let program = program(&at).map_err(Failure::before)?;
     // Past the threshold, the preset of the lowest priority.
     let presets = match p.lowest {
@@ -766,12 +867,18 @@ fn pushing(db_path: &Path, r: &Run, scratch: &Scratch) -> std::result::Result<()
     update(db_path, id, |p| p.step = Step::Checking)?;
     let args = mach_args(&p, true);
     step(command_said(&args));
-    let ran = run_mach(&program, &at, &args, presets.as_deref(), &mut |line| record(db_path, id, "text", line)).map_err(Failure::before)?;
+    let ran = run_mach(&program, &at, &args, presets.as_deref(), &mut |line| {
+        record(db_path, id, "text", line)
+    })
+    .map_err(Failure::before)?;
     let config = checked(&ran)?;
     let differs = differences(&config, &p);
     if !differs.is_empty() {
         return Err(Failure {
-            why: format!("`./mach try fuzzy --no-push` would push other than what you accepted: {}", differs.join(" ")),
+            why: format!(
+                "`./mach try fuzzy --no-push` would push other than what you accepted: {}",
+                differs.join(" ")
+            ),
             said: format!(
                 "The try push was not made: `./mach try fuzzy --no-push` would push other than what you accepted. {} Nothing was pushed: reply to say what to select instead, and ask for the try push again, for the agent to select the tasks again.",
                 differs.join(" ")
@@ -815,9 +922,14 @@ fn pushing(db_path: &Path, r: &Run, scratch: &Scratch) -> std::result::Result<()
     if let Some(q) = asked(&ran.lines) {
         return Err(asked_failure(&q));
     }
-    let maybe = ran.lines.iter().any(|l| l.trim_start().starts_with("Submitting"));
+    let maybe = ran
+        .lines
+        .iter()
+        .any(|l| l.trim_start().starts_with("Submitting"));
     let ending = match maybe {
-        true => "mach had started to send the push to Lando, which may have it: stacked does not know where it is.",
+        true => {
+            "mach had started to send the push to Lando, which may have it: stacked does not know where it is."
+        }
         false => "Nothing was pushed.",
     };
     let how = match ran.code {
@@ -826,7 +938,11 @@ fn pushing(db_path: &Path, r: &Run, scratch: &Scratch) -> std::result::Result<()
     };
     Err(Failure {
         why: format!("`./mach try fuzzy` {how}"),
-        said: with_lines(&format!("The try push failed: `./mach try fuzzy` {how}."), &ran.lines, ending),
+        said: with_lines(
+            &format!("The try push failed: `./mach try fuzzy` {how}."),
+            &ran.lines,
+            ending,
+        ),
     })
 }
 
@@ -838,7 +954,14 @@ fn pushing(db_path: &Path, r: &Run, scratch: &Scratch) -> std::result::Result<()
 /// (as far as the comment's), `step` told each git command; then the
 /// commits mach would push from it checked to be those patches alone. Where
 /// it is.
-fn prepared(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, step: &dyn Fn(String)) -> std::result::Result<PathBuf, Failure> {
+fn prepared(
+    db_path: &Path,
+    id: &str,
+    db: &Db,
+    s: &crate::db::Stack,
+    n: usize,
+    step: &dyn Fn(String),
+) -> std::result::Result<PathBuf, Failure> {
     let (repo, base) = crate::ops::base_of(s)?;
     let patches: Vec<&crate::db::Patch> = s.patches.iter().take(n).map(|id| db.patch(id)).collect();
     let mbox = crate::mbox::format_mbox(&patches);
@@ -846,7 +969,9 @@ fn prepared(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, s
     let at = {
         let _launching = crate::ask::launch_lock(db_path)?;
         let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref())?;
-        let at = take_worktree(db_path, id, &repo, &dir, &|text| crate::ask::say_in(db_path, id, &text))?;
+        let at = take_worktree(db_path, id, &repo, &dir, &|text| {
+            crate::ask::say_in(db_path, id, &text)
+        })?;
         if at.join(".git").exists() {
             let _ = crate::git::scrub(&at);
         }
@@ -858,7 +983,10 @@ fn prepared(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, s
     };
     // The commits mach would push: the stack's patches, and nothing else.
     let remotes = official_remotes(&at)?;
-    step(format!("git rev-list --count HEAD --not {}", remote_args(&remotes).join(" ")));
+    step(format!(
+        "git rev-list --count HEAD --not {}",
+        remote_args(&remotes).join(" ")
+    ));
     if let Some(why) = commits_problem(&at, &base, n, &remotes) {
         return Err(Failure::before(why));
     }
@@ -874,9 +1002,16 @@ fn checked(ran: &Ran) -> std::result::Result<Value, Failure> {
         return Err(asked_failure(&q));
     }
     if ran.code != Some(0) {
-        let why = format!("`./mach try fuzzy --no-push` failed, {}", exit_said(ran.code));
+        let why = format!(
+            "`./mach try fuzzy --no-push` failed, {}",
+            exit_said(ran.code)
+        );
         return Err(Failure {
-            said: with_lines(&format!("The try push was not made: {why}."), &ran.lines, "Nothing was pushed."),
+            said: with_lines(
+                &format!("The try push was not made: {why}."),
+                &ran.lines,
+                "Nothing was pushed.",
+            ),
             why,
         });
     }
@@ -893,15 +1028,26 @@ fn checked(ran: &Ran) -> std::result::Result<Value, Failure> {
 /// link, and the comment kept locked while the push is followed.
 fn pushed_to_try(db_path: &Path, id: &str) -> Result<()> {
     Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-        let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else { return Ok(()) };
-        let Some(link) = p.link.clone() else { return Ok(()) };
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else {
+            return Ok(());
+        };
+        let Some(link) = p.link.clone() else {
+            return Ok(());
+        };
         reply(db, &p, &|n| pushed_said(&p, &link, crate::refs::next_of(n)))?;
         db.add_run(Run {
             pid: None,
             starter: None,
             summary: format!("pushed to try: {link}"),
-            push: Some(Box::new(Push { login: None, step: Step::Pushed, ..*p })),
+            push: Some(Box::new(Push {
+                login: None,
+                step: Step::Pushed,
+                ..*p
+            })),
             ..r
         })?;
         Ok(())
@@ -922,7 +1068,13 @@ fn pushed_said(p: &Push, link: &str, k: usize) -> String {
         tasks_said(p.labels.len()),
         patches_said(p.patches, p.whole)
     );
-    crate::refs::attach(&text, &[Pointing { n: Some(k), to: Pointer::Link(link.to_string()) }])
+    crate::refs::attach(
+        &text,
+        &[Pointing {
+            n: Some(k),
+            to: Pointer::Link(link.to_string()),
+        }],
+    )
 }
 
 /// The summary of a try push you stopped before mach said it pushed: it
@@ -934,8 +1086,13 @@ pub const STOPPED: &str = "stopped before mach said it pushed";
 /// it. The comment unlocks, and a reply on it says so, with the push's link
 /// once there is one. What came of it, said for the status line.
 pub fn stop(db_path: &Path, id: &str) -> Result<String> {
-    let r = Db::load(db_path)?.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-    let Some(p) = r.push.clone() else { return err(format!("run {id} is not a try push")) };
+    let r = Db::load(db_path)?
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {id}")))?;
+    let Some(p) = r.push.clone() else {
+        return err(format!("run {id} is not a try push"));
+    };
     if r.state != RunState::Started {
         return Ok("the try push is over already".into());
     }
@@ -945,27 +1102,52 @@ pub fn stop(db_path: &Path, id: &str) -> Result<String> {
         crate::ask::stop_group(pid);
     }
     // Where it is now: pushed meanwhile, perhaps.
-    let r = Db::load(db_path)?.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+    let r = Db::load(db_path)?
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("no run {id}")))?;
     let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else {
-        return Ok(format!("the try push was over before it could be stopped: {}", r.summary));
+        return Ok(format!(
+            "the try push was over before it could be stopped: {}",
+            r.summary
+        ));
     };
     match &p.link {
         Some(link) => {
             let said = |n: &Note| {
                 let k = crate::refs::next_of(n);
-                let text = format!("stacked stopped following the try push: it goes on in CI, and Treeherder shows it: @r{k}.");
-                crate::refs::attach(&text, &[Pointing { n: Some(k), to: Pointer::Link(link.clone()) }])
+                let text = format!(
+                    "stacked stopped following the try push: it goes on in CI, and Treeherder shows it: @r{k}."
+                );
+                crate::refs::attach(
+                    &text,
+                    &[Pointing {
+                        n: Some(k),
+                        to: Pointer::Link(link.clone()),
+                    }],
+                )
             };
             end(db_path, id, RunState::Done, "stopped following", &said)?;
-            Ok("stopped following the try push: it goes on in CI, and the comment is unlocked".into())
+            Ok(
+                "stopped following the try push: it goes on in CI, and the comment is unlocked"
+                    .into(),
+            )
         }
         None => {
-            let maybe = Db::load(db_path)?.events(id).iter().any(|e| e.get("text").and_then(Value::as_str).is_some_and(|t| t.trim_start().starts_with("Submitting")));
+            let maybe = Db::load(db_path)?.events(id).iter().any(|e| {
+                e.get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.trim_start().starts_with("Submitting"))
+            });
             let ending = match maybe {
-                true => "mach had started to send the push to Lando, which may have it: stacked does not know where it is.",
+                true => {
+                    "mach had started to send the push to Lando, which may have it: stacked does not know where it is."
+                }
                 false => "nothing was pushed.",
             };
-            let said = format!("The try push was stopped while mach ran, before it said it pushed: {ending}");
+            let said = format!(
+                "The try push was stopped while mach ran, before it said it pushed: {ending}"
+            );
             end(db_path, id, RunState::Failed, STOPPED, &|_| said.clone())?;
             Ok(format!("the try push was stopped: {ending}"))
         }
@@ -978,7 +1160,9 @@ pub fn orphans(db_path: &Path, db: &Db) -> usize {
     let gone: Vec<String> = db
         .live_runs()
         .into_iter()
-        .filter(|r| r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step != Step::Pushed))
+        .filter(|r| {
+            r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step != Step::Pushed)
+        })
         .filter(|r| match (r.pid, r.starter) {
             (Some(pid), _) => !crate::ask::alive(pid),
             (None, Some(starter)) => !crate::ask::alive(starter),
@@ -988,7 +1172,16 @@ pub fn orphans(db_path: &Path, db: &Db) -> usize {
         .collect();
     let said = "The try push stopped before mach said it pushed: the process pushing it is gone, and stacked does not know whether mach sent the push.";
     gone.iter()
-        .filter(|id| end(db_path, id, RunState::Failed, "the process pushing it is gone", &|_| said.to_string()).is_ok())
+        .filter(|id| {
+            end(
+                db_path,
+                id,
+                RunState::Failed,
+                "the process pushing it is gone",
+                &|_| said.to_string(),
+            )
+            .is_ok()
+        })
         .count()
 }
 
@@ -1014,7 +1207,14 @@ this may take a minute or more, as mach makes its task graph";
 /// reads them (`calculated`), written sorted, a line each. What the ask's
 /// stream says of the list made; else why it could not be, mach's last
 /// lines put in the stream first.
-pub fn list(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, into: &Path) -> std::result::Result<String, String> {
+pub fn list(
+    db_path: &Path,
+    id: &str,
+    db: &Db,
+    s: &crate::db::Stack,
+    n: usize,
+    into: &Path,
+) -> std::result::Result<String, String> {
     let scratch = Scratch::new(db_path, id);
     let listed = listing(db_path, id, db, s, n, &scratch, into);
     drop(scratch);
@@ -1029,12 +1229,21 @@ pub fn list(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, i
 
 /// The work of `list`, up to the labels written: what the ask's stream says
 /// of them, else why they could not be listed.
-fn listing(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, scratch: &Scratch, into: &Path) -> std::result::Result<String, Failure> {
+fn listing(
+    db_path: &Path,
+    id: &str,
+    db: &Db,
+    s: &crate::db::Stack,
+    n: usize,
+    scratch: &Scratch,
+    into: &Path,
+) -> std::result::Result<String, Failure> {
     let at = prepared(db_path, id, db, s, n, &|_| {})?;
     let program = program(&at).map_err(Failure::before)?;
     let presets = scratch.presets()?;
     let args = listing_args();
-    let ran = run_mach(&program, &at, &args, Some(&presets), &mut |_| {}).map_err(Failure::before)?;
+    let ran =
+        run_mach(&program, &at, &args, Some(&presets), &mut |_| {}).map_err(Failure::before)?;
     let config = checked(&ran).inspect_err(|_| {
         for line in last_lines(&ran.lines) {
             record(db_path, id, "text", line);
@@ -1042,9 +1251,12 @@ fn listing(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, sc
     })?;
     let labels = listed_labels(&config);
     if labels.is_empty() {
-        return Err(Failure::before("`./mach try fuzzy --no-push` listed no task"));
+        return Err(Failure::before(
+            "`./mach try fuzzy --no-push` listed no task",
+        ));
     }
-    std::fs::write(into, format!("{}\n", labels.join("\n"))).map_err(|e| Failure::before(format!("{}: {e}", into.display())))?;
+    std::fs::write(into, format!("{}\n", labels.join("\n")))
+        .map_err(|e| Failure::before(format!("{}: {e}", into.display())))?;
     let tasks = match labels.len() {
         1 => "the task".to_string(),
         k => format!("the {} tasks", thousands(k)),
@@ -1061,7 +1273,10 @@ fn listing(db_path: &Path, id: &str, db: &Db, s: &crate::db::Stack, n: usize, sc
 /// try_task_config.json that mach printed: each that can be a label
 /// (`label_of`), once, sorted.
 fn listed_labels(config: &Value) -> Vec<String> {
-    let mut labels: Vec<String> = tasks_in(config).into_iter().filter_map(|l| label_of(&l)).collect();
+    let mut labels: Vec<String> = tasks_in(config)
+        .into_iter()
+        .filter_map(|l| label_of(&l))
+        .collect();
     labels.sort();
     labels.dedup();
     labels
@@ -1071,11 +1286,18 @@ fn listed_labels(config: &Value) -> Vec<String> {
 /// the tasks mach can push there (`list`), given back: which it was.
 fn let_go(db_path: &Path, id: &str) -> Result<Option<String>> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).cloned() else { return Ok(None) };
-        let Some(mut i) = crate::ask::info(&r).filter(|i| i.listing.is_some()) else { return Ok(None) };
+        let Some(r) = db.run(id).cloned() else {
+            return Ok(None);
+        };
+        let Some(mut i) = crate::ask::info(&r).filter(|i| i.listing.is_some()) else {
+            return Ok(None);
+        };
         let at = i.listing.take();
         let ask = serde_json::to_value(&i).map_err(|e| Error(e.to_string()))?;
-        db.add_run(Run { ask: Some(ask), ..r })?;
+        db.add_run(Run {
+            ask: Some(ask),
+            ..r
+        })?;
         Ok(at)
     })
 }
@@ -1107,30 +1329,47 @@ static EVERY: std::sync::Mutex<Option<i64>> = std::sync::Mutex::new(None);
 /// Looks at the pushes followed every `secs` seconds from now on, in this
 /// process: the tests'.
 pub fn look_every(secs: i64) {
-    *EVERY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(secs);
+    *EVERY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(secs);
 }
 
 fn every() -> i64 {
-    EVERY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unwrap_or(LOOK_EVERY)
+    EVERY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap_or(LOOK_EVERY)
 }
 
 /// Whether run `r` is a try push followed that is due a look at `now`:
 /// pushed, and not looked at for a few minutes.
 pub fn due(r: &Run, now: i64) -> bool {
-    r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step == Step::Pushed && now - p.looked >= every())
+    r.state == RunState::Started
+        && r.push
+            .as_ref()
+            .is_some_and(|p| p.step == Step::Pushed && now - p.looked >= every())
 }
 
 /// The try pushes followed that are due a look, of `db`: their runs.
 pub fn due_now(db: &Db) -> Vec<String> {
     let now = now();
-    db.live_runs().into_iter().filter(|r| due(r, now)).map(|r| r.id.clone()).collect()
+    db.live_runs()
+        .into_iter()
+        .filter(|r| due(r, now))
+        .map(|r| r.id.clone())
+        .collect()
 }
 
 /// A look at each try push followed that is due one (`follow`): what came
 /// of them, said for the status line.
 pub fn follow_due(db_path: &Path) -> Vec<String> {
-    let Ok(db) = Db::load(db_path) else { return vec![] };
-    due_now(&db).iter().filter_map(|id| follow(db_path, id).ok().flatten()).collect()
+    let Ok(db) = Db::load(db_path) else {
+        return vec![];
+    };
+    due_now(&db)
+        .iter()
+        .filter_map(|id| follow(db_path, id).ok().flatten())
+        .collect()
 }
 
 /// What answers the GETs that follow pushes, in place of the web, when set:
@@ -1141,7 +1380,8 @@ static WEB: std::sync::Mutex<Option<Get>> = std::sync::Mutex::new(None);
 
 /// Has `get` answer the GETs that follow pushes; with none, the web again.
 pub fn web_stand_in(get: Option<Get>) {
-    *WEB.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = get;
+    *WEB.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = get;
 }
 
 /// What `url` answers, as JSON: a plain GET of a public page (Lando's,
@@ -1150,7 +1390,9 @@ pub fn web_stand_in(get: Option<Get>) {
 /// the tests' own.
 fn get(url: &str) -> std::result::Result<Value, String> {
     let body = {
-        let web = WEB.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let web = WEB
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match web.as_ref() {
             Some(get) => get(url)?,
             None if crate::home::get().dir == Path::new(crate::home::NOWHERE) => {
@@ -1158,7 +1400,15 @@ fn get(url: &str) -> std::result::Result<Value, String> {
             }
             None => {
                 let out = Command::new("curl")
-                    .args(["-fsSL", "--max-time", "30", "-A", "stacked", "-H", "Accept: application/json"])
+                    .args([
+                        "-fsSL",
+                        "--max-time",
+                        "30",
+                        "-A",
+                        "stacked",
+                        "-H",
+                        "Accept: application/json",
+                    ])
                     .arg(url)
                     .stdin(Stdio::null())
                     .output()
@@ -1178,7 +1428,9 @@ fn get(url: &str) -> std::result::Result<Value, String> {
 /// named so when it names none), as mach reads it; else Lando's own, which
 /// stacked knows (`lando-prod-2025`, lando.moz.tools).
 pub fn lando_api(dir: Option<&Path>, instance: &str) -> Option<String> {
-    let text = dir.and_then(|d| std::fs::read_to_string(d.join(".lando.ini")).ok()).unwrap_or_default();
+    let text = dir
+        .and_then(|d| std::fs::read_to_string(d.join(".lando.ini")).ok())
+        .unwrap_or_default();
     // Each section's name, instance_id and api_domain.
     let mut sections: Vec<(String, Option<String>, Option<String>)> = Vec::new();
     for line in text.lines().map(str::trim) {
@@ -1189,14 +1441,20 @@ pub fn lando_api(dir: Option<&Path>, instance: &str) -> Option<String> {
             sections.push((name.trim().to_string(), None, None));
             continue;
         }
-        let (Some((key, value)), Some(s)) = (line.split_once('='), sections.last_mut()) else { continue };
+        let (Some((key, value)), Some(s)) = (line.split_once('='), sections.last_mut()) else {
+            continue;
+        };
         match key.trim() {
             "instance_id" => s.1 = Some(value.trim().to_string()),
             "api_domain" => s.2 = Some(value.trim().to_string()),
             _ => {}
         }
     }
-    let known = sections.into_iter().find_map(|(name, id, api)| (id.as_deref().unwrap_or(&name) == instance).then_some(api).flatten());
+    let known = sections.into_iter().find_map(|(name, id, api)| {
+        (id.as_deref().unwrap_or(&name) == instance)
+            .then_some(api)
+            .flatten()
+    });
     known.or_else(|| (instance == "lando-prod-2025").then(|| "lando.moz.tools".to_string()))
 }
 
@@ -1206,10 +1464,18 @@ enum Looked {
     /// Lando does not have it on try yet: its state there.
     Lando(String),
     /// Lando did not push it to try: its state, why it says, and its page.
-    NotPushed { status: String, error: String, page: Option<String> },
+    NotPushed {
+        status: String,
+        error: String,
+        page: Option<String>,
+    },
     /// On try, as its revision: its push on Treeherder, if Treeherder has
     /// it, and its tasks as Treeherder shows them.
-    OnTry { revision: String, push: Option<u64>, seen: Option<Seen> },
+    OnTry {
+        revision: String,
+        push: Option<u64>,
+        seen: Option<Seen>,
+    },
     /// Lando or Treeherder could not be read: why.
     Unread(String),
 }
@@ -1222,26 +1488,51 @@ fn look(p: &Push, dir: Option<&Path>) -> Looked {
         Some(r) => r.clone(),
         None => {
             let Some(l) = &p.lando else {
-                return Looked::Unread("where Lando has the push is not known: its link names no Lando job".into());
+                return Looked::Unread(
+                    "where Lando has the push is not known: its link names no Lando job".into(),
+                );
             };
             let Some(api) = lando_api(dir, &l.instance) else {
-                return Looked::Unread(format!("stacked does not know where Lando's {} answers: its .lando.ini does not say", l.instance));
+                return Looked::Unread(format!(
+                    "stacked does not know where Lando's {} answers: its .lando.ini does not say",
+                    l.instance
+                ));
             };
             let job = match get(&format!("https://{api}/landing_jobs/{}/", l.job)) {
                 Ok(job) => job,
                 Err(e) => return Looked::Unread(format!("Lando could not be read: {e}")),
             };
-            let status = job.get("status").and_then(Value::as_str).unwrap_or("").to_string();
+            let status = job
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             match status.as_str() {
-                "LANDED" => match job.get("commit_id").and_then(Value::as_str).filter(|c| !c.is_empty()) {
+                "LANDED" => match job
+                    .get("commit_id")
+                    .and_then(Value::as_str)
+                    .filter(|c| !c.is_empty())
+                {
                     Some(c) => c.to_string(),
-                    None => return Looked::Unread("Lando says it pushed it, and names no revision".into()),
+                    None => {
+                        return Looked::Unread(
+                            "Lando says it pushed it, and names no revision".into(),
+                        );
+                    }
                 },
                 "FAILED" | "CANCELLED" | "ABORTED" => {
                     return Looked::NotPushed {
                         status,
-                        error: job.get("error").and_then(Value::as_str).unwrap_or("").trim().to_string(),
-                        page: job.get("url").and_then(Value::as_str).and_then(|u| crate::refs::link(u).ok()),
+                        error: job
+                            .get("error")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string(),
+                        page: job
+                            .get("url")
+                            .and_then(Value::as_str)
+                            .and_then(|u| crate::refs::link(u).ok()),
                     };
                 }
                 _ => return Looked::Lando(status),
@@ -1250,10 +1541,18 @@ fn look(p: &Push, dir: Option<&Path>) -> Looked {
     };
     let push = match p.treeherder {
         Some(push) => push,
-        None => match get(&format!("{TREEHERDER}/api/project/try/push/?revision={revision}")) {
+        None => match get(&format!(
+            "{TREEHERDER}/api/project/try/push/?revision={revision}"
+        )) {
             Ok(v) => match v.pointer("/results/0/id").and_then(Value::as_u64) {
                 Some(push) => push,
-                None => return Looked::OnTry { revision, push: None, seen: None },
+                None => {
+                    return Looked::OnTry {
+                        revision,
+                        push: None,
+                        seen: None,
+                    };
+                }
             },
             Err(e) => return Looked::Unread(format!("Treeherder could not be read: {e}")),
         },
@@ -1261,7 +1560,11 @@ fn look(p: &Push, dir: Option<&Path>) -> Looked {
     match jobs(push) {
         Ok(rows) => {
             let seen = seen_of(&rows, p, &revision);
-            Looked::OnTry { revision, push: Some(push), seen: Some(seen) }
+            Looked::OnTry {
+                revision,
+                push: Some(push),
+                seen: Some(seen),
+            }
         }
         Err(e) => Looked::Unread(format!("Treeherder could not be read: {e}")),
     }
@@ -1276,12 +1579,29 @@ fn jobs(push: u64) -> std::result::Result<Vec<Map<String, Value>>, String> {
     for _ in 0..50 {
         let Some(at) = url.take() else { break };
         let page = get(&at)?;
-        let names: Vec<String> = page.get("job_property_names").and_then(Value::as_array).into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
-        for row in page.get("results").and_then(Value::as_array).into_iter().flatten() {
-            let Some(values) = row.as_array() else { continue };
+        let names: Vec<String> = page
+            .get("job_property_names")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n.as_str().map(String::from))
+            .collect();
+        for row in page
+            .get("results")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(values) = row.as_array() else {
+                continue;
+            };
             out.push(names.iter().cloned().zip(values.iter().cloned()).collect());
         }
-        url = page.get("next").and_then(Value::as_str).filter(|n| n.starts_with(TREEHERDER)).map(String::from);
+        url = page
+            .get("next")
+            .and_then(Value::as_str)
+            .filter(|n| n.starts_with(TREEHERDER))
+            .map(String::from);
     }
     Ok(out)
 }
@@ -1292,23 +1612,37 @@ fn jobs(push: u64) -> std::result::Result<Vec<Map<String, Value>>, String> {
 /// does not show as many times not seen; the others' failures (what the push
 /// ran for them) kept apart.
 pub fn seen_of(rows: &[Map<String, Value>], p: &Push, revision: &str) -> Seen {
-    let text = |r: &Map<String, Value>, k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let text = |r: &Map<String, Value>, k: &str| {
+        r.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+    };
     let number = |r: &Map<String, Value>, k: &str| r.get(k).and_then(Value::as_u64).unwrap_or(0);
     // Each task's last run.
-    let mut last: std::collections::BTreeMap<String, &Map<String, Value>> = std::collections::BTreeMap::new();
+    let mut last: std::collections::BTreeMap<String, &Map<String, Value>> =
+        std::collections::BTreeMap::new();
     for r in rows {
         let task = text(r, "task_id");
-        if last.get(&task).is_none_or(|was| number(was, "retry_id") <= number(r, "retry_id")) {
+        if last
+            .get(&task)
+            .is_none_or(|was| number(was, "retry_id") <= number(r, "retry_id"))
+        {
             last.insert(task, r);
         }
     }
     let shown = |r: &Map<String, Value>| Shown {
         label: text(r, "job_type_name"),
         result: text(r, "result"),
-        link: format!("{TREEHERDER}/jobs?repo=try&revision={revision}&selectedTaskRun={}.{}", text(r, "task_id"), number(r, "retry_id")),
+        link: format!(
+            "{TREEHERDER}/jobs?repo=try&revision={revision}&selectedTaskRun={}.{}",
+            text(r, "task_id"),
+            number(r, "retry_id")
+        ),
     };
-    let mut seen = Seen { going: last.is_empty(), ..Default::default() };
-    let mut of: std::collections::HashMap<String, Vec<&Map<String, Value>>> = std::collections::HashMap::new();
+    let mut seen = Seen {
+        going: last.is_empty(),
+        ..Default::default()
+    };
+    let mut of: std::collections::HashMap<String, Vec<&Map<String, Value>>> =
+        std::collections::HashMap::new();
     for r in last.values() {
         let completed = text(r, "state") == "completed";
         if !completed {
@@ -1354,15 +1688,24 @@ const NOT_PUSHED: &str = "Lando did not push it to try: ";
 /// ended or were not seen there, if any; or not pushed to try, as Lando
 /// says. None for any other run: one under way, stopped, or that failed.
 pub fn over_said(r: &Run) -> Option<String> {
-    let p = r.push.as_ref().filter(|_| r.state == RunState::Done && r.held.is_some())?;
+    let p = r
+        .push
+        .as_ref()
+        .filter(|_| r.state == RunState::Done && r.held.is_some())?;
     if let Some(why) = r.summary.strip_prefix(NOT_PUSHED) {
-        return Some(format!("the try push did not get to try, as Lando says {why}"));
+        return Some(format!(
+            "the try push did not get to try, as Lando says {why}"
+        ));
     }
     let seen = p.seen.as_ref().filter(|_| r.summary.starts_with(DONE))?;
     let tasks = if seen.total == 1 { "task" } else { "tasks" };
     let mut said = vec![match seen.failed.len() {
         0 => format!("none of its {} {tasks} failed", thousands(seen.total)),
-        n => format!("{} of its {} {tasks} failed", thousands(n), thousands(seen.total)),
+        n => format!(
+            "{} of its {} {tasks} failed",
+            thousands(n),
+            thousands(seen.total)
+        ),
     }];
     // As its summary counts them.
     let still = seen.total - seen.done - seen.unseen_count().min(seen.total - seen.done);
@@ -1371,7 +1714,11 @@ pub fn over_said(r: &Run) -> Option<String> {
     }
     let unseen = seen.unseen_count();
     if unseen > 0 {
-        said.push(format!("{} {} not seen on Treeherder", thousands(unseen), if unseen == 1 { "was" } else { "were" }));
+        said.push(format!(
+            "{} {} not seen on Treeherder",
+            thousands(unseen),
+            if unseen == 1 { "was" } else { "were" }
+        ));
     }
     Some(format!("the try push is done: {}", and(&said)))
 }
@@ -1385,17 +1732,29 @@ pub fn over_said(r: &Run) -> Option<String> {
 pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
     let now = now();
     let taken = Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).cloned().filter(|r| due(r, now)) else { return Ok(None) };
-        let Some(mut p) = r.push.clone() else { return Ok(None) };
+        let Some(r) = db.run(id).cloned().filter(|r| due(r, now)) else {
+            return Ok(None);
+        };
+        let Some(mut p) = r.push.clone() else {
+            return Ok(None);
+        };
         p.looked = now;
-        db.add_run(Run { push: Some(p.clone()), ..r })?;
+        db.add_run(Run {
+            push: Some(p.clone()),
+            ..r
+        })?;
         Ok(Some(p))
     })?;
     let Some(p) = taken else { return Ok(None) };
     let looked = look(&p, p.worktree.as_deref().map(Path::new));
     Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-        let Some(mut p) = r.push.clone().filter(|_| r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step == Step::Pushed)) else {
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let Some(mut p) = r.push.clone().filter(|_| {
+            r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step == Step::Pushed)
+        }) else {
             return Ok(None);
         };
         let mut said: Vec<String> = Vec::new();
@@ -1410,13 +1769,24 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
                     p.lando_status = Some(status);
                 }
             }
-            Looked::NotPushed { status, error, page } => {
+            Looked::NotPushed {
+                status,
+                error,
+                page,
+            } => {
                 let error = error.trim_end_matches('.');
-                let why = if error.is_empty() { status.clone() } else { format!("{status}: {error}") };
+                let why = if error.is_empty() {
+                    status.clone()
+                } else {
+                    format!("{status}: {error}")
+                };
                 said.push(format!("{NOT_PUSHED}{why}"));
                 let summary = format!("{NOT_PUSHED}{why}");
-                let news = format!("the try push did not get to try, as Lando says {why}: its summary waits for your review");
-                let first = crate::refs::next_of(&db.note(&p.change, &p.id).cloned().unwrap_or_default());
+                let news = format!(
+                    "the try push did not get to try, as Lando says {why}: its summary waits for your review"
+                );
+                let first =
+                    crate::refs::next_of(&db.note(&p.change, &p.id).cloned().unwrap_or_default());
                 over = Some((summary, news, not_pushed_said(&why, page.as_deref(), first)));
             }
             Looked::Unread(why) => {
@@ -1425,9 +1795,16 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
                     p.trouble = Some(why);
                 }
             }
-            Looked::OnTry { revision, push, seen } => {
+            Looked::OnTry {
+                revision,
+                push,
+                seen,
+            } => {
                 if p.revision.is_none() {
-                    said.push(format!("Lando pushed it to try, as revision {}", &revision[..12.min(revision.len())]));
+                    said.push(format!(
+                        "Lando pushed it to try, as revision {}",
+                        &revision[..12.min(revision.len())]
+                    ));
                     p.revision = Some(revision);
                     p.lando_status = Some("LANDED".into());
                 }
@@ -1441,18 +1818,31 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
                     if p.seen.as_ref().map(Seen::said) != Some(seen.said()) {
                         said.push(seen.said());
                     }
-                    let done = (seen.done == seen.total && seen.unseen.is_empty()) || p.quiet >= QUIET;
+                    let done =
+                        (seen.done == seen.total && seen.unseen.is_empty()) || p.quiet >= QUIET;
                     if done {
                         let link = p.link.clone().unwrap_or_default();
-                        let first = crate::refs::next_of(&db.note(&p.change, &p.id).cloned().unwrap_or_default());
-                        over = Some((format!("{DONE}{}", results_said(&seen)), format!("the try push is done: {}: its summary waits for your review", results_said(&seen)), summary_said(&p, &seen, &link, first)));
+                        let first = crate::refs::next_of(
+                            &db.note(&p.change, &p.id).cloned().unwrap_or_default(),
+                        );
+                        over = Some((
+                            format!("{DONE}{}", results_said(&seen)),
+                            format!(
+                                "the try push is done: {}: its summary waits for your review",
+                                results_said(&seen)
+                            ),
+                            summary_said(&p, &seen, &link, first),
+                        ));
                     }
                     p.seen = Some(seen);
                 }
             }
         }
         for line in &said {
-            db.add_event(id, serde_json::json!({"type": "text", "text": format!("stacked: {line}")}))?;
+            db.add_event(
+                id,
+                serde_json::json!({"type": "text", "text": format!("stacked: {line}")}),
+            )?;
         }
         match over {
             // Over: its summary held for your review, as an answer only's
@@ -1471,7 +1861,15 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
                     }],
                     ..Default::default()
                 };
-                db.add_run(Run { state: RunState::Done, summary, held: Some(held), pid: None, starter: None, push: Some(p), ..r })?;
+                db.add_run(Run {
+                    state: RunState::Done,
+                    summary,
+                    held: Some(held),
+                    pid: None,
+                    starter: None,
+                    push: Some(p),
+                    ..r
+                })?;
                 Ok(Some(news))
             }
             None => {
@@ -1487,13 +1885,19 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
 fn results_said(seen: &Seen) -> String {
     let mut by: Vec<(&String, &usize)> = seen.results.iter().collect();
     by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-    let mut out: Vec<String> = by.into_iter().map(|(r, n)| format!("{} {r}", thousands(*n))).collect();
+    let mut out: Vec<String> = by
+        .into_iter()
+        .map(|(r, n)| format!("{} {r}", thousands(*n)))
+        .collect();
     let still = seen.total - seen.done - seen.unseen_count().min(seen.total - seen.done);
     if still > 0 {
         out.push(format!("{} not done", thousands(still)));
     }
     if seen.unseen_count() > 0 {
-        out.push(format!("{} not seen on Treeherder", thousands(seen.unseen_count())));
+        out.push(format!(
+            "{} not seen on Treeherder",
+            thousands(seen.unseen_count())
+        ));
     }
     if out.is_empty() {
         out.push("none seen".into());
@@ -1518,18 +1922,28 @@ fn summary_said(p: &Push, seen: &Seen, link: &str, first: usize) -> String {
     let mut refs: Vec<Pointing> = Vec::new();
     let mut named = |url: &str| -> String {
         let k = first + refs.len();
-        refs.push(Pointing { n: Some(k), to: Pointer::Link(url.to_string()) });
+        refs.push(Pointing {
+            n: Some(k),
+            to: Pointer::Link(url.to_string()),
+        });
         format!("@r{k}")
     };
     let push = named(link);
     let tasks = if seen.total == 1 { "task" } else { "tasks" };
     let of = match p.rebuild {
-        Some(n) => format!("Of its {} {tasks}, the {} you accepted each run {n} times,", thousands(seen.total), thousands(p.labels.len())),
+        Some(n) => format!(
+            "Of its {} {tasks}, the {} you accepted each run {n} times,",
+            thousands(seen.total),
+            thousands(p.labels.len())
+        ),
         None => format!("Of its {} {tasks},", thousands(seen.total)),
     };
     let mut by: Vec<(&String, &usize)> = seen.results.iter().collect();
     by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-    let shows: Vec<String> = by.into_iter().map(|(r, n)| format!("{} as {r}", thousands(*n))).collect();
+    let shows: Vec<String> = by
+        .into_iter()
+        .map(|(r, n)| format!("{} as {r}", thousands(*n)))
+        .collect();
     let mut text = format!("The try push is done. Treeherder shows it: {push}.\n\n");
     text += &match shows.is_empty() {
         true => format!("{of} Treeherder shows none done"),
@@ -1541,7 +1955,11 @@ fn summary_said(p: &Push, seen: &Seen, link: &str, first: usize) -> String {
     }
     if seen.unseen_count() > 0 {
         let n = seen.unseen_count();
-        text += &format!("; {} {} not seen on Treeherder", thousands(n), if n == 1 { "was" } else { "were" });
+        text += &format!(
+            "; {} {} not seen on Treeherder",
+            thousands(n),
+            if n == 1 { "was" } else { "were" }
+        );
     }
     text += ".";
     if !seen.failed.is_empty() {
@@ -1565,7 +1983,10 @@ fn summary_said(p: &Push, seen: &Seen, link: &str, first: usize) -> String {
                 None => format!("`{l}`"),
             })
             .collect();
-        text += &format!("\n\nNot seen on Treeherder, which shows no task that was never scheduled: {}.", listed.join(", "));
+        text += &format!(
+            "\n\nNot seen on Treeherder, which shows no task that was never scheduled: {}.",
+            listed.join(", ")
+        );
     }
     crate::refs::attach(&text, &refs)
 }
@@ -1575,17 +1996,33 @@ fn summary_said(p: &Push, seen: &Seen, link: &str, first: usize) -> String {
 fn not_pushed_said(why: &str, page: Option<&str>, first: usize) -> String {
     match page {
         Some(page) => {
-            let text = format!("The try push did not get to try: Lando says {why}. None of its tasks ran. Lando shows it: @r{first}.");
-            crate::refs::attach(&text, &[Pointing { n: Some(first), to: Pointer::Link(page.to_string()) }])
+            let text = format!(
+                "The try push did not get to try: Lando says {why}. None of its tasks ran. Lando shows it: @r{first}."
+            );
+            crate::refs::attach(
+                &text,
+                &[Pointing {
+                    n: Some(first),
+                    to: Pointer::Link(page.to_string()),
+                }],
+            )
         }
-        None => format!("The try push did not get to try: Lando says {why}. None of its tasks ran."),
+        None => {
+            format!("The try push did not get to try: Lando says {why}. None of its tasks ran.")
+        }
     }
 }
 
 /// Ends try push `id` as `state` says, `why` its summary, `said` the reply
 /// on the comment that asked, if it is open, given that comment: the
 /// comment unlocks. Nothing, if it is over already.
-fn end(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&Note) -> String) -> Result<()> {
+fn end(
+    db_path: &Path,
+    id: &str,
+    state: RunState,
+    why: &str,
+    said: &dyn Fn(&Note) -> String,
+) -> Result<()> {
     ended(db_path, id, state, why, said)?;
     // Its worktree's lock given up, if it holds one still.
     crate::ask::release_run(db_path, id);
@@ -1593,10 +2030,21 @@ fn end(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&Note
 }
 
 /// What `end` writes, under the lock.
-fn ended(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&Note) -> String) -> Result<()> {
+fn ended(
+    db_path: &Path,
+    id: &str,
+    state: RunState,
+    why: &str,
+    said: &dyn Fn(&Note) -> String,
+) -> Result<()> {
     Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-        let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else { return Ok(()) };
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let Some(p) = r.push.clone().filter(|_| r.state == RunState::Started) else {
+            return Ok(());
+        };
         reply(db, &p, said)?;
         db.add_run(Run {
             state,
@@ -1614,17 +2062,32 @@ fn ended(db_path: &Path, id: &str, state: RunState, why: &str, said: &dyn Fn(&No
 /// try push's on it, if it is open: with the model and at the effort of
 /// the agent that selected its tasks.
 fn reply(db: &mut Db, p: &Push, said: &dyn Fn(&Note) -> String) -> Result<()> {
-    let Some(n) = db.note(&p.change, &p.id).filter(|n| !n.text.is_empty()).cloned() else { return Ok(()) };
+    let Some(n) = db
+        .note(&p.change, &p.id)
+        .filter(|n| !n.text.is_empty())
+        .cloned()
+    else {
+        return Ok(());
+    };
     let text = append_agent(&n.text, &said(&n), "try", &p.asked_with());
-    db.set_note(Note { text, time: now(), ..n })
+    db.set_note(Note {
+        text,
+        time: now(),
+        ..n
+    })
 }
 
 /// Try push `id`'s push changed by `change`, under the lock: unless it is
 /// over.
 fn update(db_path: &Path, id: &str, change: impl FnOnce(&mut Push)) -> Result<()> {
     Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
-        let Some(mut p) = r.push.clone().filter(|_| r.state == RunState::Started) else { return Ok(()) };
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let Some(mut p) = r.push.clone().filter(|_| r.state == RunState::Started) else {
+            return Ok(());
+        };
         change(&mut p);
         db.add_run(Run { push: Some(p), ..r })?;
         Ok(())
@@ -1638,7 +2101,13 @@ const STEP: &str = "stacked";
 /// Appends `text` to run `id`'s stream, as an event of type `kind`.
 fn record(db_path: &Path, id: &str, kind: &str, text: &str) {
     let event = serde_json::json!({"type": kind, "text": text});
-    let _ = Db::append(db_path, &[Record::Event { run: id.into(), event }]);
+    let _ = Db::append(
+        db_path,
+        &[Record::Event {
+            run: id.into(),
+            event,
+        }],
+    );
 }
 
 /// What stacked itself says in run `id`'s stream: `stacked: …`.
@@ -1655,7 +2124,13 @@ fn say(db_path: &Path, id: &str, text: &str) {
 /// meanwhile; locked by the caller once it is made. `repo`, the stack's
 /// checkout, whose repository's worktrees git lists once
 /// (`ask::for_take`).
-fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn(String)) -> Result<PathBuf> {
+fn take_worktree(
+    db_path: &Path,
+    id: &str,
+    repo: &Path,
+    dir: &Path,
+    say: &dyn Fn(String),
+) -> Result<PathBuf> {
     let listed = crate::ask::for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
@@ -1666,11 +2141,17 @@ fn take_worktree(db_path: &Path, id: &str, repo: &Path, dir: &Path, say: &dyn Fn
         }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
-            let busy = db.live_runs().iter().any(|r| r.id != id && holds(r).as_deref() == Some(path.as_str()));
+            let busy = db
+                .live_runs()
+                .iter()
+                .any(|r| r.id != id && holds(r).as_deref() == Some(path.as_str()));
             if busy {
                 return Ok(false);
             }
-            let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+            let r = db
+                .run(id)
+                .cloned()
+                .ok_or_else(|| Error(format!("no run {id}")))?;
             db.add_run(held(r, &path)?)?;
             Ok(true)
         })?;
@@ -1702,10 +2183,15 @@ fn held(r: Run, path: &str) -> Result<Run> {
         p.worktree = Some(path.to_string());
         return Ok(Run { push: Some(p), ..r });
     }
-    let Some(mut i) = crate::ask::info(&r) else { return err(format!("run {} is neither a try push nor an ask", r.id)) };
+    let Some(mut i) = crate::ask::info(&r) else {
+        return err(format!("run {} is neither a try push nor an ask", r.id));
+    };
     i.listing = Some(path.to_string());
     let ask = serde_json::to_value(&i).map_err(|e| Error(e.to_string()))?;
-    Ok(Run { ask: Some(ask), ..r })
+    Ok(Run {
+        ask: Some(ask),
+        ..r
+    })
 }
 
 /// The program a push runs as mach in worktree `at`: the one
@@ -1713,13 +2199,23 @@ fn held(r: Run, path: &str) -> Result<Run> {
 /// worktree's own `./mach`. Never that from a process that keeps nothing,
 /// as the tests' own: there, only a stand-in runs.
 fn program(at: &Path) -> std::result::Result<PathBuf, String> {
-    let given = std::env::var_os("STACKED_MACH").filter(|p| !p.is_empty()).map(PathBuf::from);
-    program_of(at, given, crate::home::get().dir == Path::new(crate::home::NOWHERE))
+    let given = std::env::var_os("STACKED_MACH")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from);
+    program_of(
+        at,
+        given,
+        crate::home::get().dir == Path::new(crate::home::NOWHERE),
+    )
 }
 
 /// As `program`, the stand-in `given` if any, and whether this process
 /// keeps nothing (`nowhere`) said.
-fn program_of(at: &Path, given: Option<PathBuf>, nowhere: bool) -> std::result::Result<PathBuf, String> {
+fn program_of(
+    at: &Path,
+    given: Option<PathBuf>,
+    nowhere: bool,
+) -> std::result::Result<PathBuf, String> {
     match given {
         Some(p) => Ok(p),
         None if nowhere => Err("mach is not run from a process that keeps nothing, as the tests' own: only a stand-in for it is".into()),
@@ -1738,12 +2234,18 @@ pub fn official_remotes(dir: &Path) -> Result<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
     for line in out.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
-        let [name, url, action, ..] = parts[..] else { continue };
+        let [name, url, action, ..] = parts[..] else {
+            continue;
+        };
         if action != "(fetch)" {
             continue;
         }
-        let hg = cinnabar && url.contains("hg.mozilla.org") && !url.ends_with("hg.mozilla.org/try") && !url.ends_with("hg.mozilla.org/try/");
-        let github = url.contains("github.com/mozilla-firefox/") || url.contains("github.com:mozilla-firefox/");
+        let hg = cinnabar
+            && url.contains("hg.mozilla.org")
+            && !url.ends_with("hg.mozilla.org/try")
+            && !url.ends_with("hg.mozilla.org/try/");
+        let github = url.contains("github.com/mozilla-firefox/")
+            || url.contains("github.com:mozilla-firefox/");
         if (hg || github) && !names.iter().any(|n| n == name) {
             names.push(name.to_string());
         }
@@ -1755,10 +2257,20 @@ pub fn official_remotes(dir: &Path) -> Result<Vec<String>> {
 /// not when it has the first commit of Firefox's own git repository; else
 /// when it has refs of git-cinnabar's.
 fn is_cinnabar(dir: &Path) -> bool {
-    if crate::git::git(dir, &["cat-file", "-e", "2ca566cd74d5d0863ba7ef0529a4f88b2823eb43^{commit}"]).is_ok() {
+    if crate::git::git(
+        dir,
+        &[
+            "cat-file",
+            "-e",
+            "2ca566cd74d5d0863ba7ef0529a4f88b2823eb43^{commit}",
+        ],
+    )
+    .is_ok()
+    {
         return false;
     }
-    crate::git::git(dir, &["for-each-ref", "--count=1", "refs/cinnabar"]).is_ok_and(|o| !o.trim().is_empty())
+    crate::git::git(dir, &["for-each-ref", "--count=1", "refs/cinnabar"])
+        .is_ok_and(|o| !o.trim().is_empty())
 }
 
 /// How git is told the remotes `names`, as mach tells it what it leaves
@@ -1777,7 +2289,10 @@ fn remotes_said(names: &[String]) -> String {
     match names {
         [] => "any remote (mach takes none as Firefox's, and so goes by them all)".into(),
         [one] => format!("{one}, the remote mach takes as Firefox's"),
-        many => format!("any of {}, the remotes mach takes as Firefox's", many.join(", ")),
+        many => format!(
+            "any of {}, the remotes mach takes as Firefox's",
+            many.join(", ")
+        ),
     }
 }
 
@@ -1793,7 +2308,12 @@ pub fn base_problem(dir: &Path, base: &str) -> Option<String> {
     if names.is_empty() && crate::git::git(dir, &["remote"]).is_ok_and(|o| o.trim().is_empty()) {
         return Some("the repository has no remote, and mach pushes every commit that no remote has: it would push the stack's whole history".into());
     }
-    let mut args = vec!["rev-list".to_string(), "--count".into(), base.to_string(), "--not".into()];
+    let mut args = vec![
+        "rev-list".to_string(),
+        "--count".into(),
+        base.to_string(),
+        "--not".into(),
+    ];
     args.extend(remote_args(&names));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let n: usize = match crate::git::git(dir, &args) {
@@ -1817,18 +2337,35 @@ fn commits_problem(dir: &Path, base: &str, n: usize, names: &[String]) -> Option
     if let Some(why) = base_problem(dir, base) {
         return Some(why);
     }
-    let mut args = vec!["rev-list".to_string(), "--count".into(), "HEAD".into(), "--not".into()];
+    let mut args = vec![
+        "rev-list".to_string(),
+        "--count".into(),
+        "HEAD".into(),
+        "--not".into(),
+    ];
     args.extend(remote_args(names));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let count: usize = match crate::git::git(dir, &args) {
         Ok(out) => out.trim().parse().unwrap_or(0),
         Err(e) => return Some(e.0),
     };
-    let patches = |k: usize| if k == 1 { "1 patch".to_string() } else { format!("{k} patches") };
+    let patches = |k: usize| {
+        if k == 1 {
+            "1 patch".to_string()
+        } else {
+            format!("{k} patches")
+        }
+    };
     match count {
         c if c == n => None,
-        c if c > n => Some(format!("mach would push {c} commits, more than the stack's {}", patches(n))),
-        c => Some(format!("mach would push {c} of the stack's {}: the others are on a remote that mach takes as Firefox's already", patches(n))),
+        c if c > n => Some(format!(
+            "mach would push {c} commits, more than the stack's {}",
+            patches(n)
+        )),
+        c => Some(format!(
+            "mach would push {c} of the stack's {}: the others are on a remote that mach takes as Firefox's already",
+            patches(n)
+        )),
     }
 }
 
@@ -1865,7 +2402,10 @@ fn fuzzy_args(check: bool, rebuild: Option<u32>, lowest: bool, query: &str) -> V
     if check {
         out.push("--no-push".into());
     }
-    out.extend(["--show-chunk-numbers".to_string(), "--all-tasks".to_string()]);
+    out.extend([
+        "--show-chunk-numbers".to_string(),
+        "--all-tasks".to_string(),
+    ]);
     if let Some(n) = rebuild {
         out.extend(["--rebuild".to_string(), n.to_string()]);
     }
@@ -1887,7 +2427,11 @@ fn command_said(args: &[String]) -> String {
             let q = it.next().map(String::as_str).unwrap_or("");
             let terms: Vec<&str> = q.split(" | ").collect();
             match terms.len() {
-                n if n > 2 => out.push(format!("-q {} (one query, a term for each of the {} tasks)", quoted(&format!("{} | {} | …", terms[0], terms[1])), thousands(n))),
+                n if n > 2 => out.push(format!(
+                    "-q {} (one query, a term for each of the {} tasks)",
+                    quoted(&format!("{} | {} | …", terms[0], terms[1])),
+                    thousands(n)
+                )),
                 _ => out.push(format!("-q {}", quoted(q))),
             }
             continue;
@@ -1910,18 +2454,36 @@ struct Ran {
 /// is told each line it writes, out or error, as it comes: a push puts each
 /// in its run's stream; a list of the tasks mach can push, none of the
 /// thousands of lines of what mach would push.
-fn run_mach(program: &Path, at: &Path, args: &[String], presets: Option<&Path>, seen: &mut dyn FnMut(&str)) -> std::result::Result<Ran, String> {
+fn run_mach(
+    program: &Path,
+    at: &Path,
+    args: &[String],
+    presets: Option<&Path>,
+    seen: &mut dyn FnMut(&str),
+) -> std::result::Result<Ran, String> {
     let mut c = Command::new(program);
-    c.args(args).current_dir(at).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(args)
+        .current_dir(at)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     c.env("PYTHONUNBUFFERED", "1");
     if let Some(file) = presets {
         c.env("MACH_TRY_PRESET_PATHS", file);
     }
-    let mut child = c.spawn().map_err(|e| format!("{} could not be run: {e}", program.display()))?;
+    let mut child = c
+        .spawn()
+        .map_err(|e| format!("{} could not be run: {e}", program.display()))?;
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let mut readers = Vec::new();
-    let out: Option<Box<dyn std::io::Read + Send>> = child.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>);
-    let err: Option<Box<dyn std::io::Read + Send>> = child.stderr.take().map(|e| Box::new(e) as Box<dyn std::io::Read + Send>);
+    let out: Option<Box<dyn std::io::Read + Send>> = child
+        .stdout
+        .take()
+        .map(|o| Box::new(o) as Box<dyn std::io::Read + Send>);
+    let err: Option<Box<dyn std::io::Read + Send>> = child
+        .stderr
+        .take()
+        .map(|e| Box::new(e) as Box<dyn std::io::Read + Send>);
     for pipe in [out, err].into_iter().flatten() {
         let tx = tx.clone();
         readers.push(std::thread::spawn(move || {
@@ -1951,8 +2513,13 @@ fn run_mach(program: &Path, at: &Path, args: &[String], presets: Option<&Path>, 
     for r in readers {
         let _ = r.join();
     }
-    let status = child.wait().map_err(|e| format!("{}: {e}", program.display()))?;
-    Ok(Ran { lines, code: status.code() })
+    let status = child
+        .wait()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
+    Ok(Ran {
+        lines,
+        code: status.code(),
+    })
 }
 
 /// `line` as the stream shows it: the colours of a terminal's escapes taken
@@ -1986,14 +2553,23 @@ fn with_lines(head: &str, lines: &[String], tail: &str) -> String {
     let last = last_lines(lines);
     match last.is_empty() {
         true => format!("{head} {tail}"),
-        false => format!("{head} Its last lines:\n\n```text\n{}\n```\n\n{tail}", last.join("\n")),
+        false => format!(
+            "{head} Its last lines:\n\n```text\n{}\n```\n\n{tail}",
+            last.join("\n")
+        ),
     }
 }
 
 /// The last lines mach wrote of `lines`, up to three, in their order: what
 /// is said of a run of it that failed.
 fn last_lines(lines: &[String]) -> Vec<&str> {
-    let mut last: Vec<&str> = lines.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).rev().take(3).collect();
+    let mut last: Vec<&str> = lines
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.trim().is_empty())
+        .rev()
+        .take(3)
+        .collect();
     last.reverse();
     last
 }
@@ -2001,9 +2577,14 @@ fn last_lines(lines: &[String]) -> Vec<&str> {
 /// The try_task_config.json that `./mach try fuzzy --no-push` says it
 /// would push, after its "Calculated try_task_config.json:" line.
 pub fn calculated(lines: &[String]) -> Option<Value> {
-    let at = lines.iter().position(|l| l.trim() == "Calculated try_task_config.json:")?;
+    let at = lines
+        .iter()
+        .position(|l| l.trim() == "Calculated try_task_config.json:")?;
     let rest = lines[at + 1..].join("\n");
-    serde_json::Deserializer::from_str(&rest).into_iter::<Value>().next()?.ok()
+    serde_json::Deserializer::from_str(&rest)
+        .into_iter::<Value>()
+        .next()?
+        .ok()
 }
 
 /// The labels of the tasks that `config`, a try_task_config.json, pushes,
@@ -2012,7 +2593,11 @@ fn tasks_in(config: &Value) -> Vec<String> {
     config
         .pointer("/parameters/try_task_config/tasks")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -2023,29 +2608,62 @@ fn tasks_in(config: &Value) -> Vec<String> {
 pub fn differences(config: &Value, p: &Push) -> Vec<String> {
     let ttc = config.pointer("/parameters/try_task_config");
     let tasks = tasks_in(config);
-    let listed = |these: &[&String]| these.iter().map(|l| format!("`{l}`")).collect::<Vec<_>>().join(", ");
+    let listed = |these: &[&String]| {
+        these
+            .iter()
+            .map(|l| format!("`{l}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut out = Vec::new();
     let missing: Vec<&String> = p.labels.iter().filter(|l| !tasks.contains(l)).collect();
     if !missing.is_empty() {
-        let these = if missing.len() == 1 { "This task you accepted is" } else { "These tasks you accepted are" };
-        out.push(format!("{these} not in what mach would push, as the task graph it reads does not have {}: {}.", if missing.len() == 1 { "it" } else { "them" }, listed(&missing)));
+        let these = if missing.len() == 1 {
+            "This task you accepted is"
+        } else {
+            "These tasks you accepted are"
+        };
+        out.push(format!(
+            "{these} not in what mach would push, as the task graph it reads does not have {}: {}.",
+            if missing.len() == 1 { "it" } else { "them" },
+            listed(&missing)
+        ));
     }
     let extra: Vec<&String> = tasks.iter().filter(|t| !p.labels.contains(t)).collect();
     if !extra.is_empty() {
-        let these = if extra.len() == 1 { "this task" } else { "these tasks" };
-        out.push(format!("What mach would push holds {these} besides: {}.", listed(&extra)));
+        let these = if extra.len() == 1 {
+            "this task"
+        } else {
+            "these tasks"
+        };
+        out.push(format!(
+            "What mach would push holds {these} besides: {}.",
+            listed(&extra)
+        ));
     }
     let times = |n: Option<u64>| n.map_or("once".to_string(), |n| format!("{n} times"));
     let rebuild = ttc.and_then(|t| t.get("rebuild")).and_then(Value::as_u64);
     let want = p.rebuild.map(u64::from);
     if rebuild != want {
-        out.push(format!("What mach would push runs each task {}, not {}.", times(rebuild), times(want)));
+        out.push(format!(
+            "What mach would push runs each task {}, not {}.",
+            times(rebuild),
+            times(want)
+        ));
     }
-    let priority = |p: Option<&str>| p.map_or("at try's own priority".to_string(), |p| format!("at the {p} priority"));
+    let priority = |p: Option<&str>| {
+        p.map_or("at try's own priority".to_string(), |p| {
+            format!("at the {p} priority")
+        })
+    };
     let got = ttc.and_then(|t| t.get("priority")).and_then(Value::as_str);
     let want = p.lowest.then_some("lowest");
     if got != want {
-        out.push(format!("What mach would push goes {}, not {}.", priority(got), priority(want)));
+        out.push(format!(
+            "What mach would push goes {}, not {}.",
+            priority(got),
+            priority(want)
+        ));
     }
     out
 }
@@ -2055,10 +2673,19 @@ pub fn differences(config: &Value, p: &Push) -> Vec<String> {
 /// question as mach wrote it, up to its choices (`[Y/n]`); empty when it is
 /// not found.
 pub fn asked(lines: &[String]) -> Option<String> {
-    if !lines.iter().any(|l| l.contains("EOFError") || l.contains("EOF when reading a line")) {
+    if !lines
+        .iter()
+        .any(|l| l.contains("EOFError") || l.contains("EOF when reading a line"))
+    {
         return None;
     }
-    Some(lines.iter().rev().find_map(|l| question_in(l)).unwrap_or_default())
+    Some(
+        lines
+            .iter()
+            .rev()
+            .find_map(|l| question_in(l))
+            .unwrap_or_default(),
+    )
 }
 
 /// The question in `line`, if it holds one: up to its choices, `… ? [Y/n]`.
@@ -2084,7 +2711,9 @@ fn asked_failure(question: &str) -> Failure {
     };
     Failure {
         why: what.clone(),
-        said: format!("The try push was not made: {what}, and stopped, as stacked gives it nothing to read. Nothing was pushed. {advice}"),
+        said: format!(
+            "The try push was not made: {what}, and stopped, as stacked gives it nothing to read. Nothing was pushed. {advice}"
+        ),
     }
 }
 
@@ -2106,7 +2735,10 @@ pub fn login_code(line: &str) -> Option<String> {
 /// it once it pushed, ` https://treeherder.mozilla.org/jobs?repo=try&…`.
 pub fn pushed_link(line: &str) -> Option<String> {
     let at = line.find("https://treeherder.mozilla.org/")?;
-    let url: String = line[at..].chars().take_while(|c| !c.is_whitespace()).collect();
+    let url: String = line[at..]
+        .chars()
+        .take_while(|c| !c.is_whitespace())
+        .collect();
     crate::refs::link(&url).ok()
 }
 
@@ -2114,7 +2746,13 @@ pub fn pushed_link(line: &str) -> Option<String> {
 /// `landoInstance` and `landoCommitID`.
 pub fn lando_of(link: &str) -> Option<Lando> {
     let (_, query) = link.split_once('?')?;
-    let param = |name: &str| query.split('&').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v.to_string()));
+    let param = |name: &str| {
+        query.split('&').find_map(|kv| {
+            kv.split_once('=')
+                .filter(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        })
+    };
     Some(Lando {
         instance: param("landoInstance")?,
         job: param("landoCommitID")?.parse().ok()?,
@@ -2146,8 +2784,20 @@ impl Scratch {
             }
         });
         std::fs::create_dir_all(&self.0)
-            .and_then(|_| std::fs::write(&file, format!("{}\n", serde_json::to_string_pretty(&preset).unwrap_or_default())))
-            .map_err(|e| Failure::before(format!("the presets file for mach could not be written: {e}")))?;
+            .and_then(|_| {
+                std::fs::write(
+                    &file,
+                    format!(
+                        "{}\n",
+                        serde_json::to_string_pretty(&preset).unwrap_or_default()
+                    ),
+                )
+            })
+            .map_err(|e| {
+                Failure::before(format!(
+                    "the presets file for mach could not be written: {e}"
+                ))
+            })?;
         Ok(file)
     }
 }
@@ -2187,16 +2837,38 @@ mod tests {
         }));
         let (tasks, rebuild) = tasks_of(Some(&a));
         let labels: Vec<&str> = tasks.iter().map(|t| t.label.as_str()).collect();
-        assert_eq!(labels, ["test-linux2404-64/opt-xpcshell-1", "build-linux64/debug", "source-test-mozlint-eslint"]);
-        assert_eq!(tasks[0].why, "It runs the tests of netwerk.", "the first reason kept");
-        assert!(tasks[1].why.starts_with("The build the tests need.") && tasks[1].why.contains("```refs\nhttps://example.com/build\n```"), "{}", tasks[1].why);
+        assert_eq!(
+            labels,
+            [
+                "test-linux2404-64/opt-xpcshell-1",
+                "build-linux64/debug",
+                "source-test-mozlint-eslint"
+            ]
+        );
+        assert_eq!(
+            tasks[0].why, "It runs the tests of netwerk.",
+            "the first reason kept"
+        );
+        assert!(
+            tasks[1].why.starts_with("The build the tests need.")
+                && tasks[1]
+                    .why
+                    .contains("```refs\nhttps://example.com/build\n```"),
+            "{}",
+            tasks[1].why
+        );
         assert_eq!((tasks[2].why.as_str(), &tasks[2].answer), ("", &None));
         assert_eq!(rebuild, Some(3));
     }
 
     #[test]
     fn a_rebuild_is_from_two_to_twenty_and_none_is_none() {
-        let of = |v: Value| tasks_of(Some(&answer(serde_json::json!({"tasks": [], "rebuild": v})))).1;
+        let of = |v: Value| {
+            tasks_of(Some(&answer(
+                serde_json::json!({"tasks": [], "rebuild": v}),
+            )))
+            .1
+        };
         assert_eq!(of(serde_json::json!(1)), None, "once is no rebuild");
         assert_eq!(of(serde_json::json!(0)), None);
         assert_eq!(of(serde_json::json!(20)), Some(20));
@@ -2205,13 +2877,24 @@ mod tests {
         assert_eq!(tasks_of(None), (vec![], None));
         assert_eq!(scheduled(400, Some(3)), 1200, "as push.py counts them");
         assert_eq!(scheduled(1001, None), 1001);
-        assert_eq!([0, 999, 1000, 1240, 1234567].map(thousands), ["0", "999", "1,000", "1,240", "1,234,567"]);
+        assert_eq!(
+            [0, 999, 1000, 1240, 1234567].map(thousands),
+            ["0", "999", "1,000", "1,240", "1,234,567"]
+        );
     }
 
     #[test]
     fn the_prompt_asks_for_what_the_comment_asks_exact_labels_and_why_pushing_nothing() {
-        let (tasks, graph) = (Path::new("/tmp/0123456789ab/mach-tasks.txt"), Path::new("/tmp/0123456789ab/full-task-graph.json"));
-        let p = prompt("the stack's patches", "Read the stack.", "You may read the web.", &labels(Ok(tasks), Some(graph)));
+        let (tasks, graph) = (
+            Path::new("/tmp/0123456789ab/mach-tasks.txt"),
+            Path::new("/tmp/0123456789ab/full-task-graph.json"),
+        );
+        let p = prompt(
+            "the stack's patches",
+            "Read the stack.",
+            "You may read the web.",
+            &labels(Ok(tasks), Some(graph)),
+        );
         for said in [
             "as few or as many as they say",
             "exact label",
@@ -2225,16 +2908,27 @@ mod tests {
             assert!(p.contains(said), "{said:?} in {p}");
         }
         assert!(!p.contains("minimal"), "{p}");
-        assert!(!prompt("x", "", "", &labels(Ok(tasks), None)).contains("target-tasks.json"), "without curl, no address to read");
+        assert!(
+            !prompt("x", "", "", &labels(Ok(tasks), None)).contains("target-tasks.json"),
+            "without curl, no address to read"
+        );
         let end = answer_said("End your reply with a JSON object");
-        assert!(end.contains("\"tasks\"") && end.contains("\"rebuild\"") && end.contains("\"replies\""), "{end}");
+        assert!(
+            end.contains("\"tasks\"") && end.contains("\"rebuild\"") && end.contains("\"replies\""),
+            "{end}"
+        );
     }
 
     #[test]
     fn every_label_is_selected_from_the_tasks_mach_can_push_ci_s_lists_hints_beside_them() {
         let tasks = Path::new("/tmp/stacked-todo/0123456789ab/mach-tasks.txt");
         let graph = Path::new("/tmp/stacked-todo/0123456789ab/full-task-graph.json");
-        let p = prompt("the stack's patches", "Read the stack.", "You may read the web.", &labels(Ok(tasks), Some(graph)));
+        let p = prompt(
+            "the stack's patches",
+            "Read the stack.",
+            "You may read the web.",
+            &labels(Ok(tasks), Some(graph)),
+        );
         let file = tasks.display();
         // The list: every task mach can push, the only place labels come
         // from, each checked against it with grep or jq, a task with no
@@ -2253,21 +2947,44 @@ mod tests {
         // CI's lists, hints of what normally runs: no check against them.
         let index = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/gecko.v2.mozilla-central.latest.taskgraph.decision/artifacts/public";
         for said in [
-            format!("CI's lists are hints of what normally runs, no more: the labels of the tasks of mozilla-central's latest push are a JSON list at {index}/target-tasks.json, and autoland's"),
-            format!("the full task graph of mozilla-central's latest push is the JSON object at {index}/full-task-graph.json"),
+            format!(
+                "CI's lists are hints of what normally runs, no more: the labels of the tasks of mozilla-central's latest push are a JSON list at {index}/target-tasks.json, and autoland's"
+            ),
+            format!(
+                "the full task graph of mozilla-central's latest push is the JSON object at {index}/full-task-graph.json"
+            ),
             "its tests chunked as CI chunks them, which can differ from mach's list".to_string(),
-            format!("if you need it, download it once into `{}`, a scratch file in a folder of your own, the one place you may write", graph.display()),
-            format!("`curl -sL --compressed -o {}` with its address", graph.display()),
+            format!(
+                "if you need it, download it once into `{}`, a scratch file in a folder of your own, the one place you may write",
+                graph.display()
+            ),
+            format!(
+                "`curl -sL --compressed -o {}` with its address",
+                graph.display()
+            ),
         ] {
             assert!(p.contains(&said), "{said:?} in {p}");
         }
-        assert!(p.find("mach-tasks.txt") < p.find("target-tasks.json"), "the list first: {p}");
-        for not in ["check each label you select against it before you answer: `jq", "- keys'", "could not list"] {
+        assert!(
+            p.find("mach-tasks.txt") < p.find("target-tasks.json"),
+            "the list first: {p}"
+        );
+        for not in [
+            "check each label you select against it before you answer: `jq",
+            "- keys'",
+            "could not list",
+        ] {
             assert!(!p.contains(not), "{not:?} in {p}");
         }
         // A path sh would split, quoted in the commands.
-        let p = labels(Ok(Path::new("/tmp/my plans/0123456789ab/mach-tasks.txt")), None);
-        assert!(p.contains("`grep -Fx LABEL '/tmp/my plans/0123456789ab/mach-tasks.txt'`"), "{p}");
+        let p = labels(
+            Ok(Path::new("/tmp/my plans/0123456789ab/mach-tasks.txt")),
+            None,
+        );
+        assert!(
+            p.contains("`grep -Fx LABEL '/tmp/my plans/0123456789ab/mach-tasks.txt'`"),
+            "{p}"
+        );
         // Without curl, the list alone.
         assert!(!p.contains("CI's lists") && !p.contains("download"), "{p}");
     }
@@ -2276,11 +2993,19 @@ mod tests {
     fn without_mach_s_list_each_label_is_checked_against_ci_s_task_graph_downloaded_once() {
         let graph = Path::new("/tmp/stacked-todo/0123456789ab/full-task-graph.json");
         let why = "`./mach try fuzzy --no-push` failed, exiting with 1.";
-        let p = prompt("the stack's patches", "Read the stack.", "You may read the web.", &labels(Err(why), Some(graph)));
+        let p = prompt(
+            "the stack's patches",
+            "Read the stack.",
+            "You may read the web.",
+            &labels(Err(why), Some(graph)),
+        );
         // Why there is no list, in a line, before the rest.
         let line = " stacked could not list the tasks mach can push from this stack: `./mach try fuzzy --no-push` failed, exiting with 1. The labels";
         assert!(p.contains(line), "{line:?} in {p}");
-        assert!(!p.contains("mach-tasks.txt") && !p.contains("Select labels only from that file"), "{p}");
+        assert!(
+            !p.contains("mach-tasks.txt") && !p.contains("Select labels only from that file"),
+            "{p}"
+        );
         // Beside target-tasks.json's address, the same decision task's full
         // task graph, and what it holds.
         let index = "https://firefox-ci-tc.services.mozilla.com/api/index/v1/task/gecko.v2.mozilla-central.latest.taskgraph.decision/artifacts/public";
@@ -2292,22 +3017,57 @@ mod tests {
             ),
             "check each label you select against it before you answer".to_string(),
             // Once, into its scratch file, by its full path, and read there.
-            format!("It is large: download it once into `{}`, a scratch file in a folder of your own, the one place you may write", graph.display()),
-            format!("`curl -sL --compressed -o {}` with its address", graph.display()),
-            format!("read that copy: `jq '[\"LABEL\", …] - keys' {}` prints the labels you list that the graph does not have", graph.display()),
+            format!(
+                "It is large: download it once into `{}`, a scratch file in a folder of your own, the one place you may write",
+                graph.display()
+            ),
+            format!(
+                "`curl -sL --compressed -o {}` with its address",
+                graph.display()
+            ),
+            format!(
+                "read that copy: `jq '[\"LABEL\", …] - keys' {}` prints the labels you list that the graph does not have",
+                graph.display()
+            ),
             "If the download fails, say so in your answer, and answer without it.".to_string(),
         ] {
             assert!(p.contains(&said), "{said:?} in {p}");
         }
-        assert!(p.find("target-tasks.json") < p.find("full-task-graph.json"), "{p}");
+        assert!(
+            p.find("target-tasks.json") < p.find("full-task-graph.json"),
+            "{p}"
+        );
         // A path sh would split, quoted in the commands.
-        let p = prompt("x", "", "", &labels(Err(why), Some(Path::new("/tmp/my plans/0123456789ab/full-task-graph.json"))));
+        let p = prompt(
+            "x",
+            "",
+            "",
+            &labels(
+                Err(why),
+                Some(Path::new("/tmp/my plans/0123456789ab/full-task-graph.json")),
+            ),
+        );
         assert!(p.contains("`curl -sL --compressed -o '/tmp/my plans/0123456789ab/full-task-graph.json'` with its address"), "{p}");
-        assert!(p.contains("`jq '[\"LABEL\", …] - keys' '/tmp/my plans/0123456789ab/full-task-graph.json'`"), "{p}");
+        assert!(
+            p.contains(
+                "`jq '[\"LABEL\", …] - keys' '/tmp/my plans/0123456789ab/full-task-graph.json'`"
+            ),
+            "{p}"
+        );
         // Without curl, why alone, nothing of the graph.
-        let p = prompt("the stack's patches", "Read the stack.", "", &labels(Err(why), None));
+        let p = prompt(
+            "the stack's patches",
+            "Read the stack.",
+            "",
+            &labels(Err(why), None),
+        );
         assert!(p.ends_with(" stacked could not list the tasks mach can push from this stack: `./mach try fuzzy --no-push` failed, exiting with 1."), "{p}");
-        for not in ["full-task-graph.json", "check each label", "download", "place you may write"] {
+        for not in [
+            "full-task-graph.json",
+            "check each label",
+            "download",
+            "place you may write",
+        ] {
             assert!(!p.contains(not), "{not:?} in {p}");
         }
     }
@@ -2315,14 +3075,31 @@ mod tests {
     #[test]
     fn what_a_round_asked_again_is_told_and_your_answers_in_the_thread() {
         let tasks = vec![
-            Task { label: "a".into(), why: "For a.".into(), answer: Some("Not needed.".into()) },
-            Task { label: "b".into(), why: String::new(), answer: None },
+            Task {
+                label: "a".into(),
+                why: "For a.".into(),
+                answer: Some("Not needed.".into()),
+            },
+            Task {
+                label: "b".into(),
+                why: String::new(),
+                answer: None,
+            },
         ];
         let said = chosen_said(&tasks, Some(4), &|k| (k == 0).then_some(false));
-        assert!(said.contains("- `a` (rejected): For a.\n  The user answered: Not needed."), "{said}");
-        assert!(said.contains("- `b` (not marked): no reason given"), "{said}");
+        assert!(
+            said.contains("- `a` (rejected): For a.\n  The user answered: Not needed."),
+            "{said}"
+        );
+        assert!(
+            said.contains("- `b` (not marked): no reason given"),
+            "{said}"
+        );
         assert!(said.ends_with("Each was to run 4 times."), "{said}");
-        assert_eq!(answers_turn(&tasks).as_deref(), Some("On the tasks the agent selected:\n- `a`: Not needed."));
+        assert_eq!(
+            answers_turn(&tasks).as_deref(),
+            Some("On the tasks the agent selected:\n- `a`: Not needed.")
+        );
         assert_eq!(answers_turn(&tasks[1..]), None);
     }
 
@@ -2338,38 +3115,72 @@ mod tests {
 
     #[test]
     fn mach_is_run_with_the_tasks_in_one_query_each_an_exact_term_and_said_short() {
-        let p = push(&["build-linux64/debug", "test-linux2404-64/opt-xpcshell-1"], Some(3), true);
+        let p = push(
+            &["build-linux64/debug", "test-linux2404-64/opt-xpcshell-1"],
+            Some(3),
+            true,
+        );
         let args = mach_args(&p, true);
-        assert_eq!(&args[args.len() - 2..], ["-q", "^build-linux64/debug$ | ^test-linux2404-64/opt-xpcshell-1$"], "one argument, fzf's OR between the terms");
+        assert_eq!(
+            &args[args.len() - 2..],
+            [
+                "-q",
+                "^build-linux64/debug$ | ^test-linux2404-64/opt-xpcshell-1$"
+            ],
+            "one argument, fzf's OR between the terms"
+        );
         assert_eq!(
             args.join(" "),
             "try fuzzy --no-push --show-chunk-numbers --all-tasks --rebuild 3 --preset stacked-lowest -q ^build-linux64/debug$ | ^test-linux2404-64/opt-xpcshell-1$"
         );
-        assert_eq!(mach_args(&push(&["a"], None, false), false).join(" "), "try fuzzy --show-chunk-numbers --all-tasks -q ^a$");
+        assert_eq!(
+            mach_args(&push(&["a"], None, false), false).join(" "),
+            "try fuzzy --show-chunk-numbers --all-tasks -q ^a$"
+        );
         assert_eq!(
             command_said(&args),
             "./mach try fuzzy --no-push --show-chunk-numbers --all-tasks --rebuild 3 --preset stacked-lowest -q '^build-linux64/debug$ | ^test-linux2404-64/opt-xpcshell-1$'"
         );
         let many = push(&["a", "b", "c", "d"], None, false);
-        assert_eq!(command_said(&mach_args(&many, false)), "./mach try fuzzy --show-chunk-numbers --all-tasks -q '^a$ | ^b$ | …' (one query, a term for each of the 4 tasks)");
+        assert_eq!(
+            command_said(&mach_args(&many, false)),
+            "./mach try fuzzy --show-chunk-numbers --all-tasks -q '^a$ | ^b$ | …' (one query, a term for each of the 4 tasks)"
+        );
     }
 
     #[test]
     fn mach_lists_every_task_it_can_push_as_the_check_runs_it_at_the_lowest_priority() {
         let args = listing_args();
-        assert_eq!(args.join(" "), "try fuzzy --no-push --show-chunk-numbers --all-tasks --preset stacked-lowest -q !stacked-no-label");
-        assert_eq!(&args[args.len() - 2..], ["-q", "!stacked-no-label"], "one argument, which every label matches");
+        assert_eq!(
+            args.join(" "),
+            "try fuzzy --no-push --show-chunk-numbers --all-tasks --preset stacked-lowest -q !stacked-no-label"
+        );
+        assert_eq!(
+            &args[args.len() - 2..],
+            ["-q", "!stacked-no-label"],
+            "one argument, which every label matches"
+        );
         // The check's own flags, with the preset of a push past the
         // threshold, as every task is.
         let check = mach_args(&push(&["a"], None, true), true);
         assert_eq!(args[..args.len() - 1], check[..check.len() - 1]);
-        assert_eq!(command_said(&args), "./mach try fuzzy --no-push --show-chunk-numbers --all-tasks --preset stacked-lowest -q '!stacked-no-label'");
+        assert_eq!(
+            command_said(&args),
+            "./mach try fuzzy --no-push --show-chunk-numbers --all-tasks --preset stacked-lowest -q '!stacked-no-label'"
+        );
         // The labels of what it would push, each once, sorted; what cannot
         // be a label left out.
         let config = serde_json::json!({"parameters": {"try_task_config": {"tasks": [
             "test-linux2404-64/debug-xpcshell-2", "build-linux64/debug", "test-linux2404-64/debug-xpcshell-1", "build-linux64/debug", "two words", ""
         ]}}, "version": 2});
-        assert_eq!(listed_labels(&config), ["build-linux64/debug", "test-linux2404-64/debug-xpcshell-1", "test-linux2404-64/debug-xpcshell-2"]);
+        assert_eq!(
+            listed_labels(&config),
+            [
+                "build-linux64/debug",
+                "test-linux2404-64/debug-xpcshell-1",
+                "test-linux2404-64/debug-xpcshell-2"
+            ]
+        );
         assert!(listed_labels(&serde_json::json!({"version": 2})).is_empty());
         assert_eq!(
             unlisted_said("`./mach try fuzzy --no-push` failed, exiting with 1."),
@@ -2379,20 +3190,64 @@ mod tests {
 
     #[test]
     fn a_worktree_for_pushes_is_held_by_a_push_until_it_pushed_and_by_an_ask_while_it_lists() {
-        let run = |push: Option<Push>, ask: Option<Value>, state: RunState| Run { id: "r".into(), state, push: push.map(Box::new), ask, ..Default::default() };
-        let asked = |listing: Option<&str>| Some(serde_json::json!({"way": "try", "scope": "stack", "from": 0, "notes": [], "listing": listing}));
+        let run = |push: Option<Push>, ask: Option<Value>, state: RunState| Run {
+            id: "r".into(),
+            state,
+            push: push.map(Box::new),
+            ask,
+            ..Default::default()
+        };
+        let asked = |listing: Option<&str>| {
+            Some(
+                serde_json::json!({"way": "try", "scope": "stack", "from": 0, "notes": [], "listing": listing}),
+            )
+        };
         let mut p = push(&["a"], None, false);
         p.worktree = Some("/repo/.stacked/s/try".into());
-        assert_eq!(holds(&run(Some(p.clone()), None, RunState::Started)).as_deref(), Some("/repo/.stacked/s/try"));
+        assert_eq!(
+            holds(&run(Some(p.clone()), None, RunState::Started)).as_deref(),
+            Some("/repo/.stacked/s/try")
+        );
         p.step = Step::Pushed;
-        assert_eq!(holds(&run(Some(p), None, RunState::Started)), None, "pushed and followed, it holds none");
-        assert_eq!(holds(&run(None, asked(Some("/repo/.stacked/s/try-2")), RunState::Started)).as_deref(), Some("/repo/.stacked/s/try-2"));
-        assert_eq!(holds(&run(None, asked(None), RunState::Started)), None, "listed");
-        assert_eq!(holds(&run(None, asked(Some("/repo/.stacked/s/try-2")), RunState::Failed)), None, "over, as a stopped ask is");
+        assert_eq!(
+            holds(&run(Some(p), None, RunState::Started)),
+            None,
+            "pushed and followed, it holds none"
+        );
+        assert_eq!(
+            holds(&run(
+                None,
+                asked(Some("/repo/.stacked/s/try-2")),
+                RunState::Started
+            ))
+            .as_deref(),
+            Some("/repo/.stacked/s/try-2")
+        );
+        assert_eq!(
+            holds(&run(None, asked(None), RunState::Started)),
+            None,
+            "listed"
+        );
+        assert_eq!(
+            holds(&run(
+                None,
+                asked(Some("/repo/.stacked/s/try-2")),
+                RunState::Failed
+            )),
+            None,
+            "over, as a stopped ask is"
+        );
         // Each holds it where it keeps it.
         let r = held(run(None, asked(None), RunState::Started), "/w/try-3").unwrap();
-        assert_eq!(crate::ask::info(&r).unwrap().listing.as_deref(), Some("/w/try-3"));
-        let r = held(run(Some(push(&["a"], None, false)), None, RunState::Started), "/w/try").unwrap();
+        assert_eq!(
+            crate::ask::info(&r).unwrap().listing.as_deref(),
+            Some("/w/try-3")
+        );
+        let r = held(
+            run(Some(push(&["a"], None, false)), None, RunState::Started),
+            "/w/try",
+        )
+        .unwrap();
         assert_eq!(r.push.unwrap().worktree.as_deref(), Some("/w/try"));
         assert!(held(run(None, None, RunState::Started), "/w/try").is_err());
     }
@@ -2410,7 +3265,10 @@ mod tests {
             serde_json::json!({"parameters": {"optimize_target_tasks": false, "try_task_config": ttc}, "version": 2})
         };
         let p = push(&["b", "a"], Some(2), true);
-        assert!(differences(&config(&["a", "b"], Some(2), Some("lowest")), &p).is_empty(), "the same, sorted");
+        assert!(
+            differences(&config(&["a", "b"], Some(2), Some("lowest")), &p).is_empty(),
+            "the same, sorted"
+        );
         assert_eq!(
             differences(&config(&["a", "c", "d"], None, None), &p),
             [
@@ -2423,45 +3281,115 @@ mod tests {
         let q = push(&["a"], None, false);
         assert_eq!(
             differences(&config(&["a"], Some(5), Some("low")), &q),
-            ["What mach would push runs each task 5 times, not once.", "What mach would push goes at the low priority, not at try's own priority."]
+            [
+                "What mach would push runs each task 5 times, not once.",
+                "What mach would push goes at the low priority, not at try's own priority."
+            ]
         );
         // Read from what `--no-push` writes, after its line.
-        let lines: Vec<String> = ["Commit message:", "Fuzzy query=^a$", "Calculated try_task_config.json:", "{", "    \"parameters\": {\"try_task_config\": {\"tasks\": [\"a\"]}},", "    \"version\": 2", "}", "trailing words"]
-            .map(String::from)
-            .to_vec();
-        assert_eq!(calculated(&lines), Some(serde_json::json!({"parameters": {"try_task_config": {"tasks": ["a"]}}, "version": 2})));
+        let lines: Vec<String> = [
+            "Commit message:",
+            "Fuzzy query=^a$",
+            "Calculated try_task_config.json:",
+            "{",
+            "    \"parameters\": {\"try_task_config\": {\"tasks\": [\"a\"]}},",
+            "    \"version\": 2",
+            "}",
+            "trailing words",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            calculated(&lines),
+            Some(
+                serde_json::json!({"parameters": {"try_task_config": {"tasks": ["a"]}}, "version": 2})
+            )
+        );
         assert_eq!(calculated(&lines[..2]), None);
     }
 
     #[test]
     fn a_question_mach_stopped_on_its_login_and_its_link_are_read_from_what_it_writes() {
         let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let asked_it = lines(&["Pernosco requires a Mozilla e-mail address to view its reports.", "Do you have an @mozilla.com address? [Y/n]: ", "EOFError: EOF when reading a line"]);
-        assert_eq!(asked(&asked_it).as_deref(), Some("Do you have an @mozilla.com address? [Y/n]"));
-        assert_eq!(asked(&lines(&["Would you like to proceed anyway? [Y/n]: Error running mach:", "EOFError"])).as_deref(), Some("Would you like to proceed anyway? [Y/n]"));
-        assert_eq!(asked(&lines(&["EOFError: EOF when reading a line"])).as_deref(), Some(""), "a question not found");
-        assert_eq!(asked(&lines(&["Do you have an @mozilla.com address? [Y/n]: "])), None, "not stopped on it");
-        assert!(asked_failure("Do you have an @mozilla.com address? [Y/n]").said.contains("~/.ssh/config"));
-        assert!(asked_failure("Could not detect fzf, install it now? [y/n]").said.contains("install fzf"));
+        let asked_it = lines(&[
+            "Pernosco requires a Mozilla e-mail address to view its reports.",
+            "Do you have an @mozilla.com address? [Y/n]: ",
+            "EOFError: EOF when reading a line",
+        ]);
+        assert_eq!(
+            asked(&asked_it).as_deref(),
+            Some("Do you have an @mozilla.com address? [Y/n]")
+        );
+        assert_eq!(
+            asked(&lines(&[
+                "Would you like to proceed anyway? [Y/n]: Error running mach:",
+                "EOFError"
+            ]))
+            .as_deref(),
+            Some("Would you like to proceed anyway? [Y/n]")
+        );
+        assert_eq!(
+            asked(&lines(&["EOFError: EOF when reading a line"])).as_deref(),
+            Some(""),
+            "a question not found"
+        );
+        assert_eq!(
+            asked(&lines(&["Do you have an @mozilla.com address? [Y/n]: "])),
+            None,
+            "not stopped on it"
+        );
+        assert!(
+            asked_failure("Do you have an @mozilla.com address? [Y/n]")
+                .said
+                .contains("~/.ssh/config")
+        );
+        assert!(
+            asked_failure("Could not detect fzf, install it now? [y/n]")
+                .said
+                .contains("install fzf")
+        );
         assert_eq!(
             login_page("1. On your computer or mobile device navigate to: https://auth.example.com/activate?user_code=AB-CD").as_deref(),
             Some("https://auth.example.com/activate?user_code=AB-CD")
         );
-        assert_eq!(login_code("2. Enter the following code: AB-CD").as_deref(), Some("AB-CD"));
+        assert_eq!(
+            login_code("2. Enter the following code: AB-CD").as_deref(),
+            Some("AB-CD")
+        );
         assert_eq!(login_page("navigate to: somewhere"), None);
         let link = "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=lando-prod-new&landoCommitID=4242";
         assert_eq!(pushed_link(&format!(" {link}")).as_deref(), Some(link));
-        assert_eq!(pushed_link("remote:   https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc").as_deref(), Some("https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc"));
-        assert_eq!(lando_of(link), Some(Lando { instance: "lando-prod-new".into(), job: 4242 }));
-        assert_eq!(lando_of("https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc"), None);
+        assert_eq!(
+            pushed_link("remote:   https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc")
+                .as_deref(),
+            Some("https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc")
+        );
+        assert_eq!(
+            lando_of(link),
+            Some(Lando {
+                instance: "lando-prod-new".into(),
+                job: 4242
+            })
+        );
+        assert_eq!(
+            lando_of("https://treeherder.mozilla.org/#/jobs?repo=try&revision=abc"),
+            None
+        );
         assert_eq!(plain("\x1b[33mwarning\x1b[0m: it\r\n"), "warning: it");
     }
 
     #[test]
     fn mach_runs_only_a_stand_in_in_a_process_that_keeps_nothing() {
         let at = Path::new("/w");
-        assert!(program_of(at, None, true).unwrap_err().contains("only a stand-in for it is"));
-        assert_eq!(program_of(at, Some("/fake".into()), true), Ok(PathBuf::from("/fake")));
+        assert!(
+            program_of(at, None, true)
+                .unwrap_err()
+                .contains("only a stand-in for it is")
+        );
+        assert_eq!(
+            program_of(at, Some("/fake".into()), true),
+            Ok(PathBuf::from("/fake"))
+        );
         assert_eq!(program_of(at, None, false), Ok(PathBuf::from("/w/mach")));
         // This process is one: no home of its own was set up.
         assert!(program(at).is_err() || std::env::var_os("STACKED_MACH").is_some());
@@ -2488,9 +3416,29 @@ mod tests {
         ];
         let seen = seen_of(&rows, &p, "rev");
         assert_eq!((seen.total, seen.done, seen.going), (6, 2, true));
-        assert_eq!(seen.results, [("success".to_string(), 1), ("testfailed".to_string(), 1)].into_iter().collect());
-        assert_eq!(seen.failed, [Shown { label: "a".into(), result: "testfailed".into(), link: "https://treeherder.mozilla.org/jobs?repo=try&revision=rev&selectedTaskRun=a2.0".into() }]);
-        assert_eq!(seen.besides.iter().map(|s| (s.label.as_str(), s.result.as_str())).collect::<Vec<_>>(), [("build-linux64/debug", "busted")]);
+        assert_eq!(
+            seen.results,
+            [("success".to_string(), 1), ("testfailed".to_string(), 1)]
+                .into_iter()
+                .collect()
+        );
+        assert_eq!(
+            seen.failed,
+            [Shown {
+                label: "a".into(),
+                result: "testfailed".into(),
+                link:
+                    "https://treeherder.mozilla.org/jobs?repo=try&revision=rev&selectedTaskRun=a2.0"
+                        .into()
+            }]
+        );
+        assert_eq!(
+            seen.besides
+                .iter()
+                .map(|s| (s.label.as_str(), s.result.as_str()))
+                .collect::<Vec<_>>(),
+            [("build-linux64/debug", "busted")]
+        );
         assert_eq!(seen.unseen, [("b".to_string(), 1), ("c".to_string(), 2)]);
         assert_eq!(seen.said(), "2 of 6 tasks done, 1 failed");
         // Nothing shown yet: still to come.
@@ -2500,10 +3448,19 @@ mod tests {
     #[test]
     fn a_push_done_is_summed_up_its_failures_and_its_tasks_never_seen_with_their_links() {
         let mut p = push(&["a", "b", "c"], None, false);
-        p.link = Some("https://treeherder.mozilla.org/jobs?repo=try&landoInstance=i&landoCommitID=1".into());
-        let rows = [row("a", "completed", "success", "a1", 0), row("b", "completed", "exception", "b1", 0), row("w", "completed", "busted", "w1", 0)];
+        p.link = Some(
+            "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=i&landoCommitID=1".into(),
+        );
+        let rows = [
+            row("a", "completed", "success", "a1", 0),
+            row("b", "completed", "exception", "b1", 0),
+            row("w", "completed", "busted", "w1", 0),
+        ];
         let seen = seen_of(&rows, &p, "r");
-        assert_eq!(results_said(&seen), "1 exception, 1 success, 1 not seen on Treeherder");
+        assert_eq!(
+            results_said(&seen),
+            "1 exception, 1 success, 1 not seen on Treeherder"
+        );
         let said = summary_said(&p, &seen, p.link.as_deref().unwrap(), 3);
         assert_eq!(
             said,
@@ -2514,7 +3471,11 @@ mod tests {
         let seen = seen_of(&[row("a", "completed", "success", "a1", 0)], &p, "r");
         assert!(summary_said(&p, &seen, "https://treeherder.mozilla.org/x", 1).contains("Of its 2 tasks, the 1 you accepted each run 2 times, Treeherder shows 1 as success; 1 was not seen on Treeherder.\n\nNot seen on Treeherder, which shows no task that was never scheduled: `a` (1 of its 2 runs)."));
         assert_eq!(
-            not_pushed_said("FAILED: it does not apply", Some("https://lando.moz.tools/landings/7"), 2),
+            not_pushed_said(
+                "FAILED: it does not apply",
+                Some("https://lando.moz.tools/landings/7"),
+                2
+            ),
             "The try push did not get to try: Lando says FAILED: it does not apply. None of its tasks ran. Lando shows it: @r2.\n\n```refs\nr2 https://lando.moz.tools/landings/7\n```"
         );
     }
@@ -2528,11 +3489,25 @@ mod tests {
         )
         .unwrap();
         let dir = Some(tmp.path());
-        assert_eq!(lando_api(dir, "lando-prod-2025").as_deref(), Some("lando.example"));
-        assert_eq!(lando_api(dir, "lando-prod").as_deref(), Some("api.lando.example"));
-        assert_eq!(lando_api(dir, "other").as_deref(), Some("other.example"), "named so, with no instance_id");
+        assert_eq!(
+            lando_api(dir, "lando-prod-2025").as_deref(),
+            Some("lando.example")
+        );
+        assert_eq!(
+            lando_api(dir, "lando-prod").as_deref(),
+            Some("api.lando.example")
+        );
+        assert_eq!(
+            lando_api(dir, "other").as_deref(),
+            Some("other.example"),
+            "named so, with no instance_id"
+        );
         assert_eq!(lando_api(dir, "nowhere"), None);
-        assert_eq!(lando_api(None, "lando-prod-2025").as_deref(), Some("lando.moz.tools"), "the one stacked knows");
+        assert_eq!(
+            lando_api(None, "lando-prod-2025").as_deref(),
+            Some("lando.moz.tools"),
+            "the one stacked knows"
+        );
         let mut p = push(&["a"], None, false);
         p.step = Step::Pushed;
         assert_eq!(state_said(&p), "try push: pushed, Lando not looked at yet");
@@ -2540,36 +3515,108 @@ mod tests {
         assert_eq!(state_said(&p), "try push: Lando has it: in progress");
         p.revision = Some("r".into());
         assert_eq!(progress_said(&p), "pushed, its tasks not on Treeherder yet");
-        p.seen = Some(Seen { total: 30, done: 12, failed: vec![Shown::default()], ..Default::default() });
+        p.seen = Some(Seen {
+            total: 30,
+            done: 12,
+            failed: vec![Shown::default()],
+            ..Default::default()
+        });
         assert_eq!(progress_said(&p), "12 of 30 tasks done, 1 failed");
     }
 
     #[test]
     fn a_push_over_is_said_with_how_many_of_its_tasks_failed_or_why_lando_did_not_push_it() {
-        let failed = |label: &str| Shown { label: label.into(), result: "testfailed".into(), ..Default::default() };
+        let failed = |label: &str| Shown {
+            label: label.into(),
+            result: "testfailed".into(),
+            ..Default::default()
+        };
         let over = |seen: Seen, summary: &str| Run {
             state: RunState::Done,
             summary: summary.into(),
             held: Some(crate::held::Held::default()),
-            push: Some(Box::new(Push { seen: Some(seen), ..push(&["a", "b"], None, false) })),
+            push: Some(Box::new(Push {
+                seen: Some(seen),
+                ..push(&["a", "b"], None, false)
+            })),
             ..Default::default()
         };
         // Done: how many of its tasks failed, none too; then how many never
         // ended, and how many were not seen on Treeherder.
-        let r = over(Seen { total: 2, done: 2, failed: vec![failed("b")], ..Default::default() }, "done: 1 success, 1 testfailed");
-        assert_eq!(over_said(&r).as_deref(), Some("the try push is done: 1 of its 2 tasks failed"));
-        let r = over(Seen { total: 1, done: 1, ..Default::default() }, "done: 1 success");
-        assert_eq!(over_said(&r).as_deref(), Some("the try push is done: none of its 1 task failed"));
-        let seen = Seen { total: 30, done: 26, failed: vec![failed("a"), failed("b")], unseen: vec![("c".into(), 1)], ..Default::default() };
-        let r = over(seen, "done: 24 success, 2 testfailed, 3 not done, 1 not seen on Treeherder");
-        assert_eq!(over_said(&r).as_deref(), Some("the try push is done: 2 of its 30 tasks failed, 3 never ended and 1 was not seen on Treeherder"));
+        let r = over(
+            Seen {
+                total: 2,
+                done: 2,
+                failed: vec![failed("b")],
+                ..Default::default()
+            },
+            "done: 1 success, 1 testfailed",
+        );
+        assert_eq!(
+            over_said(&r).as_deref(),
+            Some("the try push is done: 1 of its 2 tasks failed")
+        );
+        let r = over(
+            Seen {
+                total: 1,
+                done: 1,
+                ..Default::default()
+            },
+            "done: 1 success",
+        );
+        assert_eq!(
+            over_said(&r).as_deref(),
+            Some("the try push is done: none of its 1 task failed")
+        );
+        let seen = Seen {
+            total: 30,
+            done: 26,
+            failed: vec![failed("a"), failed("b")],
+            unseen: vec![("c".into(), 1)],
+            ..Default::default()
+        };
+        let r = over(
+            seen,
+            "done: 24 success, 2 testfailed, 3 not done, 1 not seen on Treeherder",
+        );
+        assert_eq!(
+            over_said(&r).as_deref(),
+            Some(
+                "the try push is done: 2 of its 30 tasks failed, 3 never ended and 1 was not seen on Treeherder"
+            )
+        );
         // Not pushed to try: why, as Lando says.
-        let r = over(Seen::default(), "Lando did not push it to try: FAILED: no such tree");
-        assert_eq!(over_said(&r).as_deref(), Some("the try push did not get to try, as Lando says FAILED: no such tree"));
+        let r = over(
+            Seen::default(),
+            "Lando did not push it to try: FAILED: no such tree",
+        );
+        assert_eq!(
+            over_said(&r).as_deref(),
+            Some("the try push did not get to try, as Lando says FAILED: no such tree")
+        );
         // Failed, followed no longer, or still followed: none.
-        assert_eq!(over_said(&Run { state: RunState::Failed, ..r.clone() }), None);
-        assert_eq!(over_said(&Run { held: None, summary: "stopped following".into(), ..r.clone() }), None);
-        assert_eq!(over_said(&Run { state: RunState::Started, ..r }), None);
+        assert_eq!(
+            over_said(&Run {
+                state: RunState::Failed,
+                ..r.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            over_said(&Run {
+                held: None,
+                summary: "stopped following".into(),
+                ..r.clone()
+            }),
+            None
+        );
+        assert_eq!(
+            over_said(&Run {
+                state: RunState::Started,
+                ..r
+            }),
+            None
+        );
     }
 
     #[test]
@@ -2593,11 +3640,23 @@ mod tests {
                 .env("GIT_COMMITTER_EMAIL", "c@example.com")
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
         git(&["init", "-q", "-b", "main"]);
-        git(&["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "base",
+        ]);
         git(&["rev-parse", "HEAD"])
     }
 
@@ -2608,14 +3667,36 @@ mod tests {
         let base = repo(dir);
         let git = |args: &[&str]| crate::git::git(dir, args).unwrap();
         assert_eq!(official_remotes(dir).unwrap(), Vec::<String>::new());
-        assert!(base_problem(dir, &base).unwrap().starts_with("the repository has no remote"));
+        assert!(
+            base_problem(dir, &base)
+                .unwrap()
+                .starts_with("the repository has no remote")
+        );
         git(&["remote", "add", "mine", "https://example.com/firefox"]);
-        git(&["remote", "add", "origin", "https://github.com/mozilla-firefox/firefox"]);
-        git(&["remote", "add", "ssh", "git@github.com:mozilla-firefox/firefox.git"]);
-        git(&["remote", "add", "hg", "hg::https://hg.mozilla.org/mozilla-central"]);
+        git(&[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/mozilla-firefox/firefox",
+        ]);
+        git(&[
+            "remote",
+            "add",
+            "ssh",
+            "git@github.com:mozilla-firefox/firefox.git",
+        ]);
+        git(&[
+            "remote",
+            "add",
+            "hg",
+            "hg::https://hg.mozilla.org/mozilla-central",
+        ]);
         // Not a git-cinnabar clone: hg.mozilla.org is no remote of Firefox's.
         assert_eq!(official_remotes(dir).unwrap(), ["origin", "ssh"]);
-        assert_eq!(remote_args(&official_remotes(dir).unwrap()), ["--remotes=origin", "--remotes=ssh"]);
+        assert_eq!(
+            remote_args(&official_remotes(dir).unwrap()),
+            ["--remotes=origin", "--remotes=ssh"]
+        );
         assert_eq!(remote_args(&[]), ["--remotes"]);
         let short = &base[..12];
         assert_eq!(
@@ -2630,13 +3711,19 @@ mod tests {
         // A git-cinnabar clone: hg.mozilla.org's remotes too, but try.
         git(&["update-ref", "refs/cinnabar/metadata", &base]);
         git(&["remote", "add", "try", "hg::ssh://hg.mozilla.org/try"]);
-        assert_eq!(official_remotes(dir).unwrap(), ["hg", "origin", "ssh"], "as git lists them");
+        assert_eq!(
+            official_remotes(dir).unwrap(),
+            ["hg", "origin", "ssh"],
+            "as git lists them"
+        );
         // The commits mach would push, the patches alone or more.
         let names = official_remotes(dir).unwrap();
         assert_eq!(commits_problem(dir, &base, 0, &names), None);
         assert_eq!(
             commits_problem(dir, &base, 1, &names).as_deref(),
-            Some("mach would push 0 of the stack's 1 patch: the others are on a remote that mach takes as Firefox's already")
+            Some(
+                "mach would push 0 of the stack's 1 patch: the others are on a remote that mach takes as Firefox's already"
+            )
         );
     }
 }

@@ -87,7 +87,9 @@ pub fn complete(cli: &Command, words: &[String], default: &Path) -> Offer {
                 Some((n, v)) => (n, Some(v)),
                 None => (w, None),
             };
-            let Some(arg) = option(cmd, name).filter(|a| takes_value(a)) else { continue };
+            let Some(arg) = option(cmd, name).filter(|a| takes_value(a)) else {
+                continue;
+            };
             let value = match with {
                 Some(v) => v,
                 None if i < before.len() => {
@@ -123,9 +125,11 @@ pub fn complete(cli: &Command, words: &[String], default: &Path) -> Offer {
         return Offer::Words(subcommands(cmd));
     }
     let positionals: Vec<&Arg> = cmd.get_positionals().filter(|a| !a.is_hide_set()).collect();
-    let arg = positionals
-        .get(given.len())
-        .or_else(|| positionals.last().filter(|a| matches!(a.get_action(), ArgAction::Append)));
+    let arg = positionals.get(given.len()).or_else(|| {
+        positionals
+            .last()
+            .filter(|a| matches!(a.get_action(), ArgAction::Append))
+    });
     match arg {
         Some(arg) => value_of(cmd, arg, &given, &db),
         None => Offer::Words(Vec::new()),
@@ -145,7 +149,9 @@ fn takes_value(arg: &Arg) -> bool {
 /// The option `name` (`-f`, `--file`) of `cmd`, its global ones too.
 fn option<'a>(cmd: &'a Command, name: &str) -> Option<&'a Arg> {
     cmd.get_arguments().find(|a| match name.strip_prefix("--") {
-        Some(long) => a.get_long() == Some(long) || a.get_all_aliases().is_some_and(|al| al.contains(&long)),
+        Some(long) => {
+            a.get_long() == Some(long) || a.get_all_aliases().is_some_and(|al| al.contains(&long))
+        }
         None => name.len() == 2 && a.get_short() == name.chars().nth(1),
     })
 }
@@ -170,7 +176,12 @@ fn options(cmd: &Command) -> Vec<(String, String)> {
 fn subcommands(cmd: &Command) -> Vec<(String, String)> {
     cmd.get_subcommands()
         .filter(|s| !s.is_hide_set())
-        .map(|s| (s.get_name().to_string(), about(s.get_about().map(ToString::to_string))))
+        .map(|s| {
+            (
+                s.get_name().to_string(),
+                about(s.get_about().map(ToString::to_string)),
+            )
+        })
         .collect()
 }
 
@@ -182,10 +193,18 @@ const ABOUT: usize = 60;
 fn about(help: Option<String>) -> String {
     let help = help.unwrap_or_default();
     let line = help.lines().next().unwrap_or("").trim();
-    let cut = [": ", ". ", "; "].iter().filter_map(|s| line.find(s)).filter(|&at| at >= 3).min();
+    let cut = [": ", ". ", "; "]
+        .iter()
+        .filter_map(|s| line.find(s))
+        .filter(|&at| at >= 3)
+        .min();
     let mut line = line[..cut.unwrap_or(line.len())].trim_end_matches('.');
     if line.chars().count() > ABOUT
-        && let Some(at) = line.char_indices().take_while(|(k, _)| *k < ABOUT).filter(|(k, _)| line[*k..].starts_with(", ")).last()
+        && let Some(at) = line
+            .char_indices()
+            .take_while(|(k, _)| *k < ABOUT)
+            .filter(|(k, _)| line[*k..].starts_with(", "))
+            .last()
     {
         line = &line[..at.0];
     }
@@ -200,18 +219,27 @@ fn value_of(cmd: &Command, arg: &Arg, given: &[&str], path: &Path) -> Offer {
         .get_possible_values()
         .iter()
         .filter(|v| !v.is_hide_set())
-        .map(|v| (v.get_name().to_string(), about(v.get_help().map(ToString::to_string))))
+        .map(|v| {
+            (
+                v.get_name().to_string(),
+                about(v.get_help().map(ToString::to_string)),
+            )
+        })
         .collect();
     if !listed.is_empty() {
         return Offer::Words(listed);
     }
     let id = arg.get_id().as_str();
-    if matches!(arg.get_value_hint(), ValueHint::AnyPath | ValueHint::FilePath | ValueHint::DirPath)
-        || matches!(id, "file" | "new" | "bundle")
+    if matches!(
+        arg.get_value_hint(),
+        ValueHint::AnyPath | ValueHint::FilePath | ValueHint::DirPath
+    ) || matches!(id, "file" | "new" | "bundle")
     {
         return Offer::Files;
     }
-    let Ok(db) = Db::load(path) else { return Offer::Words(Vec::new()) };
+    let Ok(db) = Db::load(path) else {
+        return Offer::Words(Vec::new());
+    };
     let stack = given.first().copied().unwrap_or("");
     let words = match (id, cmd.get_name()) {
         // A new stack's name is the user's.
@@ -219,7 +247,16 @@ fn value_of(cmd: &Command, arg: &Arg, given: &[&str], path: &Path) -> Offer {
         ("name", _) => db
             .stacks()
             .iter()
-            .map(|s| (s.name.clone(), format!("{} patch{}", s.patches.len(), if s.patches.len() == 1 { "" } else { "es" })))
+            .map(|s| {
+                (
+                    s.name.clone(),
+                    format!(
+                        "{} patch{}",
+                        s.patches.len(),
+                        if s.patches.len() == 1 { "" } else { "es" }
+                    ),
+                )
+            })
             .collect(),
         ("patch" | "patches", _) => db
             .stack(stack)
@@ -234,7 +271,15 @@ fn value_of(cmd: &Command, arg: &Arg, given: &[&str], path: &Path) -> Offer {
         ("id" | "ids", "reply" | "send") => db
             .stack_notes(stack)
             .iter()
-            .map(|n| (short_id(&n.change, &n.id), crate::thread::said_lines(&n.text).into_iter().next().unwrap_or_default()))
+            .map(|n| {
+                (
+                    short_id(&n.change, &n.id),
+                    crate::thread::said_lines(&n.text)
+                        .into_iter()
+                        .next()
+                        .unwrap_or_default(),
+                )
+            })
             .collect(),
         ("id", _) | ("run", _) => db
             .runs()
@@ -326,7 +371,10 @@ mod tests {
         // The commands, but those hidden, each with what it does.
         match offered(&[""], none) {
             Offer::Words(w) => {
-                assert_eq!(w.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["show", "comments", "new", "help"]);
+                assert_eq!(
+                    w.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+                    ["show", "comments", "new", "help"]
+                );
                 assert_eq!(w[0].1, "Its patches");
             }
             o => panic!("{o:?}"),
@@ -335,17 +383,36 @@ mod tests {
         assert_eq!(offered(&["./st"], none), Offer::Files);
         // The options of the command given, the global ones too.
         let o = names(offered(&["show", "--"], none));
-        assert!(o.contains(&"--path".into()) && o.contains(&"--file".into()) && o.contains(&"--help".into()), "{o:?}");
+        assert!(
+            o.contains(&"--path".into())
+                && o.contains(&"--file".into())
+                && o.contains(&"--help".into()),
+            "{o:?}"
+        );
         // What an option lists: its values.
-        assert_eq!(names(offered(&["comments", "s", "--show", ""], none)), ["all", "to-send"]);
-        assert_eq!(names(offered(&["comments", "s", "--show=", ""], none)), Vec::<String>::new(), "given with =: done");
+        assert_eq!(
+            names(offered(&["comments", "s", "--show", ""], none)),
+            ["all", "to-send"]
+        );
+        assert_eq!(
+            names(offered(&["comments", "s", "--show=", ""], none)),
+            Vec::<String>::new(),
+            "given with =: done"
+        );
         // A file's: files.
         assert_eq!(offered(&["-f", ""], none), Offer::Files);
         assert_eq!(offered(&["show", "--file", ""], none), Offer::Files);
         // Past what a command takes: nothing.
-        assert_eq!(names(offered(&["new", "x", ""], none)), Vec::<String>::new());
         assert_eq!(
-            Offer::Words(vec![("a:b".into(), "it is".into()), ("c".into(), String::new())]).lines(),
+            names(offered(&["new", "x", ""], none)),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            Offer::Words(vec![
+                ("a:b".into(), "it is".into()),
+                ("c".into(), String::new())
+            ])
+            .lines(),
             "a\\:b:it is\nc\n"
         );
     }

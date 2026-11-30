@@ -37,7 +37,11 @@ pub fn git_env(
         .current_dir(dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .envs(env.iter().map(|(k, v)| (*k, *v)))
-        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -86,14 +90,24 @@ pub(crate) fn counted() {
 }
 
 pub fn toplevel(dir: &Path) -> Result<String> {
-    Ok(git(dir, &["rev-parse", "--show-toplevel"])?.trim().to_string())
+    Ok(git(dir, &["rev-parse", "--show-toplevel"])?
+        .trim()
+        .to_string())
 }
 
 pub fn rev_parse(dir: &Path, rev: &str) -> Result<String> {
-    Ok(git(dir, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
-        .map_err(|_| Error(format!("no commit {rev}")))?
-        .trim()
-        .to_string())
+    Ok(git(
+        dir,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ],
+    )
+    .map_err(|_| Error(format!("no commit {rev}")))?
+    .trim()
+    .to_string())
 }
 
 /// The mail of `range` (`main..HEAD`, or `main` for `main..HEAD`) and the
@@ -106,14 +120,24 @@ pub fn format_patch(dir: &Path, range: &str) -> Result<(String, String)> {
     let base = git(dir, &["merge-base", from, to])?.trim().to_string();
     let mail = git(
         dir,
-        &["format-patch", "--stdout", "--no-signature", "--keep-subject", &format!("{base}..{to}")],
+        &[
+            "format-patch",
+            "--stdout",
+            "--no-signature",
+            "--keep-subject",
+            &format!("{base}..{to}"),
+        ],
     )?;
     Ok((mail, base))
 }
 
 /// Uncommitted changes to tracked files, if any.
 pub fn dirty(dir: &Path) -> Result<bool> {
-    Ok(!git(dir, &["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty())
+    Ok(
+        !git(dir, &["status", "--porcelain", "--untracked-files=no"])?
+            .trim()
+            .is_empty(),
+    )
 }
 
 /// Anything not committed, untracked files too, or a git operation stopped
@@ -148,7 +172,11 @@ pub fn under_way(dir: &Path) -> Result<Option<Operation>> {
     let mut args = vec!["rev-parse", "--path-format=absolute"];
     args.extend(STATE.iter().flat_map(|(name, _)| ["--git-path", *name]));
     let paths = git(dir, &args)?;
-    let found = paths.lines().map(|p| dir.join(p)).zip(STATE).find(|(p, _)| p.exists());
+    let found = paths
+        .lines()
+        .map(|p| dir.join(p))
+        .zip(STATE)
+        .find(|(p, _)| p.exists());
     Ok(found.map(|(p, (_, op))| match op {
         // `rebase-apply` is `git am`'s, which marks it `applying`, or a
         // rebase's that applies patches.
@@ -160,14 +188,22 @@ pub fn under_way(dir: &Path) -> Result<Option<Operation>> {
 /// The top of the checkout at `dir`, if it is a checkout of the same
 /// repository as `repo`'s: one whose objects are `repo`'s.
 pub fn checkout_of(repo: &Path, dir: &Path) -> Result<PathBuf> {
-    let top = toplevel(dir).map_err(|_| Error(format!("{} is not a git checkout", dir.display())))?;
+    let top =
+        toplevel(dir).map_err(|_| Error(format!("{} is not a git checkout", dir.display())))?;
     let common = |d: &Path| -> Result<PathBuf> {
-        let c = git(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+        let c = git(
+            d,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
         let c = PathBuf::from(c.trim());
         Ok(c.canonicalize().unwrap_or(c))
     };
     if common(dir)? != common(repo)? {
-        return err(format!("{} is not a checkout of {}", dir.display(), repo.display()));
+        return err(format!(
+            "{} is not a checkout of {}",
+            dir.display(),
+            repo.display()
+        ));
     }
     Ok(PathBuf::from(top))
 }
@@ -182,9 +218,25 @@ pub fn stack_dir(repo: &Path, name: &str) -> Result<PathBuf> {
     let dir = top.join(".stacked").join(name);
     if dir.join(".git").is_file() {
         let aside = top.join(".stacked").join(format!("{name}.user"));
-        git(&top, &["worktree", "move", &dir.to_string_lossy(), &aside.to_string_lossy()])?;
+        git(
+            &top,
+            &[
+                "worktree",
+                "move",
+                &dir.to_string_lossy(),
+                &aside.to_string_lossy(),
+            ],
+        )?;
         std::fs::create_dir_all(&dir).map_err(|e| Error(format!("{}: {e}", dir.display())))?;
-        git(&top, &["worktree", "move", &aside.to_string_lossy(), &dir.join("user").to_string_lossy()])?;
+        git(
+            &top,
+            &[
+                "worktree",
+                "move",
+                &aside.to_string_lossy(),
+                &dir.join("user").to_string_lossy(),
+            ],
+        )?;
     }
     Ok(dir)
 }
@@ -195,7 +247,17 @@ pub fn kept_worktree(repo: &Path, name: &str, base: &str) -> Result<PathBuf> {
     let dir = stack_dir(repo, name)?.join("user");
     if !dir.join(".git").exists() {
         let _ = git(repo, &["worktree", "prune"]);
-        git(repo, &["worktree", "add", "--quiet", "--detach", &dir.to_string_lossy(), base])?;
+        git(
+            repo,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                &dir.to_string_lossy(),
+                base,
+            ],
+        )?;
     }
     Ok(dir)
 }
@@ -216,29 +278,56 @@ pub fn scrub(at: &Path) -> Result<()> {
 /// if it is not there, else moved there (it holds nothing unfinished, so
 /// nothing is lost, and only what differs is written). Not applied, it is
 /// left at `base`. `step` is told each git command before it runs.
-pub fn ready(repo: &Path, at: &Path, base: &str, mbox: &str, n: usize, step: &dyn Fn(String)) -> Result<()> {
+pub fn ready(
+    repo: &Path,
+    at: &Path,
+    base: &str,
+    mbox: &str,
+    n: usize,
+    step: &dyn Fn(String),
+) -> Result<()> {
     let short = &base[..12.min(base.len())];
     if at.join(".git").exists() {
         step(format!("git switch --detach {short}, in {}", at.display()));
         git(at, &["switch", "--quiet", "--detach", base])?;
     } else {
-        step(format!("git worktree add --detach {} {short}", at.display()));
+        step(format!(
+            "git worktree add --detach {} {short}",
+            at.display()
+        ));
         let _ = git(repo, &["worktree", "prune"]);
         if let Some(parent) = at.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| Error(format!("{}: {e}", parent.display())))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| Error(format!("{}: {e}", parent.display())))?;
         }
-        git(repo, &["worktree", "add", "--quiet", "--detach", &at.to_string_lossy(), base])?;
+        git(
+            repo,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                &at.to_string_lossy(),
+                base,
+            ],
+        )?;
     }
     if mbox.is_empty() {
         return Ok(());
     }
-    step(format!("git am --keep-non-patch, {n} patch{}", if n == 1 { "" } else { "es" }));
+    step(format!(
+        "git am --keep-non-patch, {n} patch{}",
+        if n == 1 { "" } else { "es" }
+    ));
     am(at, mbox).map_err(|e| Error(format!("the stack does not apply to its base: {}", e.0)))
 }
 
 /// `pattern` in the repository's `info/exclude`, unless it is there.
 pub fn exclude(repo: &Path, pattern: &str) -> Result<()> {
-    let common = git(repo, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    let common = git(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
     let file = PathBuf::from(common.trim()).join("info").join("exclude");
     let mut text = std::fs::read_to_string(&file).unwrap_or_default();
     if text.lines().any(|l| l.trim() == pattern) {
@@ -286,18 +375,22 @@ pub fn back_to(dir: &Path, head: &Head) -> Result<()> {
 
 /// The files at `dir` git neither tracks nor ignores.
 pub fn untracked(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
-    Ok(git(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?
-        .split('\0')
-        .filter(|f| !f.is_empty())
-        .map(String::from)
-        .collect())
+    Ok(
+        git(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?
+            .split('\0')
+            .filter(|f| !f.is_empty())
+            .map(String::from)
+            .collect(),
+    )
 }
 
 /// What is not committed at `dir` undone: the files git tracks as they
 /// are in its commit, and the files new since `before` gone. A `git am`
 /// left midway is given up.
 pub fn discard(dir: &Path, before: &std::collections::BTreeSet<String>) {
-    if git(dir, &["rev-parse", "--absolute-git-dir"]).is_ok_and(|g| Path::new(g.trim()).join("rebase-apply").exists()) {
+    if git(dir, &["rev-parse", "--absolute-git-dir"])
+        .is_ok_and(|g| Path::new(g.trim()).join("rebase-apply").exists())
+    {
         let _ = git(dir, &["am", "--abort"]);
     }
     let _ = git(dir, &["reset", "--quiet", "--hard"]);
@@ -318,7 +411,15 @@ pub fn am(dir: &Path, mbox: &str) -> Result<()> {
     if mbox.is_empty() {
         return Ok(());
     }
-    let args = ["-c", "commit.gpgsign=false", "am", "--quiet", "--keep-non-patch", "--keep-cr", "--committer-date-is-author-date"];
+    let args = [
+        "-c",
+        "commit.gpgsign=false",
+        "am",
+        "--quiet",
+        "--keep-non-patch",
+        "--keep-cr",
+        "--committer-date-is-author-date",
+    ];
     if let Err(e) = git_in(dir, &args, Some(mbox)) {
         let _ = git(dir, &["am", "--abort"]);
         return Err(e);
@@ -341,7 +442,12 @@ pub fn am_commits(dir: &Path, start: &str, patches: &[&crate::db::Patch]) -> Res
     }
     let mut dated: Vec<crate::db::Patch> = patches.iter().map(|p| (*p).clone()).collect();
     if dated.iter().any(|p| p.date.is_none()) {
-        let mut parent = git(dir, &["log", "-1", "--no-show-signature", "--format=%cD", start])?.trim().to_string();
+        let mut parent = git(
+            dir,
+            &["log", "-1", "--no-show-signature", "--format=%cD", start],
+        )?
+        .trim()
+        .to_string();
         for p in &mut dated {
             match &p.date {
                 Some(d) => parent = d.clone(),
@@ -349,10 +455,20 @@ pub fn am_commits(dir: &Path, start: &str, patches: &[&crate::db::Patch]) -> Res
             }
         }
     }
-    am(dir, &crate::mbox::format_mbox(&dated.iter().collect::<Vec<_>>()))?;
-    let made: Vec<String> = git(dir, &["rev-list", "--reverse", &format!("{start}..HEAD")])?.lines().map(String::from).collect();
+    am(
+        dir,
+        &crate::mbox::format_mbox(&dated.iter().collect::<Vec<_>>()),
+    )?;
+    let made: Vec<String> = git(dir, &["rev-list", "--reverse", &format!("{start}..HEAD")])?
+        .lines()
+        .map(String::from)
+        .collect();
     if made.len() != patches.len() {
-        return err(format!("{} commits were made of {} patches", made.len(), patches.len()));
+        return err(format!(
+            "{} commits were made of {} patches",
+            made.len(),
+            patches.len()
+        ));
     }
     Ok(made)
 }
@@ -360,7 +476,10 @@ pub fn am_commits(dir: &Path, start: &str, patches: &[&crate::db::Patch]) -> Res
 /// The worktree at `at` removed from `repo`, whatever it holds: one a
 /// stacked of before made for an ask alone.
 pub fn remove_scratch(repo: &Path, at: &Path) {
-    let _ = git(repo, &["worktree", "remove", "--force", &at.to_string_lossy()]);
+    let _ = git(
+        repo,
+        &["worktree", "remove", "--force", &at.to_string_lossy()],
+    );
     let _ = git(repo, &["worktree", "prune"]);
 }
 
@@ -379,7 +498,11 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "a@b")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -395,8 +518,14 @@ mod tests {
         run(&repo, &["commit", "-qm", "base"]);
         let head = run(&repo, &["rev-parse", "HEAD"]);
         let wt = repo.with_file_name("wt");
-        run(&repo, &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()]);
-        assert_eq!((under_way(&repo).unwrap(), under_way(&wt).unwrap()), (None, None));
+        run(
+            &repo,
+            &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()],
+        );
+        assert_eq!(
+            (under_way(&repo).unwrap(), under_way(&wt).unwrap()),
+            (None, None)
+        );
         assert!(!unfinished_tracked(&repo).unwrap() && !unfinished(&repo).unwrap());
         // Each as git leaves it in the repository's git directory: there,
         // and not in the worktree, which has its own; a revert too, which
@@ -408,8 +537,15 @@ mod tests {
             ("MERGE_HEAD", Operation::Merge),
         ] {
             std::fs::write(gitdir.join(name), &head).unwrap();
-            assert_eq!((under_way(&repo).unwrap(), under_way(&wt).unwrap()), (Some(op), None), "{name}");
-            assert!(unfinished_tracked(&repo).unwrap() && unfinished(&repo).unwrap(), "{name}");
+            assert_eq!(
+                (under_way(&repo).unwrap(), under_way(&wt).unwrap()),
+                (Some(op), None),
+                "{name}"
+            );
+            assert!(
+                unfinished_tracked(&repo).unwrap() && unfinished(&repo).unwrap(),
+                "{name}"
+            );
             std::fs::remove_file(gitdir.join(name)).unwrap();
         }
         // rebase-apply: git am's when git marks it so, else a rebase's.
@@ -420,7 +556,10 @@ mod tests {
         std::fs::remove_dir_all(gitdir.join("rebase-apply")).unwrap();
         // The worktree's own, in its git directory: not the repository's.
         std::fs::create_dir(gitdir.join("worktrees/wt/rebase-merge")).unwrap();
-        assert_eq!((under_way(&wt).unwrap(), under_way(&repo).unwrap()), (Some(Operation::Rebase), None));
+        assert_eq!(
+            (under_way(&wt).unwrap(), under_way(&repo).unwrap()),
+            (Some(Operation::Rebase), None)
+        );
         assert!(unfinished_tracked(&wt).unwrap() && !unfinished_tracked(&repo).unwrap());
     }
 
@@ -435,27 +574,63 @@ mod tests {
         run(&repo, &["add", "."]);
         run(&repo, &["commit", "-qm", "base"]);
         let wt = repo.with_file_name("wt");
-        run(&repo, &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()]);
+        run(
+            &repo,
+            &["worktree", "add", "-q", "--detach", &wt.to_string_lossy()],
+        );
         // A file touched, as it was: what git's index keeps of it no longer
         // matches, which git status, looking, writes again, under the
         // index's lock, held while it looks. A git run there meanwhile, an
         // ask's switch as it starts in that worktree, or yours in your
         // checkout, would fail to take it.
-        let index = |dir: &Path| PathBuf::from(run(dir, &["rev-parse", "--path-format=absolute", "--git-path", "index"]).trim());
+        let index = |dir: &Path| {
+            PathBuf::from(
+                run(
+                    dir,
+                    &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+                )
+                .trim(),
+            )
+        };
         let touch = |dir: &Path| {
-            let f = std::fs::File::options().write(true).open(dir.join("a.txt")).unwrap();
-            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
+            let f = std::fs::File::options()
+                .write(true)
+                .open(dir.join("a.txt"))
+                .unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+                .unwrap();
         };
         for dir in [&repo, &wt] {
             touch(dir);
             let was = std::fs::read(index(dir)).unwrap();
             // stacked's looks take no lock: the index stays as it was.
-            assert!(!dirty(dir).unwrap() && !unfinished(dir).unwrap() && !unfinished_tracked(dir).unwrap());
-            assert!(std::fs::read(index(dir)).unwrap() == was, "the index of {} written again: its lock was taken", dir.display());
+            assert!(
+                !dirty(dir).unwrap()
+                    && !unfinished(dir).unwrap()
+                    && !unfinished_tracked(dir).unwrap()
+            );
+            assert!(
+                std::fs::read(index(dir)).unwrap() == was,
+                "the index of {} written again: its lock was taken",
+                dir.display()
+            );
             // git's own status takes it, and writes the index again.
-            let own = Command::new("git").args(["status", "--porcelain"]).current_dir(dir).env("GIT_OPTIONAL_LOCKS", "1").output().unwrap();
-            assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
-            assert!(std::fs::read(index(dir)).unwrap() != was, "the index of {} not written again by git's own status", dir.display());
+            let own = Command::new("git")
+                .args(["status", "--porcelain"])
+                .current_dir(dir)
+                .env("GIT_OPTIONAL_LOCKS", "1")
+                .output()
+                .unwrap();
+            assert!(
+                own.status.success(),
+                "{}",
+                String::from_utf8_lossy(&own.stderr)
+            );
+            assert!(
+                std::fs::read(index(dir)).unwrap() != was,
+                "the index of {} not written again by git's own status",
+                dir.display()
+            );
         }
     }
 
@@ -490,6 +665,9 @@ mod tests {
         // the patch's lines no longer match the file's, and it fails.
         let made = am_commits(&repo, &base, &[&patch]).unwrap();
         assert_eq!(made.len(), 1);
-        assert_eq!(std::fs::read(repo.join("a.uxf")).unwrap(), b"one\r\n2\r\nthree\r\n");
+        assert_eq!(
+            std::fs::read(repo.join("a.uxf")).unwrap(),
+            b"one\r\n2\r\nthree\r\n"
+        );
     }
 }

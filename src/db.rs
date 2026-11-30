@@ -300,7 +300,8 @@ fn test_checkpoints() -> bool {
 
 /// What run `r` names: the stacks (by rev), the patches, the runs.
 fn named_by(r: &Run) -> (Vec<usize>, Vec<String>, Vec<String>) {
-    let (mut revs, mut patches, mut runs): (Vec<usize>, Vec<String>, Vec<String>) = (r.rev.into_iter().collect(), vec![], vec![]);
+    let (mut revs, mut patches, mut runs): (Vec<usize>, Vec<String>, Vec<String>) =
+        (r.rev.into_iter().collect(), vec![], vec![]);
     if let Some(c) = r.held.as_ref().and_then(|h| h.stack.as_ref()) {
         revs.extend(c.from);
         patches.extend(c.patches.iter().cloned());
@@ -312,8 +313,18 @@ fn named_by(r: &Run) -> (Vec<usize>, Vec<String>, Vec<String>) {
     }
     if let Some(a) = &r.ask {
         revs.extend(a.get("from").and_then(|f| f.as_u64()).map(|f| f as usize));
-        patches.extend(a.get("patch").and_then(|p| p.get(0)).and_then(|p| p.as_str()).map(str::to_string));
-        for c in a.get("commits").and_then(|c| c.as_array()).into_iter().flatten() {
+        patches.extend(
+            a.get("patch")
+                .and_then(|p| p.get(0))
+                .and_then(|p| p.as_str())
+                .map(str::to_string),
+        );
+        for c in a
+            .get("commits")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
             patches.extend(c.get(1).and_then(|p| p.as_str()).map(str::to_string));
         }
         for k in ["on", "after", "was"] {
@@ -346,7 +357,10 @@ struct Pos {
 
 impl Pos {
     /// Not known: a record not yet written.
-    const NONE: Pos = Pos { at: u64::MAX, len: 0 };
+    const NONE: Pos = Pos {
+        at: u64::MAX,
+        len: 0,
+    };
 }
 
 #[derive(Debug)]
@@ -387,28 +401,48 @@ impl From<Failed> for Error {
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Record {
     /// The first line of every file.
-    Stacked { version: u32 },
+    Stacked {
+        version: u32,
+    },
     Patch(Patch),
     Stack(Stack),
     Head(Head),
     Comment(Note),
     Run(Run),
     /// What a stack's comments pane shows (a filter), until changed.
-    View { stack: String, show: String },
+    View {
+        stack: String,
+        show: String,
+    },
     /// A choice of a stack's menus, picked with ← →, until changed: `of`
     /// names it (`edit`: where a file is edited by hand), `pick` the one
     /// picked.
-    Choice { stack: String, of: String, pick: String },
+    Choice {
+        stack: String,
+        of: String,
+        pick: String,
+    },
     /// A comment collapsed by hand, in the middle pane: one quiet line for
     /// it, until it is expanded.
-    Collapse { change: String, id: String, collapsed: bool },
+    Collapse {
+        change: String,
+        id: String,
+        collapsed: bool,
+    },
     /// The review of what run `run` brought back, as saved, until changed.
-    Review { run: String, review: crate::held::Review },
+    Review {
+        run: String,
+        review: crate::held::Review,
+    },
     /// The commit HEAD of the checkout at `checkout` (its top) was at right
     /// after stacked last moved it on stack `stack`, by Move HEAD or
     /// following a review: each move replaces it. A database a stacked of
     /// before wrote has none.
-    Moved { stack: String, checkout: String, commit: String },
+    Moved {
+        stack: String,
+        checkout: String,
+        commit: String,
+    },
     /// That `commit`, on `parent`, in your checkout, is patch `patch`:
     /// stacked made it there of the patch (Move HEAD, HEAD following a
     /// review, an edit by hand there), or the patch was made of it (an
@@ -810,7 +844,9 @@ impl Note {
     /// on a patch or the stack itself (`diff::commit_key`): one of the
     /// stack's own comments.
     pub fn on_commit(&self) -> Option<&str> {
-        crate::diff::commit_of(&self.line).filter(|_| self.on_stack()).map(|(sha, _)| sha)
+        crate::diff::commit_of(&self.line)
+            .filter(|_| self.on_stack())
+            .map(|(sha, _)| sha)
     }
 
     /// Where on its commit of your checkout it is, said, if it is on one,
@@ -937,7 +973,9 @@ impl Way {
 
 /// How hard the agent works on an ask, as claude's `--effort` takes it,
 /// the least first. Unless picked, `high`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
     Low,
@@ -949,7 +987,13 @@ pub enum Effort {
 }
 
 impl Effort {
-    pub const ALL: [Effort; 5] = [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    pub const ALL: [Effort; 5] = [
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::Xhigh,
+        Effort::Max,
+    ];
 
     /// Each level's name, as claude takes it.
     pub const NAMES: [&'static str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -986,14 +1030,24 @@ pub enum Model {
 }
 
 impl Model {
-    pub const ALL: [Model; 4] = [Model::Haiku55, Model::Sonnet55, Model::Opus55, Model::Fable51];
+    pub const ALL: [Model; 4] = [
+        Model::Haiku55,
+        Model::Sonnet55,
+        Model::Opus55,
+        Model::Fable51,
+    ];
 
     /// The strongest model: the list's last, as it runs weakest to
     /// strongest.
     pub const STRONGEST: Model = Model::ALL[Model::ALL.len() - 1];
 
     /// Each model's id, as claude takes it.
-    pub const IDS: [&'static str; 4] = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1"];
+    pub const IDS: [&'static str; 4] = [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-fable-5-1",
+    ];
 
     pub fn id(self) -> &'static str {
         Model::IDS[self as usize]
@@ -1070,7 +1124,11 @@ impl Queued {
     /// How it is said to the user: `answer only`, `may change the whole
     /// stack`.
     pub fn said(&self) -> &'static str {
-        if self.stack && self.way == Way::Change { WHOLE } else { self.way.said() }
+        if self.stack && self.way == Way::Change {
+            WHOLE
+        } else {
+            self.way.said()
+        }
     }
 
     /// Batched: it waits for you to send the batch, not for its turn.
@@ -1132,12 +1190,19 @@ pub fn unique() -> String {
     let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    format!("{ms}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+    format!(
+        "{ms}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// A comment's short id: six hex characters, for the command line.
 pub fn short_id(change: &str, id: &str) -> String {
-    sha1_smol::Sha1::from(format!("{change}\0{id}")).digest().to_string()[..6].to_string()
+    sha1_smol::Sha1::from(format!("{change}\0{id}"))
+        .digest()
+        .to_string()[..6]
+        .to_string()
 }
 
 /// What a try push's run is (`Run::what`): one a stacked built with the
@@ -1430,7 +1495,11 @@ fn take_lock(f: &File, path: &Path) -> Result<()> {
         ));
     }
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return err(format!("{}: cannot lock: {}", path.display(), std::io::Error::last_os_error()));
+        return err(format!(
+            "{}: cannot lock: {}",
+            path.display(),
+            std::io::Error::last_os_error()
+        ));
     }
     LOCKED.with(|l| l.set(true));
     Ok(())
@@ -1442,7 +1511,12 @@ fn take_lock(f: &File, path: &Path) -> Result<()> {
 fn open_locked(path: &Path) -> Result<Lock> {
     let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
     for _ in 0..1000 {
-        let f = File::options().create(true).append(true).read(true).open(path).map_err(io)?;
+        let f = File::options()
+            .create(true)
+            .append(true)
+            .read(true)
+            .open(path)
+            .map_err(io)?;
         take_lock(&f, path)?;
         let held = f.metadata();
         // Dropped unless kept: the lock given back.
@@ -1452,7 +1526,10 @@ fn open_locked(path: &Path) -> Result<Lock> {
             return Ok(lock);
         }
     }
-    err(format!("{}: renamed over again and again while it was locked", path.display()))
+    err(format!(
+        "{}: renamed over again and again while it was locked",
+        path.display()
+    ))
 }
 
 /// Gives the lock on `f` back, then: not when the last copy of its file is
@@ -1513,7 +1590,14 @@ fn reading_as(f: &File, path: &Path, wait: bool) -> Result<Option<Reading>> {
     }
     let io = |e: std::io::Error| Error(format!("{}: cannot lock to read: {e}", path.display()));
     let copy = f.try_clone().map_err(io)?;
-    match flock(&copy, if wait { libc::LOCK_SH } else { libc::LOCK_SH | libc::LOCK_NB }) {
+    match flock(
+        &copy,
+        if wait {
+            libc::LOCK_SH
+        } else {
+            libc::LOCK_SH | libc::LOCK_NB
+        },
+    ) {
         Ok(()) => Ok(Some(Reading(Some(copy)))),
         Err(e) if !wait && e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
         Err(e) => Err(io(e)),
@@ -1551,13 +1635,18 @@ fn open_read_as(path: &Path, wait: bool) -> Result<Opened> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Opened::Gone),
             Err(e) => return Err(io(e)),
         };
-        let Some(held) = reading_as(&f, path, wait)? else { return Ok(Opened::Busy) };
+        let Some(held) = reading_as(&f, path, wait)? else {
+            return Ok(Opened::Busy);
+        };
         let meta = f.metadata().map_err(io)?;
         if std::fs::metadata(path).is_ok_and(|m| (m.dev(), m.ino()) == (meta.dev(), meta.ino())) {
             return Ok(Opened::Open(f, held));
         }
     }
-    err(format!("{}: renamed over again and again while it was read", path.display()))
+    err(format!(
+        "{}: renamed over again and again while it was read",
+        path.display()
+    ))
 }
 
 /// Writes `bytes`, the lines of records, to `f`, under the database's lock.
@@ -1606,11 +1695,18 @@ impl Db {
     /// meanwhile, is an error, and is not written over.
     pub fn create(path: &Path) -> Result<()> {
         let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
-        let mut f = File::options().write(true).create_new(true).open(path).map_err(io)?;
+        let mut f = File::options()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(io)?;
         // Written under its lock, as every write is: a reader reads the
         // header whole, or nothing.
         take_lock(&f, path)?;
-        let written = f.write_all(format!("{}\n", header_line()).as_bytes()).and_then(|_| f.sync_data()).map_err(io);
+        let written = f
+            .write_all(format!("{}\n", header_line()).as_bytes())
+            .and_then(|_| f.sync_data())
+            .map_err(io);
         give_lock(&f);
         written
     }
@@ -1618,7 +1714,9 @@ impl Db {
     /// Reads `path`, under its lock, shared (`open_read`): no record is read
     /// half written. A missing file is an empty database.
     pub fn load(path: &Path) -> Result<Db> {
-        let Some((f, held)) = open_read(path)? else { return Db::parse(path, &[]) };
+        let Some((f, held)) = open_read(path)? else {
+            return Db::parse(path, &[]);
+        };
         let ino = f.metadata().ok().map(|m| (m.dev(), m.ino()));
         let db = Db::read_src(path, Src::File(f), ino);
         drop(held);
@@ -1629,8 +1727,12 @@ impl Db {
     /// that its last record is not half written. Nothing when there is no
     /// file.
     pub fn bytes(path: &Path) -> Result<Vec<u8>> {
-        let Some((f, held)) = open_read(path)? else { return Ok(vec![]) };
-        let bytes = Src::File(f).rest(0).map_err(|e| Error(format!("{}: {e}", path.display())));
+        let Some((f, held)) = open_read(path)? else {
+            return Ok(vec![]);
+        };
+        let bytes = Src::File(f)
+            .rest(0)
+            .map_err(|e| Error(format!("{}: {e}", path.display())));
         drop(held);
         bytes
     }
@@ -1649,7 +1751,10 @@ impl Db {
         if test_checkpoints() && db.cp.is_some() {
             let whole = Db::parse(path, &src.read(0, db.len).map_err(io)?)?;
             if let Some(e) = db.differs(&whole) {
-                panic!("{}: read from its checkpoint, not as read whole: {e}", path.display());
+                panic!(
+                    "{}: read from its checkpoint, not as read whole: {e}",
+                    path.display()
+                );
             }
         }
         (db.src, db.ino) = (Some(src), ino);
@@ -1729,14 +1834,17 @@ impl Db {
         }
         for (change, rev) in cp.latest {
             let i = ix(rev)?;
-            if read(self, i) && !matches!(&self.records[i], Record::Patch(p) if p.change == change) {
+            if read(self, i) && !matches!(&self.records[i], Record::Patch(p) if p.change == change)
+            {
                 return None;
             }
             self.latest.insert(change, i);
         }
         for (rev, name, parent) in cp.stacks {
             let i = ix(rev)?;
-            if read(self, i) && !matches!(&self.records[i], Record::Stack(s) if s.name == name && s.parent == parent) {
+            if read(self, i)
+                && !matches!(&self.records[i], Record::Stack(s) if s.name == name && s.parent == parent)
+            {
                 return None;
             }
             self.stacks.insert(i, (name, parent));
@@ -1744,14 +1852,20 @@ impl Db {
         self.on = cp.on.into_iter().collect();
         for (change, id, rev, first) in cp.notes {
             let (i, f) = (ix(rev)?, ix(first)?);
-            if read(self, i) && !matches!(&self.records[i], Record::Comment(c) if c.change == change && c.id == id) {
+            if read(self, i)
+                && !matches!(&self.records[i], Record::Comment(c) if c.change == change && c.id == id)
+            {
                 return None;
             }
             self.note_first.insert((change.clone(), id.clone()), f);
             self.notes.insert((change, id), i);
         }
         self.last_queued = cp.queued.into_iter().map(|(c, i, q)| ((c, i), q)).collect();
-        self.note_lines = cp.note_lines.into_iter().map(|(c, i, l)| ((c, i), l)).collect();
+        self.note_lines = cp
+            .note_lines
+            .into_iter()
+            .map(|(c, i, l)| ((c, i), l))
+            .collect();
         self.patch_named = cp.patch_named.into_iter().collect();
         for (stack, rev) in cp.views {
             let i = ix(rev)?;
@@ -1762,14 +1876,16 @@ impl Db {
         }
         for (stack, of, rev) in cp.choices {
             let i = ix(rev)?;
-            if !matches!(&self.records[i], Record::Choice { stack: s, of: o, .. } if *s == stack && *o == of) {
+            if !matches!(&self.records[i], Record::Choice { stack: s, of: o, .. } if *s == stack && *o == of)
+            {
                 return None;
             }
             self.choices.insert((stack, of), i);
         }
         for (stack, checkout, rev) in cp.moved {
             let i = ix(rev)?;
-            if !matches!(&self.records[i], Record::Moved { stack: s, checkout: c, .. } if *s == stack && *c == checkout) {
+            if !matches!(&self.records[i], Record::Moved { stack: s, checkout: c, .. } if *s == stack && *c == checkout)
+            {
                 return None;
             }
             self.moved.insert((stack, checkout), i);
@@ -1779,7 +1895,8 @@ impl Db {
         }
         for (worktree, rev) in cp.git_worktree_locked_cache {
             let i = ix(rev)?;
-            if !matches!(&self.records[i], Record::GitWorktreeLockedCache { worktree: w, .. } if *w == worktree) {
+            if !matches!(&self.records[i], Record::GitWorktreeLockedCache { worktree: w, .. } if *w == worktree)
+            {
                 return None;
             }
             self.git_worktree_locked_cache.insert(worktree, i);
@@ -1789,21 +1906,25 @@ impl Db {
         // its raw diffs, read with it only for the latest each state names.
         for (link, rev) in cp.revisions {
             let i = ix(rev)?;
-            if !matches!(&self.records[i], Record::Revision(r) if r.link == link && r.state.is_some()) {
+            if !matches!(&self.records[i], Record::Revision(r) if r.link == link && r.state.is_some())
+            {
                 return None;
             }
             self.revisions.insert(link, i);
         }
         for (link, rev) in cp.revision_comments {
             let i = ix(rev)?;
-            if !matches!(&self.records[i], Record::Revision(r) if r.link == link && r.comments.is_some()) {
+            if !matches!(&self.records[i], Record::Revision(r) if r.link == link && r.comments.is_some())
+            {
                 return None;
             }
             self.revision_comments.insert(link, i);
         }
         for (link, diff, rev) in cp.raw_diffs {
             let i = ix(rev)?;
-            if read(self, i) && !matches!(&self.records[i], Record::RawDiff { link: l, diff: d, .. } if *l == link && *d == diff) {
+            if read(self, i)
+                && !matches!(&self.records[i], Record::RawDiff { link: l, diff: d, .. } if *l == link && *d == diff)
+            {
                 return None;
             }
             self.raw_diffs.insert((link, diff), i);
@@ -1834,7 +1955,9 @@ impl Db {
         self.collapsed = cp.collapsed.into_iter().collect();
         for (run, rev) in cp.reviews {
             let i = ix(rev)?;
-            if read(self, i) && !matches!(&self.records[i], Record::Review { run: r, .. } if *r == run) {
+            if read(self, i)
+                && !matches!(&self.records[i], Record::Review { run: r, .. } if *r == run)
+            {
                 return None;
             }
             self.reviews.insert(run, i);
@@ -1891,12 +2014,51 @@ impl Db {
                 }
             )*};
         }
-        same!(len, lines, torn, torn_slot, tail, saved, version, fixed, changes, warnings, last_cp);
-        same!(patches, latest, heads, stacks, on, notes, note_first, last_queued, note_lines, patch_named);
-        same!(views, choices, moved, commit_records, commits, patch_commits, change_commits, git_worktree_locked_cache, held_by, collapsed, reviews, marks, runs, run_order);
-        same!(revisions, revision_comments, raw_diffs, fetched, repositories, submitted);
+        same!(
+            len, lines, torn, torn_slot, tail, saved, version, fixed, changes, warnings, last_cp
+        );
+        same!(
+            patches,
+            latest,
+            heads,
+            stacks,
+            on,
+            notes,
+            note_first,
+            last_queued,
+            note_lines,
+            patch_named
+        );
+        same!(
+            views,
+            choices,
+            moved,
+            commit_records,
+            commits,
+            patch_commits,
+            change_commits,
+            git_worktree_locked_cache,
+            held_by,
+            collapsed,
+            reviews,
+            marks,
+            runs,
+            run_order
+        );
+        same!(
+            revisions,
+            revision_comments,
+            raw_diffs,
+            fetched,
+            repositories,
+            submitted
+        );
         if self.records.len() != whole.records.len() {
-            return Some(format!("{} records, read whole {}", self.records.len(), whole.records.len()));
+            return Some(format!(
+                "{} records, read whole {}",
+                self.records.len(),
+                whole.records.len()
+            ));
         }
         // The raw diffs the stored states name: read with it.
         let named: HashSet<usize> = self.phab_needed();
@@ -1905,26 +2067,56 @@ impl Db {
                 // Not read: a comment's latest only when it is closed; never
                 // what stands of a revision read from Phabricator.
                 Record::Unloaded => {
-                    if matches!(&whole.records[i], Record::Comment(n) if !n.text.is_empty()) && self.notes.values().any(|&k| k == i) {
+                    if matches!(&whole.records[i], Record::Comment(n) if !n.text.is_empty())
+                        && self.notes.values().any(|&k| k == i)
+                    {
                         return Some(format!("@{}: an open comment not read", i + 1));
                     }
                     if named.contains(&i) {
-                        return Some(format!("@{}: what stands of a revision read from Phabricator not read", i + 1));
+                        return Some(format!(
+                            "@{}: what stands of a revision read from Phabricator not read",
+                            i + 1
+                        ));
                     }
                 }
-                r if *r != whole.records[i] => return Some(format!("@{}: {r:?}, read whole {:?}", i + 1, whole.records[i])),
-                _ if self.pos[i] != whole.pos[i] => return Some(format!("@{}: at {:?}, read whole {:?}", i + 1, self.pos[i], whole.pos[i])),
+                r if *r != whole.records[i] => {
+                    return Some(format!(
+                        "@{}: {r:?}, read whole {:?}",
+                        i + 1,
+                        whole.records[i]
+                    ));
+                }
+                _ if self.pos[i] != whole.pos[i] => {
+                    return Some(format!(
+                        "@{}: at {:?}, read whole {:?}",
+                        i + 1,
+                        self.pos[i],
+                        whole.pos[i]
+                    ));
+                }
                 _ => {}
             }
         }
-        let ids = |db: &Db| db.live_runs().iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        let ids = |db: &Db| {
+            db.live_runs()
+                .iter()
+                .map(|r| r.id.clone())
+                .collect::<Vec<_>>()
+        };
         if ids(self) != ids(whole) {
-            return Some(format!("under way {:?}, read whole {:?}", ids(self), ids(whole)));
+            return Some(format!(
+                "under way {:?}, read whole {:?}",
+                ids(self),
+                ids(whole)
+            ));
         }
         let unread = self.cp.as_ref().map(|c| &c.unread);
         for (run, at) in &whole.events {
             if !unread.is_some_and(|u| u.contains(run)) && self.events.get(run) != Some(at) {
-                return Some(format!("the events of {run}: {:?}, read whole {at:?}", self.events.get(run)));
+                return Some(format!(
+                    "the events of {run}: {:?}, read whole {at:?}",
+                    self.events.get(run)
+                ));
             }
         }
         None
@@ -2197,7 +2389,10 @@ impl Db {
             }
             Record::Stack(s) => {
                 if let Some(id) = s.patches.iter().find(|id| !self.patches.contains_key(*id)) {
-                    return err(format!("stack {} names patch {id}, which is not stored", s.name));
+                    return err(format!(
+                        "stack {} names patch {id}, which is not stored",
+                        s.name
+                    ));
                 }
                 self.heads.insert(s.name.clone(), Some(at));
                 self.stacks.insert(at, (s.name.clone(), s.parent));
@@ -2206,7 +2401,11 @@ impl Db {
             Record::Head(h) => {
                 if let Some(rev) = h.rev {
                     // By the stacks' index: the stack may be one not read.
-                    if rev.checked_sub(1).and_then(|i| self.stacks.get(&i)).is_none_or(|(name, _)| *name != h.name) {
+                    if rev
+                        .checked_sub(1)
+                        .and_then(|i| self.stacks.get(&i))
+                        .is_none_or(|(name, _)| *name != h.name)
+                    {
                         return err(format!("@{rev} is not a stack of {}", h.name));
                     }
                     self.on.entry(h.name.clone()).or_default().push(rev);
@@ -2238,7 +2437,11 @@ impl Db {
                 // Started with a worktree: the one that holds it now, as
                 // takes go one at a time. A look at its ask, nothing read.
                 if r.state == RunState::Started
-                    && let Some(w) = r.ask.as_ref().and_then(|a| a.get("worktree")).and_then(serde_json::Value::as_str)
+                    && let Some(w) = r
+                        .ask
+                        .as_ref()
+                        .and_then(|a| a.get("worktree"))
+                        .and_then(serde_json::Value::as_str)
                 {
                     self.held_by.insert(w.to_string(), r.id.clone());
                 }
@@ -2252,10 +2455,16 @@ impl Db {
             Record::Choice { stack, of, .. } => {
                 self.choices.insert((stack.clone(), of.clone()), at);
             }
-            Record::Moved { stack, checkout, .. } => {
+            Record::Moved {
+                stack, checkout, ..
+            } => {
                 self.moved.insert((stack.clone(), checkout.clone()), at);
             }
-            Record::Commit { patch, parent, commit } => {
+            Record::Commit {
+                patch,
+                parent,
+                commit,
+            } => {
                 // Its patch's change and diff, from the patch's record,
                 // stored before it: read, unless the file was read from a
                 // checkpoint that did not need it (a commit recorded as an
@@ -2299,7 +2508,11 @@ impl Db {
             Record::Submitted { link, .. } => {
                 self.submitted.insert(link.clone(), at);
             }
-            Record::Collapse { change, id, collapsed } => {
+            Record::Collapse {
+                change,
+                id,
+                collapsed,
+            } => {
                 let key = (change.clone(), id.clone());
                 if *collapsed {
                     self.collapsed.insert(key);
@@ -2312,7 +2525,10 @@ impl Db {
                 // Of a run not read: whether it is under way now is known
                 // only from the whole history.
                 if let Some(cp) = &mut self.cp
-                    && self.runs.get(run).is_some_and(|&i| matches!(self.records[i], Record::Unloaded))
+                    && self
+                        .runs
+                        .get(run)
+                        .is_some_and(|&i| matches!(self.records[i], Record::Unloaded))
                 {
                     cp.stale = true;
                 }
@@ -2325,7 +2541,9 @@ impl Db {
                         Some(k) => {
                             marks.remove(k);
                         }
-                        None => return err(format!("@{rev} is no read mark of {} standing", m.change)),
+                        None => {
+                            return err(format!("@{rev} is no read mark of {} standing", m.change));
+                        }
                     },
                 }
             }
@@ -2347,17 +2565,29 @@ impl Db {
         let mut db = Db::read_src(path, Src::File(src), ino)?;
         // The header of the fixed length, but not read: a crash as it was
         // written over. Written again, pointing at no checkpoint.
-        if matches!(db.records.first(), Some(Record::Broken)) && db.pos[0] == (Pos { at: 0, len: HEADER as u64 - 1 }) {
+        if matches!(db.records.first(), Some(Record::Broken))
+            && db.pos[0]
+                == (Pos {
+                    at: 0,
+                    len: HEADER as u64 - 1,
+                })
+        {
             let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
             let f = File::options().write(true).open(path).map_err(io)?;
-            f.write_all_at(header_line().as_bytes(), 0).and_then(|_| f.sync_data()).map_err(io)?;
+            f.write_all_at(header_line().as_bytes(), 0)
+                .and_then(|_| f.sync_data())
+                .map_err(io)?;
             db = Db::read_src(path, Src::File(File::open(path).map_err(io)?), ino)?;
         }
         if db.needs_upgrade() {
             match db.upgrade(&mut lock) {
                 Ok(Some(new)) => db = new,
                 Ok(None) => {}
-                Err(e) => db.warnings.push(format!("{}: not written again under a new header: {}", path.display(), e.0)),
+                Err(e) => db.warnings.push(format!(
+                    "{}: not written again under a new header: {}",
+                    path.display(),
+                    e.0
+                )),
             }
         }
         Ok((db, lock))
@@ -2379,12 +2609,26 @@ impl Db {
         }
         let path = &self.path;
         let io = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
-        let bytes = self.src.as_ref().map_or(Ok(vec![]), |s| s.rest(0)).map_err(io)?;
-        let Some(nl) = bytes.iter().position(|&b| b == b'\n') else { return Ok(None) };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let bytes = self
+            .src
+            .as_ref()
+            .map_or(Ok(vec![]), |s| s.rest(0))
+            .map_err(io)?;
+        let Some(nl) = bytes.iter().position(|&b| b == b'\n') else {
+            return Ok(None);
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let tmp = path.with_file_name(format!("{name}.upgrade-{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
-        let mut f = File::options().create_new(true).read(true).append(true).open(&tmp).map_err(io)?;
+        let mut f = File::options()
+            .create_new(true)
+            .read(true)
+            .append(true)
+            .open(&tmp)
+            .map_err(io)?;
         // Locked before it is there to open: whoever opens it next waits.
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
             let _ = std::fs::remove_file(&tmp);
@@ -2393,11 +2637,18 @@ impl Db {
         let mut new = header_line().into_bytes();
         new.push(b'\n');
         new.extend_from_slice(&bytes[nl + 1..]);
-        if let Err(e) = f.write_all(&new).and_then(|_| f.sync_all()).and_then(|_| std::fs::rename(&tmp, path)) {
+        if let Err(e) = f
+            .write_all(&new)
+            .and_then(|_| f.sync_all())
+            .and_then(|_| std::fs::rename(&tmp, path))
+        {
             let _ = std::fs::remove_file(&tmp);
             return Err(io(e));
         }
-        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         if let Ok(d) = File::open(dir) {
             let _ = d.sync_all();
         }
@@ -2430,7 +2681,11 @@ impl Db {
     /// stack refused as it would change others comes back as the error of
     /// its own kind (`Failed::Protected`), nothing written, for the
     /// operation to be asked about, then made again with them confirmed.
-    pub fn edit_confirmed<T>(path: &Path, confirmed: &[String], edit: impl FnOnce(&mut Db) -> Result<T>) -> std::result::Result<T, Failed> {
+    pub fn edit_confirmed<T>(
+        path: &Path,
+        confirmed: &[String],
+        edit: impl FnOnce(&mut Db) -> Result<T>,
+    ) -> std::result::Result<T, Failed> {
         let (mut db, mut lock) = Db::lock(path).map_err(Failed::Error)?;
         db.confirm(confirmed.iter().cloned());
         match edit(&mut db) {
@@ -2504,9 +2759,13 @@ impl Db {
         if !self.fixed {
             return false;
         }
-        let (end, last) = self.last_cp.map_or((HEADER as u64, 0), |(at, len)| (at + len + 1, len + 1));
+        let (end, last) = self
+            .last_cp
+            .map_or((HEADER as u64, 0), |(at, len)| (at + len + 1, len + 1));
         test_checkpoints()
-            || self.records[from..].iter().any(|r| matches!(r, Record::Head(_)))
+            || self.records[from..]
+                .iter()
+                .any(|r| matches!(r, Record::Head(_)))
             || self.len.saturating_sub(end) >= FLOOR.max(4 * last)
     }
 
@@ -2529,9 +2788,12 @@ impl Db {
                 }
             }
         };
-        let line = serde_json::to_string(&self.checkpoint(&need)).map_err(|e| Error(e.to_string()))?;
+        let line =
+            serde_json::to_string(&self.checkpoint(&need)).map_err(|e| Error(e.to_string()))?;
         let at = self.len;
-        let Some(header) = header_with(Some(&Pointer::new(at, self.records.len(), line.as_bytes()))) else {
+        let Some(header) =
+            header_with(Some(&Pointer::new(at, self.records.len(), line.as_bytes())))
+        else {
             return Ok(());
         };
         let io = |e: std::io::Error| Error(format!("{}: {e}", self.path.display()));
@@ -2555,11 +2817,15 @@ impl Db {
     /// The file read again whole, as far as this one read it: what a
     /// reader reads now.
     fn reread(&mut self) -> Result<()> {
-        let Some(src) = self.src.take() else { return Ok(()) };
+        let Some(src) = self.src.take() else {
+            return Ok(());
+        };
         // Under its lock, shared, as every read; none taken under the
         // database's own, which a checkpoint's writer holds.
         let read = src.reading(&self.path).and_then(|held| {
-            let bytes = src.read(0, self.len).map_err(|e| Error(format!("{}: {e}", self.path.display())));
+            let bytes = src
+                .read(0, self.len)
+                .map_err(|e| Error(format!("{}: {e}", self.path.display())));
             drop(held);
             bytes
         });
@@ -2587,7 +2853,12 @@ impl Db {
             match head {
                 Some(h) => {
                     stacks.push(*h);
-                    stacks.extend(self.stacks.get(h).and_then(|(_, p)| *p).and_then(|p| p.checked_sub(1)));
+                    stacks.extend(
+                        self.stacks
+                            .get(h)
+                            .and_then(|(_, p)| *p)
+                            .and_then(|p| p.checked_sub(1)),
+                    );
                     stacks.extend(self.redo_child(name).and_then(|c| c.checked_sub(1)));
                 }
                 None => stacks.extend(self.last_head(name).and_then(|r| r.checked_sub(1))),
@@ -2607,14 +2878,19 @@ impl Db {
         // as: its comments stay locked.
         for &at in self.git_worktree_locked_cache.values() {
             need.insert(at);
-            if let Record::GitWorktreeLockedCache { run, locked: true, .. } = &self.records[at] {
+            if let Record::GitWorktreeLockedCache {
+                run, locked: true, ..
+            } = &self.records[at]
+            {
                 runs.insert(run.clone());
             }
         }
         // The comments open, the runs their sending names, and the latest
         // version of their patch.
         for &at in self.notes.values() {
-            let Record::Comment(n) = &self.records[at] else { continue };
+            let Record::Comment(n) = &self.records[at] else {
+                continue;
+            };
             if n.text.is_empty() {
                 continue;
             }
@@ -2627,8 +2903,12 @@ impl Db {
         // Each of those runs, its review, and the stacks and patches it
         // names: an ask starts from the stack the work it goes on from makes.
         for id in &runs {
-            let Some(&at) = self.runs.get(id) else { continue };
-            let Record::Run(r) = &self.records[at] else { return None };
+            let Some(&at) = self.runs.get(id) else {
+                continue;
+            };
+            let Record::Run(r) = &self.records[at] else {
+                return None;
+            };
             need.insert(at);
             need.extend(self.reviews.get(id).copied());
             let (revs, ps, _) = named_by(r);
@@ -2641,13 +2921,22 @@ impl Db {
         need.extend(self.marks.values().flatten().copied());
         need.extend(self.phab_needed());
         for s in stacks {
-            let Some(Record::Stack(st)) = self.records.get(s) else { return None };
+            let Some(Record::Stack(st)) = self.records.get(s) else {
+                return None;
+            };
             need.insert(s);
             patches.extend(st.patches.iter().cloned());
         }
-        need.extend(patches.iter().filter_map(|id| self.patches.get(id).copied()));
+        need.extend(
+            patches
+                .iter()
+                .filter_map(|id| self.patches.get(id).copied()),
+        );
         need.iter()
-            .all(|&i| !matches!(self.records[i], Record::Unloaded | Record::Broken) && self.pos[i] != Pos::NONE)
+            .all(|&i| {
+                !matches!(self.records[i], Record::Unloaded | Record::Broken)
+                    && self.pos[i] != Pos::NONE
+            })
             .then_some(need)
     }
 
@@ -2683,11 +2972,24 @@ impl Db {
             v
         }
         let revs = |at: &[usize]| at.iter().map(|i| i + 1).collect::<Vec<_>>();
-        let mut queued: Vec<(String, String, Queued)> = self.last_queued.iter().map(|((c, i), q)| (c.clone(), i.clone(), q.clone())).collect();
+        let mut queued: Vec<(String, String, Queued)> = self
+            .last_queued
+            .iter()
+            .map(|((c, i), q)| (c.clone(), i.clone(), q.clone()))
+            .collect();
         queued.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         // The events read with it: those of the runs going.
-        let mut unread: BTreeSet<String> = self.cp.as_ref().map(|c| c.unread.iter().cloned().collect()).unwrap_or_default();
-        let going: HashSet<&str> = self.live_runs().iter().filter(|r| r.state == RunState::Started).map(|r| r.id.as_str()).collect();
+        let mut unread: BTreeSet<String> = self
+            .cp
+            .as_ref()
+            .map(|c| c.unread.iter().cloned().collect())
+            .unwrap_or_default();
+        let going: HashSet<&str> = self
+            .live_runs()
+            .iter()
+            .filter(|r| r.state == RunState::Started)
+            .map(|r| r.id.as_str())
+            .collect();
         let mut events = Vec::new();
         for (run, at) in &self.events {
             if going.contains(run.as_str()) && !unread.contains(run) {
@@ -2702,32 +3004,128 @@ impl Db {
             rev: self.records.len(),
             lines: self.lines,
             changes: self.changes,
-            load: need.iter().map(|&i| (i + 1, self.pos[i].at, self.pos[i].len)).collect(),
-            heads: self.heads.iter().map(|(n, h)| (n.clone(), h.map(|i| i + 1))).collect(),
-            patches: sorted(self.patches.iter().map(|(id, i)| (id.clone(), i + 1)).collect()),
-            latest: sorted(self.latest.iter().map(|(c, i)| (c.clone(), i + 1)).collect()),
-            stacks: self.stacks.iter().map(|(i, (n, p))| (i + 1, n.clone(), *p)).collect(),
-            on: sorted(self.on.iter().map(|(n, r)| (n.clone(), r.clone())).collect()),
-            notes: self.notes.iter().map(|((c, id), i)| (c.clone(), id.clone(), i + 1, self.note_first[&(c.clone(), id.clone())] + 1)).collect(),
+            load: need
+                .iter()
+                .map(|&i| (i + 1, self.pos[i].at, self.pos[i].len))
+                .collect(),
+            heads: self
+                .heads
+                .iter()
+                .map(|(n, h)| (n.clone(), h.map(|i| i + 1)))
+                .collect(),
+            patches: sorted(
+                self.patches
+                    .iter()
+                    .map(|(id, i)| (id.clone(), i + 1))
+                    .collect(),
+            ),
+            latest: sorted(
+                self.latest
+                    .iter()
+                    .map(|(c, i)| (c.clone(), i + 1))
+                    .collect(),
+            ),
+            stacks: self
+                .stacks
+                .iter()
+                .map(|(i, (n, p))| (i + 1, n.clone(), *p))
+                .collect(),
+            on: sorted(
+                self.on
+                    .iter()
+                    .map(|(n, r)| (n.clone(), r.clone()))
+                    .collect(),
+            ),
+            notes: self
+                .notes
+                .iter()
+                .map(|((c, id), i)| {
+                    (
+                        c.clone(),
+                        id.clone(),
+                        i + 1,
+                        self.note_first[&(c.clone(), id.clone())] + 1,
+                    )
+                })
+                .collect(),
             queued,
-            note_lines: sorted(self.note_lines.iter().map(|((c, i), l)| (c.clone(), i.clone(), l.clone())).collect()),
+            note_lines: sorted(
+                self.note_lines
+                    .iter()
+                    .map(|((c, i), l)| (c.clone(), i.clone(), l.clone()))
+                    .collect(),
+            ),
             patch_named: self.patch_named.iter().cloned().collect(),
             views: sorted(self.views.iter().map(|(s, i)| (s.clone(), i + 1)).collect()),
-            choices: self.choices.iter().map(|((s, o), i)| (s.clone(), o.clone(), i + 1)).collect(),
-            moved: self.moved.iter().map(|((s, c), i)| (s.clone(), c.clone(), i + 1)).collect(),
+            choices: self
+                .choices
+                .iter()
+                .map(|((s, o), i)| (s.clone(), o.clone(), i + 1))
+                .collect(),
+            moved: self
+                .moved
+                .iter()
+                .map(|((s, c), i)| (s.clone(), c.clone(), i + 1))
+                .collect(),
             commits: self.commit_records.clone(),
-            git_worktree_locked_cache: self.git_worktree_locked_cache.iter().map(|(w, i)| (w.clone(), i + 1)).collect(),
-            held_by: self.held_by.iter().map(|(w, r)| (w.clone(), r.clone())).collect(),
-            revisions: self.revisions.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
-            revision_comments: self.revision_comments.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
-            raw_diffs: self.raw_diffs.iter().map(|((l, d), i)| (l.clone(), *d, i + 1)).collect(),
-            fetched: self.fetched.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
-            repositories: self.repositories.iter().map(|(p, i)| (p.clone(), i + 1)).collect(),
-            submitted: self.submitted.iter().map(|(l, i)| (l.clone(), i + 1)).collect(),
+            git_worktree_locked_cache: self
+                .git_worktree_locked_cache
+                .iter()
+                .map(|(w, i)| (w.clone(), i + 1))
+                .collect(),
+            held_by: self
+                .held_by
+                .iter()
+                .map(|(w, r)| (w.clone(), r.clone()))
+                .collect(),
+            revisions: self
+                .revisions
+                .iter()
+                .map(|(l, i)| (l.clone(), i + 1))
+                .collect(),
+            revision_comments: self
+                .revision_comments
+                .iter()
+                .map(|(l, i)| (l.clone(), i + 1))
+                .collect(),
+            raw_diffs: self
+                .raw_diffs
+                .iter()
+                .map(|((l, d), i)| (l.clone(), *d, i + 1))
+                .collect(),
+            fetched: self
+                .fetched
+                .iter()
+                .map(|(l, i)| (l.clone(), i + 1))
+                .collect(),
+            repositories: self
+                .repositories
+                .iter()
+                .map(|(p, i)| (p.clone(), i + 1))
+                .collect(),
+            submitted: self
+                .submitted
+                .iter()
+                .map(|(l, i)| (l.clone(), i + 1))
+                .collect(),
             collapsed: sorted(self.collapsed.iter().cloned().collect()),
-            reviews: sorted(self.reviews.iter().map(|(r, i)| (r.clone(), i + 1)).collect()),
-            marks: sorted(self.marks.iter().map(|(c, at)| (c.clone(), revs(at))).collect()),
-            runs: self.run_order.iter().map(|id| (id.clone(), self.runs[id] + 1)).collect(),
+            reviews: sorted(
+                self.reviews
+                    .iter()
+                    .map(|(r, i)| (r.clone(), i + 1))
+                    .collect(),
+            ),
+            marks: sorted(
+                self.marks
+                    .iter()
+                    .map(|(c, at)| (c.clone(), revs(at)))
+                    .collect(),
+            ),
+            runs: self
+                .run_order
+                .iter()
+                .map(|id| (id.clone(), self.runs[id] + 1))
+                .collect(),
             events: sorted(events),
             unread: unread.into_iter().collect(),
             warnings: self.warnings.clone(),
@@ -2775,7 +3173,10 @@ impl Db {
     /// Where the line of the record at `rev` ends, its newline in: what a
     /// file holding the records up to `rev` would be cut at.
     pub fn end_of(&self, rev: usize) -> Option<u64> {
-        let p = self.pos.get(rev.checked_sub(1)?).filter(|p| **p != Pos::NONE)?;
+        let p = self
+            .pos
+            .get(rev.checked_sub(1)?)
+            .filter(|p| **p != Pos::NONE)?;
         Some(p.at + p.len + 1)
     }
 
@@ -2795,7 +3196,9 @@ impl Db {
 
     /// The record at `rev`.
     pub fn rev(&self, rev: usize) -> Option<&Record> {
-        rev.checked_sub(1).filter(|&i| i < self.records.len()).map(|i| self.at(i))
+        rev.checked_sub(1)
+            .filter(|&i| i < self.records.len())
+            .map(|i| self.at(i))
     }
 
     /// The record at index `i`: read from the whole history if it was not.
@@ -2815,14 +3218,23 @@ impl Db {
         }
         self.shadow.get_or_init(|| {
             let whole = self.read_whole();
-            Box::new(whole.unwrap_or_else(|e| panic!("{}: reading the whole history: {}", self.path.display(), e.0)))
+            Box::new(whole.unwrap_or_else(|e| {
+                panic!(
+                    "{}: reading the whole history: {}",
+                    self.path.display(),
+                    e.0
+                )
+            }))
         })
     }
 
     /// The file read whole, up to where this one read it, and what this
     /// one has added since that is not written yet.
     fn read_whole(&self) -> Result<Db> {
-        let src = self.src.as_ref().ok_or_else(|| Error("the file it was read from is not kept".into()))?;
+        let src = self
+            .src
+            .as_ref()
+            .ok_or_else(|| Error("the file it was read from is not kept".into()))?;
         // Under its lock, shared, as every read: its header is written over
         // as a checkpoint is pointed at.
         let held = src.reading(&self.path)?;
@@ -2848,9 +3260,19 @@ impl Db {
     fn promote(&mut self) {
         if let Some(whole) = self.shadow.take() {
             let (src, ino) = (self.src.take(), self.ino);
-            let (confirmed, refused, moving) = (std::mem::take(&mut self.confirmed), self.refused.take(), std::mem::take(&mut self.moving));
+            let (confirmed, refused, moving) = (
+                std::mem::take(&mut self.confirmed),
+                self.refused.take(),
+                std::mem::take(&mut self.moving),
+            );
             *self = *whole;
-            (self.src, self.ino, self.confirmed, self.refused, self.moving) = (src, ino, confirmed, refused, moving);
+            (
+                self.src,
+                self.ino,
+                self.confirmed,
+                self.refused,
+                self.moving,
+            ) = (src, ino, confirmed, refused, moving);
         }
     }
 
@@ -2941,7 +3363,11 @@ impl Db {
 
     /// The names not deleted.
     pub fn stacks(&self) -> Vec<&Stack> {
-        self.heads.keys().filter_map(|n| self.head(n)).map(|(_, s)| s).collect()
+        self.heads
+            .keys()
+            .filter_map(|n| self.head(n))
+            .map(|(_, s)| s)
+            .collect()
     }
 
     /// Every name ever used, deleted ones too.
@@ -3054,13 +3480,21 @@ impl Db {
     /// message names the patches. Nothing is looked at but the patches the
     /// write replaces.
     fn guard(&mut self, name: &str, patches: &[String]) -> Result<()> {
-        let Some((_, s)) = self.head(name) else { return Ok(()) };
+        let Some((_, s)) = self.head(name) else {
+            return Ok(());
+        };
         let changed: Vec<crate::protected::Changed> =
-            crate::protected::changes(self, &s.patches, patches).into_iter().filter(|c| !self.confirmed.contains(&c.id)).collect();
+            crate::protected::changes(self, &s.patches, patches)
+                .into_iter()
+                .filter(|c| !self.confirmed.contains(&c.id))
+                .collect();
         if changed.is_empty() {
             return Ok(());
         }
-        let refused = crate::protected::Refused { stack: name.into(), patches: changed };
+        let refused = crate::protected::Refused {
+            stack: name.into(),
+            patches: changed,
+        };
         let said = refused.said();
         self.refused = Some(Box::new(refused));
         err(said)
@@ -3182,7 +3616,11 @@ impl Db {
     /// Where redo would take `name`, by the indexes alone.
     fn redo_child(&self, name: &str) -> Option<usize> {
         let rev = (*self.heads.get(name)?)? + 1;
-        self.on.get(name)?.iter().rev().find_map(|&later| self.child_towards(rev, later))
+        self.on
+            .get(name)?
+            .iter()
+            .rev()
+            .find_map(|&later| self.child_towards(rev, later))
     }
 
     /// The child of `from` on the way to `to`, if `to` descends from it.
@@ -3205,7 +3643,9 @@ impl Db {
     /// so the steps stop once they are past `rev`. None when `rev` is no
     /// state of `name`, or `name` is on none.
     pub fn since(&self, name: &str, rev: usize) -> Option<Since> {
-        self.stacks.get(&rev.checked_sub(1)?).filter(|(n, _)| n == name)?;
+        self.stacks
+            .get(&rev.checked_sub(1)?)
+            .filter(|(n, _)| n == name)?;
         let mut at = (*self.heads.get(name)?)? + 1;
         let mut edits = 0;
         while at > rev {
@@ -3215,7 +3655,11 @@ impl Db {
             }
             edits += 1;
         }
-        Some(if at == rev { Since::Edits(edits) } else { Since::Elsewhere })
+        Some(if at == rev {
+            Since::Edits(edits)
+        } else {
+            Since::Elsewhere
+        })
     }
 
     /// The patch `spec` names in `stack`: its position, counting from 1 at
@@ -3226,7 +3670,11 @@ impl Db {
         {
             return match n {
                 1.. if n <= stack.patches.len() => Ok(n - 1),
-                _ => err(format!("{} has {} patches, not {n}", stack.name, stack.patches.len())),
+                _ => err(format!(
+                    "{} has {} patches, not {n}",
+                    stack.name,
+                    stack.patches.len()
+                )),
             };
         }
         let found: Vec<usize> = (0..stack.patches.len())
@@ -3250,7 +3698,10 @@ impl Db {
 
     /// The changes of the patches of `s`, bottom first.
     fn changes_of(&self, s: &Stack) -> Vec<String> {
-        s.patches.iter().map(|id| self.patch(id).change.clone()).collect()
+        s.patches
+            .iter()
+            .map(|id| self.patch(id).change.clone())
+            .collect()
     }
 
     /// Where the record at `rev`, one that moved `name`, took it: the
@@ -3272,22 +3723,44 @@ impl Db {
     pub fn left_at(&self, name: &str, rev: usize, n: usize) -> Option<String> {
         self.moved_to(name, rev)?;
         let before = (1..rev).rev().find_map(|r| self.moved_to(name, r))??;
-        Some(self.patch(before.patches.get(n.checked_sub(1)?)?).change.clone())
+        Some(
+            self.patch(before.patches.get(n.checked_sub(1)?)?)
+                .change
+                .clone(),
+        )
     }
 
     /// The records of `revs` that moved `name`, each with the changes of
     /// the stack it took it to, bottom first: none, deleted.
     fn moves(&self, name: &str, revs: impl Iterator<Item = usize>) -> Vec<(usize, Vec<String>)> {
-        revs.filter_map(|rev| Some((rev, self.moved_to(name, rev)?.map(|s| self.changes_of(s)).unwrap_or_default()))).collect()
+        revs.filter_map(|rev| {
+            Some((
+                rev,
+                self.moved_to(name, rev)?
+                    .map(|s| self.changes_of(s))
+                    .unwrap_or_default(),
+            ))
+        })
+        .collect()
     }
 
     /// `text`, written as the stack `name` was on held the changes `was`,
     /// the patches it names as each of `steps` (`moves`) takes the stack in
     /// turn (`patch_refs::renumbered`).
-    fn renumbered(&self, name: &str, text: &str, was: Vec<String>, steps: &[(usize, Vec<String>)]) -> String {
+    fn renumbered(
+        &self,
+        name: &str,
+        text: &str,
+        was: Vec<String>,
+        steps: &[(usize, Vec<String>)],
+    ) -> String {
         let (mut text, mut before) = (text.to_string(), was);
         for (rev, now) in steps {
-            text = crate::patch_refs::rewrite(&text, |m| crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| self.not_in(name, left, k)));
+            text = crate::patch_refs::rewrite(&text, |m| {
+                crate::patch_refs::renumbered(m, &before, now, *rev, |left, k| {
+                    self.not_in(name, left, k)
+                })
+            });
             before = now.clone();
         }
         text
@@ -3324,7 +3797,14 @@ impl Db {
     /// none if it makes none, or a patch of it is not stored.
     pub fn work_changes(&self, run: &str) -> Option<Vec<String>> {
         let c = self.run(run)?.held.as_ref()?.stack.as_ref()?;
-        c.patches.iter().map(|id| self.patches.contains_key(id).then(|| self.patch(id).change.clone())).collect()
+        c.patches
+            .iter()
+            .map(|id| {
+                self.patches
+                    .contains_key(id)
+                    .then(|| self.patch(id).change.clone())
+            })
+            .collect()
     }
 
     /// The change of patch `n` (from 1) of the stack the work of run `run`
@@ -3343,7 +3823,9 @@ impl Db {
         if crate::patch_refs::mentions(text).is_empty() {
             return text.to_string();
         }
-        let Some(work) = self.work_changes(run) else { return text.to_string() };
+        let Some(work) = self.work_changes(run) else {
+            return text.to_string();
+        };
         // As saved: before the records not saved yet moved it.
         let now = match self.moving.get(name) {
             Some(was) => was.clone().unwrap_or_default(),
@@ -3366,9 +3848,16 @@ impl Db {
             let steps = self.moves(&name, self.saved + 1..=self.records.len());
             let mut ever: Vec<String> = was.clone();
             ever.extend(steps.iter().flat_map(|(_, now)| now.iter().cloned()));
-            let keys: Vec<(String, String)> = self.patch_named.iter().filter(|(c, _)| *c == own || ever.contains(c)).cloned().collect();
+            let keys: Vec<(String, String)> = self
+                .patch_named
+                .iter()
+                .filter(|(c, _)| *c == own || ever.contains(c))
+                .cloned()
+                .collect();
             for (change, id) in keys {
-                let Some(n) = self.note(&change, &id).cloned() else { continue };
+                let Some(n) = self.note(&change, &id).cloned() else {
+                    continue;
+                };
                 let text = self.renumbered(&name, &n.text, was.clone(), &steps);
                 if text != n.text {
                     self.push(Record::Comment(Note { text, ..n }))?;
@@ -3451,13 +3940,17 @@ impl Db {
     /// The rev of comment `id` on `change`'s first record: when it was
     /// opened.
     pub fn note_first(&self, change: &str, id: &str) -> Option<usize> {
-        self.note_first.get(&(change.to_string(), id.to_string())).map(|&at| at + 1)
+        self.note_first
+            .get(&(change.to_string(), id.to_string()))
+            .map(|&at| at + 1)
     }
 
     /// The rev of comment `id` on `change`'s latest record: when it was
     /// last written.
     pub fn note_rev(&self, change: &str, id: &str) -> Option<usize> {
-        self.notes.get(&(change.to_string(), id.to_string())).map(|&at| at + 1)
+        self.notes
+            .get(&(change.to_string(), id.to_string()))
+            .map(|&at| at + 1)
     }
 
     /// How comment `id` on `change` was last sent, if it ever was.
@@ -3471,14 +3964,22 @@ impl Db {
         self.notes
             .range((change.to_string(), String::new())..)
             .take_while(|((c, _), _)| c == change)
-            .any(|(key, _)| self.note_lines.get(key).is_some_and(|ls| ls.iter().any(|l| l == line)))
+            .any(|(key, _)| {
+                self.note_lines
+                    .get(key)
+                    .is_some_and(|ls| ls.iter().any(|l| l == line))
+            })
     }
 
     /// The comments an answer opened from comment `id` on `change`.
     pub fn opened_from(&self, name: &str, change: &str, id: &str) -> Vec<&Note> {
         self.stack_notes(name)
             .into_iter()
-            .filter(|n| n.opened_by.as_ref().is_some_and(|(c, i)| c == change && i == id))
+            .filter(|n| {
+                n.opened_by
+                    .as_ref()
+                    .is_some_and(|(c, i)| c == change && i == id)
+            })
             .collect()
     }
 
@@ -3534,7 +4035,10 @@ impl Db {
     /// The commit stacked last left HEAD at in the checkout whose top is
     /// `dir`, on stack `name`, if it ever moved HEAD there.
     pub fn moved(&self, name: &str, dir: &Path) -> Option<&str> {
-        match self.at(*self.moved.get(&(name.to_string(), dir.to_string_lossy().into_owned()))?) {
+        match self.at(*self
+            .moved
+            .get(&(name.to_string(), dir.to_string_lossy().into_owned()))?)
+        {
             Record::Moved { commit, .. } => Some(commit),
             _ => None,
         }
@@ -3547,7 +4051,9 @@ impl Db {
             .range((name.to_string(), String::new())..)
             .take_while(|((s, _), _)| s == name)
             .filter_map(|(_, &at)| match self.at(at) {
-                Record::Moved { checkout, commit, .. } => Some((checkout.as_str(), commit.as_str())),
+                Record::Moved {
+                    checkout, commit, ..
+                } => Some((checkout.as_str(), commit.as_str())),
                 _ => None,
             })
             .collect()
@@ -3569,20 +4075,35 @@ impl Db {
     /// The commits of your checkout recorded as patch `id`
     /// (`Record::Commit`), oldest first. In memory.
     pub fn commits_of(&self, id: &str) -> Vec<&str> {
-        self.patch_commits.get(id).into_iter().flatten().map(|&k| self.commit_records[k].commit.as_str()).collect()
+        self.patch_commits
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|&k| self.commit_records[k].commit.as_str())
+            .collect()
     }
 
     /// The commits of your checkout recorded as any version of `change`,
     /// oldest first, each with its patch and the digest of that patch's
     /// diff (`diff_digest`). In memory.
     pub fn commits_of_change(&self, change: &str) -> Vec<&CommitRecorded> {
-        self.change_commits.get(change).into_iter().flatten().map(|&k| &self.commit_records[k]).collect()
+        self.change_commits
+            .get(change)
+            .into_iter()
+            .flatten()
+            .map(|&k| &self.commit_records[k])
+            .collect()
     }
 
     /// The patches commit `sha` of your checkout is recorded as, oldest
     /// first: one, unless two patches make the same commit. In memory.
     pub fn patches_of_commit(&self, sha: &str) -> Vec<&str> {
-        self.commits.get(sha).into_iter().flatten().map(|&k| self.commit_records[k].patch.as_str()).collect()
+        self.commits
+            .get(sha)
+            .into_iter()
+            .flatten()
+            .map(|&k| self.commit_records[k].patch.as_str())
+            .collect()
     }
 
     /// Every commit of your checkout recorded as a patch, oldest first.
@@ -3608,9 +4129,15 @@ impl Db {
     fn add_commit_index(&mut self, c: CommitRecorded) {
         let k = self.commit_records.len();
         self.commits.entry(c.commit.clone()).or_default().push(k);
-        self.patch_commits.entry(c.patch.clone()).or_default().push(k);
+        self.patch_commits
+            .entry(c.patch.clone())
+            .or_default()
+            .push(k);
         if !c.change.is_empty() {
-            self.change_commits.entry(c.change.clone()).or_default().push(k);
+            self.change_commits
+                .entry(c.change.clone())
+                .or_default()
+                .push(k);
         }
         self.commit_records.push(c);
     }
@@ -3624,10 +4151,16 @@ impl Db {
     }
 
     fn locked_cache(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.git_worktree_locked_cache.values().filter_map(|&at| match self.at(at) {
-            Record::GitWorktreeLockedCache { worktree, run, locked: true } => Some((worktree.as_str(), run.as_str())),
-            _ => None,
-        })
+        self.git_worktree_locked_cache
+            .values()
+            .filter_map(|&at| match self.at(at) {
+                Record::GitWorktreeLockedCache {
+                    worktree,
+                    run,
+                    locked: true,
+                } => Some((worktree.as_str(), run.as_str())),
+                _ => None,
+            })
     }
 
     /// The worktree kept for you as run `run` left it, if the cache of
@@ -3638,7 +4171,12 @@ impl Db {
 
     /// The cache of git's lock of the worktree at `worktree` written: kept
     /// for you as run `run` left it; or, with `locked` false, no longer.
-    pub fn set_git_worktree_locked_cache(&mut self, worktree: &str, run: &str, locked: bool) -> Result<()> {
+    pub fn set_git_worktree_locked_cache(
+        &mut self,
+        worktree: &str,
+        run: &str,
+        locked: bool,
+    ) -> Result<()> {
         self.push(Record::GitWorktreeLockedCache {
             worktree: worktree.into(),
             run: run.into(),
@@ -3702,7 +4240,10 @@ impl Db {
     /// however close their times.
     pub fn submitted_unread(&self, link: &str) -> Option<i64> {
         let at = *self.submitted.get(link)?;
-        let read = [&self.revisions, &self.revision_comments, &self.fetched].into_iter().filter_map(|m| m.get(link)).max();
+        let read = [&self.revisions, &self.revision_comments, &self.fetched]
+            .into_iter()
+            .filter_map(|m| m.get(link))
+            .max();
         if read.is_some_and(|&r| r > at) {
             return None;
         }
@@ -3715,7 +4256,10 @@ impl Db {
     /// Every revision a submit changed since a read last stored it, each
     /// its link and when (`submitted_unread`), by link.
     pub fn submitted_all_unread(&self) -> Vec<(&str, i64)> {
-        self.submitted.keys().filter_map(|link| Some((link.as_str(), self.submitted_unread(link)?))).collect()
+        self.submitted
+            .keys()
+            .filter_map(|link| Some((link.as_str(), self.submitted_unread(link)?)))
+            .collect()
     }
 
     /// The `D123` of the revision of PHID `phid`, as what is stored of the
@@ -3732,7 +4276,12 @@ impl Db {
             if s.phid == phid {
                 return Some(&r.d);
             }
-            named = named.or_else(|| s.parents.iter().find(|(p, d)| p == phid && d != phid).map(|(_, d)| d.as_str()));
+            named = named.or_else(|| {
+                s.parents
+                    .iter()
+                    .find(|(p, d)| p == phid && d != phid)
+                    .map(|(_, d)| d.as_str())
+            });
         }
         named
     }
@@ -3759,7 +4308,17 @@ impl Db {
             (Some(s), Some(c)) if s == c => rec(s).into_iter().collect(),
             (s, c) => {
                 let mut out: Vec<(usize, Revision)> = Vec::new();
-                out.extend(s.and_then(|i| rec(i).map(|r| (i, Revision { comments: None, ..r }))));
+                out.extend(s.and_then(|i| {
+                    rec(i).map(|r| {
+                        (
+                            i,
+                            Revision {
+                                comments: None,
+                                ..r
+                            },
+                        )
+                    })
+                }));
                 out.extend(c.and_then(|i| rec(i).map(|r| (i, Revision { state: None, ..r }))));
                 out.sort_by_key(|(i, _)| *i);
                 out.into_iter().map(|(_, r)| r).collect()
@@ -3771,9 +4330,16 @@ impl Db {
     /// its state and its comments, each only where it is not what is
     /// stored already, none of either written when both are. Whether it
     /// wrote a record.
-    pub fn store_revision(&mut self, link: &str, d: &str, state: Option<State>, comments: Option<Comments>) -> Result<bool> {
+    pub fn store_revision(
+        &mut self,
+        link: &str,
+        d: &str,
+        state: Option<State>,
+        comments: Option<Comments>,
+    ) -> Result<bool> {
         let state = state.filter(|s| self.revision_state(link).is_none_or(|(was, _)| was != s));
-        let comments = comments.filter(|c| self.revision_comments(link).is_none_or(|(was, _)| was != c));
+        let comments =
+            comments.filter(|c| self.revision_comments(link).is_none_or(|(was, _)| was != c));
         if state.is_none() && comments.is_none() {
             return Ok(false);
         }
@@ -3804,13 +4370,18 @@ impl Db {
     /// Remembers that Fetch the latest from Phabricator read the revisions
     /// at `links` now.
     pub fn store_fetched(&mut self, links: Vec<String>) -> Result<()> {
-        self.push(Record::Fetched { links, time: now() }).map(|_| ())
+        self.push(Record::Fetched { links, time: now() })
+            .map(|_| ())
     }
 
     /// Remembers that a submit changed the revision at `link` on
     /// Phabricator now (`Record::Submitted`).
     pub fn store_submitted(&mut self, link: &str) -> Result<()> {
-        self.push(Record::Submitted { link: link.into(), time: now() }).map(|_| ())
+        self.push(Record::Submitted {
+            link: link.into(),
+            time: now(),
+        })
+        .map(|_| ())
     }
 
     /// The repository on Phabricator of PHID `phid`, as a submit read it:
@@ -3825,7 +4396,9 @@ impl Db {
     /// The repository on Phabricator of callsign `callsign`, as a submit
     /// read it, by that callsign or by its PHID: none before one did.
     pub fn repository_called(&self, callsign: &str) -> Option<&Repository> {
-        self.repositories().into_iter().find(|r| !callsign.is_empty() && r.callsign == callsign)
+        self.repositories()
+            .into_iter()
+            .find(|r| !callsign.is_empty() && r.callsign == callsign)
     }
 
     /// Every repository on Phabricator a submit read, by PHID.
@@ -3842,7 +4415,9 @@ impl Db {
     /// Stores repository `r`, as a submit read it now, unless it is stored
     /// as it is, when it was read aside. Whether it wrote it.
     pub fn store_repository(&mut self, r: Repository) -> Result<bool> {
-        let same = |was: &Repository| (&was.phid, &was.callsign, &was.vcs) == (&r.phid, &r.callsign, &r.vcs);
+        let same = |was: &Repository| {
+            (&was.phid, &was.callsign, &was.vcs) == (&r.phid, &r.callsign, &r.vcs)
+        };
         if self.repository(&r.phid).is_some_and(same) {
             return Ok(false);
         }
@@ -3852,7 +4427,8 @@ impl Db {
 
     /// Whether comment (change, id) is collapsed, in the middle pane.
     pub fn collapsed(&self, change: &str, id: &str) -> bool {
-        self.collapsed.contains(&(change.to_string(), id.to_string()))
+        self.collapsed
+            .contains(&(change.to_string(), id.to_string()))
     }
 
     pub fn set_collapsed(&mut self, change: &str, id: &str, collapsed: bool) -> Result<()> {
@@ -3882,7 +4458,10 @@ impl Db {
 
     /// The lines of `change` marked read, by key.
     pub fn read_keys(&self, change: &str) -> std::collections::HashSet<String> {
-        self.marks(change).into_iter().flat_map(|(_, m)| m.keys.iter().cloned()).collect()
+        self.marks(change)
+            .into_iter()
+            .flat_map(|(_, m)| m.keys.iter().cloned())
+            .collect()
     }
 
     /// Marks lines of `change` read, as one mark: its rev.
@@ -3919,7 +4498,10 @@ impl Db {
     /// Every run as it stands, oldest started first.
     pub fn runs(&self) -> Vec<&Run> {
         // By where each was first written: ids are not in time order.
-        self.run_order.iter().filter_map(|id| self.run(id)).collect()
+        self.run_order
+            .iter()
+            .filter_map(|id| self.run(id))
+            .collect()
     }
 
     /// The runs whose agent is going, or whose work waits for your review,
@@ -4003,7 +4585,10 @@ impl Db {
     }
 
     pub fn set_review(&mut self, id: &str, review: crate::held::Review) -> Result<usize> {
-        self.push(Record::Review { run: id.into(), review })
+        self.push(Record::Review {
+            run: id.into(),
+            review,
+        })
     }
 
     /// Appends a stack made from somewhere else than its name's head (a
@@ -4038,7 +4623,11 @@ impl Db {
             .filter_map(|n| n.moved.as_ref().map(|m| (m.change.clone(), m.id.clone())))
             .collect();
         let mut out = Vec::new();
-        for ((c, id), &at) in self.notes.range((change.to_string(), String::new())..).take_while(|((c, _), _)| c == change) {
+        for ((c, id), &at) in self
+            .notes
+            .range((change.to_string(), String::new())..)
+            .take_while(|((c, _), _)| c == change)
+        {
             match &self.records[at] {
                 Record::Comment(n) if n.text.is_empty() => {}
                 _ => continue,
@@ -4046,13 +4635,22 @@ impl Db {
             if origins.contains(&(c.clone(), id.clone())) {
                 continue;
             }
-            let Some((_, was)) = self.note_history(c, id).into_iter().rev().find(|(_, n)| !n.text.is_empty()) else {
+            let Some((_, was)) = self
+                .note_history(c, id)
+                .into_iter()
+                .rev()
+                .find(|(_, n)| !n.text.is_empty())
+            else {
                 continue;
             };
             // Moved back: where it came from has it again. Deprecated, kept
             // only to read what older stacked wrote, which could move a
             // promoted comment back; nothing does any more.
-            if was.moved.as_ref().is_some_and(|m| self.note(&m.change, &m.id).is_some()) {
+            if was
+                .moved
+                .as_ref()
+                .is_some_and(|m| self.note(&m.change, &m.id).is_some())
+            {
                 continue;
             }
             out.push((at + 1, was.clone()));
@@ -4080,7 +4678,10 @@ impl Db {
             matches!(self.at(at), Record::Comment(n) if *n == Note { time: n.time, ..note.clone() })
         });
         if !same {
-            self.push(Record::Comment(Note { time: now(), ..note }))?;
+            self.push(Record::Comment(Note {
+                time: now(),
+                ..note
+            }))?;
         }
         Ok(())
     }
@@ -4098,23 +4699,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_comment_queued_before_models_were_picked_loads_with_none_and_one_of_a_model_keeps_its_id() {
+    fn a_comment_queued_before_models_were_picked_loads_with_none_and_one_of_a_model_keeps_its_id()
+    {
         // Written before: no model, read as none, and written so again.
-        let before: Queued = serde_json::from_str(r#"{"way": "answer", "batch": "b1", "effort": "max"}"#).unwrap();
-        assert_eq!((before.model.as_deref(), before.effort), (None, Some(Effort::Max)));
+        let before: Queued =
+            serde_json::from_str(r#"{"way": "answer", "batch": "b1", "effort": "max"}"#).unwrap();
+        assert_eq!(
+            (before.model.as_deref(), before.effort),
+            (None, Some(Effort::Max))
+        );
         assert!(!serde_json::to_string(&before).unwrap().contains("model"));
         // With one: its id, kept as it is, one the list no longer has too.
         for id in ["claude-opus-5-5", "claude-gone-4"] {
-            let q = Queued { model: Some(id.into()), ..before.clone() };
+            let q = Queued {
+                model: Some(id.into()),
+                ..before.clone()
+            };
             let read: Queued = serde_json::from_str(&serde_json::to_string(&q).unwrap()).unwrap();
             assert_eq!(read.model.as_deref(), Some(id));
         }
         // An ask's own, the same.
-        let info = |extra: &str| serde_json::from_str::<crate::ask::Info>(&format!(r#"{{"way": "answer", "scope": "stack", "from": 0, "notes": []{extra}}}"#)).unwrap();
-        assert_eq!((info("").model, info(r#", "model": "claude-haiku-5-5""#).model.as_deref()), (None, Some("claude-haiku-5-5")));
-        let run = |ask: serde_json::Value| Run { ask: Some(ask), ..Default::default() };
-        assert_eq!(crate::ask::model_of(&run(serde_json::json!({"effort": "low"}))), None);
-        assert_eq!(crate::ask::at_of(&run(serde_json::json!({"effort": "low", "model": "claude-opus-5-5"}))).bracketed().as_deref(), Some("claude-opus-5-5, low"));
+        let info = |extra: &str| {
+            serde_json::from_str::<crate::ask::Info>(&format!(
+                r#"{{"way": "answer", "scope": "stack", "from": 0, "notes": []{extra}}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            (
+                info("").model,
+                info(r#", "model": "claude-haiku-5-5""#).model.as_deref()
+            ),
+            (None, Some("claude-haiku-5-5"))
+        );
+        let run = |ask: serde_json::Value| Run {
+            ask: Some(ask),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::ask::model_of(&run(serde_json::json!({"effort": "low"}))),
+            None
+        );
+        assert_eq!(
+            crate::ask::at_of(&run(
+                serde_json::json!({"effort": "low", "model": "claude-opus-5-5"})
+            ))
+            .bracketed()
+            .as_deref(),
+            Some("claude-opus-5-5, low")
+        );
     }
 
     #[test]
@@ -4163,14 +4796,32 @@ mod tests {
         let deleted = db.deleted_notes("s", "c");
         assert_eq!(deleted.len(), 1, "{deleted:?}");
         let (rev, was) = deleted[0].clone();
-        assert_eq!((was.id.as_str(), was.text.as_str()), ("a", "first, then more"));
-        assert_eq!(db.note_history("c", "a").last().map(|(r, _)| *r), Some(rev), "the rev that deleted it");
+        assert_eq!(
+            (was.id.as_str(), was.text.as_str()),
+            ("a", "first, then more")
+        );
+        assert_eq!(
+            db.note_history("c", "a").last().map(|(r, _)| *r),
+            Some(rev),
+            "the rev that deleted it"
+        );
         // Moved back, as older stacked could: neither it nor the stack's
         // copy of it is deleted.
         Db::edit(&path, |db| {
-            let moved = db.stack_notes("s").into_iter().find(|n| n.moved.is_some()).cloned().unwrap();
-            db.set_note(Note { moved: None, ..note("m", &moved.text) })?;
-            db.set_note(Note { text: String::new(), ..moved })
+            let moved = db
+                .stack_notes("s")
+                .into_iter()
+                .find(|n| n.moved.is_some())
+                .cloned()
+                .unwrap();
+            db.set_note(Note {
+                moved: None,
+                ..note("m", &moved.text)
+            })?;
+            db.set_note(Note {
+                text: String::new(),
+                ..moved
+            })
         })
         .unwrap();
         let db = Db::load(&path).unwrap();
@@ -4184,8 +4835,16 @@ mod tests {
     #[test]
     fn the_header_is_of_the_fixed_length() {
         assert_eq!(header_line().len(), HEADER - 1);
-        let db = Db::from_bytes(Path::new("db.jsonl"), format!("{}\n", header_line()).as_bytes()).unwrap();
-        assert!(db.fixed && db.version == VERSION && db.warnings.is_empty(), "{:?}", db.warnings);
+        let db = Db::from_bytes(
+            Path::new("db.jsonl"),
+            format!("{}\n", header_line()).as_bytes(),
+        )
+        .unwrap();
+        assert!(
+            db.fixed && db.version == VERSION && db.warnings.is_empty(),
+            "{:?}",
+            db.warnings
+        );
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
@@ -4198,9 +4857,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("new.jsonl");
         Db::create(&path).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), format!("{}\n", header_line()).as_bytes());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            format!("{}\n", header_line()).as_bytes()
+        );
         let db = Db::load(&path).unwrap();
-        assert!(db.fixed && db.warnings.is_empty() && db.stacks().is_empty(), "{:?}", db.warnings);
+        assert!(
+            db.fixed && db.warnings.is_empty() && db.stacks().is_empty(),
+            "{:?}",
+            db.warnings
+        );
         // Written to as any database is.
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
         assert_eq!(Db::load(&path).unwrap().view("s"), Some("all"));
@@ -4211,7 +4877,10 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
         std::fs::write(tmp.path().join("notes.txt"), "mine\n").unwrap();
         assert!(Db::create(&tmp.path().join("notes.txt")).is_err());
-        assert_eq!(std::fs::read_to_string(tmp.path().join("notes.txt")).unwrap(), "mine\n");
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("notes.txt")).unwrap(),
+            "mine\n"
+        );
     }
 
     /// That `bytes` start with the header of the fixed length: pointing at
@@ -4229,7 +4898,14 @@ mod tests {
     fn a_checkpoints_line_takes_no_rev() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
-        let add = |bytes: &[u8]| File::options().append(true).open(&path).unwrap().write_all(bytes).unwrap();
+        let add = |bytes: &[u8]| {
+            File::options()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(bytes)
+                .unwrap()
+        };
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
         // A checkpoint's line, whatever it holds; a record; another cut
         // short.
@@ -4252,16 +4928,28 @@ mod tests {
         assert_eq!((db.end_rev(), db.view("s")), (4, Some("all")));
         assert!(db.warnings.is_empty(), "{:?}", db.warnings);
         // A line that does not read keeps its rev, and is said by its line.
-        let no = std::fs::read(&path).unwrap().iter().filter(|&&b| b == b'\n').count() + 1;
+        let no = std::fs::read(&path)
+            .unwrap()
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1;
         add(b"garbage\n");
         let db = Db::load(&path).unwrap();
         assert_eq!(db.end_rev(), 5);
-        assert!(db.warnings[0].contains(&format!(":{no}: passed over")), "{:?}", db.warnings);
+        assert!(
+            db.warnings[0].contains(&format!(":{no}: passed over")),
+            "{:?}",
+            db.warnings
+        );
     }
 
     /// The file as stacked 2 wrote it, of `lines` after its header.
     fn old_file(path: &Path, lines: &[String]) -> String {
-        let text = format!("{{\"t\":\"stacked\",\"version\":2}}\n{}\n", lines.join("\n"));
+        let text = format!(
+            "{{\"t\":\"stacked\",\"version\":2}}\n{}\n",
+            lines.join("\n")
+        );
         std::fs::write(path, &text).unwrap();
         text
     }
@@ -4286,7 +4974,10 @@ mod tests {
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         assert_fixed(&bytes);
-        assert!(bytes[HEADER..].starts_with(&old.as_bytes()[old.find('\n').unwrap() + 1..]), "every line after it as it was");
+        assert!(
+            bytes[HEADER..].starts_with(&old.as_bytes()[old.find('\n').unwrap() + 1..]),
+            "every line after it as it was"
+        );
         assert_ne!(ino(&path), was, "a new file, renamed over the old");
         let db = Db::load(&path).unwrap();
         assert_eq!(db.end_rev(), 5);
@@ -4318,9 +5009,15 @@ mod tests {
             time: 1,
             ..Default::default()
         };
-        let old = old_file(&path, &[serde_json::to_string(&Record::Run(run.clone())).unwrap()]);
+        let old = old_file(
+            &path,
+            &[serde_json::to_string(&Record::Run(run.clone())).unwrap()],
+        );
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
-        assert!(std::fs::read(&path).unwrap().starts_with(old.as_bytes()), "not written again");
+        assert!(
+            std::fs::read(&path).unwrap().starts_with(old.as_bytes()),
+            "not written again"
+        );
         Db::edit(&path, |db| {
             db.add_run(Run {
                 state: RunState::Done,
@@ -4384,8 +5081,20 @@ mod tests {
     /// - @13 a comment open; @14 one opened, @15 closed;
     /// - @16 a view, @17 a choice, @18 a read mark, @19 a collapse.
     fn history(path: &Path) {
-        let p1 = Patch::new("c".into(), None, None, "Bug 1 - one".into(), "diff --git a/a b/a\n".into());
-        let p2 = Patch::new("c".into(), None, None, "Bug 1 - one again".into(), "diff --git a/a b/a\n".into());
+        let p1 = Patch::new(
+            "c".into(),
+            None,
+            None,
+            "Bug 1 - one".into(),
+            "diff --git a/a b/a\n".into(),
+        );
+        let p2 = Patch::new(
+            "c".into(),
+            None,
+            None,
+            "Bug 1 - one again".into(),
+            "diff --git a/a b/a\n".into(),
+        );
         let stack = |p: &Patch, parent: Option<usize>, op: &str| {
             Record::Stack(Stack {
                 name: "s".into(),
@@ -4468,7 +5177,14 @@ mod tests {
         history(&path);
         checkpoint(&path);
         // And a line after it.
-        Db::append(&path, &[Record::Event { run: "r2".into(), event: serde_json::json!({"type": "y"}) }]).unwrap();
+        Db::append(
+            &path,
+            &[Record::Event {
+                run: "r2".into(),
+                event: serde_json::json!({"type": "y"}),
+            }],
+        )
+        .unwrap();
         let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()).unwrap();
         let mut db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
@@ -4484,13 +5200,25 @@ mod tests {
         for rev in [6, 7, 8, 9, 10, 14, 15, 19] {
             assert!(!read(rev), "@{rev} not read");
         }
-        assert_eq!(db.live_runs().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["r2"]);
+        assert_eq!(
+            db.live_runs()
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>(),
+            ["r2"]
+        );
         assert_eq!(db.events("r2").len(), 2);
         assert_eq!(db.note("c", "a").map(|n| n.text.as_str()), Some("why?"));
         assert!(db.note("c", "b").is_none() && db.collapsed("c", "a"));
-        assert_eq!((db.undo_target("s"), db.redo_target("s")), (whole.undo_target("s"), whole.redo_target("s")));
+        assert_eq!(
+            (db.undo_target("s"), db.redo_target("s")),
+            (whole.undo_target("s"), whole.redo_target("s"))
+        );
         assert_eq!(db.redo_target("s"), Some((5, "edit".into())));
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         // The history, read the first time it is asked.
         assert_eq!(db.versions("c"), whole.versions("c"));
         assert_eq!(db.note_history("c", "b"), whole.note_history("c", "b"));
@@ -4507,7 +5235,15 @@ mod tests {
     fn the_edits_since_a_state_of_a_stack_are_counted_along_its_tree_by_the_index_alone() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
-        let patch = |n: usize| Patch::new("c".into(), None, None, format!("Bug 1 - take {n}"), "diff --git a/a b/a\n".into());
+        let patch = |n: usize| {
+            Patch::new(
+                "c".into(),
+                None,
+                None,
+                format!("Bug 1 - take {n}"),
+                "diff --git a/a b/a\n".into(),
+            )
+        };
         let stack = |p: &Patch, parent: Option<usize>| {
             Record::Stack(Stack {
                 name: "s".into(),
@@ -4521,9 +5257,27 @@ mod tests {
         };
         let (p1, p2, p3, p4) = (patch(1), patch(2), patch(3), patch(4));
         // Made at @3, edited at @5, then at @7.
-        Db::append(&path, &[Record::Patch(p1.clone()), stack(&p1, None), Record::Patch(p2.clone()), stack(&p2, Some(3)), Record::Patch(p3.clone()), stack(&p3, Some(5))]).unwrap();
+        Db::append(
+            &path,
+            &[
+                Record::Patch(p1.clone()),
+                stack(&p1, None),
+                Record::Patch(p2.clone()),
+                stack(&p2, Some(3)),
+                Record::Patch(p3.clone()),
+                stack(&p3, Some(5)),
+            ],
+        )
+        .unwrap();
         let db = Db::load(&path).unwrap();
-        assert_eq!([3, 5, 7].map(|rev| db.since("s", rev)), [Some(Since::Edits(2)), Some(Since::Edits(1)), Some(Since::Edits(0))]);
+        assert_eq!(
+            [3, 5, 7].map(|rev| db.since("s", rev)),
+            [
+                Some(Since::Edits(2)),
+                Some(Since::Edits(1)),
+                Some(Since::Edits(0))
+            ]
+        );
         // Of no state of the stack's, nothing: a patch's rev, another name.
         assert_eq!((db.since("s", 2), db.since("t", 3)), (None, None));
         drop(db);
@@ -4536,14 +5290,29 @@ mod tests {
             op: "undo edit".into(),
             time: 2,
         });
-        Db::append(&path, &[undo, Record::Patch(p4.clone()), stack(&p4, Some(5))]).unwrap();
+        Db::append(
+            &path,
+            &[undo, Record::Patch(p4.clone()), stack(&p4, Some(5))],
+        )
+        .unwrap();
         checkpoint(&path);
         let db = Db::load(&path).unwrap();
         let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()).unwrap();
         let since = [3, 5, 7, 10].map(|rev| db.since("s", rev));
-        assert_eq!(since, [Some(Since::Edits(2)), Some(Since::Edits(1)), Some(Since::Elsewhere), Some(Since::Edits(0))]);
+        assert_eq!(
+            since,
+            [
+                Some(Since::Edits(2)),
+                Some(Since::Edits(1)),
+                Some(Since::Elsewhere),
+                Some(Since::Edits(0))
+            ]
+        );
         assert_eq!(since, [3, 5, 7, 10].map(|rev| whole.since("s", rev)));
-        assert!(db.cp.is_some() && db.shadow.get().is_none(), "read from its checkpoint, nothing read of the whole history");
+        assert!(
+            db.cp.is_some() && db.shadow.get().is_none(),
+            "read from its checkpoint, nothing read of the whole history"
+        );
     }
 
     #[test]
@@ -4554,7 +5323,10 @@ mod tests {
         checkpoint(&path);
         let good = std::fs::read(&path).unwrap();
         let whole = Db::from_bytes(&path, &good).unwrap();
-        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1]).unwrap().checkpoint.unwrap();
+        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1])
+            .unwrap()
+            .checkpoint
+            .unwrap();
         let line = good[ptr.at as usize..(ptr.at + ptr.len) as usize].to_vec();
         // The header pointed at checkpoint line `line`, appended.
         let pointing = |line: &[u8]| {
@@ -4562,7 +5334,11 @@ mod tests {
             let at = b.len() as u64;
             b.extend_from_slice(line);
             b.push(b'\n');
-            b[..HEADER - 1].copy_from_slice(header_with(Some(&Pointer::new(at, ptr.rev, line))).unwrap().as_bytes());
+            b[..HEADER - 1].copy_from_slice(
+                header_with(Some(&Pointer::new(at, ptr.rev, line)))
+                    .unwrap()
+                    .as_bytes(),
+            );
             b
         };
         let edited = |edit: &dyn Fn(&mut serde_json::Value)| {
@@ -4595,10 +5371,22 @@ mod tests {
                     ..ptr.clone()
                 }),
             ),
-            ("a checkpoint's line cut short", pointing(&line[..line.len() / 2])),
-            ("a checkpoint of another layout", edited(&|v| v["state"] = 99.into())),
-            ("a record not where it says", edited(&|v| v["load"][0][1] = (v["load"][0][1].as_u64().unwrap() + 1).into())),
-            ("a head on a stack not read", edited(&|v| v["load"] = serde_json::json!([]))),
+            (
+                "a checkpoint's line cut short",
+                pointing(&line[..line.len() / 2]),
+            ),
+            (
+                "a checkpoint of another layout",
+                edited(&|v| v["state"] = 99.into()),
+            ),
+            (
+                "a record not where it says",
+                edited(&|v| v["load"][0][1] = (v["load"][0][1].as_u64().unwrap() + 1).into()),
+            ),
+            (
+                "a head on a stack not read",
+                edited(&|v| v["load"] = serde_json::json!([])),
+            ),
         ];
         for (what, bytes) in cases {
             std::fs::write(&path, &bytes).unwrap();
@@ -4626,7 +5414,10 @@ mod tests {
             let path = path.clone();
             std::thread::spawn(move || {
                 for k in 0..60 {
-                    Db::edit(&path, |db| db.set_view("s", if k % 2 == 0 { "none" } else { "all" })).unwrap();
+                    Db::edit(&path, |db| {
+                        db.set_view("s", if k % 2 == 0 { "none" } else { "all" })
+                    })
+                    .unwrap();
                     checkpoint(&path);
                 }
             })
@@ -4635,7 +5426,8 @@ mod tests {
         while !writer.is_finished() {
             let db = Db::load(&path).unwrap();
             // Each read as the file read whole up to where it read it.
-            let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()[..db.len as usize]).unwrap();
+            let whole =
+                Db::from_bytes(&path, &std::fs::read(&path).unwrap()[..db.len as usize]).unwrap();
             assert_eq!(db.records.len(), whole.records.len());
             assert_eq!(db.view("s"), whole.view("s"));
             assert_eq!(db.head("s").map(|(r, _)| r), Some(3));
@@ -4653,12 +5445,21 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         history(&path);
-        let pointer = || serde_json::from_slice::<Header>(&std::fs::read(&path).unwrap()[..HEADER - 1]).unwrap().checkpoint;
+        let pointer = || {
+            serde_json::from_slice::<Header>(&std::fs::read(&path).unwrap()[..HEADER - 1])
+                .unwrap()
+                .checkpoint
+        };
         Db::edit(&path, |db| db.set_view("s", "none")).unwrap();
         assert_eq!(pointer(), None, "the file is short");
         // The agent of the run going writes on, past `FLOOR`.
         let big = "x".repeat(4096);
-        let lines: Vec<Record> = (0..70).map(|n| Record::Event { run: "r2".into(), event: serde_json::json!({"n": n, "text": big}) }).collect();
+        let lines: Vec<Record> = (0..70)
+            .map(|n| Record::Event {
+                run: "r2".into(),
+                event: serde_json::json!({"n": n, "text": big}),
+            })
+            .collect();
         Db::append(&path, &lines).unwrap();
         assert_eq!(pointer(), None, "appending alone writes none");
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
@@ -4669,8 +5470,21 @@ mod tests {
         Db::edit(&path, |db| db.set_view("s", "none")).unwrap();
         assert_eq!(pointer(), Some(first.clone()));
         // A head moved: at once.
-        Db::append(&path, &[Record::Head(Head { name: "s".into(), rev: Some(5), op: "redo edit".into(), time: 4 })]).unwrap();
-        Db::edit(&path, |db| db.restore_head("s", Some(3), "undo edit".into()).map(|_| ())).unwrap();
+        Db::append(
+            &path,
+            &[Record::Head(Head {
+                name: "s".into(),
+                rev: Some(5),
+                op: "redo edit".into(),
+                time: 4,
+            })],
+        )
+        .unwrap();
+        Db::edit(&path, |db| {
+            db.restore_head("s", Some(3), "undo edit".into())
+                .map(|_| ())
+        })
+        .unwrap();
         let db = Db::load(&path).unwrap();
         assert_ne!(pointer(), Some(first));
         assert!(db.cp.is_some());
@@ -4696,7 +5510,15 @@ mod tests {
         Db::edit(&path, |db| db.set_moved("s", co, "b2")).unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(db.end_rev(), n, "nothing written");
-        assert_eq!((db.moved("s", co), db.moved("s", other), db.moved("t", co), db.moved("t", other)), (Some("b2"), Some("c3"), Some("d4"), None));
+        assert_eq!(
+            (
+                db.moved("s", co),
+                db.moved("s", other),
+                db.moved("t", co),
+                db.moved("t", other)
+            ),
+            (Some("b2"), Some("c3"), Some("d4"), None)
+        );
         assert_eq!(db.moved_all("s"), [("/checkout", "b2"), ("/other", "c3")]);
         // Read from a checkpoint: the same, the records it stands on read.
         checkpoint(&path);
@@ -4704,15 +5526,25 @@ mod tests {
         let db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
-        assert_eq!((db.moved("s", co), db.moved("s", other), db.moved("t", co)), (Some("b2"), Some("c3"), Some("d4")));
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert_eq!(
+            (db.moved("s", co), db.moved("s", other), db.moved("t", co)),
+            (Some("b2"), Some("c3"), Some("d4"))
+        );
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         // Written as a record of its own.
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(r#"{"t":"moved","stack":"s","checkout":"/checkout","commit":"b2"}"#), "{text}");
+        assert!(
+            text.contains(r#"{"t":"moved","stack":"s","checkout":"/checkout","commit":"b2"}"#),
+            "{text}"
+        );
     }
 
     #[test]
-    fn the_commits_recorded_as_patches_are_indexed_both_ways_and_read_from_a_checkpoint_without_their_records() {
+    fn the_commits_recorded_as_patches_are_indexed_both_ways_and_read_from_a_checkpoint_without_their_records()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         history(&path);
@@ -4729,7 +5561,18 @@ mod tests {
         Db::edit(&path, |db| db.add_commit("p1", "base", "c1")).unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(db.end_rev(), n, "nothing written");
-        let seen = |db: &Db| format!("{:?}", (db.commits_of("p1"), db.commits_of("p2"), db.commits_of("p4"), db.patches_of_commit("c2"), db.patches_of_commit("c9")));
+        let seen = |db: &Db| {
+            format!(
+                "{:?}",
+                (
+                    db.commits_of("p1"),
+                    db.commits_of("p2"),
+                    db.commits_of("p4"),
+                    db.patches_of_commit("c2"),
+                    db.patches_of_commit("c9")
+                )
+            )
+        };
         let want = r#"(["c1", "c3"], ["c2"], [], ["p2", "p3"], [])"#;
         assert_eq!(seen(&db), want);
         // Read from a checkpoint: the same, no record of them read.
@@ -4739,14 +5582,26 @@ mod tests {
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
         assert_eq!(seen(&db), want);
-        assert!(!db.records.iter().any(|r| matches!(r, Record::Commit { .. })), "the records themselves not read");
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert!(
+            !db.records
+                .iter()
+                .any(|r| matches!(r, Record::Commit { .. })),
+            "the records themselves not read"
+        );
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(r#"{"t":"commit","patch":"p2","parent":"c1","commit":"c2"}"#), "{text}");
+        assert!(
+            text.contains(r#"{"t":"commit","patch":"p2","parent":"c1","commit":"c2"}"#),
+            "{text}"
+        );
     }
 
     #[test]
-    fn a_worktree_kept_for_you_is_cached_until_no_longer_and_read_from_a_checkpoint_with_its_run_and_who_last_held_each() {
+    fn a_worktree_kept_for_you_is_cached_until_no_longer_and_read_from_a_checkpoint_with_its_run_and_who_last_held_each()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         history(&path);
@@ -4766,16 +5621,39 @@ mod tests {
             // The run that last held a worktree: the latest started with it,
             // whatever is written of an earlier one after.
             let asked = |w: &str| Some(serde_json::json!({"worktree": w}));
-            db.add_run(Run { state: RunState::Started, ask: asked("/wt/build"), ..run("r3") })?;
-            db.add_run(Run { ask: asked("/wt/build"), ..run("r3") })?;
-            db.add_run(Run { state: RunState::Started, ask: asked("/wt/build"), ..run("r4") })?;
-            db.add_run(Run { ask: asked("/wt/build"), ..run("r3") })
+            db.add_run(Run {
+                state: RunState::Started,
+                ask: asked("/wt/build"),
+                ..run("r3")
+            })?;
+            db.add_run(Run {
+                ask: asked("/wt/build"),
+                ..run("r3")
+            })?;
+            db.add_run(Run {
+                state: RunState::Started,
+                ask: asked("/wt/build"),
+                ..run("r4")
+            })?;
+            db.add_run(Run {
+                ask: asked("/wt/build"),
+                ..run("r3")
+            })
         })
         .unwrap();
-        assert_eq!(Db::load(&path).unwrap().last_held_by("/wt/build"), Some("r4"));
+        assert_eq!(
+            Db::load(&path).unwrap().last_held_by("/wt/build"),
+            Some("r4")
+        );
         let db = Db::load(&path).unwrap();
         assert_eq!(db.git_worktree_locked_cache(), [("/wt/build", "r1")]);
-        assert_eq!((db.git_worktree_locked_cache_of("r1"), db.git_worktree_locked_cache_of("r2")), (Some("/wt/build"), None));
+        assert_eq!(
+            (
+                db.git_worktree_locked_cache_of("r1"),
+                db.git_worktree_locked_cache_of("r2")
+            ),
+            (Some("/wt/build"), None)
+        );
         // Read from a checkpoint: the same, the record and its run read with
         // it, though the run is done with.
         checkpoint(&path);
@@ -4784,9 +5662,15 @@ mod tests {
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
         assert_eq!(db.git_worktree_locked_cache(), [("/wt/build", "r1")]);
-        assert_eq!((db.last_held_by("/wt/build"), db.last_held_by("/wt/build-2")), (Some("r4"), None));
+        assert_eq!(
+            (db.last_held_by("/wt/build"), db.last_held_by("/wt/build-2")),
+            (Some("r4"), None)
+        );
         assert!(db.run("r1").is_some());
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#"{"t":"git_worktree_locked_cache","worktree":"/wt/build","run":"r1","locked":true}"#), "{text}");
     }
@@ -4800,8 +5684,12 @@ mod tests {
         history(&path);
         checkpoint(&path);
         let good = std::fs::read(&path).unwrap();
-        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1]).unwrap().checkpoint.unwrap();
-        let mut v: serde_json::Value = serde_json::from_slice(&good[ptr.at as usize..(ptr.at + ptr.len) as usize]).unwrap();
+        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1])
+            .unwrap()
+            .checkpoint
+            .unwrap();
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&good[ptr.at as usize..(ptr.at + ptr.len) as usize]).unwrap();
         assert!(v.as_object_mut().unwrap().remove("moved").is_some());
         // In its place, the file's last line.
         let line = serde_json::to_string(&v).unwrap();
@@ -4809,23 +5697,48 @@ mod tests {
         let mut b = good[..ptr.at as usize].to_vec();
         b.extend_from_slice(line.as_bytes());
         b.push(b'\n');
-        b[..HEADER - 1].copy_from_slice(header_with(Some(&Pointer::new(ptr.at, ptr.rev, line.as_bytes()))).unwrap().as_bytes());
+        b[..HEADER - 1].copy_from_slice(
+            header_with(Some(&Pointer::new(ptr.at, ptr.rev, line.as_bytes())))
+                .unwrap()
+                .as_bytes(),
+        );
         std::fs::write(&path, &b).unwrap();
         // Read from it all the same, as read whole; then a move kept.
         let whole = Db::from_bytes(&path, &b).unwrap();
         let db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
-        assert_eq!((db.differs(&whole), db.moved("s", Path::new("/checkout"))), (None, None));
+        assert_eq!(
+            (db.differs(&whole), db.moved("s", Path::new("/checkout"))),
+            (None, None)
+        );
         Db::edit(&path, |db| db.set_moved("s", Path::new("/checkout"), "a1")).unwrap();
-        assert_eq!(Db::load(&path).unwrap().moved("s", Path::new("/checkout")), Some("a1"));
+        assert_eq!(
+            Db::load(&path).unwrap().moved("s", Path::new("/checkout")),
+            Some("a1")
+        );
     }
 
     /// What a read of Phabricator learnt of D`n`: its state, its latest
     /// diff `diff`, and its comments, of ids `ids`, as of when it was
     /// modified, `modified`.
     fn revision_read(n: u64, diff: u64, modified: Option<i64>, ids: &[&str]) -> (State, Comments) {
-        let state = State { status: "needs-review".into(), title: format!("Bug {n}"), phid: format!("PHID-DREV-{n}"), diff, ..Default::default() };
-        let comments = Comments { modified, list: ids.iter().map(|id| Seen { id: id.to_string(), ..Default::default() }).collect() };
+        let state = State {
+            status: "needs-review".into(),
+            title: format!("Bug {n}"),
+            phid: format!("PHID-DREV-{n}"),
+            diff,
+            ..Default::default()
+        };
+        let comments = Comments {
+            modified,
+            list: ids
+                .iter()
+                .map(|id| Seen {
+                    id: id.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+        };
         (state, comments)
     }
 
@@ -4842,7 +5755,15 @@ mod tests {
                 assert!(db.store_revision(&link(n), &format!("D{n}"), Some(s), Some(c))?);
                 assert!(db.store_raw_diff(&link(n), diff, &format!("raw {diff}"))?);
             }
-            db.store_revision(&link(13), "D13", Some(State { missing: true, ..Default::default() }), None)?;
+            db.store_revision(
+                &link(13),
+                "D13",
+                Some(State {
+                    missing: true,
+                    ..Default::default()
+                }),
+                None,
+            )?;
             db.store_fetched(vec![link(11), link(12), link(13)])
         })
         .unwrap();
@@ -4872,18 +5793,44 @@ mod tests {
             .records()
             .iter()
             .filter_map(|r| match r {
-                Record::Revision(r) if r.link == link(12) => Some((r.state.as_ref().map(|s| s.diff), r.comments.as_ref().map(|c| c.list.len()))),
+                Record::Revision(r) if r.link == link(12) => Some((
+                    r.state.as_ref().map(|s| s.diff),
+                    r.comments.as_ref().map(|c| c.list.len()),
+                )),
                 _ => None,
             })
             .collect();
-        assert_eq!(of_d12, [(Some(6), Some(1)), (None, Some(2)), (Some(7), None)]);
+        assert_eq!(
+            of_d12,
+            [(Some(6), Some(1)), (None, Some(2)), (Some(7), None)]
+        );
         // What stands: each part as the latest record with it has it.
         assert_eq!(db.revision_state(&link(12)).map(|(s, _)| s.diff), Some(7));
-        assert_eq!(db.revision_comments(&link(12)).map(|(c, _)| (c.modified, c.list.len())), Some((Some(200), 2)));
-        assert_eq!((db.raw_diff(&link(12), 6), db.raw_diff(&link(12), 7), db.raw_diff(&link(12), 8)), (Some("raw 6"), Some("raw 7"), None));
-        assert!(db.revision_state(&link(13)).is_some_and(|(s, _)| s.missing) && db.revision_comments(&link(13)).is_none());
+        assert_eq!(
+            db.revision_comments(&link(12))
+                .map(|(c, _)| (c.modified, c.list.len())),
+            Some((Some(200), 2))
+        );
+        assert_eq!(
+            (
+                db.raw_diff(&link(12), 6),
+                db.raw_diff(&link(12), 7),
+                db.raw_diff(&link(12), 8)
+            ),
+            (Some("raw 6"), Some("raw 7"), None)
+        );
+        assert!(
+            db.revision_state(&link(13)).is_some_and(|(s, _)| s.missing)
+                && db.revision_comments(&link(13)).is_none()
+        );
         assert_eq!(db.stored_revisions(), [link(11), link(12), link(13)]);
-        assert_eq!((db.revision_name("PHID-DREV-12"), db.revision_name("PHID-DREV-9")), (Some("D12"), None));
+        assert_eq!(
+            (
+                db.revision_name("PHID-DREV-12"),
+                db.revision_name("PHID-DREV-9")
+            ),
+            (Some("D12"), None)
+        );
         drop(db);
         // Read from a checkpoint: the same, what stands read with it, the
         // raw diff no state names not.
@@ -4893,17 +5840,42 @@ mod tests {
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
         let read = |i: usize| !matches!(db.records[i], Record::Unloaded);
-        assert!(read(db.revisions[&link(12)]) && read(db.revision_comments[&link(12)]) && read(db.raw_diffs[&(link(12), 7)]) && read(db.fetched[&link(11)]));
-        assert!(!read(db.raw_diffs[&(link(12), 6)]), "the raw diff of D12's diff before");
+        assert!(
+            read(db.revisions[&link(12)])
+                && read(db.revision_comments[&link(12)])
+                && read(db.raw_diffs[&(link(12), 7)])
+                && read(db.fetched[&link(11)])
+        );
+        assert!(
+            !read(db.raw_diffs[&(link(12), 6)]),
+            "the raw diff of D12's diff before"
+        );
         assert_eq!(db.revision_state(&link(12)).map(|(s, _)| s.diff), Some(7));
-        assert_eq!(db.revision_comments(&link(12)).map(|(c, _)| c.list.len()), Some(2));
-        assert_eq!((db.raw_diff(&link(12), 7), db.fetched(&link(13))), (Some("raw 7"), whole.fetched(&link(13))));
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert_eq!(
+            db.revision_comments(&link(12)).map(|(c, _)| c.list.len()),
+            Some(2)
+        );
+        assert_eq!(
+            (db.raw_diff(&link(12), 7), db.fetched(&link(13))),
+            (Some("raw 7"), whole.fetched(&link(13)))
+        );
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         // Written as records of their own.
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(r#"{"t":"rawdiff","link":"https://p.example/D12","diff":7,"raw":"raw 7"}"#), "{text}");
+        assert!(
+            text.contains(
+                r#"{"t":"rawdiff","link":"https://p.example/D12","diff":7,"raw":"raw 7"}"#
+            ),
+            "{text}"
+        );
         assert!(text.contains(r#"{"t":"revision","link":"https://p.example/D13","d":"D13","state":{"missing":true},"time":"#), "{text}");
-        assert!(text.contains(r#"{"t":"fetched","links":["https://p.example/D11"],"time":"#), "{text}");
+        assert!(
+            text.contains(r#"{"t":"fetched","links":["https://p.example/D11"],"time":"#),
+            "{text}"
+        );
     }
 
     #[test]
@@ -4915,33 +5887,70 @@ mod tests {
         history(&path);
         checkpoint(&path);
         let good = std::fs::read(&path).unwrap();
-        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1]).unwrap().checkpoint.unwrap();
-        let mut v: serde_json::Value = serde_json::from_slice(&good[ptr.at as usize..(ptr.at + ptr.len) as usize]).unwrap();
-        for k in ["revisions", "revision_comments", "raw_diffs", "fetched", "repositories", "submitted"] {
+        let ptr = serde_json::from_slice::<Header>(&good[..HEADER - 1])
+            .unwrap()
+            .checkpoint
+            .unwrap();
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&good[ptr.at as usize..(ptr.at + ptr.len) as usize]).unwrap();
+        for k in [
+            "revisions",
+            "revision_comments",
+            "raw_diffs",
+            "fetched",
+            "repositories",
+            "submitted",
+        ] {
             assert!(v.as_object_mut().unwrap().remove(k).is_some(), "{k}");
         }
         let line = serde_json::to_string(&v).unwrap();
         let mut b = good[..ptr.at as usize].to_vec();
         b.extend_from_slice(line.as_bytes());
         b.push(b'\n');
-        b[..HEADER - 1].copy_from_slice(header_with(Some(&Pointer::new(ptr.at, ptr.rev, line.as_bytes()))).unwrap().as_bytes());
+        b[..HEADER - 1].copy_from_slice(
+            header_with(Some(&Pointer::new(ptr.at, ptr.rev, line.as_bytes())))
+                .unwrap()
+                .as_bytes(),
+        );
         std::fs::write(&path, &b).unwrap();
         // Read from it all the same, as read whole; then a revision stored,
         // and a submit of it.
         let whole = Db::from_bytes(&path, &b).unwrap();
         let db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
-        assert_eq!((db.differs(&whole), db.revision_state("https://p.example/D11")), (None, None));
+        assert_eq!(
+            (
+                db.differs(&whole),
+                db.revision_state("https://p.example/D11")
+            ),
+            (None, None)
+        );
         assert!(db.repositories().is_empty() && db.submitted_all_unread().is_empty());
         let (s, c) = revision_read(11, 5, None, &[]);
-        Db::edit(&path, |db| db.store_revision("https://p.example/D11", "D11", Some(s), Some(c)).map(|_| ())).unwrap();
-        assert_eq!(Db::load(&path).unwrap().revision_state("https://p.example/D11").map(|(s, _)| s.diff), Some(5));
+        Db::edit(&path, |db| {
+            db.store_revision("https://p.example/D11", "D11", Some(s), Some(c))
+                .map(|_| ())
+        })
+        .unwrap();
+        assert_eq!(
+            Db::load(&path)
+                .unwrap()
+                .revision_state("https://p.example/D11")
+                .map(|(s, _)| s.diff),
+            Some(5)
+        );
         Db::edit(&path, |db| db.store_submitted("https://p.example/D11")).unwrap();
-        assert!(Db::load(&path).unwrap().submitted_unread("https://p.example/D11").is_some());
+        assert!(
+            Db::load(&path)
+                .unwrap()
+                .submitted_unread("https://p.example/D11")
+                .is_some()
+        );
     }
 
     #[test]
-    fn a_submit_stands_until_a_read_of_its_revision_is_stored_after_it_read_from_a_checkpoint_as_read_whole_and_kept_by_a_trim() {
+    fn a_submit_stands_until_a_read_of_its_revision_is_stored_after_it_read_from_a_checkpoint_as_read_whole_and_kept_by_a_trim()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         history(&path);
@@ -4964,35 +5973,63 @@ mod tests {
         let unread = |db: &Db| [12, 13, 14, 15].map(|n| db.submitted_unread(&link(n)).is_some());
         let db = Db::load(&path).unwrap();
         assert_eq!(unread(&db), [false, true, true, false]);
-        let all = db.submitted_all_unread().into_iter().map(|(l, t)| (l.to_string(), t)).collect::<Vec<_>>();
-        assert_eq!(all.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>(), [link(13), link(14)]);
+        let all = db
+            .submitted_all_unread()
+            .into_iter()
+            .map(|(l, t)| (l.to_string(), t))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            all.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>(),
+            [link(13), link(14)]
+        );
         assert!(all.iter().all(|(_, t)| *t > 0 && *t <= now()), "{all:?}");
         drop(db);
         // A record of its own.
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(r#"{"t":"submitted","link":"https://p.example/D13","time":"#), "{text}");
+        assert!(
+            text.contains(r#"{"t":"submitted","link":"https://p.example/D13","time":"#),
+            "{text}"
+        );
         // Read from a checkpoint: the same, each read with it.
         checkpoint(&path);
         let whole = Db::from_bytes(&path, &std::fs::read(&path).unwrap()).unwrap();
         let db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
-        assert!([12, 13, 14].iter().all(|n| !matches!(db.records[db.submitted[&link(*n)]], Record::Unloaded)));
+        assert!(
+            [12, 13, 14]
+                .iter()
+                .all(|n| !matches!(db.records[db.submitted[&link(*n)]], Record::Unloaded))
+        );
         assert_eq!(unread(&db), [false, true, true, false]);
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         drop(db);
         // D13's state read again: its submit stands no more, no record taken
         // out; D14's stands. Then a trim's cut, and D14 fetched after it.
         Db::edit(&path, |db| {
             let (s, c) = revision_read(13, 6, Some(200), &[]);
-            db.store_revision(&link(13), "D13", Some(s), Some(c)).map(|_| ())
+            db.store_revision(&link(13), "D13", Some(s), Some(c))
+                .map(|_| ())
         })
         .unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(unread(&db), [false, false, true, false]);
-        assert_eq!(db.records().iter().filter(|r| matches!(r, Record::Submitted { .. })).count(), 3);
+        assert_eq!(
+            db.records()
+                .iter()
+                .filter(|r| matches!(r, Record::Submitted { .. }))
+                .count(),
+            3
+        );
         let cut = db.end_rev() + 1;
-        let kept = db.submitted_all_unread().into_iter().map(|(l, t)| (l.to_string(), t)).collect::<Vec<_>>();
+        let kept = db
+            .submitted_all_unread()
+            .into_iter()
+            .map(|(l, t)| (l.to_string(), t))
+            .collect::<Vec<_>>();
         drop(db);
         Db::edit(&path, |db| db.store_fetched(vec![link(14)])).unwrap();
         // Trimmed to what there is now: no submit stands, and none is kept.
@@ -5000,7 +6037,12 @@ mod tests {
         crate::trim::trim(&path, &now_only, None).unwrap();
         let made = Db::load(&now_only).unwrap();
         assert_eq!(unread(&made), [false; 4]);
-        assert!(!made.records().iter().any(|r| matches!(r, Record::Submitted { .. })));
+        assert!(
+            !made
+                .records()
+                .iter()
+                .any(|r| matches!(r, Record::Submitted { .. }))
+        );
         // Trimmed from the cut: D14's submit kept as it stood there, with
         // when, before the fetch after it, which it says nothing after.
         let from_cut = tmp.path().join("from-cut.jsonl");
@@ -5018,15 +6060,24 @@ mod tests {
         assert_eq!(submits, kept);
         // Submitted again there: it stands, as of then.
         Db::edit(&from_cut, |db| db.store_submitted(&link(14))).unwrap();
-        assert_eq!(unread(&Db::load(&from_cut).unwrap()), [false, false, true, false]);
+        assert_eq!(
+            unread(&Db::load(&from_cut).unwrap()),
+            [false, false, true, false]
+        );
     }
 
     #[test]
-    fn a_repository_read_of_phabricator_is_stored_once_found_by_its_phid_or_its_callsign_and_read_from_a_checkpoint_as_read_whole() {
+    fn a_repository_read_of_phabricator_is_stored_once_found_by_its_phid_or_its_callsign_and_read_from_a_checkpoint_as_read_whole()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         history(&path);
-        let repo = |phid: &str, callsign: &str| Repository { phid: phid.into(), callsign: callsign.into(), vcs: "hg".into(), ..Default::default() };
+        let repo = |phid: &str, callsign: &str| Repository {
+            phid: phid.into(),
+            callsign: callsign.into(),
+            vcs: "hg".into(),
+            ..Default::default()
+        };
         // Read by its callsign, then the same again: written once; another,
         // with no callsign, found by its PHID alone.
         Db::edit(&path, |db| {
@@ -5038,9 +6089,21 @@ mod tests {
         .unwrap();
         let db = Db::load(&path).unwrap();
         let found = |r: Option<&Repository>| r.map(|r| (r.phid.clone(), r.vcs.clone()));
-        assert_eq!(found(db.repository("PHID-REPO-1")), Some(("PHID-REPO-1".into(), "hg".into())));
-        assert_eq!(found(db.repository_called("MOZILLACENTRAL")), Some(("PHID-REPO-1".into(), "hg".into())));
-        assert_eq!((found(db.repository("PHID-REPO-3")), found(db.repository_called(""))), (None, None));
+        assert_eq!(
+            found(db.repository("PHID-REPO-1")),
+            Some(("PHID-REPO-1".into(), "hg".into()))
+        );
+        assert_eq!(
+            found(db.repository_called("MOZILLACENTRAL")),
+            Some(("PHID-REPO-1".into(), "hg".into()))
+        );
+        assert_eq!(
+            (
+                found(db.repository("PHID-REPO-3")),
+                found(db.repository_called(""))
+            ),
+            (None, None)
+        );
         assert_eq!(db.repositories().len(), 2);
         assert!(db.repository("PHID-REPO-2").is_some_and(|r| r.time > 0));
         drop(db);
@@ -5050,27 +6113,52 @@ mod tests {
         let db = Db::load(&path).unwrap();
         assert!(db.cp.is_some(), "read from its checkpoint");
         assert_eq!(db.differs(&whole), None);
-        assert!(!matches!(db.records[db.repositories["PHID-REPO-1"]], Record::Unloaded));
-        assert_eq!(found(db.repository_called("MOZILLACENTRAL")), Some(("PHID-REPO-1".into(), "hg".into())));
-        assert!(db.shadow.get().is_none(), "nothing has read the whole history");
+        assert!(!matches!(
+            db.records[db.repositories["PHID-REPO-1"]],
+            Record::Unloaded
+        ));
+        assert_eq!(
+            found(db.repository_called("MOZILLACENTRAL")),
+            Some(("PHID-REPO-1".into(), "hg".into()))
+        );
+        assert!(
+            db.shadow.get().is_none(),
+            "nothing has read the whole history"
+        );
         // A record of its own.
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#"{"t":"repository","phid":"PHID-REPO-1","callsign":"MOZILLACENTRAL","vcs":"hg","time":"#), "{text}");
     }
 
     #[test]
-    fn a_state_says_whether_the_revision_is_a_draft_and_its_repository_and_one_stored_before_says_neither() {
+    fn a_state_says_whether_the_revision_is_a_draft_and_its_repository_and_one_stored_before_says_neither()
+     {
         // As a stacked of before stored one: neither said.
-        let before: State = serde_json::from_str(r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5}"#).unwrap();
+        let before: State =
+            serde_json::from_str(r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5}"#)
+                .unwrap();
         assert_eq!((before.draft, before.repository.as_str()), (None, ""));
         // As a read says them now; not a draft written as such, an empty
         // repository not written.
-        let now = State { draft: Some(false), repository: "PHID-REPO-1".into(), ..before.clone() };
+        let now = State {
+            draft: Some(false),
+            repository: "PHID-REPO-1".into(),
+            ..before.clone()
+        };
         let text = serde_json::to_string(&now).unwrap();
-        assert_eq!(text, r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5,"draft":false,"repository":"PHID-REPO-1"}"#);
+        assert_eq!(
+            text,
+            r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5,"draft":false,"repository":"PHID-REPO-1"}"#
+        );
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), now);
-        let none = State { draft: Some(true), ..before };
-        assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5,"draft":true}"#);
+        let none = State {
+            draft: Some(true),
+            ..before
+        };
+        assert_eq!(
+            serde_json::to_string(&none).unwrap(),
+            r#"{"status":"changes-planned","phid":"PHID-DREV-1","diff":5,"draft":true}"#
+        );
     }
 
     #[test]
@@ -5108,7 +6196,10 @@ mod tests {
         };
         holds.recv().unwrap();
         Db::edit(&path, |db| db.set_view("s", "all")).unwrap();
-        assert!(started.elapsed() >= std::time::Duration::from_millis(300), "it waited its turn");
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(300),
+            "it waited its turn"
+        );
         held.join().unwrap().unwrap();
     }
 
@@ -5124,11 +6215,19 @@ mod tests {
             let (said, half) = std::sync::mpsc::channel();
             let path = path.clone();
             let writer = std::thread::spawn(move || {
-                HALVES.with(|h| *h.borrow_mut() = Some((said, std::time::Duration::from_millis(300))));
+                HALVES.with(|h| {
+                    *h.borrow_mut() = Some((said, std::time::Duration::from_millis(300)))
+                });
                 let event = serde_json::json!({"type": "text", "text": format!("line {k}")});
                 match edit {
                     true => Db::edit(&path, |db| db.add_event("r", event).map(|_| ())),
-                    false => Db::append(&path, &[Record::Event { run: "r".into(), event }]),
+                    false => Db::append(
+                        &path,
+                        &[Record::Event {
+                            run: "r".into(),
+                            event,
+                        }],
+                    ),
                 }
             });
             half.recv().unwrap();
@@ -5152,7 +6251,11 @@ mod tests {
         // The whole file too, as a trim reads it.
         let writer = halves(20, false);
         let whole = Db::from_bytes(&path, &Db::bytes(&path).unwrap()).unwrap();
-        assert!(whole.warnings.is_empty() && !whole.torn, "{:?}", whole.warnings);
+        assert!(
+            whole.warnings.is_empty() && !whole.torn,
+            "{:?}",
+            whole.warnings
+        );
         assert_eq!(whole.events("r").len(), 5);
         writer.join().unwrap().unwrap();
     }
@@ -5169,7 +6272,10 @@ mod tests {
             db.set_view("s", "none")?;
             let mut again = Db::load(&path)?;
             again.catch_up()?;
-            Ok((again.view("s").map(String::from), Db::bytes(&path)?.len() as u64 == again.len))
+            Ok((
+                again.view("s").map(String::from),
+                Db::bytes(&path)?.len() as u64 == again.len,
+            ))
         })
         .unwrap();
         assert_eq!(read, (Some("all".to_string()), true));
@@ -5202,7 +6308,11 @@ mod tests {
                 .env("GIT_COMMITTER_EMAIL", "a@b")
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         let tmp = tempfile::tempdir().unwrap();
         let r = tmp.path().join("src");
@@ -5218,28 +6328,58 @@ mod tests {
         std::fs::write(r.join("b.txt"), "bee\n").unwrap();
         git(&r, &["add", "."]);
         git(&r, &["commit", "-qm", messages[1]]);
-        std::fs::write(r.join("a.txt"), lines.replace("line 2\n", "LINE 2\n").replace("line 20\n", "LINE 20\n")).unwrap();
+        std::fs::write(
+            r.join("a.txt"),
+            lines
+                .replace("line 2\n", "LINE 2\n")
+                .replace("line 20\n", "LINE 20\n"),
+        )
+        .unwrap();
         git(&r, &["commit", "-qam", messages[2]]);
         let path = tmp.path().join("db.jsonl");
         let read = crate::import::read_range(&r, "HEAD~3..HEAD", false, false).unwrap();
-        Db::edit(&path, |d| crate::ops::import(d, "s", read.drafts, false, Some((read.base, r.display().to_string())))).unwrap();
+        Db::edit(&path, |d| {
+            crate::ops::import(
+                d,
+                "s",
+                read.drafts,
+                false,
+                Some((read.base, r.display().to_string())),
+            )
+        })
+        .unwrap();
         (tmp, path)
     }
 
     /// The status of revision `D{n}` stored as a fetch stores it, now.
     #[cfg(feature = "moz-phab")]
     fn fetched_as(path: &Path, n: u64, status: &str) {
-        let state = State { status: status.into(), phid: format!("PHID-DREV-{n}"), ..Default::default() };
-        Db::edit(path, |db| db.store_revision(&link(n), &format!("D{n}"), Some(state), None).map(|_| ())).unwrap();
+        let state = State {
+            status: status.into(),
+            phid: format!("PHID-DREV-{n}"),
+            ..Default::default()
+        };
+        Db::edit(path, |db| {
+            db.store_revision(&link(n), &format!("D{n}"), Some(state), None)
+                .map(|_| ())
+        })
+        .unwrap();
     }
 
     /// Patch `at` of stack `s` given a new version, its diff with `from`
     /// written `to`: an edit to make with `Db::edit`.
     #[cfg(feature = "moz-phab")]
-    fn changing(at: usize, from: &'static str, to: &'static str) -> impl Fn(&mut Db) -> Result<usize> {
+    fn changing(
+        at: usize,
+        from: &'static str,
+        to: &'static str,
+    ) -> impl Fn(&mut Db) -> Result<usize> {
         move |db: &mut Db| {
             let old = db.patch(&db.stack("s")?.patches[at]).clone();
-            let draft = crate::mbox::Draft { diff: old.diff.replace(from, to), ..crate::mbox::Draft::from(&old) };
+            let draft = crate::mbox::Draft {
+                diff: old.diff.replace(from, to),
+                ..crate::mbox::Draft::from(&old)
+            };
             crate::ops::replace(db, "s", at, draft, "edit")
         }
     }
@@ -5250,54 +6390,114 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_naming_patches_follows_them_as_the_stack_changes_and_names_one_gone_by_where_it_left() {
+    fn a_comment_naming_patches_follows_them_as_the_stack_changes_and_names_one_gone_by_where_it_left()
+     {
         let (_tmp, path) = protected_stack(["one", "two", "three"]);
         let [p1, p2, p3]: [String; 3] = patches_of(&path).try_into().unwrap();
         let change = |id: &str| Db::load(&path).unwrap().patch(id).change.clone();
         // On the stack, and on patch 3: each names them all, and a patch
         // the stack has not.
         let said = "Compare @p1 and @p2, then @p3; not @p4, nor `x@p1`.";
-        let notes = [(stack_change("s"), "n1".to_string()), (change(&p3), "n2".to_string())];
+        let notes = [
+            (stack_change("s"), "n1".to_string()),
+            (change(&p3), "n2".to_string()),
+        ];
         Db::edit(&path, |db| {
             for (change, id) in &notes {
-                db.set_note(Note { change: change.clone(), id: id.clone(), text: said.into(), ..Default::default() })?;
+                db.set_note(Note {
+                    change: change.clone(),
+                    id: id.clone(),
+                    text: said.into(),
+                    ..Default::default()
+                })?;
             }
             Ok(())
         })
         .unwrap();
         let texts = || {
             let db = Db::load(&path).unwrap();
-            notes.iter().map(|(c, i)| db.note(c, i).unwrap().text.clone()).collect::<Vec<_>>()
+            notes
+                .iter()
+                .map(|(c, i)| db.note(c, i).unwrap().text.clone())
+                .collect::<Vec<_>>()
         };
-        let time = Db::load(&path).unwrap().note(&notes[0].0, &notes[0].1).unwrap().time;
+        let time = Db::load(&path)
+            .unwrap()
+            .note(&notes[0].0, &notes[0].1)
+            .unwrap()
+            .time;
         // Patch 3 moved under patch 2.
-        Db::edit(&path, |db| db.set_stack("s", vec![p1.clone(), p3.clone(), p2.clone()], "move")).unwrap();
-        assert_eq!(texts(), vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]);
+        Db::edit(&path, |db| {
+            db.set_stack("s", vec![p1.clone(), p3.clone(), p2.clone()], "move")
+        })
+        .unwrap();
+        assert_eq!(
+            texts(),
+            vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]
+        );
         // Its time kept: what it says is the same.
-        assert_eq!(Db::load(&path).unwrap().note(&notes[0].0, &notes[0].1).unwrap().time, time);
+        assert_eq!(
+            Db::load(&path)
+                .unwrap()
+                .note(&notes[0].0, &notes[0].1)
+                .unwrap()
+                .time,
+            time
+        );
         // Patch 2 dropped: named as left at the record that dropped it.
-        let rev = Db::edit(&path, |db| db.set_stack("s", vec![p1.clone(), p3.clone()], "drop")).unwrap();
-        assert_eq!(texts(), vec![format!("Compare @p1 and @p3@s{rev}, then @p2; not @p4, nor `x@p1`."); 2]);
-        assert_eq!(Db::load(&path).unwrap().left_at("s", rev, 3), Some(change(&p2)));
+        let rev = Db::edit(&path, |db| {
+            db.set_stack("s", vec![p1.clone(), p3.clone()], "drop")
+        })
+        .unwrap();
+        assert_eq!(
+            texts(),
+            vec![format!("Compare @p1 and @p3@s{rev}, then @p2; not @p4, nor `x@p1`."); 2]
+        );
+        assert_eq!(
+            Db::load(&path).unwrap().left_at("s", rev, 3),
+            Some(change(&p2))
+        );
         // Undone: back, named by its number again; read from a checkpoint,
         // as a head moved.
         Db::edit(&path, |db| db.undo("s")).unwrap();
         assert!(Db::load(&path).unwrap().read_from_checkpoint().0);
-        assert_eq!(texts(), vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]);
+        assert_eq!(
+            texts(),
+            vec!["Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."; 2]
+        );
         // Deleted: each left; brought back, each by its number.
         let rev = Db::edit(&path, |db| db.delete_stack("s")).unwrap();
-        assert_eq!(texts()[0], format!("Compare @p1@s{rev} and @p3@s{rev}, then @p2@s{rev}; not @p4, nor `x@p1`."));
+        assert_eq!(
+            texts()[0],
+            format!("Compare @p1@s{rev} and @p3@s{rev}, then @p2@s{rev}; not @p4, nor `x@p1`.")
+        );
         Db::edit(&path, |db| db.undo("s")).unwrap();
-        assert_eq!(texts()[0], "Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`.");
+        assert_eq!(
+            texts()[0],
+            "Compare @p1 and @p3, then @p2; not @p4, nor `x@p1`."
+        );
         // A comment that names none no longer is one to write again.
-        Db::edit(&path, |db| db.set_note(Note { change: notes[0].0.clone(), id: notes[0].1.clone(), text: "none".into(), ..Default::default() })).unwrap();
+        Db::edit(&path, |db| {
+            db.set_note(Note {
+                change: notes[0].0.clone(),
+                id: notes[0].1.clone(),
+                text: "none".into(),
+                ..Default::default()
+            })
+        })
+        .unwrap();
         assert_eq!(Db::load(&path).unwrap().patch_named.len(), 1);
     }
 
     #[cfg(feature = "moz-phab")]
     #[test]
-    fn a_write_that_changes_a_patch_that_should_not_change_is_refused_naming_it_and_writes_nothing_unless_it_was_confirmed() {
-        let (_tmp, path) = protected_stack([&format!("Bug 1 - one\n\n{}", named(11)), &format!("Bug 2 - two\n\n{}", named(12)), "Bug 3 - three"]);
+    fn a_write_that_changes_a_patch_that_should_not_change_is_refused_naming_it_and_writes_nothing_unless_it_was_confirmed()
+     {
+        let (_tmp, path) = protected_stack([
+            &format!("Bug 1 - one\n\n{}", named(11)),
+            &format!("Bug 2 - two\n\n{}", named(12)),
+            "Bug 3 - three",
+        ]);
         fetched_as(&path, 11, "accepted");
         fetched_as(&path, 12, "published");
         let was = patches_of(&path);
@@ -5309,25 +6509,43 @@ mod tests {
         match Db::edit_confirmed(&path, &[], &one) {
             Err(Failed::Protected(r)) => {
                 assert_eq!((r.stack.as_str(), r.ids()), ("s", vec![was[0].clone()]));
-                assert_eq!(r.lines(), ["Patch 1, D11, is Accepted on Phabricator: a change needs review again."]);
-                assert_eq!(r.fetched(now()), "That status was fetched from Phabricator just now.");
+                assert_eq!(
+                    r.lines(),
+                    ["Patch 1, D11, is Accepted on Phabricator: a change needs review again."]
+                );
+                assert_eq!(
+                    r.fetched(now()),
+                    "That status was fetched from Phabricator just now."
+                );
             }
             other => panic!("{other:?}"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "nothing written");
         // An edit that does not ask for the refusal says it as its error.
         let e = Db::edit(&path, &one).unwrap_err();
-        assert_eq!(e.0, "patch 1 should not change, so nothing changed: D11 is Accepted on Phabricator, and a change needs review again");
+        assert_eq!(
+            e.0,
+            "patch 1 should not change, so nothing changed: D11 is Accepted on Phabricator, and a change needs review again"
+        );
         // Confirmed for another patch, refused all the same.
-        assert!(matches!(Db::edit_confirmed(&path, &[was[1].clone()], &one), Err(Failed::Protected(_))));
+        assert!(matches!(
+            Db::edit_confirmed(&path, &[was[1].clone()], &one),
+            Err(Failed::Protected(_))
+        ));
         // Patch 2's message alone changed, as it Landed: refused too.
         let reword = |db: &mut Db| {
             let old = db.patch(&db.stack("s")?.patches[1]).clone();
-            let draft = crate::mbox::Draft { message: old.message.replacen("two", "TWO", 1), ..crate::mbox::Draft::from(&old) };
+            let draft = crate::mbox::Draft {
+                message: old.message.replacen("two", "TWO", 1),
+                ..crate::mbox::Draft::from(&old)
+            };
             crate::ops::replace(db, "s", 1, draft, "reword")
         };
         match Db::edit_confirmed(&path, &[], reword) {
-            Err(Failed::Protected(r)) => assert_eq!(r.lines(), ["Patch 2, D12, is Landed: it is in the tree already."]),
+            Err(Failed::Protected(r)) => assert_eq!(
+                r.lines(),
+                ["Patch 2, D12, is Landed: it is in the tree already."]
+            ),
             other => panic!("{other:?}"),
         }
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "nothing written");
@@ -5345,14 +6563,29 @@ mod tests {
             let s = db.stack("s")?.clone();
             let p1 = db.patch(&s.patches[0]).clone();
             let p2 = db.patch(&s.patches[1]).clone();
-            let a = db.add_patch(crate::ops::revise(&p1, crate::mbox::Draft { diff: p1.diff.replace("+LINE 2", "+Line two"), ..crate::mbox::Draft::from(&p1) }))?;
-            let b = db.add_patch(crate::ops::revise(&p2, crate::mbox::Draft { message: format!("{}, again", p2.message), ..crate::mbox::Draft::from(&p2) }))?;
+            let a = db.add_patch(crate::ops::revise(
+                &p1,
+                crate::mbox::Draft {
+                    diff: p1.diff.replace("+LINE 2", "+Line two"),
+                    ..crate::mbox::Draft::from(&p1)
+                },
+            ))?;
+            let b = db.add_patch(crate::ops::revise(
+                &p2,
+                crate::mbox::Draft {
+                    message: format!("{}, again", p2.message),
+                    ..crate::mbox::Draft::from(&p2)
+                },
+            ))?;
             db.set_stack("s", vec![a, b, s.patches[2].clone()], "edit both")
         };
         match Db::edit_confirmed(&path, &[], whole) {
             Err(Failed::Protected(r)) => {
                 assert_eq!(r.ids(), [was[0].clone(), was[1].clone()]);
-                assert_eq!(r.title(false), "this changes 2 patches that should not change");
+                assert_eq!(
+                    r.title(false),
+                    "this changes 2 patches that should not change"
+                );
             }
             other => panic!("{other:?}"),
         }
@@ -5363,20 +6596,38 @@ mod tests {
         assert!(now_on[0] != was[0] && now_on[1] != was[1] && now_on[2] == was[2]);
         // Confirmed for patch 1, the version the stack held: written, for
         // that edit alone.
-        let (_tmp, path) = protected_stack([&format!("Bug 1 - one\n\n{}", named(11)), "Bug 2 - two", "Bug 3 - three"]);
+        let (_tmp, path) = protected_stack([
+            &format!("Bug 1 - one\n\n{}", named(11)),
+            "Bug 2 - two",
+            "Bug 3 - three",
+        ]);
         fetched_as(&path, 11, "accepted");
         let was = patches_of(&path);
         Db::edit_confirmed(&path, &[was[0].clone()], &one).unwrap();
         let now_on = patches_of(&path);
-        assert!(Db::load(&path).unwrap().patch(&now_on[0]).diff.contains("+Line two"));
+        assert!(
+            Db::load(&path)
+                .unwrap()
+                .patch(&now_on[0])
+                .diff
+                .contains("+Line two")
+        );
         // The next edit of it, of its new version, asks again.
-        assert!(matches!(Db::edit_confirmed(&path, &[], changing(0, "+Line two", "+Line 2")), Err(Failed::Protected(_))));
+        assert!(matches!(
+            Db::edit_confirmed(&path, &[], changing(0, "+Line two", "+Line 2")),
+            Err(Failed::Protected(_))
+        ));
     }
 
     #[cfg(feature = "moz-phab")]
     #[test]
-    fn a_patch_that_should_not_change_dropped_moved_or_left_as_it_is_while_others_change_asks_nothing() {
-        let (_tmp, path) = protected_stack([&format!("Bug 1 - one\n\n{}", named(11)), &format!("Bug 2 - two\n\n{}", named(12)), &format!("Bug 3 - three\n\n{}", named(13))]);
+    fn a_patch_that_should_not_change_dropped_moved_or_left_as_it_is_while_others_change_asks_nothing()
+     {
+        let (_tmp, path) = protected_stack([
+            &format!("Bug 1 - one\n\n{}", named(11)),
+            &format!("Bug 2 - two\n\n{}", named(12)),
+            &format!("Bug 3 - three\n\n{}", named(13)),
+        ]);
         fetched_as(&path, 11, "accepted");
         fetched_as(&path, 12, "published");
         fetched_as(&path, 13, "changes-planned");
@@ -5389,14 +6640,26 @@ mod tests {
         // Accepted, dropped.
         let was = patches_of(&path);
         Db::edit_confirmed(&path, &[], |db| crate::ops::move_patch(db, "s", 1, 2)).unwrap();
-        assert_eq!(patches_of(&path), [was[0].clone(), was[2].clone(), was[1].clone()]);
+        assert_eq!(
+            patches_of(&path),
+            [was[0].clone(), was[2].clone(), was[1].clone()]
+        );
         Db::edit_confirmed(&path, &[], |db| crate::ops::drop_patches(db, "s", &[0])).unwrap();
         assert_eq!(patches_of(&path), [was[2].clone(), was[1].clone()]);
         // A version of the same diff and message, its author alone another:
         // no change.
         Db::edit_confirmed(&path, &[], |db| {
             let old = db.patch(&db.stack("s")?.patches[1]).clone();
-            crate::ops::replace(db, "s", 1, crate::mbox::Draft { author: Some("Someone Else <else@example.com>".into()), ..crate::mbox::Draft::from(&old) }, "edit")
+            crate::ops::replace(
+                db,
+                "s",
+                1,
+                crate::mbox::Draft {
+                    author: Some("Someone Else <else@example.com>".into()),
+                    ..crate::mbox::Draft::from(&old)
+                },
+                "edit",
+            )
         })
         .unwrap();
         assert_ne!(patches_of(&path)[1], was[1]);
@@ -5406,16 +6669,33 @@ mod tests {
 
     #[cfg(feature = "moz-phab")]
     #[test]
-    fn a_patch_that_should_not_change_rebased_unchanged_onto_a_changed_patch_under_it_asks_nothing_and_one_whose_lines_change_is_refused() {
+    fn a_patch_that_should_not_change_rebased_unchanged_onto_a_changed_patch_under_it_asks_nothing_and_one_whose_lines_change_is_refused()
+     {
         // Patch 1 and patch 3 given new versions in one write, `under` and
         // `over` making their diffs of the ones they have, and `message`
         // patch 3's message: what the write came to.
-        let write = |path: &Path, under: &dyn Fn(&str) -> String, over: &dyn Fn(&str) -> String, message: Option<&str>| {
+        let write = |path: &Path,
+                     under: &dyn Fn(&str) -> String,
+                     over: &dyn Fn(&str) -> String,
+                     message: Option<&str>| {
             Db::edit_confirmed(path, &[], |db| {
                 let s = db.stack("s")?.clone();
-                let (p1, p3) = (db.patch(&s.patches[0]).clone(), db.patch(&s.patches[2]).clone());
-                let a = db.add_patch(crate::ops::revise(&p1, crate::mbox::Draft { diff: under(&p1.diff), ..crate::mbox::Draft::from(&p1) }))?;
-                let draft = crate::mbox::Draft { diff: over(&p3.diff), message: message.unwrap_or(&p3.message).into(), ..crate::mbox::Draft::from(&p3) };
+                let (p1, p3) = (
+                    db.patch(&s.patches[0]).clone(),
+                    db.patch(&s.patches[2]).clone(),
+                );
+                let a = db.add_patch(crate::ops::revise(
+                    &p1,
+                    crate::mbox::Draft {
+                        diff: under(&p1.diff),
+                        ..crate::mbox::Draft::from(&p1)
+                    },
+                ))?;
+                let draft = crate::mbox::Draft {
+                    diff: over(&p3.diff),
+                    message: message.unwrap_or(&p3.message).into(),
+                    ..crate::mbox::Draft::from(&p3)
+                };
                 let c = db.add_patch(crate::ops::revise(&p3, draft))?;
                 db.set_stack("s", vec![a, s.patches[1].clone(), c], "edit")
             })
@@ -5427,15 +6707,33 @@ mod tests {
         };
         // Patch 1 with a line put in after its line 2, which moves patch 3's
         // lines down one.
-        let line_in = |d: &str| swap(&swap(d, "+LINE 2\n", "+LINE 2\n+line 2.5\n"), "@@ -1,5 +1,5 @@", "@@ -1,5 +1,6 @@");
+        let line_in = |d: &str| {
+            swap(
+                &swap(d, "+LINE 2\n", "+LINE 2\n+line 2.5\n"),
+                "@@ -1,5 +1,5 @@",
+                "@@ -1,5 +1,6 @@",
+            )
+        };
         // Patch 3 as a rebase onto that writes it: its hunk a line down, the
         // blobs its index line names others.
         let down = |d: &str| {
             let d = swap(d, "@@ -17,7 +17,7 @@", "@@ -18,7 +18,7 @@");
-            d.lines().map(|l| if l.starts_with("index ") { "index 1234567..89abcde 100644\n".to_string() } else { format!("{l}\n") }).collect::<String>()
+            d.lines()
+                .map(|l| {
+                    if l.starts_with("index ") {
+                        "index 1234567..89abcde 100644\n".to_string()
+                    } else {
+                        format!("{l}\n")
+                    }
+                })
+                .collect::<String>()
         };
         for status in ["accepted", "published"] {
-            let (_tmp, path) = protected_stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{}", named(13))]);
+            let (_tmp, path) = protected_stack([
+                "Bug 1 - one",
+                "Bug 2 - two",
+                &format!("Bug 3 - three\n\n{}", named(13)),
+            ]);
             fetched_as(&path, 13, status);
             let was = patches_of(&path);
             // Rebased so, changing nothing of its own: written, no one asked,
@@ -5443,35 +6741,78 @@ mod tests {
             write(&path, &line_in, &down, None).unwrap();
             let now_on = patches_of(&path);
             assert!(now_on[0] != was[0] && now_on[2] != was[2], "{status}");
-            assert!(Db::load(&path).unwrap().patch(&now_on[2]).diff.contains("@@ -18,7 +18,7 @@"), "{status}");
+            assert!(
+                Db::load(&path)
+                    .unwrap()
+                    .patch(&now_on[2])
+                    .diff
+                    .contains("@@ -18,7 +18,7 @@"),
+                "{status}"
+            );
             // A line of its own written otherwise as it is rebased: refused,
             // nothing written.
-            let (_tmp, path) = protected_stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{}", named(13))]);
+            let (_tmp, path) = protected_stack([
+                "Bug 1 - one",
+                "Bug 2 - two",
+                &format!("Bug 3 - three\n\n{}", named(13)),
+            ]);
             fetched_as(&path, 13, status);
             let bytes = std::fs::read(&path).unwrap();
             let otherwise = |d: &str| swap(&down(d), "+LINE 20", "+LINE twenty");
             match write(&path, &line_in, &otherwise, None) {
-                Err(Failed::Protected(r)) => assert_eq!(r.ids(), [patches_of(&path)[2].clone()], "{status}"),
+                Err(Failed::Protected(r)) => {
+                    assert_eq!(r.ids(), [patches_of(&path)[2].clone()], "{status}")
+                }
                 other => panic!("{status}: {other:?}"),
             }
-            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{status}: nothing written");
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "{status}: nothing written"
+            );
             // A line of its context changed by the patch under it: its diff
             // changes, refused too.
-            let context = |d: &str| format!("{d}@@ -17,3 +17,3 @@\n line 17\n-line 18\n+LINE 18\n line 19\n");
+            let context =
+                |d: &str| format!("{d}@@ -17,3 +17,3 @@\n line 17\n-line 18\n+LINE 18\n line 19\n");
             let around = |d: &str| swap(d, " line 18\n", " LINE 18\n");
-            assert!(matches!(write(&path, &context, &around, None), Err(Failed::Protected(_))), "{status}");
-            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{status}: nothing written");
+            assert!(
+                matches!(
+                    write(&path, &context, &around, None),
+                    Err(Failed::Protected(_))
+                ),
+                "{status}"
+            );
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "{status}: nothing written"
+            );
             // Its message written otherwise as it is rebased: refused.
             let reworded = format!("Bug 3 - THREE\n\n{}", named(13));
-            assert!(matches!(write(&path, &line_in, &down, Some(&reworded)), Err(Failed::Protected(_))), "{status}");
-            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{status}: nothing written");
+            assert!(
+                matches!(
+                    write(&path, &line_in, &down, Some(&reworded)),
+                    Err(Failed::Protected(_))
+                ),
+                "{status}"
+            );
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                bytes,
+                "{status}: nothing written"
+            );
         }
     }
 
     #[cfg(feature = "moz-phab")]
     #[test]
-    fn undo_redo_and_a_stack_picked_from_the_tree_are_refused_as_any_write_that_changes_a_patch_that_should_not_change() {
-        let (_tmp, path) = protected_stack([&format!("Bug 1 - one\n\n{}", named(11)), "Bug 2 - two", "Bug 3 - three"]);
+    fn undo_redo_and_a_stack_picked_from_the_tree_are_refused_as_any_write_that_changes_a_patch_that_should_not_change()
+     {
+        let (_tmp, path) = protected_stack([
+            &format!("Bug 1 - one\n\n{}", named(11)),
+            "Bug 2 - two",
+            "Bug 3 - three",
+        ]);
         // Patch 1 changed, then Accepted as it is now.
         let first = Db::load(&path).unwrap().head("s").unwrap().0;
         Db::edit(&path, changing(0, "+LINE 2", "+Line two")).unwrap();
@@ -5485,7 +6826,10 @@ mod tests {
         }
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "nothing written");
         // So is that stack picked from the tree.
-        assert!(matches!(Db::edit_confirmed(&path, &[], |db| db.select(first)), Err(Failed::Protected(_))));
+        assert!(matches!(
+            Db::edit_confirmed(&path, &[], |db| db.select(first)),
+            Err(Failed::Protected(_))
+        ));
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "nothing written");
         // Confirmed: undone.
         Db::edit_confirmed(&path, std::slice::from_ref(&accepted), |db| db.undo("s")).unwrap();
@@ -5510,7 +6854,11 @@ mod tests {
     #[cfg(feature = "moz-phab")]
     #[test]
     fn a_patch_brought_to_what_phabricator_has_of_it_is_told_from_one_changed_otherwise() {
-        let (_tmp, path) = protected_stack([&format!("Bug 1 - one\n\n{}", named(11)), "Bug 2 - two", "Bug 3 - three"]);
+        let (_tmp, path) = protected_stack([
+            &format!("Bug 1 - one\n\n{}", named(11)),
+            "Bug 2 - two",
+            "Bug 3 - three",
+        ]);
         let was = patches_of(&path);
         let db = Db::load(&path).unwrap();
         let p1 = db.patch(&was[0]).clone();
@@ -5533,27 +6881,52 @@ mod tests {
         .unwrap();
         let mut db = Db::load(&path).unwrap();
         let version = |db: &mut Db, diff: &str, message: &str| -> Vec<String> {
-            let id = db.add_patch(crate::ops::revise(&p1, crate::mbox::Draft { diff: diff.into(), message: message.into(), ..crate::mbox::Draft::from(&p1) })).unwrap();
+            let id = db
+                .add_patch(crate::ops::revise(
+                    &p1,
+                    crate::mbox::Draft {
+                        diff: diff.into(),
+                        message: message.into(),
+                        ..crate::mbox::Draft::from(&p1)
+                    },
+                ))
+                .unwrap();
             let mut now = was.clone();
             now[0] = id;
             now
         };
         // Its latest diff, the patch's message: Phabricator's own.
         let now = version(&mut db, &raw, &p1.message);
-        assert_eq!(crate::protected::from_phabricator(&db, &was, &now), [was[0].clone()]);
+        assert_eq!(
+            crate::protected::from_phabricator(&db, &was, &now),
+            [was[0].clone()]
+        );
         // Its title and summary as its message, the patch's diff: so too.
-        let titled = format!("Bug 1 - one, as titled there\n\nIts summary.\n\n{}", named(11));
+        let titled = format!(
+            "Bug 1 - one, as titled there\n\nIts summary.\n\n{}",
+            named(11)
+        );
         let now = version(&mut db, &p1.diff, &titled);
-        assert_eq!(crate::protected::from_phabricator(&db, &was, &now), [was[0].clone()]);
+        assert_eq!(
+            crate::protected::from_phabricator(&db, &was, &now),
+            [was[0].clone()]
+        );
         // Both: so too.
         let now = version(&mut db, &raw, &titled);
-        assert_eq!(crate::protected::from_phabricator(&db, &was, &now), [was[0].clone()]);
+        assert_eq!(
+            crate::protected::from_phabricator(&db, &was, &now),
+            [was[0].clone()]
+        );
         // Another diff, or another message: a change of the pull's own, not
         // Phabricator's.
         let now = version(&mut db, &p1.diff.replace("+LINE 2", "+Line 2"), &p1.message);
         assert!(crate::protected::from_phabricator(&db, &was, &now).is_empty());
         assert_eq!(crate::protected::changes(&db, &was, &now).len(), 1);
-        let now = version(&mut db, &raw, &format!("Bug 1 - one, reworded\n\n{}", named(11)));
+        let now = version(
+            &mut db,
+            &raw,
+            &format!("Bug 1 - one, reworded\n\n{}", named(11)),
+        );
         assert!(crate::protected::from_phabricator(&db, &was, &now).is_empty());
     }
 }

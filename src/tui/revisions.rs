@@ -115,7 +115,11 @@ impl Differs<'_> {
 
     /// What the Phabricator line says of it.
     fn said(&self) -> &'static str {
-        match (self.code.is_some(), self.message.is_some(), self.parent_differs()) {
+        match (
+            self.code.is_some(),
+            self.message.is_some(),
+            self.parent_differs(),
+        ) {
             (false, false, false) => "in sync",
             (true, false, false) => "the diff differs",
             (false, true, false) => "the title or summary differs",
@@ -135,7 +139,9 @@ impl Differs<'_> {
         let code = format!("the latest diff of {d} does what {this} does");
         let message = format!("the title and summary of {d} are those of this version");
         match &self.parent {
-            Parent::Already { id, below } => format!("{code}, {message}, and its parent is {id}, the revision of patch {below}."),
+            Parent::Already { id, below } => {
+                format!("{code}, {message}, and its parent is {id}, the revision of patch {below}.")
+            }
             Parent::Nothing(why) => format!("{code}, and {message}. {why}"),
             Parent::Set { .. } => format!("{code}, and {message}."),
         }
@@ -144,13 +150,17 @@ impl Differs<'_> {
     /// The parent, when a submit sets one, said: the parents the revision
     /// has on Phabricator, then the one a submit sets.
     fn parent_said(&self) -> Option<String> {
-        let Parent::Set { id, below, .. } = &self.parent else { return None };
+        let Parent::Set { id, below, .. } = &self.parent else {
+            return None;
+        };
         let now = match self.parents_now.as_slice() {
             [] => "Parent: none".to_string(),
             [one] => format!("Parent: {one}"),
             all => format!("Parents: {}", crate::submit::and(all)),
         };
-        Some(format!("{now} on Phabricator; a submit sets {id}, the revision of patch {below}."))
+        Some(format!(
+            "{now} on Phabricator; a submit sets {id}, the revision of patch {below}."
+        ))
     }
 }
 
@@ -206,18 +216,30 @@ struct Job {
 /// text, said.
 fn compare(job: Job) -> Code {
     let below: Vec<&str> = job.below.iter().map(String::as_str).collect();
-    let pad = job.pad.as_ref().map(|(repo, base)| (repo.as_path(), base.as_str()));
+    let pad = job
+        .pad
+        .as_ref()
+        .map(|(repo, base)| (repo.as_path(), base.as_str()));
     match crate::submit::code_against(pad, &below, &job.raw, &job.mine) {
         Ok(None) => Code::Same,
         Ok(Some((code, left))) => Code::Differs(code, None, left),
-        Err(()) => Code::Differs(crate::submit::diffs_diffed(job.at, &job.raw, &job.mine), Some(AS_TEXT.into()), None),
+        Err(()) => Code::Differs(
+            crate::submit::diffs_diffed(job.at, &job.raw, &job.mine),
+            Some(AS_TEXT.into()),
+            None,
+        ),
     }
 }
 
 /// The title and summary of a revision, `title` and `summary` as its search
 /// found them, and as patch `p` would send them (`submit::message_against`):
 /// none when they are the same to the letter.
-fn message_against(title: &str, summary: &str, p: &Patch, trailer: &str) -> Option<(String, String)> {
+fn message_against(
+    title: &str,
+    summary: &str,
+    p: &Patch,
+    trailer: &str,
+) -> Option<(String, String)> {
     crate::submit::message_against(title, summary, p, trailer)
 }
 
@@ -225,7 +247,11 @@ fn message_against(title: &str, summary: &str, p: &Patch, trailer: &str) -> Opti
 /// the same words, and differ only in where their lines wrap, or in their
 /// white space (`messages::diff`).
 fn only_wrapped(before: &str, after: &str) -> bool {
-    before != after && crate::messages::diff(before, after).runs.iter().all(|r| r.same)
+    before != after
+        && crate::messages::diff(before, after)
+            .runs
+            .iter()
+            .all(|r| r.same)
 }
 
 /// `code`, each file of change `change` as one version leaves it, then as
@@ -238,13 +264,21 @@ fn only_wrapped(before: &str, after: &str) -> bool {
 /// shows, by their places there. As the view of what differs from
 /// Phabricator draws a latest diff on another base (`view_of`), and the
 /// review of a submit its code (`submitting`).
-pub(super) fn files_drawn(change: &str, code: &str, sides: bool, w: usize) -> Vec<(Parts, Vec<usize>)> {
+pub(super) fn files_drawn(
+    change: &str,
+    code: &str,
+    sides: bool,
+    w: usize,
+) -> Vec<(Parts, Vec<usize>)> {
     if sides {
         return files_side_by_side(change, code, w);
     }
     let lines: Vec<ops::InterLine> = code.lines().map(ops::InterLine::from).collect();
     let mut out = Vec::new();
-    for (j, parts) in inter_parts(&lines.iter().collect::<Vec<_>>()).iter().enumerate() {
+    for (j, parts) in inter_parts(&lines.iter().collect::<Vec<_>>())
+        .iter()
+        .enumerate()
+    {
         for piece in fold_parts(parts, w, 1) {
             out.push((piece, vec![j]));
         }
@@ -272,14 +306,31 @@ pub(super) fn files_heading(sides: bool, mine: &str) -> String {
 /// `code` it shows, by their places there.
 fn files_side_by_side(change: &str, code: &str, w: usize) -> Vec<(Parts, Vec<usize>)> {
     let fold = (w.saturating_sub(3) / 2).saturating_sub(1);
-    let all = patch_rows(&Patch::new(change.to_string(), None, None, String::new(), code.to_string()), &[], fold, &Deco::default());
+    let all = patch_rows(
+        &Patch::new(
+            change.to_string(),
+            None,
+            None,
+            String::new(),
+            code.to_string(),
+        ),
+        &[],
+        fold,
+        &Deco::default(),
+    );
     // Its message's rows, empty, left out.
-    let from = all.iter().position(|r| r.kind == Kind::Blank).map_or(0, |k| k + 1);
+    let from = all
+        .iter()
+        .position(|r| r.kind == Kind::Blank)
+        .map_or(0, |k| k + 1);
     let rows: Vec<Row> = all.into_iter().skip(from).collect();
     let cells: Vec<Parts> = rows
         .iter()
         .map(|r| match r.kind {
-            Kind::Ctx => row_parts(r, false).into_iter().map(|(text, st)| (text, st.add_modifier(Modifier::DIM))).collect(),
+            Kind::Ctx => row_parts(r, false)
+                .into_iter()
+                .map(|(text, st)| (text, st.add_modifier(Modifier::DIM)))
+                .collect(),
             _ => row_parts(r, false),
         })
         .collect();
@@ -292,7 +343,10 @@ fn files_side_by_side(change: &str, code: &str, w: usize) -> Vec<(Parts, Vec<usi
             at
         })
         .collect();
-    interdiffs::paired(&rows, &cells, w, 0).into_iter().map(|(parts, cells, _)| (parts, cells.iter().map(|&i| lines[i]).collect())).collect()
+    interdiffs::paired(&rows, &cells, w, 0)
+        .into_iter()
+        .map(|(parts, cells, _)| (parts, cells.iter().map(|&i| lines[i]).collect()))
+        .collect()
 }
 
 /// Diff `d` without what git derives in it, of which Phabricator's raw
@@ -319,7 +373,10 @@ pub(super) fn bare(d: &str) -> String {
             out.push_str(l);
         } else {
             let header = line.trim_end();
-            if !["index ", "similarity index ", "dissimilarity index "].iter().any(|p| header.starts_with(p)) {
+            if !["index ", "similarity index ", "dissimilarity index "]
+                .iter()
+                .any(|p| header.starts_with(p))
+            {
                 out.push_str(header);
                 out.push('\n');
             }
@@ -354,7 +411,12 @@ pub(super) enum Shown<'a> {
 /// diffs diffed as text), those files; and those files too where the
 /// latest diff applies there in part only (`in_part`), its hunks that do
 /// not left out of them.
-pub(super) fn shown_of<'a>(raw: &str, mine: &str, code: Option<(&'a str, bool)>, in_part: bool) -> Shown<'a> {
+pub(super) fn shown_of<'a>(
+    raw: &str,
+    mine: &str,
+    code: Option<(&'a str, bool)>,
+    in_part: bool,
+) -> Shown<'a> {
     match code {
         None => Shown::Same,
         Some((files, true)) if in_part || other_bases(raw, mine) => Shown::Files(files),
@@ -367,14 +429,22 @@ pub(super) fn shown_of<'a>(raw: &str, mine: &str, code: Option<(&'a str, bool)>,
 /// diff of D12`), against this version, patch `n`.
 pub(super) fn shown_said(shown: &Shown, old: &str, n: usize) -> String {
     let mut first = old.chars();
-    let cap: String = first.next().map(|c| c.to_uppercase().chain(first).collect()).unwrap_or_default();
+    let cap: String = first
+        .next()
+        .map(|c| c.to_uppercase().chain(first).collect())
+        .unwrap_or_default();
     match shown {
         Shown::Same => format!("{cap} does what this version does."),
-        Shown::Interdiff(false) => format!("The code is shown as an interdiff of {old} and this version's diff."),
+        Shown::Interdiff(false) => {
+            format!("The code is shown as an interdiff of {old} and this version's diff.")
+        }
         Shown::Interdiff(true) => format!(
             "{cap} is on another base than this version, and the files could not be read as the patches below this one leave them, so the code is shown as an interdiff of the two diffs all the same."
         ),
-        Shown::Files(_) => format!("{cap} is on another base than this version, so the code shown is each file as that diff leaves it, then as this version leaves it, {}.", below(n)),
+        Shown::Files(_) => format!(
+            "{cap} is on another base than this version, so the code shown is each file as that diff leaves it, then as this version leaves it, {}.",
+            below(n)
+        ),
     }
 }
 
@@ -382,7 +452,11 @@ pub(super) fn shown_said(shown: &Shown, old: &str, n: usize) -> String {
 /// what differs from Phabricator compares them (`ops::letter_interdiff_lines`,
 /// their titles and summaries to the letter), its two first lines naming
 /// them `names`.
-pub(super) fn named_interdiff(was: &Patch, is: &Patch, (old, new): (&str, &str)) -> Vec<ops::InterLine> {
+pub(super) fn named_interdiff(
+    was: &Patch,
+    is: &Patch,
+    (old, new): (&str, &str),
+) -> Vec<ops::InterLine> {
     let mut inter = ops::letter_interdiff_lines(was, is);
     if let [a, b, ..] = inter.as_mut_slice()
         && a.text.starts_with("--- ")
@@ -416,11 +490,18 @@ pub(super) fn interdiff_drawn(
     let refs: Vec<&ops::InterLine> = inter.iter().collect();
     let mut out = Vec::new();
     for stop in interdiffs::view_stops(&refs, v, two, change, (whole, only), w, 0) {
-        let seen = interdiffs::Seen { shows: stop.shows.iter().map(|j| id + j).collect(), rows: stop.rows.clone() };
+        let seen = interdiffs::Seen {
+            shows: stop.shows.iter().map(|j| id + j).collect(),
+            rows: stop.rows.clone(),
+        };
         for parts in stop.lines {
             // Side by side, its halves folded already; a line of the change
             // fits.
-            for piece in if v == InterLayout::Sides { vec![parts] } else { fold_parts(&parts, w, 1) } {
+            for piece in if v == InterLayout::Sides {
+                vec![parts]
+            } else {
+                fold_parts(&parts, w, 1)
+            } {
                 out.push((piece, seen.clone()));
             }
         }
@@ -433,7 +514,15 @@ pub(super) fn interdiff_drawn(
 /// as the Phabricator line says it.
 fn comments_said((new, edited, anew): (usize, usize, usize)) -> String {
     let n = |k: usize, what: &str| format!("{k} {what}{}", if k == 1 { "" } else { "s" });
-    let what: Vec<String> = [(new, "new comment"), (edited, "edited comment"), (anew, "suggested edit")].into_iter().filter(|(k, _)| *k > 0).map(|(k, what)| n(k, what)).collect();
+    let what: Vec<String> = [
+        (new, "new comment"),
+        (edited, "edited comment"),
+        (anew, "suggested edit"),
+    ]
+    .into_iter()
+    .filter(|(k, _)| *k > 0)
+    .map(|(k, what)| n(k, what))
+    .collect();
     match what.is_empty() {
         true => "no new comments".into(),
         false => format!("{} to pull", crate::head::and(&what)),
@@ -462,7 +551,10 @@ fn fold_line(text: &str, w: usize) -> Vec<String> {
     if !line.is_empty() {
         out.push(line);
     }
-    out.into_iter().enumerate().map(|(k, l)| if k == 0 { l } else { format!("   {l}") }).collect()
+    out.into_iter()
+        .enumerate()
+        .map(|(k, l)| if k == 0 { l } else { format!("   {l}") })
+        .collect()
 }
 
 /// What the editor keeps in memory of Phabricator's revisions, all else
@@ -483,7 +575,8 @@ impl App {
     /// The revisions the current stack's patches name, `D123` and its link
     /// (`phab::named_by`): each once, by link.
     fn revisions_named(&self) -> Vec<(String, String)> {
-        self.current().map_or_else(Vec::new, |s| crate::phab::named_by(&self.db, s))
+        self.current()
+            .map_or_else(Vec::new, |s| crate::phab::named_by(&self.db, s))
     }
 
     /// Whether this editor reads Phabricator, and shows what is stored of
@@ -525,7 +618,9 @@ impl App {
             return None;
         }
         let (_, link) = crate::phab::revision_of(&self.db.patch(id).message)?;
-        self.state(&link).filter(|s| !s.missing).map(|s| Status::from_value(&s.status))
+        self.state(&link)
+            .filter(|s| !s.missing)
+            .map(|s| Status::from_value(&s.status))
     }
 
     /// The mark the patches pane shows right after the status of patch
@@ -572,11 +667,25 @@ impl App {
     /// says was fetched, and its revision submitted since, as the line says
     /// it, so that it is said again as it is drawn.
     pub(super) fn line_key(&self) -> String {
-        let link = self.shown_patch().and_then(|p| crate::phab::revision_of(&p.message)).map(|(_, link)| link);
+        let link = self
+            .shown_patch()
+            .and_then(|p| crate::phab::revision_of(&p.message))
+            .map(|(_, link)| link);
         let now = crate::db::now();
-        let age = link.as_deref().and_then(|l| self.fetched_at(l)).map(|t| age_said(t, now));
-        let since = link.as_deref().and_then(|l| self.submitted_since(l)).map(|t| ago_said(t, now));
-        format!("{}:{}:{}", self.comparisons.seq, age.unwrap_or_default(), since.unwrap_or_default())
+        let age = link
+            .as_deref()
+            .and_then(|l| self.fetched_at(l))
+            .map(|t| age_said(t, now));
+        let since = link
+            .as_deref()
+            .and_then(|l| self.submitted_since(l))
+            .map(|t| ago_said(t, now));
+        format!(
+            "{}:{}:{}",
+            self.comparisons.seq,
+            age.unwrap_or_default(),
+            since.unwrap_or_default()
+        )
     }
 
     /// What the code of patch `p`, the one picked, is compared with its
@@ -588,7 +697,12 @@ impl App {
         let diff = self.state(link)?.diff;
         let s = self.current()?;
         let at = s.patches.iter().position(|id| *id == p.id)?;
-        Some(format!("{link}\0{diff}\0{}\0{}\0{}", p.id, s.patches[..at].join(","), s.base.as_deref().unwrap_or("")))
+        Some(format!(
+            "{link}\0{diff}\0{}\0{}\0{}",
+            p.id,
+            s.patches[..at].join(","),
+            s.base.as_deref().unwrap_or("")
+        ))
     }
 
     /// What comparing the code of patch `p` with its revision's latest diff
@@ -600,8 +714,15 @@ impl App {
         Some(Job {
             raw,
             mine: p.diff.clone(),
-            below: s.patches[..at].iter().map(|id| self.db.patch(id).diff.clone()).collect(),
-            pad: s.repo.clone().zip(s.base.clone()).map(|(repo, base)| (PathBuf::from(repo), base)),
+            below: s.patches[..at]
+                .iter()
+                .map(|id| self.db.patch(id).diff.clone())
+                .collect(),
+            pad: s
+                .repo
+                .clone()
+                .zip(s.base.clone())
+                .map(|(repo, base)| (PathBuf::from(repo), base)),
             at,
         })
     }
@@ -632,7 +753,9 @@ impl App {
         if self.comparisons.comparing.is_some() {
             return;
         }
-        let Some((key, job)) = self.next_compare() else { return };
+        let Some((key, job)) = self.next_compare() else {
+            return;
+        };
         self.comparisons.comparing = Some(key.clone());
         self.spawn(move || Done::Compared(key, compare(job)));
     }
@@ -648,7 +771,9 @@ impl App {
         shown.iter().chain(&s.patches).find_map(|id| {
             let p = self.db.patch(id);
             let (_, link) = crate::phab::revision_of(&p.message)?;
-            let key = self.compare_key(p, &link).filter(|k| !self.comparisons.compared.contains_key(k))?;
+            let key = self
+                .compare_key(p, &link)
+                .filter(|k| !self.comparisons.compared.contains_key(k))?;
             Some((key, self.compare_job(p, &link)?))
         })
     }
@@ -693,7 +818,14 @@ impl App {
         let at = stack.patches.iter().position(|id| *id == p.id)?;
         let (d, _) = crate::phab::revision_of(&p.message)?;
         let parents: Vec<String> = s.parents.iter().map(|(phid, _)| phid.clone()).collect();
-        crate::submit::parent_with(&self.db, stack, at, Some((d.as_str(), parents.as_slice())), |_, below| self.below(below)).ok()
+        crate::submit::parent_with(
+            &self.db,
+            stack,
+            at,
+            Some((d.as_str(), parents.as_slice())),
+            |_, below| self.below(below),
+        )
+        .ok()
     }
 
     /// Whether Phabricator has the exact version of patch `p`, of its
@@ -729,21 +861,32 @@ impl App {
         let submitted = self.submitted_since(link).map(|t| ago_said(t, now));
         let Some(at) = self.fetched_at(link) else {
             return match submitted {
-                Some(when) => format!("Phabricator: {d} · {d} was submitted {when}, and nothing of it is fetched yet: {SEE_IT_NOW}"),
+                Some(when) => format!(
+                    "Phabricator: {d} · {d} was submitted {when}, and nothing of it is fetched yet: {SEE_IT_NOW}"
+                ),
                 None => format!("Phabricator: {d} · {NOT_FETCHED}"),
             };
         };
         let age = age_said(at, now);
         let found = !matches!(sync, Synced::NotFound);
         let sync = match sync {
-            Synced::NotFound if submitted.is_none() => return format!("Phabricator: {d} · not found on Phabricator · {age}"),
+            Synced::NotFound if submitted.is_none() => {
+                return format!("Phabricator: {d} · not found on Phabricator · {age}");
+            }
             Synced::Known(x) => Some(x.said().to_string()),
             Synced::NotFound | Synced::Unknown => None,
         };
-        let status = self.state(link).map(|s| Status::from_value(&s.status).name().to_string());
+        let status = self
+            .state(link)
+            .map(|s| Status::from_value(&s.status).name().to_string());
         let comments = self.db.revision_comments(link).map(|(c, _)| {
             let all: Vec<crate::phab::Remote> = c.list.iter().map(crate::phab::remote_of).collect();
-            comments_said(crate::review::not_pulled(&self.db, &self.stack, &p.change, &all))
+            comments_said(crate::review::not_pulled(
+                &self.db,
+                &self.stack,
+                &p.change,
+                &all,
+            ))
         });
         // Submitted since: what was read of it but whether it is in sync,
         // of a revision found; then when each was.
@@ -768,7 +911,12 @@ impl App {
             }
         }
         match submitted {
-            Some(when) => out + &format!(" · {d} was submitted {when}, after it was last fetched, {}: {SEE_IT_NOW}", ago_said(at, now)),
+            Some(when) => {
+                out + &format!(
+                    " · {d} was submitted {when}, after it was last fetched, {}: {SEE_IT_NOW}",
+                    ago_said(at, now)
+                )
+            }
             None => out + &format!(" · {age}"),
         }
     }
@@ -781,11 +929,17 @@ impl App {
         if !self.reads_phabricator() {
             return Vec::new();
         }
-        let Some((d, link)) = crate::phab::revision_of(&p.message) else { return Vec::new() };
+        let Some((d, link)) = crate::phab::revision_of(&p.message) else {
+            return Vec::new();
+        };
         fold_line(&self.line_said(p, &d, &link, &self.synced(p, &link)), w)
             .into_iter()
             .enumerate()
-            .map(|(k, text)| Row { cont: k > 0, phab: true, ..row(Kind::Meta, text) })
+            .map(|(k, text)| Row {
+                cont: k > 0,
+                phab: true,
+                ..row(Kind::Meta, text)
+            })
             .collect()
     }
 
@@ -797,7 +951,13 @@ impl App {
     /// them, those files, as the line compared them.
     fn shown_code<'a>(&'a self, p: &Patch, link: &str, x: &Differs<'a>) -> Shown<'a> {
         let raw = self.raw(link).unwrap_or_default();
-        shown_of(raw, &p.diff, x.code.map(|(files, unread)| (files.as_str(), unread.is_none())), x.left_out.is_some())
+        shown_of(
+            raw,
+            &p.diff,
+            x.code
+                .map(|(files, unread)| (files.as_str(), unread.is_none())),
+            x.left_out.is_some(),
+        )
     }
 
     /// The view of what differs, `x`, between patch `p`, the one picked,
@@ -823,10 +983,19 @@ impl App {
     /// the repository away from the screen; where it cannot be read, the
     /// interdiff, as an interdiff, said why. All else from what is stored,
     /// nothing read.
-    fn view_of(&self, p: &Patch, d: &str, link: &str, x: &Differs, w: usize, v: InterLayout) -> InterDrawn {
+    fn view_of(
+        &self,
+        p: &Patch,
+        d: &str,
+        link: &str,
+        x: &Differs,
+        w: usize,
+        v: InterLayout,
+    ) -> InterDrawn {
         let n = self.sel + 1;
         let title = format!("{d} on Phabricator, then patch {n} as it is");
-        let (theirs_said, mine_said) = (format!("{d} on Phabricator"), format!("patch {n} as it is"));
+        let (theirs_said, mine_said) =
+            (format!("{d} on Phabricator"), format!("patch {n} as it is"));
         let mut said: Vec<String> = Vec::new();
         let mut inter: Vec<ops::InterLine> = Vec::new();
         let mut files: Option<&str> = None;
@@ -838,7 +1007,10 @@ impl App {
         // diffs compared all the same, as the screen says.
         let mut drifted = false;
         if x.none() {
-            said.push(format!("Nothing differs: {}", x.same_said(d, &format!("this version of patch {n}"))));
+            said.push(format!(
+                "Nothing differs: {}",
+                x.same_said(d, &format!("this version of patch {n}"))
+            ));
         } else {
             said.extend(x.parent_said());
             let shown = self.shown_code(p, link, x);
@@ -858,14 +1030,31 @@ impl App {
                 Shown::Interdiff(_) => (bare(raw), bare(&p.diff)),
                 _ => (p.diff.clone(), p.diff.clone()),
             };
-            let (before, after) = x.message.clone().unwrap_or_else(|| (p.message.clone(), p.message.clone()));
-            let (was, is) = (Patch { message: before, diff: theirs, ..p.clone() }, Patch { message: after, diff: mine, ..p.clone() });
+            let (before, after) = x
+                .message
+                .clone()
+                .unwrap_or_else(|| (p.message.clone(), p.message.clone()));
+            let (was, is) = (
+                Patch {
+                    message: before,
+                    diff: theirs,
+                    ..p.clone()
+                },
+                Patch {
+                    message: after,
+                    diff: mine,
+                    ..p.clone()
+                },
+            );
             // Its two first lines name the two versions.
             inter = named_interdiff(&was, &is, (&theirs_said, &mine_said));
             if v.change() && shown != Shown::Same {
                 let refs: Vec<&ops::InterLine> = inter.iter().collect();
                 match self.phab_change(p, link, &refs, (&was, &is), [&theirs_said, &mine_said]) {
-                    (super::change::Changed::Cannot(why) | super::change::Changed::Failed(why), _) => {
+                    (
+                        super::change::Changed::Cannot(why) | super::change::Changed::Failed(why),
+                        _,
+                    ) => {
                         said.push(format!("The change cannot be drawn: {why}."));
                         v = InterLayout::Interdiff;
                     }
@@ -886,8 +1075,14 @@ impl App {
         }
         said.retain(|l| !l.is_empty());
         let said = wrap(&said.join(" "), w.saturating_sub(2).max(10));
-        let only = |k: usize| interdiffs::Seen { shows: vec![k], rows: vec![] };
-        let mut out: Vec<Parts> = said.iter().map(|l| vec![(format!(" {l}"), color::meta())]).collect();
+        let only = |k: usize| interdiffs::Seen {
+            shows: vec![k],
+            rows: vec![],
+        };
+        let mut out: Vec<Parts> = said
+            .iter()
+            .map(|l| vec![(format!(" {l}"), color::meta())])
+            .collect();
         let mut at: Vec<interdiffs::Seen> = (0..said.len()).map(only).collect();
         // The places of what follows, from there on.
         let mut id = said.len();
@@ -903,8 +1098,20 @@ impl App {
             // change, the title and summary compared, then the change from
             // the latest diff, on the commit it is on, to this version, on
             // the patches below it.
-            let two = interdiffs::Two { old: &theirs_said, new: &mine_said, one_base: !drifted };
-            for (parts, seen) in interdiff_drawn(&inter, v, &two, change.as_ref(), (self.change_whole, self.only_changed()), w, id) {
+            let two = interdiffs::Two {
+                old: &theirs_said,
+                new: &mine_said,
+                one_base: !drifted,
+            };
+            for (parts, seen) in interdiff_drawn(
+                &inter,
+                v,
+                &two,
+                change.as_ref(),
+                (self.change_whole, self.only_changed()),
+                w,
+                id,
+            ) {
                 out.push(parts);
                 at.push(seen);
             }
@@ -915,12 +1122,18 @@ impl App {
             // A diff of the files, one sign before each line: as an
             // interdiff and in a column per version, as it is.
             let sides = v == InterLayout::Sides;
-            out.push(vec![(format!(" {}", files_heading(sides, "this version's")), color::file())]);
+            out.push(vec![(
+                format!(" {}", files_heading(sides, "this version's")),
+                color::file(),
+            )]);
             at.extend([only(id), only(id + 1)]);
             id += 2;
             for (parts, shows) in files_drawn(&p.change, code, sides, w) {
                 out.push(parts);
-                at.push(interdiffs::Seen { shows: shows.iter().map(|k| id + k).collect(), rows: vec![] });
+                at.push(interdiffs::Seen {
+                    shows: shows.iter().map(|k| id + k).collect(),
+                    rows: vec![],
+                });
             }
             id += code.lines().count();
             // The hunks of the latest diff left out of the files, under
@@ -932,7 +1145,10 @@ impl App {
                 id += 2;
                 for (parts, shows) in files_drawn(&p.change, &left.diff(), sides, w) {
                     out.push(parts);
-                    at.push(interdiffs::Seen { shows: shows.iter().map(|k| id + k).collect(), rows: vec![] });
+                    at.push(interdiffs::Seen {
+                        shows: shows.iter().map(|k| id + k).collect(),
+                        rows: vec![],
+                    });
                 }
             }
         }
@@ -945,11 +1161,27 @@ impl App {
     /// stack's base with the same patches; with the lines of their
     /// interdiff, `lines`, of versions `was` and `is` as it compares them,
     /// nearest each line of it.
-    fn phab_change(&self, p: &Patch, link: &str, lines: &[&ops::InterLine], (was, is): (&Patch, &Patch), names: [&str; 2]) -> (super::change::Changed, super::change::Near) {
+    fn phab_change(
+        &self,
+        p: &Patch,
+        link: &str,
+        lines: &[&ops::InterLine],
+        (was, is): (&Patch, &Patch),
+        names: [&str; 2],
+    ) -> (super::change::Changed, super::change::Near) {
         let near = super::change::Near::new(&ops::code_places(lines, was, is), 0, 0);
-        let at = self.current().and_then(|s| s.patches.iter().position(|id| *id == p.id)).unwrap_or_default();
-        let mine = self.current().ok_or_else(|| "no stack is shown".to_string()).and_then(|s| self.on_stack(s, at, names[1]));
-        (self.changed(self.phab_on(link, names[0], at), mine, names), near)
+        let at = self
+            .current()
+            .and_then(|s| s.patches.iter().position(|id| *id == p.id))
+            .unwrap_or_default();
+        let mine = self
+            .current()
+            .ok_or_else(|| "no stack is shown".to_string())
+            .and_then(|s| self.on_stack(s, at, names[1]));
+        (
+            self.changed(self.phab_on(link, names[0], at), mine, names),
+            near,
+        )
     }
 
     /// The latest diff of the revision at `link`, named `name`, on the
@@ -961,17 +1193,40 @@ impl App {
     /// it, not the revision's parent: its diff applies only over the
     /// patches below it. Why not, where Phabricator said none, or the
     /// repository has not that commit.
-    fn phab_on(&self, link: &str, name: &str, at: usize) -> std::result::Result<super::change::On, String> {
-        let s = self.current().ok_or_else(|| "no stack is shown".to_string())?;
-        let repo = s.repo.clone().ok_or_else(|| format!("the stack has no repository to read the files of {name} in"))?;
+    fn phab_on(
+        &self,
+        link: &str,
+        name: &str,
+        at: usize,
+    ) -> std::result::Result<super::change::On, String> {
+        let s = self
+            .current()
+            .ok_or_else(|| "no stack is shown".to_string())?;
+        let repo = s
+            .repo
+            .clone()
+            .ok_or_else(|| format!("the stack has no repository to read the files of {name} in"))?;
         let below = s.patches.get(..at).unwrap_or_default().to_vec();
-        let state = self.state(link).filter(|s| !s.missing && s.diff != 0).ok_or_else(|| format!("{name} has no diff stored"))?;
-        let raw = self.raw(link).ok_or_else(|| format!("{name} has no diff stored"))?;
+        let state = self
+            .state(link)
+            .filter(|s| !s.missing && s.diff != 0)
+            .ok_or_else(|| format!("{name} has no diff stored"))?;
+        let raw = self
+            .raw(link)
+            .ok_or_else(|| format!("{name} has no diff stored"))?;
         if state.base.is_empty() {
-            return Err(format!("the commit {name} is on is not known: Phabricator said none, or it was fetched before stacked read that"));
+            return Err(format!(
+                "the commit {name} is on is not known: Phabricator said none, or it was fetched before stacked read that"
+            ));
         }
         let base = self.commit_named(&repo, &state.base, name)?;
-        Ok(super::change::On { repo, base, below, id: format!("{link}#{}", state.diff), raw: Some(raw.to_string()) })
+        Ok(super::change::On {
+            repo,
+            base,
+            below,
+            id: format!("{link}#{}", state.diff),
+            raw: Some(raw.to_string()),
+        })
     }
 
     /// Why the screen of what differs from Phabricator cannot draw the
@@ -983,7 +1238,9 @@ impl App {
         let s = self.current()?;
         let at = s.patches.iter().position(|id| *id == p.id)?;
         let mine = format!("patch {} as it is", self.sel + 1);
-        self.phab_on(&link, &format!("{d} on Phabricator"), at).and_then(|_| self.on_stack(s, at, &mine)).err()
+        self.phab_on(&link, &format!("{d} on Phabricator"), at)
+            .and_then(|_| self.on_stack(s, at, &mine))
+            .err()
     }
 
     /// What differs between the patch the middle shows and its revision on
@@ -991,16 +1248,28 @@ impl App {
     /// view `v`: its title, its lines, and the lines of what the view shows
     /// each shows. Or, nothing of it known, or Phabricator not having the
     /// revision, why, for the status line.
-    pub(super) fn differs_view(&self, w: usize, v: InterLayout) -> std::result::Result<InterDrawn, String> {
+    pub(super) fn differs_view(
+        &self,
+        w: usize,
+        v: InterLayout,
+    ) -> std::result::Result<InterDrawn, String> {
         let n = self.sel + 1;
-        let Some(p) = self.shown_patch() else { return Err("No patch is shown, so nothing of it is compared with Phabricator.".into()) };
+        let Some(p) = self.shown_patch() else {
+            return Err("No patch is shown, so nothing of it is compared with Phabricator.".into());
+        };
         let Some((d, link)) = crate::phab::revision_of(&p.message) else {
-            return Err(format!("Patch {n} names no revision, so nothing of it is compared with Phabricator."));
+            return Err(format!(
+                "Patch {n} names no revision, so nothing of it is compared with Phabricator."
+            ));
         };
         match self.synced(p, &link) {
-            Synced::NotFound => Err(format!("Phabricator has no revision {d}, so nothing of it is compared with patch {n}.")),
+            Synced::NotFound => Err(format!(
+                "Phabricator has no revision {d}, so nothing of it is compared with patch {n}."
+            )),
             Synced::Known(x) => Ok(self.view_of(p, &d, &link, &x, w, v)),
-            Synced::Unknown => Err(format!("What differs between patch {n} and {d} on Phabricator is not known yet: the line says it once {d} is fetched and compared.")),
+            Synced::Unknown => Err(format!(
+                "What differs between patch {n} and {d} on Phabricator is not known yet: the line says it once {d} is fetched and compared."
+            )),
         }
     }
 
@@ -1020,14 +1289,18 @@ impl App {
     /// nothing opens; with what differs not known yet, it says so.
     pub(super) fn line_space(&mut self) {
         let Some(p) = self.shown_patch() else { return };
-        let Some((d, link)) = crate::phab::revision_of(&p.message) else { return };
+        let Some((d, link)) = crate::phab::revision_of(&p.message) else {
+            return;
+        };
         let n = self.sel + 1;
         let same = match self.synced(p, &link) {
             Synced::Known(x) if x.none() => Some(x.same_said(&d, "this version")),
             _ => None,
         };
         match same {
-            Some(same) => self.status = format!("Phabricator has this exact version of patch {n}: {same}"),
+            Some(same) => {
+                self.status = format!("Phabricator has this exact version of patch {n}: {same}")
+            }
             None => self.open_differs(),
         }
     }
@@ -1047,11 +1320,25 @@ impl App {
         let why = match self.synced(p, &link) {
             Synced::Known(_) => None,
             Synced::NotFound => Some(format!("Phabricator has no revision {d}.")),
-            Synced::Unknown => Some(format!("{d} is not read from Phabricator and compared with this patch yet.")),
+            Synced::Unknown => Some(format!(
+                "{d} is not read from Phabricator and compared with this patch yet."
+            )),
         };
-        items.push(Item::new(format!("What differs from {d} on Phabricator…"), Action::Differs).when(why.is_none()));
+        items.push(
+            Item::new(
+                format!("What differs from {d} on Phabricator…"),
+                Action::Differs,
+            )
+            .when(why.is_none()),
+        );
         let change = p.change.clone();
-        items.push(Item::new(format!("Pull {d} from Phabricator"), Action::PullPatch(change.clone(), false)).with(self.pull_choices(&change)));
+        items.push(
+            Item::new(
+                format!("Pull {d} from Phabricator"),
+                Action::PullPatch(change.clone(), false),
+            )
+            .with(self.pull_choices(&change)),
+        );
         why.map(|why| format!("What differs from {d} on Phabricator is grayed: {why}"))
     }
 
@@ -1094,13 +1381,33 @@ impl App {
     /// revision that landed or was abandoned, `Submit to Phabricator as
     /// WIP` grayed, as nothing is sent to it.
     pub(super) fn submit_item(&self, can: bool) -> (Item, Option<String>) {
-        let wip = |why: Option<String>| (Item::new("Submit to Phabricator as WIP", Action::Submit).when(can && why.is_none()), why);
-        let Some(p) = self.shown_patch() else { return wip(None) };
-        let Some((d, link)) = crate::phab::revision_of(&p.message) else { return wip(None) };
-        let Some(status) = self.revision_status(&p.id) else { return wip(None) };
+        let wip = |why: Option<String>| {
+            (
+                Item::new("Submit to Phabricator as WIP", Action::Submit)
+                    .when(can && why.is_none()),
+                why,
+            )
+        };
+        let Some(p) = self.shown_patch() else {
+            return wip(None);
+        };
+        let Some((d, link)) = crate::phab::revision_of(&p.message) else {
+            return wip(None);
+        };
+        let Some(status) = self.revision_status(&p.id) else {
+            return wip(None);
+        };
         match status {
-            Status::Published => return wip(Some(format!("{d} has landed, so stacked sends it nothing."))),
-            Status::Abandoned => return wip(Some(format!("{d} was abandoned, so stacked sends it nothing."))),
+            Status::Published => {
+                return wip(Some(format!(
+                    "{d} has landed, so stacked sends it nothing."
+                )));
+            }
+            Status::Abandoned => {
+                return wip(Some(format!(
+                    "{d} was abandoned, so stacked sends it nothing."
+                )));
+            }
             Status::ChangesPlanned | Status::Draft | Status::Unknown => return wip(None),
             Status::NeedsReview | Status::NeedsRevision | Status::Accepted => {}
         }
@@ -1119,7 +1426,12 @@ impl App {
                         "{d} is {is}, so stacked sends it no new diff, as only a revision in work gets one, and its title, summary and parent are those of patch {n} already."
                     )),
                 ),
-                (false, false) => (all, Some(format!("{d} is in sync with patch {n}, so there is nothing to send."))),
+                (false, false) => (
+                    all,
+                    Some(format!(
+                        "{d} is in sync with patch {n}, so there is nothing to send."
+                    )),
+                ),
             },
             Synced::Unknown | Synced::NotFound => (
                 all,
@@ -1128,7 +1440,10 @@ impl App {
                 )),
             ),
         };
-        (Item::new(label, Action::SubmitMeta).when(can && why.is_none()), why)
+        (
+            Item::new(label, Action::SubmitMeta).when(can && why.is_none()),
+            why,
+        )
     }
 
     // -- reading Phabricator, when asked --------------------------------- //
@@ -1162,7 +1477,9 @@ impl App {
         self.reload();
         self.status = match said {
             Ok(said) => said,
-            Err(e) => format!("The stack's revisions could not be fetched from Phabricator, so what is stored of them stays as it was: {e}"),
+            Err(e) => format!(
+                "The stack's revisions could not be fetched from Phabricator, so what is stored of them stays as it was: {e}"
+            ),
         };
         self.check_line();
     }
@@ -1195,7 +1512,11 @@ impl App {
         // Of one patch: its revision, said from the start.
         let alone = match &asked {
             review::Asked::Patch { change, .. } => self.current().and_then(|s| {
-                let p = s.patches.iter().map(|id| self.db.patch(id)).find(|p| p.change == *change)?;
+                let p = s
+                    .patches
+                    .iter()
+                    .map(|id| self.db.patch(id))
+                    .find(|p| p.change == *change)?;
                 crate::phab::revision_of(&p.message).map(|(d, _)| d)
             }),
             _ => None,
@@ -1213,7 +1534,10 @@ impl App {
             Some(d) => format!("pulling {d} from Phabricator…"),
             None => "pulling from Phabricator…".into(),
         };
-        self.bg.pull = Some((reading.run.clone(), alone.map_or(review::Pulling::Starting, review::Pulling::Alone)));
+        self.bg.pull = Some((
+            reading.run.clone(),
+            alone.map_or(review::Pulling::Starting, review::Pulling::Alone),
+        ));
         let (path, tx) = (self.path.clone(), self.bg.tx.clone());
         self.spawn(move || {
             // Where it is, as it goes: the banner says.
@@ -1221,7 +1545,9 @@ impl App {
                 let _ = tx.send(Done::Pulling(p));
             };
             let said = match review::read(&path, reading, &mut say) {
-                Ok(r) => Db::load(&path).map_or_else(|_| r.summary.clone(), |db| review::said(&db, &r)),
+                Ok(r) => {
+                    Db::load(&path).map_or_else(|_| r.summary.clone(), |db| review::said(&db, &r))
+                }
                 Err(e) => e.0,
             };
             Done::Said("pulling", said)
@@ -1236,7 +1562,9 @@ impl App {
     /// landing into it for review, which waits in the banner, nothing opened
     /// by itself (`pulled_stack`). One pull at a time.
     pub(super) fn pull_new_stack(&mut self, text: &str) {
-        let Some((rev, _)) = crate::phab::revision_named(text) else { return };
+        let Some((rev, _)) = crate::phab::revision_named(text) else {
+            return;
+        };
         if self.bg.doing.contains(&"pulling") {
             self.status = PULLING_ALREADY.into();
             return;
@@ -1252,7 +1580,9 @@ impl App {
         let name = reading.stack.clone();
         self.switch_stack(&name);
         self.bg.doing.push("pulling");
-        self.status = format!("pulling {rev} from Phabricator, with the revisions it stacks on and those stacked on it…");
+        self.status = format!(
+            "pulling {rev} from Phabricator, with the revisions it stacks on and those stacked on it…"
+        );
         self.bg.pull = Some((reading.run.clone(), review::Pulling::Alone(rev)));
         let (path, tx) = (self.path.clone(), self.bg.tx.clone());
         self.spawn(move || {
@@ -1273,13 +1603,20 @@ impl App {
     /// stack is shown, its line is in that stack's banner too
     /// (`pulled_away`), which goes to its stack. Else why nothing was
     /// pulled, the stack staying, empty.
-    pub(super) fn pulled_stack(&mut self, name: String, pulled: std::result::Result<(String, String), String>) {
+    pub(super) fn pulled_stack(
+        &mut self,
+        name: String,
+        pulled: std::result::Result<(String, String), String>,
+    ) {
         self.bg.doing.retain(|d| *d != "pulling");
         self.bg.pull = None;
         self.reload();
         match pulled {
             Ok((run, said)) => {
-                let waits = self.db.run(&run).is_some_and(|r| crate::held::waiting(&self.db, r));
+                let waits = self
+                    .db
+                    .run(&run)
+                    .is_some_and(|r| crate::held::waiting(&self.db, r));
                 self.status = match waits && name != self.stack {
                     true => {
                         self.pulled_away.push(run);
@@ -1298,7 +1635,10 @@ impl App {
     pub(super) fn pull_drop_item(&self) -> Option<Item> {
         let r = review::pending(&self.db, &self.stack)?;
         let r = self.pull_waiting(&r.id)?;
-        Some(Item::new("Drop the waiting pull from Phabricator…", Action::AskDropPull(r.id.clone())))
+        Some(Item::new(
+            "Drop the waiting pull from Phabricator…",
+            Action::AskDropPull(r.id.clone()),
+        ))
     }
 
     /// The same item (`pull_drop_item`), when the pull waiting its turn is
@@ -1330,7 +1670,8 @@ impl App {
         {
             return p.clone();
         }
-        let p = review::pending(&self.db, &self.stack).and_then(|r| Some((r.id.clone(), review::phase(&self.db, r)?)));
+        let p = review::pending(&self.db, &self.stack)
+            .and_then(|r| Some((r.id.clone(), review::phase(&self.db, r)?)));
         *self.pull_memo.borrow_mut() = Some((key, p.clone()));
         p
     }
@@ -1346,7 +1687,9 @@ impl App {
 
     /// Pull `run`, if it waits its turn: read, and not being made.
     fn pull_waiting(&self, run: &str) -> Option<&crate::db::Run> {
-        self.db.run(run).filter(|_| self.phase_of(run) == Some(review::Phase::Waiting))
+        self.db
+            .run(run)
+            .filter(|_| self.phase_of(run) == Some(review::Phase::Waiting))
     }
 
     /// What Delete does on pull `run`, under way, as on its line of the
@@ -1366,7 +1709,10 @@ impl App {
     /// longer waits: reading Phabricator still, or being made.
     pub(super) fn pull_menu(&self, run: &str) -> Option<Menu> {
         let r = self.pull_waiting(run)?;
-        let items = vec![Item::new("Drop the waiting pull from Phabricator…", Action::AskDropPull(run.into()))];
+        let items = vec![Item::new(
+            "Drop the waiting pull from Phabricator…",
+            Action::AskDropPull(run.into()),
+        )];
         let mut m = Menu::new("pull from Phabricator, waiting its turn", items, None);
         m.note = self.pull_said(&r.id).map(|said| format!("{said}."));
         Some(m)
@@ -1378,9 +1724,18 @@ impl App {
     pub(super) fn drop_pull_ask(&self, run: &str) -> Option<Menu> {
         let r = self.pull_waiting(run)?;
         let mut said = vec!["It is taken off the queue: what it read of Phabricator stays stored, and nothing changes in the stack.".to_string()];
-        said.extend(super::banner::edits_after_said(&self.db, &r.stack, run.trim_start_matches("pull-")));
+        said.extend(super::banner::edits_after_said(
+            &self.db,
+            &r.stack,
+            run.trim_start_matches("pull-"),
+        ));
         let yes = Item::new("Drop it", Action::DropPull(run.into()));
-        let mut m = Menu::ask("drop the pull from Phabricator that waits its turn? Nothing was held yet", yes, "Keep it", true);
+        let mut m = Menu::ask(
+            "drop the pull from Phabricator that waits its turn? Nothing was held yet",
+            yes,
+            "Keep it",
+            true,
+        );
         m.note = Some(said.join("\n"));
         Some(m)
     }
@@ -1393,7 +1748,10 @@ impl App {
                 self.reload();
                 self.status = match dropped {
                     true => review::DROPPED.into(),
-                    false => "the pull from Phabricator no longer waits its turn: it was made meanwhile".into(),
+                    false => {
+                        "the pull from Phabricator no longer waits its turn: it was made meanwhile"
+                            .into()
+                    }
                 };
                 self.launch();
             }
@@ -1404,8 +1762,12 @@ impl App {
     /// What `?` says on the Phabricator line: what the line says, where it
     /// is read from and when, what Space does there, and what the menu has.
     pub(super) fn line_help(&self) -> Vec<String> {
-        let Some(p) = self.shown_patch() else { return Vec::new() };
-        let Some((d, link)) = crate::phab::revision_of(&p.message) else { return Vec::new() };
+        let Some(p) = self.shown_patch() else {
+            return Vec::new();
+        };
+        let Some((d, link)) = crate::phab::revision_of(&p.message) else {
+            return Vec::new();
+        };
         let n = self.sel + 1;
         let mut out = vec![format!(
             "This line says what Phabricator has of patch {n}: its revision, {d}; the status of {d}, by its name; whether {d} is in sync with this version; how many of the comments of {d} are not pulled yet; and how long ago that was fetched. In sync, the latest diff of {d} does what this version does; the title and summary of {d} are exactly those a submit sends, where their lines wrap too; and a submit would not change the parent of {d}, which a submit sets to the revision of the patch below, when that is open. What this line says is what stacked stored the last time it read Phabricator: stacked reads nothing of it by itself. Fetch the latest from Phabricator, in this line's menu, reads every revision of the stack again; a submit fetches its revision first only where what it needs of it is not stored, and fetches nothing once it is sent; a pull reads the revisions it pulls. Once a submit has changed {d} since it was last fetched, the line says so, and when each was, in the place of whether {d} is in sync and of how long ago it was fetched: what it says of {d} is from before that submit, until {d} is read again. Where something is not fetched yet, the line says … in its place. The patches pane says the same after the status of each patch's revision: ✓ in sync, ✗ when something differs, ↻ when it was submitted since it was last fetched."
@@ -1461,7 +1823,13 @@ mod tests {
     #[test]
     fn a_title_is_in_work_as_moz_phab_reads_it() {
         use crate::submit::title_in_work as in_work;
-        for t in ["WIP: Bug 1 - one", "wip: Bug 1", "WIP Bug 1", "WIP", "Wip:x"] {
+        for t in [
+            "WIP: Bug 1 - one",
+            "wip: Bug 1",
+            "WIP Bug 1",
+            "WIP",
+            "Wip:x",
+        ] {
             assert!(in_work(t), "{t:?}");
         }
         for t in ["Bug 1 - WIP: one", "WIPE out", "WI", ""] {
@@ -1470,26 +1838,62 @@ mod tests {
     }
 
     #[test]
-    fn the_title_and_summary_are_compared_as_a_submit_sends_them_in_work_or_not_as_the_revision_s_title_is() {
+    fn the_title_and_summary_are_compared_as_a_submit_sends_them_in_work_or_not_as_the_revision_s_title_is()
+     {
         let p = |message: &str| Patch::new("c".into(), None, None, message.into(), String::new());
         // A revision's title and summary, as stored.
         let searched = |title: &str, summary: &str| (title.to_string(), summary.to_string());
-        let message_against = |s: &(String, String), p: &Patch, trailer: &str| message_against(&s.0, &s.1, p, trailer);
+        let message_against = |s: &(String, String), p: &Patch, trailer: &str| {
+            message_against(&s.0, &s.1, p, trailer)
+        };
         let trailer = "Differential Revision";
-        let mine = p("Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header.\n\nDifferential Revision: https://p.example/D1");
+        let mine = p(
+            "Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header.\n\nDifferential Revision: https://p.example/D1",
+        );
         // In work, or not: the title as moz-phab writes it, either way; the
         // summary line for line, the trailer left out, the white space at
         // its end aside.
         let summary = "The parser reads the whole file\nbefore it checks the header.";
-        assert_eq!(message_against(&searched("WIP: Bug 1 - one r?alice", summary), &mine, trailer), None);
-        assert_eq!(message_against(&searched("Bug 1 - one r?alice", summary), &mine, trailer), None);
-        assert_eq!(message_against(&searched("Bug 1 - one r?alice", &format!("{summary}\n\n")), &mine, trailer), None);
+        assert_eq!(
+            message_against(
+                &searched("WIP: Bug 1 - one r?alice", summary),
+                &mine,
+                trailer
+            ),
+            None
+        );
+        assert_eq!(
+            message_against(&searched("Bug 1 - one r?alice", summary), &mine, trailer),
+            None
+        );
+        assert_eq!(
+            message_against(
+                &searched("Bug 1 - one r?alice", &format!("{summary}\n\n")),
+                &mine,
+                trailer
+            ),
+            None
+        );
         // The same words, their lines wrapped otherwise, as a message wrapped
         // again since it was submitted is: they differ, Phabricator's then
         // this version's, as a submit would send them again.
-        let (before, after) = message_against(&searched("Bug 1 - one r?alice", "The parser reads the whole file before it checks the header."), &mine, trailer).unwrap();
-        assert_eq!(before, "Bug 1 - one r?alice\n\nThe parser reads the whole file before it checks the header.");
-        assert_eq!(after, "Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header.");
+        let (before, after) = message_against(
+            &searched(
+                "Bug 1 - one r?alice",
+                "The parser reads the whole file before it checks the header.",
+            ),
+            &mine,
+            trailer,
+        )
+        .unwrap();
+        assert_eq!(
+            before,
+            "Bug 1 - one r?alice\n\nThe parser reads the whole file before it checks the header."
+        );
+        assert_eq!(
+            after,
+            "Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header."
+        );
         // Other white space too: within a line, ending one, a carriage
         // return ending one.
         for other in [
@@ -1497,16 +1901,40 @@ mod tests {
             "The parser reads the whole file \nbefore it checks the header.",
             "The parser reads the whole file\r\nbefore it checks the header.",
         ] {
-            assert!(message_against(&searched("Bug 1 - one r?alice", other), &mine, trailer).is_some(), "{other:?}");
+            assert!(
+                message_against(&searched("Bug 1 - one r?alice", other), &mine, trailer).is_some(),
+                "{other:?}"
+            );
         }
-        assert!(message_against(&searched("Bug 1 -  one r?alice", summary), &mine, trailer).is_some(), "the title's");
+        assert!(
+            message_against(&searched("Bug 1 -  one r?alice", summary), &mine, trailer).is_some(),
+            "the title's"
+        );
         // A word of the summary otherwise: Phabricator's, then this version's.
-        let (before, after) = message_against(&searched("Bug 1 - one r?alice", "The parser reads the entire file before it checks the header."), &mine, trailer).unwrap();
-        assert_eq!(before, "Bug 1 - one r?alice\n\nThe parser reads the entire file before it checks the header.");
-        assert_eq!(after, "Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header.");
+        let (before, after) = message_against(
+            &searched(
+                "Bug 1 - one r?alice",
+                "The parser reads the entire file before it checks the header.",
+            ),
+            &mine,
+            trailer,
+        )
+        .unwrap();
+        assert_eq!(
+            before,
+            "Bug 1 - one r?alice\n\nThe parser reads the entire file before it checks the header."
+        );
+        assert_eq!(
+            after,
+            "Bug 1 - one r?alice\n\nThe parser reads the whole file\nbefore it checks the header."
+        );
         // The title otherwise, in work: compared in work.
-        let (before, after) = message_against(&searched("WIP: Bug 1 - two", summary), &mine, trailer).unwrap();
-        assert_eq!((before.lines().next(), after.lines().next()), (Some("WIP: Bug 1 - two"), Some("WIP: Bug 1 - one r?alice")));
+        let (before, after) =
+            message_against(&searched("WIP: Bug 1 - two", summary), &mine, trailer).unwrap();
+        assert_eq!(
+            (before.lines().next(), after.lines().next()),
+            (Some("WIP: Bug 1 - two"), Some("WIP: Bug 1 - one r?alice"))
+        );
     }
 
     #[test]
@@ -1518,17 +1946,28 @@ mod tests {
             "Bug 1 - one, its title alone".to_string(),
             // Reviewers moz-phab writes otherwise; white space ending a line,
             // a command, a fenced block and its empty line.
-            format!("bug 1 - one r=alice,bob! r?#build\n\nThe parser reads the whole file\nbefore it checks the header.  \n\n    $ ./mach build --foo\n\n```\nfn a() {{}}\n\nfn b() {{}}\n```\n\n{link}"),
+            format!(
+                "bug 1 - one r=alice,bob! r?#build\n\nThe parser reads the whole file\nbefore it checks the header.  \n\n    $ ./mach build --foo\n\n```\nfn a() {{}}\n\nfn b() {{}}\n```\n\n{link}"
+            ),
             // The trailer between two paragraphs, empty lines after it all.
             format!("Bug 1 - one\n\nA paragraph.\n\n{link}\n\nAnother, after the trailer.\n\n\n"),
             // Lines that end in a carriage return.
-            format!("WIP: Bug 1 - one\r\n\r\nLines that end\r\nin a carriage return.\r\n\r\n{link}\r\n"),
+            format!(
+                "WIP: Bug 1 - one\r\n\r\nLines that end\r\nin a carriage return.\r\n\r\n{link}\r\n"
+            ),
         ] {
             let p = Patch::new("c".into(), None, None, message.clone(), String::new());
             // What a submit sends (`submit::prepare_with`), as Phabricator
             // keeps it and gives it back.
-            let sent = (crate::submit::wip_title(p.title()).title, crate::submit::summary_of(&p.message, trailer));
-            assert_eq!(message_against(&sent.0, &sent.1, &p, trailer), None, "{message:?}");
+            let sent = (
+                crate::submit::wip_title(p.title()).title,
+                crate::submit::summary_of(&p.message, trailer),
+            );
+            assert_eq!(
+                message_against(&sent.0, &sent.1, &p, trailer),
+                None,
+                "{message:?}"
+            );
         }
     }
 
@@ -1540,7 +1979,12 @@ mod tests {
             rows
         };
         let texts = |rows: &[Row]| rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>();
-        let said = |rows: &[Row]| rows.iter().take_while(|r| r.kind == Kind::Meta).map(|r| r.text.trim().to_string()).collect::<Vec<_>>();
+        let said = |rows: &[Row]| {
+            rows.iter()
+                .take_while(|r| r.kind == Kind::Meta)
+                .map(|r| r.text.trim().to_string())
+                .collect::<Vec<_>>()
+        };
         let before = "WIP: Bug 1 - one\n\nThe parser reads the whole file before it checks the header.\n\nBecause.";
         let after = "WIP: Bug 1 - one\n\nThe parser reads the whole file\nbefore it checks the header.\n\nBecause.";
         // Wrapped otherwise, and nothing else: said first; the title and
@@ -1549,28 +1993,69 @@ mod tests {
         // every word of them is in both.
         let only = rows(before, after);
         let over = said(&only);
-        assert_eq!(over.join(" "), "Both versions have the same words: they differ only in where their lines wrap, or in their white space.");
+        assert_eq!(
+            over.join(" "),
+            "Both versions have the same words: they differ only in where their lines wrap, or in their white space."
+        );
         assert!(over.len() > 1, "folded to the width: {over:?}");
         let lines = &only[over.len()..];
         assert_eq!(
             texts(lines),
-            [" WIP: Bug 1 - one", " ", "-The parser reads the whole file before it checks the header.", "+The parser reads the whole file", "+before it checks the header.", " ", " Because."]
+            [
+                " WIP: Bug 1 - one",
+                " ",
+                "-The parser reads the whole file before it checks the header.",
+                "+The parser reads the whole file",
+                "+before it checks the header.",
+                " ",
+                " Because."
+            ]
         );
-        assert!(lines.iter().all(|r| r.words.is_empty() && !r.broken), "{lines:#?}");
-        assert!(lines.iter().filter(|r| r.kind != Kind::Ctx).all(|r| r.compared && matches!(r.kind, Kind::Add | Kind::Del)), "{lines:#?}");
+        assert!(
+            lines.iter().all(|r| r.words.is_empty() && !r.broken),
+            "{lines:#?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .filter(|r| r.kind != Kind::Ctx)
+                .all(|r| r.compared && matches!(r.kind, Kind::Add | Kind::Del)),
+            "{lines:#?}"
+        );
         // White space otherwise alone, its lines wrapped where they were: the
         // same, both versions' lines.
-        let spaced = rows("Bug 1\n\nThe parser  reads it.\r\nThen it checks.", "Bug 1\n\nThe parser reads it.\nThen it checks.");
+        let spaced = rows(
+            "Bug 1\n\nThe parser  reads it.\r\nThen it checks.",
+            "Bug 1\n\nThe parser reads it.\nThen it checks.",
+        );
         let lines = &spaced[said(&spaced).len()..];
         assert!(!said(&spaced).is_empty());
-        assert_eq!(texts(lines), [" Bug 1", " ", "-The parser  reads it.", "-Then it checks.", "+The parser reads it.", "+Then it checks."]);
+        assert_eq!(
+            texts(lines),
+            [
+                " Bug 1",
+                " ",
+                "-The parser  reads it.",
+                "-Then it checks.",
+                "+The parser reads it.",
+                "+Then it checks."
+            ]
+        );
         // A word otherwise too: nothing said, the paragraph wrapped otherwise
         // once, as this version writes it, the word's own lines Phabricator's
         // then this version's.
         let mixed = rows(before, &after.replace("Because.", "Since."));
         assert_eq!(
             texts(&mixed),
-            [" WIP: Bug 1 - one", " ", " The parser reads the whole file", " before it checks the header.", " ", "-Because.", "+Since."]
+            [
+                " WIP: Bug 1 - one",
+                " ",
+                " The parser reads the whole file",
+                " before it checks the header.",
+                " ",
+                "-Because.",
+                "+Since."
+            ]
         );
     }
 
@@ -1595,23 +2080,67 @@ mod tests {
     fn how_long_ago_the_line_was_fetched_is_said_in_minutes_hours_and_days() {
         let now = 1_762_150_000;
         let said = |secs: i64| age_said(now - secs, now);
-        assert_eq!([said(0), said(59), said(-30)], ["fetched just now"; 3], "a time to come is just now");
-        assert_eq!([said(60), said(119), said(180), said(3599)], ["fetched 1 minute ago", "fetched 1 minute ago", "fetched 3 minutes ago", "fetched 59 minutes ago"]);
-        assert_eq!([said(3600), said(7200), said(86_399)], ["fetched 1 hour ago", "fetched 2 hours ago", "fetched 23 hours ago"]);
-        assert_eq!([said(86_400), said(2 * 86_400 - 1)], ["fetched yesterday", "fetched yesterday"]);
-        assert_eq!([said(2 * 86_400), said(40 * 86_400)], ["fetched 2 days ago", "fetched 40 days ago"]);
+        assert_eq!(
+            [said(0), said(59), said(-30)],
+            ["fetched just now"; 3],
+            "a time to come is just now"
+        );
+        assert_eq!(
+            [said(60), said(119), said(180), said(3599)],
+            [
+                "fetched 1 minute ago",
+                "fetched 1 minute ago",
+                "fetched 3 minutes ago",
+                "fetched 59 minutes ago"
+            ]
+        );
+        assert_eq!(
+            [said(3600), said(7200), said(86_399)],
+            [
+                "fetched 1 hour ago",
+                "fetched 2 hours ago",
+                "fetched 23 hours ago"
+            ]
+        );
+        assert_eq!(
+            [said(86_400), said(2 * 86_400 - 1)],
+            ["fetched yesterday", "fetched yesterday"]
+        );
+        assert_eq!(
+            [said(2 * 86_400), said(40 * 86_400)],
+            ["fetched 2 days ago", "fetched 40 days ago"]
+        );
         // How long ago alone, as the line says when a submit was.
         let ago = |secs: i64| ago_said(now - secs, now);
-        assert_eq!([ago(30), ago(120), ago(7200), ago(86_400), ago(3 * 86_400)], ["just now", "2 minutes ago", "2 hours ago", "yesterday", "3 days ago"]);
+        assert_eq!(
+            [ago(30), ago(120), ago(7200), ago(86_400), ago(3 * 86_400)],
+            [
+                "just now",
+                "2 minutes ago",
+                "2 hours ago",
+                "yesterday",
+                "3 days ago"
+            ]
+        );
     }
 
     #[test]
     fn a_title_and_summary_only_wrapped_otherwise_are_told_from_those_that_differ() {
-        let wrapped = "Bug 1 - one\n\nThe parser reads the whole file\nbefore it checks the header.";
-        assert!(only_wrapped("Bug 1 - one\n\nThe parser reads the whole file before it checks the header.", wrapped));
-        assert!(only_wrapped("Bug 1 -  one\n\nThe parser reads the whole file\nbefore it checks the header.", wrapped));
+        let wrapped =
+            "Bug 1 - one\n\nThe parser reads the whole file\nbefore it checks the header.";
+        assert!(only_wrapped(
+            "Bug 1 - one\n\nThe parser reads the whole file before it checks the header.",
+            wrapped
+        ));
+        assert!(only_wrapped(
+            "Bug 1 -  one\n\nThe parser reads the whole file\nbefore it checks the header.",
+            wrapped
+        ));
         assert!(!only_wrapped(wrapped, wrapped));
-        assert!(!only_wrapped("Bug 1 - one\n\nThe parser reads the entire file before it checks the header.", wrapped));
+        assert!(!only_wrapped(
+            "Bug 1 - one\n\nThe parser reads the entire file before it checks the header.",
+            wrapped
+        ));
     }
 
     #[test]
@@ -1620,18 +2149,32 @@ mod tests {
         assert_eq!(comments_said((1, 0, 0)), "1 new comment to pull");
         assert_eq!(comments_said((2, 0, 0)), "2 new comments to pull");
         assert_eq!(comments_said((0, 1, 0)), "1 edited comment to pull");
-        assert_eq!(comments_said((3, 2, 0)), "3 new comments and 2 edited comments to pull");
+        assert_eq!(
+            comments_said((3, 2, 0)),
+            "3 new comments and 2 edited comments to pull"
+        );
         // Comments filed read with their suggested edits, apart from edits.
         assert_eq!(comments_said((0, 0, 2)), "2 suggested edits to pull");
-        assert_eq!(comments_said((1, 1, 1)), "1 new comment, 1 edited comment and 1 suggested edit to pull");
+        assert_eq!(
+            comments_said((1, 1, 1)),
+            "1 new comment, 1 edited comment and 1 suggested edit to pull"
+        );
     }
 
     #[test]
     fn the_line_folds_between_words_its_pieces_under_its_first() {
-        let line = "Phabricator: D123456 · Needs Review · the diff differs · 2 new comments to pull";
+        let line =
+            "Phabricator: D123456 · Needs Review · the diff differs · 2 new comments to pull";
         assert_eq!(fold_line(line, 100), [line]);
         let folded = fold_line(line, 40);
-        assert_eq!(folded, ["Phabricator: D123456 · Needs Review ·", "   the diff differs · 2 new comments to", "   pull"]);
+        assert_eq!(
+            folded,
+            [
+                "Phabricator: D123456 · Needs Review ·",
+                "   the diff differs · 2 new comments to",
+                "   pull"
+            ]
+        );
         assert!(folded.iter().all(|l| l.chars().count() <= 40), "{folded:?}");
         // Too narrow to fold: as it is.
         assert_eq!(fold_line(line, 15), [line]);
@@ -1641,15 +2184,35 @@ mod tests {
     fn what_differs_is_said_in_plain_words() {
         let code = (String::new(), None);
         let message = Some((String::new(), String::new()));
-        let set = Parent::Set { id: "D11".into(), phid: "PHID-DREV-11".into(), below: 1 };
+        let set = Parent::Set {
+            id: "D11".into(),
+            phid: "PHID-DREV-11".into(),
+            below: 1,
+        };
         let differs = |c: bool, m: bool, p: bool| Differs {
             code: c.then_some((&code.0, &code.1)),
             left_out: None,
             message: if m { message.clone() } else { None },
-            parent: if p { set.clone() } else { Parent::Already { id: "D11".into(), below: 1 } },
+            parent: if p {
+                set.clone()
+            } else {
+                Parent::Already {
+                    id: "D11".into(),
+                    below: 1,
+                }
+            },
             parents_now: vec![],
         };
-        let all = [(false, false, false), (true, false, false), (false, true, false), (false, false, true), (true, true, false), (true, false, true), (false, true, true), (true, true, true)];
+        let all = [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+            (true, true, true),
+        ];
         assert_eq!(
             all.map(|(c, m, p)| differs(c, m, p).said()),
             [
@@ -1663,9 +2226,18 @@ mod tests {
                 "the diff, the title or summary, and the parent differ",
             ]
         );
-        assert!(differs(false, false, false).none() && !differs(true, false, false).none() && !differs(false, false, true).none());
+        assert!(
+            differs(false, false, false).none()
+                && !differs(true, false, false).none()
+                && !differs(false, false, true).none()
+        );
         // A submit setting none: in sync, whatever parents it has.
-        let nothing = Differs { parent: Parent::Nothing("Patch 1 is at the bottom of the stack, so D12 gets no parent.".into()), ..differs(false, false, false) };
+        let nothing = Differs {
+            parent: Parent::Nothing(
+                "Patch 1 is at the bottom of the stack, so D12 gets no parent.".into(),
+            ),
+            ..differs(false, false, false)
+        };
         assert!(nothing.none() && !nothing.parent_differs());
         // In sync, the parent named, or why a submit sets none.
         assert_eq!(
@@ -1678,10 +2250,22 @@ mod tests {
         );
         // A submit setting one: the parents the revision has, by name, then
         // the one a submit sets.
-        let now = |names: &[&str]| Differs { parents_now: names.iter().map(|n| n.to_string()).collect(), ..differs(false, false, true) };
-        assert_eq!(now(&[]).parent_said().as_deref(), Some("Parent: none on Phabricator; a submit sets D11, the revision of patch 1."));
-        assert_eq!(now(&["D10"]).parent_said().as_deref(), Some("Parent: D10 on Phabricator; a submit sets D11, the revision of patch 1."));
-        assert_eq!(now(&["D10", "D9"]).parent_said().as_deref(), Some("Parents: D10 and D9 on Phabricator; a submit sets D11, the revision of patch 1."));
+        let now = |names: &[&str]| Differs {
+            parents_now: names.iter().map(|n| n.to_string()).collect(),
+            ..differs(false, false, true)
+        };
+        assert_eq!(
+            now(&[]).parent_said().as_deref(),
+            Some("Parent: none on Phabricator; a submit sets D11, the revision of patch 1.")
+        );
+        assert_eq!(
+            now(&["D10"]).parent_said().as_deref(),
+            Some("Parent: D10 on Phabricator; a submit sets D11, the revision of patch 1.")
+        );
+        assert_eq!(
+            now(&["D10", "D9"]).parent_said().as_deref(),
+            Some("Parents: D10 and D9 on Phabricator; a submit sets D11, the revision of patch 1.")
+        );
         assert_eq!(differs(true, true, false).parent_said(), None);
     }
 
@@ -1696,19 +2280,35 @@ mod tests {
             parent,
             parents_now: vec![],
         };
-        let set = || Parent::Set { id: "D11".into(), phid: "PHID-DREV-11".into(), below: 1 };
-        let already = || Parent::Already { id: "D11".into(), below: 1 };
-        let nothing = || Parent::Nothing("Patch 1 is at the bottom of the stack, so D12 gets no parent.".into());
+        let set = || Parent::Set {
+            id: "D11".into(),
+            phid: "PHID-DREV-11".into(),
+            below: 1,
+        };
+        let already = || Parent::Already {
+            id: "D11".into(),
+            below: 1,
+        };
+        let nothing = || {
+            Parent::Nothing("Patch 1 is at the bottom of the stack, so D12 gets no parent.".into())
+        };
         // ✓ where the line says in sync, ✗ wherever it says what differs,
         // for every one of them.
         for (c, m) in [(false, false), (true, false), (false, true), (true, true)] {
             for parent in [set(), already(), nothing()] {
                 let x = differs(c, m, parent);
                 let said = x.said();
-                assert_eq!(Synced::Known(x).mark(), Some(if said == "in sync" { "✓" } else { "✗" }), "{said}");
+                assert_eq!(
+                    Synced::Known(x).mark(),
+                    Some(if said == "in sync" { "✓" } else { "✗" }),
+                    "{said}"
+                );
             }
         }
         // Neither while it is not known, nor for a revision not found: a blank.
-        assert_eq!((Synced::Unknown.mark(), Synced::NotFound.mark()), (None, None));
+        assert_eq!(
+            (Synced::Unknown.mark(), Synced::NotFound.mark()),
+            (None, None)
+        );
     }
 }

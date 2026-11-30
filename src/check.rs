@@ -51,7 +51,8 @@ pub fn can_check(s: &crate::db::Stack) -> Result<(&str, &str)> {
             s.name, s.name
         ));
     };
-    reachable(Path::new(repo), base).map_err(|e| Error(format!("{} is read-only: {}", s.name, e.0)))?;
+    reachable(Path::new(repo), base)
+        .map_err(|e| Error(format!("{} is read-only: {}", s.name, e.0)))?;
     Ok((repo, base))
 }
 
@@ -62,7 +63,13 @@ pub fn reachable(repo: &Path, base: &str) -> Result<()> {
     }
     git(repo, &["cat-file", "-e", &format!("{base}^{{commit}}")])
         .map(|_| ())
-        .map_err(|_| Error(format!("its base, {}, is not a commit of {}", short(base), repo.display())))
+        .map_err(|_| {
+            Error(format!(
+                "its base, {}, is not a commit of {}",
+                short(base),
+                repo.display()
+            ))
+        })
 }
 
 fn short(base: &str) -> &str {
@@ -73,7 +80,12 @@ fn short(base: &str) -> &str {
 /// that does not, and git's word on why, is the error.
 pub fn applies(repo: &Path, base: &str, patches: &[&Patch]) -> Result<()> {
     let key = key(repo, base, patches);
-    if APPLIES.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key)) {
+    if APPLIES
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.contains(&key))
+    {
         return Ok(());
     }
     reachable(repo, base)?;
@@ -86,10 +98,15 @@ pub fn applies(repo: &Path, base: &str, patches: &[&Patch]) -> Result<()> {
             ));
         }
     }
-    if !patches.is_empty() && try_apply(repo, base, Some(&touched(repo, patches)), patches).is_err() {
+    if !patches.is_empty() && try_apply(repo, base, Some(&touched(repo, patches)), patches).is_err()
+    {
         try_apply(repo, base, None, patches)?;
     }
-    APPLIES.lock().unwrap().get_or_insert_with(HashSet::new).insert(key);
+    APPLIES
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashSet::new)
+        .insert(key);
     Ok(())
 }
 
@@ -102,16 +119,28 @@ pub fn applies(repo: &Path, base: &str, patches: &[&Patch]) -> Result<()> {
 /// does not apply. The base not there is an error.
 pub fn first_failure(repo: &Path, base: &str, patches: &[&Patch]) -> Result<Option<usize>> {
     let key = key(repo, base, patches);
-    if APPLIES.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key)) {
+    if APPLIES
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.contains(&key))
+    {
         return Ok(None);
     }
-    if let Some(k) = FAILS.lock().unwrap().as_ref().and_then(|f| f.get(&key).copied()) {
+    if let Some(k) = FAILS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|f| f.get(&key).copied())
+    {
         return Ok(Some(k));
     }
     reachable(repo, base)?;
     // Those before the first patch with no diff, if one has none: it does
     // not apply.
-    let empty = patches.iter().position(|p| !p.diff.lines().any(|l| l.starts_with("diff ")));
+    let empty = patches
+        .iter()
+        .position(|p| !p.diff.lines().any(|l| l.starts_with("diff ")));
     let checked = &patches[..empty.unwrap_or(patches.len())];
     let found = match checked.is_empty() {
         true => None,
@@ -124,10 +153,18 @@ pub fn first_failure(repo: &Path, base: &str, patches: &[&Patch]) -> Result<Opti
     let found = found.or(empty);
     match found {
         None => {
-            APPLIES.lock().unwrap().get_or_insert_with(HashSet::new).insert(key);
+            APPLIES
+                .lock()
+                .unwrap()
+                .get_or_insert_with(HashSet::new)
+                .insert(key);
         }
         Some(k) => {
-            FAILS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, k);
+            FAILS
+                .lock()
+                .unwrap()
+                .get_or_insert_with(HashMap::new)
+                .insert(key, k);
         }
     }
     Ok(found)
@@ -138,13 +175,24 @@ pub fn first_failure(repo: &Path, base: &str, patches: &[&Patch]) -> Result<Opti
 /// do. All at once, as one series, and only if that fails one by one, to
 /// tell which: `git apply` changes nothing when it fails, so the one by one
 /// start from the base.
-fn first_failing(repo: &Path, base: &str, paths: Option<&BTreeSet<String>>, patches: &[&Patch]) -> Result<Option<usize>> {
+fn first_failing(
+    repo: &Path,
+    base: &str,
+    paths: Option<&BTreeSet<String>>,
+    patches: &[&Patch],
+) -> Result<Option<usize>> {
     let ix = Index::new(repo, base, paths)?;
     let series: String = patches.iter().map(|p| p.diff.as_str()).collect();
     if ix.apply(repo, &series).is_ok() {
         return Ok(None);
     }
-    Ok(ix.apply_each(repo, &patches.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).err().map(|(k, _)| k))
+    Ok(ix
+        .apply_each(
+            repo,
+            &patches.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>(),
+        )
+        .err()
+        .map(|(k, _)| k))
 }
 
 /// A directory of its own in the temporary directory, gone when dropped:
@@ -207,9 +255,14 @@ impl Index {
         let dir = Scratch::new("check")?;
         let index = dir.path().join("index");
         let objects = dir.path().join("objects");
-        std::fs::create_dir_all(&objects).map_err(|e| Error(format!("{}: {e}", objects.display())))?;
+        std::fs::create_dir_all(&objects)
+            .map_err(|e| Error(format!("{}: {e}", objects.display())))?;
         let theirs = PathBuf::from(
-            git(repo, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?.trim(),
+            git(
+                repo,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )?
+            .trim(),
         )
         .join("objects");
         let ix = Index {
@@ -231,7 +284,12 @@ impl Index {
                     args.extend(chunk);
                     let entries = git(repo, &args)?;
                     if !entries.is_empty() {
-                        git_env(repo, &["update-index", "-z", "--index-info"], Some(&entries), &env)?;
+                        git_env(
+                            repo,
+                            &["update-index", "-z", "--index-info"],
+                            Some(&entries),
+                            &env,
+                        )?;
                     }
                 }
             }
@@ -248,7 +306,12 @@ impl Index {
     }
 
     fn apply(&self, repo: &Path, diff: &str) -> Result<String> {
-        git_env(repo, &["apply", "--cached", "--whitespace=nowarn"], Some(diff), &self.env())
+        git_env(
+            repo,
+            &["apply", "--cached", "--whitespace=nowarn"],
+            Some(diff),
+            &self.env(),
+        )
     }
 
     /// Applies `diffs` in turn, each in a `git apply` of its own: given as
@@ -264,7 +327,13 @@ impl Index {
 
     /// Whether `diff` would apply, nothing changed.
     fn would_apply(&self, repo: &Path, diff: &str) -> bool {
-        git_env(repo, &["apply", "--cached", "--check", "--whitespace=nowarn"], Some(diff), &self.env()).is_ok()
+        git_env(
+            repo,
+            &["apply", "--cached", "--check", "--whitespace=nowarn"],
+            Some(diff),
+            &self.env(),
+        )
+        .is_ok()
     }
 
     /// What the index holds at `paths`, as text lines: None where it holds
@@ -288,7 +357,10 @@ impl Index {
             .filter_map(|entry| {
                 let (meta, path) = entry.split_once('\t')?;
                 let mut meta = meta.split(' ');
-                Some((path.to_string(), format!("{} {}", meta.next()?, meta.next()?)))
+                Some((
+                    path.to_string(),
+                    format!("{} {}", meta.next()?, meta.next()?),
+                ))
             })
             .collect())
     }
@@ -307,11 +379,20 @@ impl Index {
                 blob_of.insert(path.to_string(), id.to_string());
             }
         }
-        let ids: Vec<String> = paths.iter().filter_map(|p| blob_of.get(p).cloned()).collect();
+        let ids: Vec<String> = paths
+            .iter()
+            .filter_map(|p| blob_of.get(p).cloned())
+            .collect();
         let mut texts = blobs(repo, &ids, &self.env())?.into_iter();
         Ok(paths
             .iter()
-            .map(|p| if blob_of.contains_key(p) { texts.next().flatten() } else { None })
+            .map(|p| {
+                if blob_of.contains_key(p) {
+                    texts.next().flatten()
+                } else {
+                    None
+                }
+            })
             .collect())
     }
 }
@@ -340,13 +421,17 @@ fn blobs(repo: &Path, ids: &[String], env: &[(&str, &Path)]) -> Result<Vec<Optio
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(input.as_bytes());
     });
-    let out = child.wait_with_output().map_err(|e| Error(format!("git: {e}")))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| Error(format!("git: {e}")))?;
     let _ = writer.join();
     let b = out.stdout;
     let mut at = 0;
     let mut texts = Vec::new();
     for _ in ids {
-        let Some(end) = b[at.min(b.len())..].iter().position(|&c| c == b'\n') else { break };
+        let Some(end) = b[at.min(b.len())..].iter().position(|&c| c == b'\n') else {
+            break;
+        };
         let header = String::from_utf8_lossy(&b[at..at + end]).into_owned();
         at += end + 1;
         let size = match header.split(' ').collect::<Vec<_>>()[..] {
@@ -368,7 +453,12 @@ fn blobs(repo: &Path, ids: &[String], env: &[(&str, &Path)]) -> Result<Vec<Optio
 /// of it: all at once, as one series, and only if that fails one by one,
 /// to tell which. `git apply` changes nothing when it fails, so the one by
 /// one start from the base.
-fn try_apply(repo: &Path, base: &str, paths: Option<&BTreeSet<String>>, patches: &[&Patch]) -> Result<()> {
+fn try_apply(
+    repo: &Path,
+    base: &str,
+    paths: Option<&BTreeSet<String>>,
+    patches: &[&Patch],
+) -> Result<()> {
     let ix = Index::new(repo, base, paths)?;
     let series: String = patches.iter().map(|p| p.diff.as_str()).collect();
     if ix.apply(repo, &series).is_ok() {
@@ -378,13 +468,21 @@ fn try_apply(repo: &Path, base: &str, paths: Option<&BTreeSet<String>>, patches:
         ix.apply(repo, &p.diff).map_err(|e| {
             // git's first word on it, as `patch failed: a.txt:12`.
             let said = e.0.split_once(": ").map_or(e.0.as_str(), |(_, w)| w);
-            let why = said.lines().next().unwrap_or("").trim_start_matches("error: ");
+            let why = said
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim_start_matches("error: ");
             let on = if i == 0 {
                 format!("its base, {}", short(base))
             } else {
                 "the patches below it".to_string()
             };
-            Error(format!("patch {} ({}) does not apply to {on} ({why})", i + 1, p.title()))
+            Error(format!(
+                "patch {} ({}) does not apply to {on} ({why})",
+                i + 1,
+                p.title()
+            ))
         })?;
     }
     Ok(())
@@ -409,7 +507,10 @@ impl Pad {
         let mut paths = touched_by(repo, diffs);
         paths.extend(also.iter().map(|p| p.to_string()));
         let ix = Index::new(repo, base, Some(&paths))?;
-        Ok(Pad { repo: repo.to_path_buf(), ix })
+        Ok(Pad {
+            repo: repo.to_path_buf(),
+            ix,
+        })
     }
 
     /// Applies `diff`, all of it or, when it does not apply, none of it:
@@ -432,14 +533,26 @@ impl Pad {
     /// The file at `path`: its text, None where it is not there or is not
     /// text.
     pub fn text(&self, path: &str) -> Result<Option<String>> {
-        Ok(self.ix.texts(&self.repo, &[path.to_string()])?.pop().flatten())
+        Ok(self
+            .ix
+            .texts(&self.repo, &[path.to_string()])?
+            .pop()
+            .flatten())
     }
 
     /// The files at `paths`, each its mode and its text (`Left`).
     fn left(&self, paths: &[String]) -> Result<Vec<Left>> {
         let entries = self.ix.entries(&self.repo, paths)?;
         let texts = self.ix.texts(&self.repo, paths)?;
-        Ok(paths.iter().zip(texts).map(|(p, text)| entries.get(p).map(|e| (e.split(' ').next().unwrap_or_default().to_string(), text))).collect())
+        Ok(paths
+            .iter()
+            .zip(texts)
+            .map(|(p, text)| {
+                entries
+                    .get(p)
+                    .map(|e| (e.split(' ').next().unwrap_or_default().to_string(), text))
+            })
+            .collect())
     }
 }
 
@@ -456,10 +569,16 @@ impl Pad {
 /// can then be told.
 pub fn astray(repo: &Path, base: &str, planned: &[&str], drafts: &[&str]) -> Result<Option<usize>> {
     let all: Vec<&str> = planned.iter().chain(drafts).copied().collect();
-    let (mine, theirs) = (Pad::new(repo, base, &all, &[])?, Pad::new(repo, base, &all, &[])?);
+    let (mine, theirs) = (
+        Pad::new(repo, base, &all, &[])?,
+        Pad::new(repo, base, &all, &[])?,
+    );
     for (k, (p, d)) in planned.iter().zip(drafts).enumerate() {
         if !theirs.apply(d) {
-            return err(format!("draft {} does not apply on the ones before it", k + 1));
+            return err(format!(
+                "draft {} does not apply on the ones before it",
+                k + 1
+            ));
         }
         if !mine.apply(p) {
             return Ok(Some(k));
@@ -481,8 +600,19 @@ pub fn astray(repo: &Path, base: &str, planned: &[&str], drafts: &[&str]) -> Res
 /// draft: each file's mode and blob the same. So two diffs of one change
 /// that differ only in the context git wrote around their lines are one.
 /// None when none does, or `diff` does not apply.
-pub fn same_files(repo: &Path, base: &str, below: &[&str], diff: &str, candidates: &[&str]) -> Result<Option<usize>> {
-    let all: Vec<&str> = below.iter().chain([&diff]).chain(candidates).copied().collect();
+pub fn same_files(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    diff: &str,
+    candidates: &[&str],
+) -> Result<Option<usize>> {
+    let all: Vec<&str> = below
+        .iter()
+        .chain([&diff])
+        .chain(candidates)
+        .copied()
+        .collect();
     let theirs = Pad::new(repo, base, &all, &[])?;
     if theirs.apply_each(below).is_err() || !theirs.apply(diff) {
         return Ok(None);
@@ -507,7 +637,13 @@ pub type Left = Option<(String, Option<String>)>;
 /// The files at `paths` as `diff` leaves them (`Left`), applied on `base`
 /// in `repo` after `below`, in turn, in a pad of their own. None for them
 /// all when `below` or `diff` does not apply.
-pub fn left_by(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[String]) -> Result<Option<Vec<Left>>> {
+pub fn left_by(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    diff: &str,
+    paths: &[String],
+) -> Result<Option<Vec<Left>>> {
     let all: Vec<&str> = below.iter().chain([&diff]).copied().collect();
     let also: Vec<&str> = paths.iter().map(String::as_str).collect();
     let pad = Pad::new(repo, base, &all, &also)?;
@@ -532,7 +668,13 @@ pub type InPart = (Vec<Left>, Vec<String>, usize);
 /// it left its lines. A file whose header renames, copies, makes or
 /// deletes it, or changes what is not text, is applied whole or left out
 /// whole. None when `below` does not apply, or no hunk of `diff` does.
-pub fn left_by_hunks(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[String]) -> Result<Option<InPart>> {
+pub fn left_by_hunks(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    diff: &str,
+    paths: &[String],
+) -> Result<Option<InPart>> {
     let all: Vec<&str> = below.iter().chain([&diff]).copied().collect();
     let also: Vec<&str> = paths.iter().map(String::as_str).collect();
     let pad = Pad::new(repo, base, &all, &also)?;
@@ -592,7 +734,16 @@ fn hunks_of(diff: &str) -> Vec<(String, Vec<String>)> {
 /// time: not one renamed, copied, made or deleted, nor one not text.
 fn splits(header: &str) -> bool {
     !header.lines().any(|l| {
-        ["rename from", "copy from", "new file mode", "deleted file mode", "Binary files", "GIT binary patch"].iter().any(|k| l.starts_with(k))
+        [
+            "rename from",
+            "copy from",
+            "new file mode",
+            "deleted file mode",
+            "Binary files",
+            "GIT binary patch",
+        ]
+        .iter()
+        .any(|k| l.starts_with(k))
     })
 }
 
@@ -600,7 +751,13 @@ fn splits(header: &str) -> bool {
 /// with `below` applied in turn, then as `diff` leaves them, applied
 /// after, each `Left`, read as `left_by` reads them, the repository only
 /// read. None for them all when `below` or `diff` does not apply there.
-pub fn around(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[String]) -> Result<Option<(Vec<Left>, Vec<Left>)>> {
+pub fn around(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    diff: &str,
+    paths: &[String],
+) -> Result<Option<(Vec<Left>, Vec<Left>)>> {
     let all: Vec<&str> = below.iter().chain([&diff]).copied().collect();
     let also: Vec<&str> = paths.iter().map(String::as_str).collect();
     let pad = Pad::new(repo, base, &all, &also)?;
@@ -617,7 +774,9 @@ pub fn around(repo: &Path, base: &str, below: &[&str], diff: &str, paths: &[Stri
 /// A path as git writes it in a diff's header, on side `side` (`a/`,
 /// `b/`): quoted as C quotes it when it holds what git quotes.
 pub(crate) fn git_path(side: &str, path: &str) -> String {
-    let plain = path.bytes().all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\');
+    let plain = path
+        .bytes()
+        .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\');
     if plain {
         return format!("{side}{path}");
     }
@@ -642,25 +801,51 @@ pub(crate) fn file_diff(path: &str, a: &Left, b: &Left) -> Option<String> {
     if a == b {
         return None;
     }
-    let mut out = format!("diff --git {} {}\n", git_path("a/", path), git_path("b/", path));
+    let mut out = format!(
+        "diff --git {} {}\n",
+        git_path("a/", path),
+        git_path("b/", path)
+    );
     match (a, b) {
         (None, Some((m, _))) => out.push_str(&format!("new file mode {m}\n")),
         (Some((m, _)), None) => out.push_str(&format!("deleted file mode {m}\n")),
-        (Some((ma, _)), Some((mb, _))) if ma != mb => out.push_str(&format!("old mode {ma}\nnew mode {mb}\n")),
+        (Some((ma, _)), Some((mb, _))) if ma != mb => {
+            out.push_str(&format!("old mode {ma}\nnew mode {mb}\n"))
+        }
         _ => {}
     }
     let text = |l: &Left| l.as_ref().map(|(_, t)| t.clone());
     match (text(a), text(b)) {
         (Some(None), _) | (_, Some(None)) => {
-            out.push_str(&format!("Binary files {} and {} differ\n", git_path("a/", path), git_path("b/", path)));
+            out.push_str(&format!(
+                "Binary files {} and {} differ\n",
+                git_path("a/", path),
+                git_path("b/", path)
+            ));
         }
         (old, new) => {
-            let (o, n) = (old.flatten().unwrap_or_default(), new.flatten().unwrap_or_default());
+            let (o, n) = (
+                old.flatten().unwrap_or_default(),
+                new.flatten().unwrap_or_default(),
+            );
             if o != n {
-                let from = if a.is_some() { git_path("a/", path) } else { "/dev/null".into() };
-                let to = if b.is_some() { git_path("b/", path) } else { "/dev/null".into() };
+                let from = if a.is_some() {
+                    git_path("a/", path)
+                } else {
+                    "/dev/null".into()
+                };
+                let to = if b.is_some() {
+                    git_path("b/", path)
+                } else {
+                    "/dev/null".into()
+                };
                 let d = similar::TextDiff::from_lines(o.as_str(), n.as_str());
-                out.push_str(&d.unified_diff().context_radius(3).header(&from, &to).to_string());
+                out.push_str(
+                    &d.unified_diff()
+                        .context_radius(3)
+                        .header(&from, &to)
+                        .to_string(),
+                );
             }
         }
     }
@@ -681,21 +866,37 @@ pub fn tree_of(repo: &Path, base: &str, diffs: &[&str]) -> Result<String> {
     reachable(repo, base)?;
     let ix = Index::new(repo, base, None)?;
     if let Err((k, e)) = ix.apply_each(repo, diffs) {
-        return err(format!("patch {} does not apply on those below it: {}", k + 1, e.0.trim()));
+        return err(format!(
+            "patch {} does not apply on those below it: {}",
+            k + 1,
+            e.0.trim()
+        ));
     }
-    Ok(git_env(repo, &["write-tree"], None, &ix.env())?.trim().to_string())
+    Ok(git_env(repo, &["write-tree"], None, &ix.env())?
+        .trim()
+        .to_string())
 }
 
 /// The file the last of `patches` changes, as it is before it (at
 /// `old_path`) and after it (at `path`): its text, None where it is not
 /// there or is not text. Read as `versions` reads them.
-pub fn texts(repo: &Path, base: &str, patches: &[&Patch], old_path: &str, path: &str) -> Result<(Option<String>, Option<String>)> {
+pub fn texts(
+    repo: &Path,
+    base: &str,
+    patches: &[&Patch],
+    old_path: &str,
+    path: &str,
+) -> Result<(Option<String>, Option<String>)> {
     let Some((last, below)) = patches.split_last() else {
         return Ok((None, None));
     };
     reachable(repo, base)?;
     let ix = Index::new(repo, base, Some(&touched(repo, patches)))?;
-    ix.apply_each(repo, &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).map_err(|(_, e)| e)?;
+    ix.apply_each(
+        repo,
+        &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>(),
+    )
+    .map_err(|(_, e)| e)?;
     let before = ix.texts(repo, &[old_path.to_string()])?.pop().flatten();
     ix.apply(repo, &last.diff)?;
     let after = ix.texts(repo, &[path.to_string()])?.pop().flatten();
@@ -719,7 +920,11 @@ pub fn versions(repo: &Path, base: &str, patches: &[&Patch]) -> Result<HashMap<S
     };
     reachable(repo, base)?;
     let ix = Index::new(repo, base, Some(&touched(repo, patches)))?;
-    ix.apply_each(repo, &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).map_err(|(_, e)| e)?;
+    ix.apply_each(
+        repo,
+        &below.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>(),
+    )
+    .map_err(|(_, e)| e)?;
     let files = crate::diff::parse_diff(&last.diff, "");
     let new: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
     let old: Vec<String> = files
@@ -727,7 +932,10 @@ pub fn versions(repo: &Path, base: &str, patches: &[&Patch]) -> Result<HashMap<S
         .map(|f| {
             f.header
                 .iter()
-                .find_map(|l| l.strip_prefix("rename from ").or_else(|| l.strip_prefix("copy from ")))
+                .find_map(|l| {
+                    l.strip_prefix("rename from ")
+                        .or_else(|| l.strip_prefix("copy from "))
+                })
                 .map_or(f.path.clone(), |p| unquote(p, false))
         })
         .collect();
@@ -744,7 +952,10 @@ pub fn versions(repo: &Path, base: &str, patches: &[&Patch]) -> Result<HashMap<S
 /// Every path the patches name, before or after: as git reads them, and
 /// from their headers.
 fn touched(repo: &Path, patches: &[&Patch]) -> BTreeSet<String> {
-    touched_by(repo, &patches.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>())
+    touched_by(
+        repo,
+        &patches.iter().map(|p| p.diff.as_str()).collect::<Vec<_>>(),
+    )
 }
 
 /// Every path the `diffs` name, as `touched` reads them.
@@ -805,7 +1016,11 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "a@b")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -837,14 +1052,23 @@ mod tests {
     fn the_index_holds_only_what_is_touched() {
         let (_tmp, r, base, p) = repo();
         let paths = touched(&r, &[&p]);
-        assert!(["a.txt", "o.txt", "n.txt"].iter().all(|f| paths.contains(*f)), "{paths:?}");
+        assert!(
+            ["a.txt", "o.txt", "n.txt"]
+                .iter()
+                .all(|f| paths.contains(*f)),
+            "{paths:?}"
+        );
         assert!(!paths.contains("k.txt"), "{paths:?}");
         // It applies on what the cut-down index holds, without the whole
         // tree to fall back on.
         try_apply(&r, &base, Some(&paths), &[&p]).unwrap();
         // And applied twice, it does not.
         let e = try_apply(&r, &base, Some(&paths), &[&p, &p]).unwrap_err();
-        assert!(e.0.contains("patch 2 (p) does not apply to the patches below it"), "{}", e.0);
+        assert!(
+            e.0.contains("patch 2 (p) does not apply to the patches below it"),
+            "{}",
+            e.0
+        );
     }
 
     #[test]
@@ -854,44 +1078,92 @@ mod tests {
         assert_eq!(first_failure(&r, &base, &[&p]).unwrap(), None);
         // Twice, the second does not; a patch with no diff does not either.
         assert_eq!(first_failure(&r, &base, &[&p, &p]).unwrap(), Some(1));
-        assert_eq!(first_failure(&r, &base, &[&patch(String::new()), &p]).unwrap(), Some(0));
-        assert_eq!(first_failure(&r, &base, &[&p, &patch(String::new())]).unwrap(), Some(1));
+        assert_eq!(
+            first_failure(&r, &base, &[&patch(String::new()), &p]).unwrap(),
+            Some(0)
+        );
+        assert_eq!(
+            first_failure(&r, &base, &[&p, &patch(String::new())]).unwrap(),
+            Some(1)
+        );
         // Kept: asked again, it is told without git, as is one seen to apply.
         let k = key(&r, &base, &[&p, &p]);
-        assert_eq!(FAILS.lock().unwrap().as_ref().and_then(|f| f.get(&k).copied()), Some(1));
-        assert!(APPLIES.lock().unwrap().as_ref().is_some_and(|s| s.contains(&key(&r, &base, &[&p]))));
+        assert_eq!(
+            FAILS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|f| f.get(&k).copied()),
+            Some(1)
+        );
+        assert!(
+            APPLIES
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|s| s.contains(&key(&r, &base, &[&p])))
+        );
         assert_eq!(first_failure(&r, &base, &[&p, &p]).unwrap(), Some(1));
         // A base that is not there is no answer.
         assert!(first_failure(&r, &"0".repeat(40), &[&p]).is_err());
     }
 
     #[test]
-    fn the_hunks_of_a_diff_that_apply_are_taken_and_those_that_do_not_are_left_out_each_as_a_diff_of_its_own() {
+    fn the_hunks_of_a_diff_that_apply_are_taken_and_those_that_do_not_are_left_out_each_as_a_diff_of_its_own()
+     {
         let (_tmp, r, base, _) = repo();
         let paths: Vec<String> = ["a.txt", "k.txt"].map(String::from).into();
         let text = |l: &Left| l.as_ref().and_then(|(_, t)| t.clone()).unwrap_or_default();
         // Whole, as it applies: every hunk taken, none left out.
         let whole = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n";
-        let (left, out, n) = left_by_hunks(&r, &base, &[], whole, &paths).unwrap().unwrap();
-        assert_eq!((text(&left[0]).as_str(), out.len(), n), ("one\nTWO\n", 0, 1));
+        let (left, out, n) = left_by_hunks(&r, &base, &[], whole, &paths)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (text(&left[0]).as_str(), out.len(), n),
+            ("one\nTWO\n", 0, 1)
+        );
         // Of two files, one whose line is not there: left out whole, a diff
         // of its own; the other taken.
-        let missed = "diff --git a/k.txt b/k.txt\n--- a/k.txt\n+++ b/k.txt\n@@ -1 +1 @@\n-kept\n+KEPT\n";
-        let (left, out, n) = left_by_hunks(&r, &base, &[], &format!("{whole}{missed}"), &paths).unwrap().unwrap();
-        assert_eq!((text(&left[0]).as_str(), text(&left[1]).as_str(), n), ("one\nTWO\n", "keep\n", 2));
+        let missed =
+            "diff --git a/k.txt b/k.txt\n--- a/k.txt\n+++ b/k.txt\n@@ -1 +1 @@\n-kept\n+KEPT\n";
+        let (left, out, n) = left_by_hunks(&r, &base, &[], &format!("{whole}{missed}"), &paths)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (text(&left[0]).as_str(), text(&left[1]).as_str(), n),
+            ("one\nTWO\n", "keep\n", 2)
+        );
         assert_eq!(out, [missed]);
         // Of one file, the hunk whose lines are not there left out alone,
         // its file's header with it; the one before it taken.
-        std::fs::write(r.join("a.txt"), (1..=12).map(|k| format!("{k}\n")).collect::<String>()).unwrap();
+        std::fs::write(
+            r.join("a.txt"),
+            (1..=12).map(|k| format!("{k}\n")).collect::<String>(),
+        )
+        .unwrap();
         git_ok(&r, &["commit", "-qam", "twelve"]);
         let twelve = git_ok(&r, &["rev-parse", "HEAD"]).trim().to_string();
         let head = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n";
-        let (first, second) = ("@@ -1,3 +1,3 @@\n 1\n-2\n+II\n 3\n", "@@ -9,3 +9,3 @@\n 9\n-ten\n+X\n 11\n");
-        let (left, out, n) = left_by_hunks(&r, &twelve, &[], &format!("{head}{first}{second}"), &paths).unwrap().unwrap();
-        assert!(text(&left[0]).starts_with("1\nII\n3\n") && text(&left[0]).contains("\n10\n"), "{:?}", text(&left[0]));
+        let (first, second) = (
+            "@@ -1,3 +1,3 @@\n 1\n-2\n+II\n 3\n",
+            "@@ -9,3 +9,3 @@\n 9\n-ten\n+X\n 11\n",
+        );
+        let (left, out, n) =
+            left_by_hunks(&r, &twelve, &[], &format!("{head}{first}{second}"), &paths)
+                .unwrap()
+                .unwrap();
+        assert!(
+            text(&left[0]).starts_with("1\nII\n3\n") && text(&left[0]).contains("\n10\n"),
+            "{:?}",
+            text(&left[0])
+        );
         assert_eq!((out, n), (vec![format!("{head}{second}")], 2));
         // No hunk taken: nothing to show.
-        assert_eq!(left_by_hunks(&r, &twelve, &[], &format!("{head}{second}"), &paths).unwrap(), None);
+        assert_eq!(
+            left_by_hunks(&r, &twelve, &[], &format!("{head}{second}"), &paths).unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -922,10 +1194,18 @@ mod tests {
         let tree = tree_of(&r, &base, &[&changed]).unwrap();
         assert_eq!(tree.len(), 40, "{tree}");
         assert_ne!(tree, head);
-        assert_eq!(objects(), before, "no tree or blob is written to the repository");
+        assert_eq!(
+            objects(),
+            before,
+            "no tree or blob is written to the repository"
+        );
         assert_eq!(status(), clean);
         let e = tree_of(&r, &base, &[&p.diff, &p.diff]).unwrap_err();
-        assert!(e.0.starts_with("patch 2 does not apply on those below it: "), "{}", e.0);
+        assert!(
+            e.0.starts_with("patch 2 does not apply on those below it: "),
+            "{}",
+            e.0
+        );
         assert!(tree_of(&r, &"0".repeat(40), &[&p.diff]).is_err());
     }
 
@@ -934,17 +1214,44 @@ mod tests {
         let (_tmp, r, base, p) = repo();
         let lines = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         let v = versions(&r, &base, &[&p]).unwrap();
-        assert_eq!(v["a.txt"], Sides { old: lines(&["one", "two"]), new: lines(&["one", "2"]) });
+        assert_eq!(
+            v["a.txt"],
+            Sides {
+                old: lines(&["one", "two"]),
+                new: lines(&["one", "2"])
+            }
+        );
         // A rename reads the old path before, the new one after.
-        assert_eq!(v["n.txt"], Sides { old: lines(&["old"]), new: lines(&["old"]) });
+        assert_eq!(
+            v["n.txt"],
+            Sides {
+                old: lines(&["old"]),
+                new: lines(&["old"])
+            }
+        );
         // On a patch below: the version it left.
-        let next = patch("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-2\n+3\n".into());
+        let next = patch(
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-2\n+3\n"
+                .into(),
+        );
         let v = versions(&r, &base, &[&p, &next]).unwrap();
-        assert_eq!(v["a.txt"], Sides { old: lines(&["one", "2"]), new: lines(&["one", "3"]) });
+        assert_eq!(
+            v["a.txt"],
+            Sides {
+                old: lines(&["one", "2"]),
+                new: lines(&["one", "3"])
+            }
+        );
         // An added file has no old side.
         let add = patch("diff --git a/z.txt b/z.txt\nnew file mode 100644\n--- /dev/null\n+++ b/z.txt\n@@ -0,0 +1 @@\n+z\n".into());
         let v = versions(&r, &base, &[&add]).unwrap();
-        assert_eq!(v["z.txt"], Sides { old: None, new: lines(&["z"]) });
+        assert_eq!(
+            v["z.txt"],
+            Sides {
+                old: None,
+                new: lines(&["z"])
+            }
+        );
     }
 
     #[test]
@@ -971,19 +1278,36 @@ mod tests {
         git_ok(&r, &["init", "-q", "-b", "main"]);
         git_ok(&r, &["config", "commit.gpgsign", "false"]);
         let filler: String = (1..=12).map(|n| format!("filler {n}\n")).collect();
-        std::fs::write(r.join("f.txt"), format!("x1\nx2\nend\n{filler}x1\nx2\nend\n")).unwrap();
+        std::fs::write(
+            r.join("f.txt"),
+            format!("x1\nx2\nend\n{filler}x1\nx2\nend\n"),
+        )
+        .unwrap();
         git_ok(&r, &["add", "."]);
         git_ok(&r, &["commit", "-qm", "base"]);
         let base = git_ok(&r, &["rev-parse", "HEAD"]).trim().to_string();
         // `NEW` added in a copy, its hunk said to start at line `at`.
-        let at = |n: usize| format!("diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -{n},3 +{n},4 @@\n x1\n x2\n+NEW\n end\n");
+        let at = |n: usize| {
+            format!(
+                "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -{n},3 +{n},4 @@\n x1\n x2\n+NEW\n end\n"
+            )
+        };
         let other = "diff --git a/g.txt b/g.txt\nnew file mode 100644\n--- /dev/null\n+++ b/g.txt\n@@ -0,0 +1 @@\n+g\n";
         // Said nearer the second copy than the first, as the draft says.
-        assert_eq!(astray(&r, &base, &[other, &at(12)], &[other, &at(16)]).unwrap(), None);
+        assert_eq!(
+            astray(&r, &base, &[other, &at(12)], &[other, &at(16)]).unwrap(),
+            None
+        );
         // Said nearer the first: git applies it there.
-        assert_eq!(astray(&r, &base, &[other, &at(6)], &[other, &at(16)]).unwrap(), Some(1));
+        assert_eq!(
+            astray(&r, &base, &[other, &at(6)], &[other, &at(16)]).unwrap(),
+            Some(1)
+        );
         // One that does not apply; drafts that do not, nothing told.
-        assert_eq!(astray(&r, &base, &[&at(16).replace(" end", " END")], &[&at(16)]).unwrap(), Some(0));
+        assert_eq!(
+            astray(&r, &base, &[&at(16).replace(" end", " END")], &[&at(16)]).unwrap(),
+            Some(0)
+        );
         assert!(astray(&r, &base, &[&at(16)], &[&at(16).replace(" end", " END")]).is_err());
     }
 

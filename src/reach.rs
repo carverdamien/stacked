@@ -48,13 +48,24 @@ pub struct Target {
 /// the host of `ANTHROPIC_BASE_URL`, when it is set; else `API`, port 443.
 /// One set to nothing, or to what names no host, is not set.
 pub fn target(var: impl Fn(&str) -> Option<String>) -> Target {
-    let set = |k: &str| var(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-    if let Some((host, port)) = set("HTTPS_PROXY").or_else(|| set("https_proxy")).and_then(|p| authority(&p, 80)) {
+    let set = |k: &str| {
+        var(k)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    if let Some((host, port)) = set("HTTPS_PROXY")
+        .or_else(|| set("https_proxy"))
+        .and_then(|p| authority(&p, 80))
+    {
         let said = format!("the proxy {}:{port}", bracketed(&host));
         return Target { host, port, said };
     }
     if let Some((host, port)) = set("ANTHROPIC_BASE_URL").and_then(|u| authority(&u, 443)) {
-        return Target { said: bracketed(&host), host, port };
+        return Target {
+            said: bracketed(&host),
+            host,
+            port,
+        };
     }
     Target {
         host: API.into(),
@@ -70,7 +81,11 @@ pub fn target_here() -> Target {
 
 /// `host` as a link writes it: an IPv6 address in brackets.
 fn bracketed(host: &str) -> String {
-    if host.contains(':') { format!("[{host}]") } else { host.to_string() }
+    if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    }
 }
 
 /// The host and port of `url`, a link (`https://user@host:8443/path`) or a
@@ -117,7 +132,9 @@ pub fn connects(t: &Target, within: Duration) -> bool {
     std::thread::spawn(move || {
         let _ = tx.send(name.to_socket_addrs().map(|a| a.collect::<Vec<_>>()));
     });
-    let Ok(Ok(addresses)) = rx.recv_timeout(within) else { return false };
+    let Ok(Ok(addresses)) = rx.recv_timeout(within) else {
+        return false;
+    };
     addresses.iter().any(|a| {
         let left = within.saturating_sub(started.elapsed());
         !left.is_zero() && TcpStream::connect_timeout(a, left).is_ok()
@@ -174,7 +191,11 @@ pub fn missing(program: &str, path: Option<&std::ffi::OsStr>) -> Option<String> 
     let found = path.is_some_and(|path| {
         std::env::split_paths(path).any(|dir| {
             // An empty folder of the PATH is the current one.
-            let dir = if dir.as_os_str().is_empty() { PathBuf::from(".") } else { dir };
+            let dir = if dir.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                dir
+            };
             runnable(&dir.join(program))
         })
     });
@@ -193,7 +214,11 @@ mod tests {
 
     /// The target an environment of `vars` gives.
     fn of(vars: &[(&str, &str)]) -> Target {
-        target(|k| vars.iter().find(|(name, _)| *name == k).map(|(_, v)| v.to_string()))
+        target(|k| {
+            vars.iter()
+                .find(|(name, _)| *name == k)
+                .map(|(_, v)| v.to_string())
+        })
     }
 
     #[test]
@@ -209,22 +234,41 @@ mod tests {
         assert_eq!(of(&[("HTTPS_PROXY", "http://:3128")]), api);
         // The base URL's host, at its scheme's port unless one is given.
         let base = of(&[("ANTHROPIC_BASE_URL", "https://llm.example.com/v1")]);
-        assert_eq!((base.host.as_str(), base.port, base.said.as_str()), ("llm.example.com", 443, "llm.example.com"));
+        assert_eq!(
+            (base.host.as_str(), base.port, base.said.as_str()),
+            ("llm.example.com", 443, "llm.example.com")
+        );
         let base = of(&[("ANTHROPIC_BASE_URL", "http://localhost:8080")]);
         assert_eq!((base.host.as_str(), base.port), ("localhost", 8080));
         // The proxy, over the base URL: with a user, a path, an IPv6
         // address, or no scheme; HTTPS_PROXY over https_proxy.
-        let proxy = of(&[("HTTPS_PROXY", "http://me:secret@proxy.example.com:3128/"), ("ANTHROPIC_BASE_URL", "https://llm.example.com")]);
+        let proxy = of(&[
+            ("HTTPS_PROXY", "http://me:secret@proxy.example.com:3128/"),
+            ("ANTHROPIC_BASE_URL", "https://llm.example.com"),
+        ]);
         assert_eq!(
             (proxy.host.as_str(), proxy.port, proxy.said.as_str()),
-            ("proxy.example.com", 3128, "the proxy proxy.example.com:3128")
+            (
+                "proxy.example.com",
+                3128,
+                "the proxy proxy.example.com:3128"
+            )
         );
         let proxy = of(&[("https_proxy", "proxy.example.com:8080")]);
-        assert_eq!((proxy.host.as_str(), proxy.port), ("proxy.example.com", 8080));
-        let proxy = of(&[("HTTPS_PROXY", "http://upper"), ("https_proxy", "http://lower")]);
+        assert_eq!(
+            (proxy.host.as_str(), proxy.port),
+            ("proxy.example.com", 8080)
+        );
+        let proxy = of(&[
+            ("HTTPS_PROXY", "http://upper"),
+            ("https_proxy", "http://lower"),
+        ]);
         assert_eq!((proxy.host.as_str(), proxy.port), ("upper", 80));
         let proxy = of(&[("HTTPS_PROXY", "https://[::1]:8443")]);
-        assert_eq!((proxy.host.as_str(), proxy.port, proxy.said.as_str()), ("::1", 8443, "the proxy [::1]:8443"));
+        assert_eq!(
+            (proxy.host.as_str(), proxy.port, proxy.said.as_str()),
+            ("::1", 8443, "the proxy [::1]:8443")
+        );
     }
 
     #[test]
@@ -276,15 +320,30 @@ mod tests {
         let path = std::env::join_paths([tmp.path().join("nowhere"), bin.clone()]).unwrap();
         // A name: in a folder of the PATH, as a program.
         assert_eq!(missing("claude-here", Some(&path)), None);
-        assert_eq!(missing("claude", Some(&path)), Some("claude is not found on the PATH".into()));
-        assert_eq!(missing("plain", Some(&path)), Some("plain is not found on the PATH".into()));
-        assert_eq!(missing("claude-here", None), Some("claude-here is not found on the PATH".into()));
+        assert_eq!(
+            missing("claude", Some(&path)),
+            Some("claude is not found on the PATH".into())
+        );
+        assert_eq!(
+            missing("plain", Some(&path)),
+            Some("plain is not found on the PATH".into())
+        );
+        assert_eq!(
+            missing("claude-here", None),
+            Some("claude-here is not found on the PATH".into())
+        );
         // A path: there, and a program.
         let at = claude.display().to_string();
         assert_eq!(missing(&at, None), None);
         let gone = bin.join("gone").display().to_string();
-        assert_eq!(missing(&gone, Some(&path)), Some(format!("{gone} is not found")));
+        assert_eq!(
+            missing(&gone, Some(&path)),
+            Some(format!("{gone} is not found"))
+        );
         let file = plain.display().to_string();
-        assert_eq!(missing(&file, Some(&path)), Some(format!("{file} is not a program that can be run")));
+        assert_eq!(
+            missing(&file, Some(&path)),
+            Some(format!("{file} is not a program that can be run"))
+        );
     }
 }

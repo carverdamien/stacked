@@ -97,7 +97,12 @@ pub fn guard_of(db: &Db, p: &Patch) -> Option<Guard> {
         protecting(&state.status)?;
         let status = state.status.clone();
         let fetched = crate::phab::fetched_at(db, &link);
-        Some(Guard { d, link, status, fetched })
+        Some(Guard {
+            d,
+            link,
+            status,
+            fetched,
+        })
     }
     #[cfg(not(feature = "moz-phab"))]
     {
@@ -128,7 +133,10 @@ pub fn differs(was: &Patch, now: &Patch) -> bool {
 /// `Binary files … differ` says nothing of it, and a delta is made against
 /// the blob the `index` line names.
 pub fn rebased(was: &str, now: &str) -> bool {
-    let binary = |d: &str| d.lines().any(|l| l.starts_with("Binary files ") || l.starts_with("GIT binary patch"));
+    let binary = |d: &str| {
+        d.lines()
+            .any(|l| l.starts_with("Binary files ") || l.starts_with("GIT binary patch"))
+    };
     was == now || (!binary(was) && !binary(now) && crate::ops::same_effect(was, now))
 }
 
@@ -148,12 +156,22 @@ pub fn changes(db: &Db, was: &[String], now: &[String]) -> Vec<Changed> {
             continue;
         }
         let old = db.patch(id);
-        let Some(new) = now.iter().map(|n| db.patch(n)).find(|n| n.change == old.change) else { continue };
+        let Some(new) = now
+            .iter()
+            .map(|n| db.patch(n))
+            .find(|n| n.change == old.change)
+        else {
+            continue;
+        };
         if !differs(old, new) {
             continue;
         }
         if let Some(guard) = guard_of(db, old) {
-            out.push(Changed { id: id.clone(), at, guard });
+            out.push(Changed {
+                id: id.clone(),
+                at,
+                guard,
+            });
         }
     }
     out
@@ -169,12 +187,21 @@ pub fn of_edit(db: &Db, name: &str, from: &Stack, places: std::ops::Range<usize>
     let Ok(s) = db.stack(name) else { return vec![] };
     // To the top, past its end.
     let end = places.end.min(from.patches.len());
-    let edited: HashSet<&str> = from.patches[places.start.min(end)..end].iter().map(|id| db.patch(id).change.as_str()).collect();
+    let edited: HashSet<&str> = from.patches[places.start.min(end)..end]
+        .iter()
+        .map(|id| db.patch(id).change.as_str())
+        .collect();
     s.patches
         .iter()
         .enumerate()
         .filter(|(_, id)| edited.contains(db.patch(id).change.as_str()))
-        .filter_map(|(at, id)| Some(Changed { id: id.clone(), at, guard: guard_of(db, db.patch(id))? }))
+        .filter_map(|(at, id)| {
+            Some(Changed {
+                id: id.clone(),
+                at,
+                guard: guard_of(db, db.patch(id))?,
+            })
+        })
         .collect()
 }
 
@@ -196,11 +223,23 @@ pub fn from_phabricator(db: &Db, was: &[String], now: &[String]) -> Vec<String> 
             .into_iter()
             .filter(|c| {
                 let old = db.patch(&c.id);
-                let Some(new) = now.iter().map(|n| db.patch(n)).find(|n| n.change == old.change) else { return false };
-                let Some((state, _)) = db.revision_state(&c.guard.link) else { return false };
-                let raw = (state.diff != 0).then(|| db.raw_diff(&c.guard.link, state.diff)).flatten();
+                let Some(new) = now
+                    .iter()
+                    .map(|n| db.patch(n))
+                    .find(|n| n.change == old.change)
+                else {
+                    return false;
+                };
+                let Some((state, _)) = db.revision_state(&c.guard.link) else {
+                    return false;
+                };
+                let raw = (state.diff != 0)
+                    .then(|| db.raw_diff(&c.guard.link, state.diff))
+                    .flatten();
                 let diff = rebased(&old.diff, &new.diff) || raw == Some(new.diff.as_str());
-                let message = new.message == old.message || crate::submit::message_against(&state.title, &state.summary, new, trailer).is_none();
+                let message = new.message == old.message
+                    || crate::submit::message_against(&state.title, &state.summary, new, trailer)
+                        .is_none();
                 diff && message
             })
             .map(|c| c.id)
@@ -220,7 +259,9 @@ fn ago(then: i64, now: i64) -> String {
     #[cfg(feature = "moz-phab")]
     {
         let said = crate::phab::age_said(then, now);
-        said.strip_prefix("fetched ").map(String::from).unwrap_or(said)
+        said.strip_prefix("fetched ")
+            .map(String::from)
+            .unwrap_or(said)
     }
     #[cfg(not(feature = "moz-phab"))]
     {
@@ -252,7 +293,11 @@ impl Refused {
 
     /// The patches, by their numbers: `patch 3`, `patches 3 and 5`.
     fn named(&self) -> String {
-        let numbers: Vec<String> = self.patches.iter().map(|c| (c.at + 1).to_string()).collect();
+        let numbers: Vec<String> = self
+            .patches
+            .iter()
+            .map(|c| (c.at + 1).to_string())
+            .collect();
         match self.one() {
             true => format!("patch {}", and(&numbers)),
             false => format!("patches {}", and(&numbers)),
@@ -263,7 +308,11 @@ impl Refused {
     /// or, asked before $EDITOR opens, that the edit may (`hand`).
     pub fn title(&self, hand: bool) -> String {
         let n = self.patches.len();
-        let what = if self.one() { "a patch".to_string() } else { format!("{n} patches") };
+        let what = if self.one() {
+            "a patch".to_string()
+        } else {
+            format!("{n} patches")
+        };
         match hand {
             true => format!("this edit may change {what} that should not change"),
             false => format!("this changes {what} that should not change"),
@@ -279,14 +328,23 @@ impl Refused {
     /// was fetched from Phabricator 11 minutes ago.`; of several, fetched
     /// at once or not, each revision's then.
     pub fn fetched(&self, now: i64) -> String {
-        let ages: Vec<(String, String)> = self.patches.iter().filter_map(|c| Some((c.guard.d.clone(), ago(c.guard.fetched?, now)))).collect();
+        let ages: Vec<(String, String)> = self
+            .patches
+            .iter()
+            .filter_map(|c| Some((c.guard.d.clone(), ago(c.guard.fetched?, now))))
+            .collect();
         match ages.as_slice() {
             [] => String::new(),
             [(_, age)] if self.one() => format!("That status was fetched from Phabricator {age}."),
-            [(_, age), rest @ ..] if rest.iter().all(|(_, a)| a == age) => format!("Those statuses were fetched from Phabricator {age}."),
+            [(_, age), rest @ ..] if rest.iter().all(|(_, a)| a == age) => {
+                format!("Those statuses were fetched from Phabricator {age}.")
+            }
             all => {
                 let each: Vec<String> = all.iter().map(|(d, age)| format!("{d}'s {age}")).collect();
-                format!("Those statuses were fetched from Phabricator: {}.", and(&each))
+                format!(
+                    "Those statuses were fetched from Phabricator: {}.",
+                    and(&each)
+                )
             }
         }
     }
@@ -301,13 +359,21 @@ impl Refused {
 
     /// The dialog's button that changes them: `Change it`, `Change them`.
     pub fn change_label(&self) -> &'static str {
-        if self.one() { "Change it" } else { "Change them" }
+        if self.one() {
+            "Change it"
+        } else {
+            "Change them"
+        }
     }
 
     /// Each patch said in a few words, for a line of its own: `patch 3
     /// (D123) is Accepted on Phabricator, and patch 5 (D125) is Landed`.
     fn statuses(&self) -> String {
-        let each: Vec<String> = self.patches.iter().map(|c| format!("patch {} ({}) {}", c.at + 1, c.guard.d, c.guard.said().0)).collect();
+        let each: Vec<String> = self
+            .patches
+            .iter()
+            .map(|c| format!("patch {} ({}) {}", c.at + 1, c.guard.d, c.guard.said().0))
+            .collect();
         and(&each)
     }
 
@@ -322,21 +388,36 @@ impl Refused {
                 format!("{} {is}, and {why}", c.guard.d)
             })
             .collect();
-        format!("{} should not change, so nothing changed: {}", self.named(), why.join("; "))
+        format!(
+            "{} should not change, so nothing changed: {}",
+            self.named(),
+            why.join("; ")
+        )
     }
 
     /// As `said`, from a command run with no terminal to ask on: and that
     /// on one, it asks.
     pub fn said_off_terminal(&self) -> String {
-        let them = if self.one() { self.named() } else { "them".into() };
-        format!("{}; on a terminal, stacked asks you to type accept to change {them} anyway", self.said())
+        let them = if self.one() {
+            self.named()
+        } else {
+            "them".into()
+        };
+        format!(
+            "{}; on a terminal, stacked asks you to type accept to change {them} anyway",
+            self.said()
+        )
     }
 
     /// What the bottom line says once you did not type accept, nothing
     /// written: of an edit by hand asked before $EDITOR opens (`hand`), that
     /// it was not made.
     pub fn not_typed(&self, hand: bool) -> String {
-        let done = if hand { "the edit was not made" } else { "nothing changed" };
+        let done = if hand {
+            "the edit was not made"
+        } else {
+            "nothing changed"
+        };
         format!("{done}, as accept was not typed: {}", self.statuses())
     }
 }
@@ -351,7 +432,12 @@ mod tests {
         Changed {
             id: format!("id{at}"),
             at,
-            guard: Guard { d: d.into(), link: format!("https://phabricator.example.com/{d}"), status: status.into(), fetched: Some(fetched) },
+            guard: Guard {
+                d: d.into(),
+                link: format!("https://phabricator.example.com/{d}"),
+                status: status.into(),
+                fetched: Some(fetched),
+            },
         }
     }
 
@@ -359,7 +445,9 @@ mod tests {
     fn a_diff_rebased_unchanged_is_no_change_and_one_whose_lines_change_is() {
         let at = "diff --git a/a.txt b/a.txt\nindex 1111111..2222222 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -17,7 +17,7 @@ fn f()\n line 17\n line 18\n line 19\n-line 20\n+LINE 20\n line 21\n line 22\n line 23\n";
         // Its hunk moved down, its heading and its blobs others: rebased.
-        let down = at.replace("@@ -17,7 +17,7 @@ fn f()", "@@ -18,7 +18,7 @@").replace("1111111..2222222", "3333333..4444444");
+        let down = at
+            .replace("@@ -17,7 +17,7 @@ fn f()", "@@ -18,7 +18,7 @@")
+            .replace("1111111..2222222", "3333333..4444444");
         assert!(rebased(at, at) && rebased(at, &down));
         // A line added, removed or kept written otherwise, white space at
         // the end of one alone; another file too: a change.
@@ -369,7 +457,9 @@ mod tests {
             down.replace(" line 19\n", " LINE 19\n"),
             down.replace("+LINE 20\n", "+LINE 20 \n"),
             down.replace("a.txt", "b.txt"),
-            format!("{down}diff --git a/c.txt b/c.txt\nnew file mode 100644\n--- /dev/null\n+++ b/c.txt\n@@ -0,0 +1 @@\n+sea\n"),
+            format!(
+                "{down}diff --git a/c.txt b/c.txt\nnew file mode 100644\n--- /dev/null\n+++ b/c.txt\n@@ -0,0 +1 @@\n+sea\n"
+            ),
         ] {
             assert!(!rebased(at, &other), "{other}");
         }
@@ -378,23 +468,75 @@ mod tests {
         assert!(!rebased(at, split));
         // A binary file's change: rebased only as the same text, as its
         // text does not say its effect whole.
-        let binary = |index: &str| format!("diff --git a/i.png b/i.png\nindex {index} 100644\nGIT binary patch\ndelta 12\nzcmV-o0Gf\n\n");
-        assert!(rebased(&binary("1111111..2222222"), &binary("1111111..2222222")));
-        assert!(!rebased(&binary("1111111..2222222"), &binary("3333333..4444444")));
-        let said = |index: &str| format!("diff --git a/i.png b/i.png\nindex {index} 100644\nBinary files a/i.png and b/i.png differ\n");
-        assert!(!rebased(&said("1111111..2222222"), &said("3333333..4444444")));
+        let binary = |index: &str| {
+            format!(
+                "diff --git a/i.png b/i.png\nindex {index} 100644\nGIT binary patch\ndelta 12\nzcmV-o0Gf\n\n"
+            )
+        };
+        assert!(rebased(
+            &binary("1111111..2222222"),
+            &binary("1111111..2222222")
+        ));
+        assert!(!rebased(
+            &binary("1111111..2222222"),
+            &binary("3333333..4444444")
+        ));
+        let said = |index: &str| {
+            format!(
+                "diff --git a/i.png b/i.png\nindex {index} 100644\nBinary files a/i.png and b/i.png differ\n"
+            )
+        };
+        assert!(!rebased(
+            &said("1111111..2222222"),
+            &said("3333333..4444444")
+        ));
         // A message written otherwise, the diff rebased: a change; another
         // author alone, none.
-        let p = Patch { id: "a".into(), change: "c".into(), author: None, date: None, message: "Bug 1 - one".into(), diff: at.into() };
-        assert!(!differs(&p, &Patch { diff: down.clone(), author: Some("Someone Else <else@example.com>".into()), ..p.clone() }));
-        assert!(differs(&p, &Patch { diff: down, message: "Bug 1 - One".into(), ..p.clone() }));
+        let p = Patch {
+            id: "a".into(),
+            change: "c".into(),
+            author: None,
+            date: None,
+            message: "Bug 1 - one".into(),
+            diff: at.into(),
+        };
+        assert!(!differs(
+            &p,
+            &Patch {
+                diff: down.clone(),
+                author: Some("Someone Else <else@example.com>".into()),
+                ..p.clone()
+            }
+        ));
+        assert!(differs(
+            &p,
+            &Patch {
+                diff: down,
+                message: "Bug 1 - One".into(),
+                ..p.clone()
+            }
+        ));
     }
 
     #[test]
     fn accepted_and_landed_alone_protect_a_patch() {
-        assert_eq!(protecting("accepted"), Some(("is Accepted on Phabricator", "a change needs review again")));
-        assert_eq!(protecting("published"), Some(("is Landed", "it is in the tree already")));
-        for other in ["draft", "changes-planned", "needs-review", "needs-revision", "abandoned", "unknown", ""] {
+        assert_eq!(
+            protecting("accepted"),
+            Some(("is Accepted on Phabricator", "a change needs review again"))
+        );
+        assert_eq!(
+            protecting("published"),
+            Some(("is Landed", "it is in the tree already"))
+        );
+        for other in [
+            "draft",
+            "changes-planned",
+            "needs-review",
+            "needs-revision",
+            "abandoned",
+            "unknown",
+            "",
+        ] {
             assert_eq!(protecting(other), None, "{other}");
         }
     }
@@ -403,40 +545,88 @@ mod tests {
     #[test]
     fn a_refusal_names_each_patch_its_status_what_that_means_and_how_long_ago_it_was_fetched() {
         let now = 100_000;
-        let one = Refused { stack: "s".into(), patches: vec![changed(2, "D123", "accepted", now - 11 * 60)] };
-        assert_eq!(one.title(false), "this changes a patch that should not change");
-        assert_eq!(one.title(true), "this edit may change a patch that should not change");
-        assert_eq!(one.lines(), ["Patch 3, D123, is Accepted on Phabricator: a change needs review again."]);
-        assert_eq!(one.fetched(now), "That status was fetched from Phabricator 11 minutes ago.");
+        let one = Refused {
+            stack: "s".into(),
+            patches: vec![changed(2, "D123", "accepted", now - 11 * 60)],
+        };
+        assert_eq!(
+            one.title(false),
+            "this changes a patch that should not change"
+        );
+        assert_eq!(
+            one.title(true),
+            "this edit may change a patch that should not change"
+        );
+        assert_eq!(
+            one.lines(),
+            ["Patch 3, D123, is Accepted on Phabricator: a change needs review again."]
+        );
+        assert_eq!(
+            one.fetched(now),
+            "That status was fetched from Phabricator 11 minutes ago."
+        );
         assert_eq!(one.type_said(), "Type accept to change patch 3 anyway.");
         assert_eq!(one.change_label(), "Change it");
-        assert_eq!(one.said(), "patch 3 should not change, so nothing changed: D123 is Accepted on Phabricator, and a change needs review again");
+        assert_eq!(
+            one.said(),
+            "patch 3 should not change, so nothing changed: D123 is Accepted on Phabricator, and a change needs review again"
+        );
         assert_eq!(
             one.said_off_terminal(),
             "patch 3 should not change, so nothing changed: D123 is Accepted on Phabricator, and a change needs review again; on a terminal, stacked asks you to type accept to change patch 3 anyway"
         );
-        assert_eq!(one.not_typed(false), "nothing changed, as accept was not typed: patch 3 (D123) is Accepted on Phabricator");
-        assert_eq!(one.not_typed(true), "the edit was not made, as accept was not typed: patch 3 (D123) is Accepted on Phabricator");
+        assert_eq!(
+            one.not_typed(false),
+            "nothing changed, as accept was not typed: patch 3 (D123) is Accepted on Phabricator"
+        );
+        assert_eq!(
+            one.not_typed(true),
+            "the edit was not made, as accept was not typed: patch 3 (D123) is Accepted on Phabricator"
+        );
         let two = Refused {
             stack: "s".into(),
-            patches: vec![changed(2, "D123", "accepted", now - 11 * 60), changed(4, "D125", "published", now - 11 * 60)],
+            patches: vec![
+                changed(2, "D123", "accepted", now - 11 * 60),
+                changed(4, "D125", "published", now - 11 * 60),
+            ],
         };
-        assert_eq!(two.title(false), "this changes 2 patches that should not change");
-        assert_eq!(two.lines(), ["Patch 3, D123, is Accepted on Phabricator: a change needs review again.", "Patch 5, D125, is Landed: it is in the tree already."]);
-        assert_eq!(two.fetched(now), "Those statuses were fetched from Phabricator 11 minutes ago.");
+        assert_eq!(
+            two.title(false),
+            "this changes 2 patches that should not change"
+        );
+        assert_eq!(
+            two.lines(),
+            [
+                "Patch 3, D123, is Accepted on Phabricator: a change needs review again.",
+                "Patch 5, D125, is Landed: it is in the tree already."
+            ]
+        );
+        assert_eq!(
+            two.fetched(now),
+            "Those statuses were fetched from Phabricator 11 minutes ago."
+        );
         assert_eq!(two.type_said(), "Type accept to change them anyway.");
         assert_eq!(two.change_label(), "Change them");
         assert_eq!(
             two.said(),
             "patches 3 and 5 should not change, so nothing changed: D123 is Accepted on Phabricator, and a change needs review again; D125 is Landed, and it is in the tree already"
         );
-        assert_eq!(two.not_typed(false), "nothing changed, as accept was not typed: patch 3 (D123) is Accepted on Phabricator and patch 5 (D125) is Landed");
+        assert_eq!(
+            two.not_typed(false),
+            "nothing changed, as accept was not typed: patch 3 (D123) is Accepted on Phabricator and patch 5 (D125) is Landed"
+        );
         assert_eq!(two.ids(), ["id2", "id4"]);
         // Fetched at other times: each revision's.
         let apart = Refused {
             stack: "s".into(),
-            patches: vec![changed(2, "D123", "accepted", now - 11 * 60), changed(4, "D125", "published", now - 30 * 3600)],
+            patches: vec![
+                changed(2, "D123", "accepted", now - 11 * 60),
+                changed(4, "D125", "published", now - 30 * 3600),
+            ],
         };
-        assert_eq!(apart.fetched(now), "Those statuses were fetched from Phabricator: D123's 11 minutes ago and D125's yesterday.");
+        assert_eq!(
+            apart.fetched(now),
+            "Those statuses were fetched from Phabricator: D123's 11 minutes ago and D125's yesterday."
+        );
     }
 }

@@ -23,7 +23,9 @@ impl Lanes {
     /// the branches made from it closing.
     pub fn node(&mut self, rev: usize, parent: Option<usize>, head: bool) -> String {
         let lanes = &mut self.0;
-        let mine: Vec<usize> = (0..lanes.len()).filter(|&i| lanes[i] == Some(rev)).collect();
+        let mine: Vec<usize> = (0..lanes.len())
+            .filter(|&i| lanes[i] == Some(rev))
+            .collect();
         let col = match mine.first() {
             Some(&c) => c,
             None => match lanes.iter().position(Option::is_none) {
@@ -59,7 +61,10 @@ impl Lanes {
 
     /// The lanes going on past a line that is no stack.
     pub fn passing(&self) -> String {
-        self.0.iter().map(|l| if l.is_some() { "│ " } else { "  " }).collect()
+        self.0
+            .iter()
+            .map(|l| if l.is_some() { "│ " } else { "  " })
+            .collect()
     }
 }
 

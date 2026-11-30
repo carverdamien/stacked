@@ -159,15 +159,23 @@ pub const SETTING: &str = "setting";
 /// What a file gives `key`, as its column shows it: `text`, the file, if
 /// there is one.
 fn cell_of(text: Option<&str>, key: &str) -> Cell {
-    let Some(v) = text.and_then(|t| crate::config::written(t, key)) else { return Cell::Unset };
+    let Some(v) = text.and_then(|t| crate::config::written(t, key)) else {
+        return Cell::Unset;
+    };
     if crate::config::secret(key) {
-        return Cell::Set { shown: "set, not shown".into(), typed: String::new() };
+        return Cell::Set {
+            shown: "set, not shown".into(),
+            typed: String::new(),
+        };
     }
     let typed = match &v {
         toml::Value::String(s) => s.clone(),
         other => other.to_string(),
     };
-    Cell::Set { shown: v.to_string(), typed }
+    Cell::Set {
+        shown: v.to_string(),
+        typed,
+    }
 }
 
 /// What is in effect for `key`, its `values`, as the screen shows it: in the
@@ -200,7 +208,8 @@ impl Configuring {
     fn read(global: &Path, checkout: &Path, back: Screen) -> Configuring {
         let (cfg, mut wrong) = crate::config::in_effect(global, checkout);
         let global_text = text_of(global, &mut wrong);
-        let local = crate::config::local_to_write(checkout).map_err(|e| e.trim_end_matches("; nothing written").to_string());
+        let local = crate::config::local_to_write(checkout)
+            .map_err(|e| e.trim_end_matches("; nothing written").to_string());
         let local_text = local.as_ref().ok().and_then(|p| text_of(p, &mut wrong));
         wrong.dedup();
         let rows = crate::config::every_key()
@@ -253,7 +262,11 @@ impl App {
         if self.screen == Screen::Configure {
             return;
         }
-        self.configuring = Some(Box::new(Configuring::read(&self.config_file, &self.checkout, self.screen)));
+        self.configuring = Some(Box::new(Configuring::read(
+            &self.config_file,
+            &self.checkout,
+            self.screen,
+        )));
         self.screen = Screen::Configure;
     }
 
@@ -261,9 +274,16 @@ impl App {
     /// the column it was in; and stacked web's settings as they are now in
     /// effect, which count at once (`configured`).
     fn configure_again(&mut self) {
-        let Some(c) = self.configuring.as_ref() else { return };
+        let Some(c) = self.configuring.as_ref() else {
+            return;
+        };
         let mut new = Configuring::read(&self.config_file, &self.checkout, c.back);
-        (new.sel, new.column, new.top, new.typing) = (c.sel.min(new.rows.len().saturating_sub(1)), c.column, c.top, c.typing.clone());
+        (new.sel, new.column, new.top, new.typing) = (
+            c.sel.min(new.rows.len().saturating_sub(1)),
+            c.column,
+            c.top,
+            c.typing.clone(),
+        );
         self.configuring = Some(Box::new(new));
         self.configured();
     }
@@ -287,7 +307,11 @@ impl App {
     pub(super) fn stacked_menu(&self) -> Menu {
         let here = self.screen == Screen::Configure;
         let note = here.then(|| "Configure… is grayed: this is the Configure screen.".to_string());
-        Menu::new("stacked", vec![Item::new("Configure…", Action::Configure).when(!here)], note)
+        Menu::new(
+            "stacked",
+            vec![Item::new("Configure…", Action::Configure).when(!here)],
+            note,
+        )
     }
 
     /// The row the cursor is on and its file's column, if it is in one.
@@ -302,8 +326,12 @@ impl App {
     /// a line to type it in; and what takes it out of its file. On a test
     /// button, the test. Its title, and why what is grayed is.
     pub(super) fn setting_items(&self, items: &mut Vec<Item>) -> (String, Option<String>) {
-        let Some(c) = self.configuring.as_ref() else { return (String::new(), None) };
-        let Some(row) = c.row() else { return (String::new(), None) };
+        let Some(c) = self.configuring.as_ref() else {
+            return (String::new(), None);
+        };
+        let Some(row) = c.row() else {
+            return (String::new(), None);
+        };
         let key = row.key.clone();
         if c.column == Column::Test {
             let bell = key == BELL;
@@ -334,8 +362,14 @@ impl App {
                     .iter()
                     .copied()
                     .map(|v| {
-                        let lit = crate::config::check(&key, &[v.to_string()]).unwrap_or_else(|_| v.to_string());
-                        Choice::new(v, v, format!("written as {key} = {lit}"), Some(Action::SetSetting(key.clone(), column, v.to_string())))
+                        let lit = crate::config::check(&key, &[v.to_string()])
+                            .unwrap_or_else(|_| v.to_string());
+                        Choice::new(
+                            v,
+                            v,
+                            format!("written as {key} = {lit}"),
+                            Some(Action::SetSetting(key.clone(), column, v.to_string())),
+                        )
                     })
                     .collect();
                 let mut choices = Choices::new(SETTING, "its value", list, Some(&now));
@@ -345,10 +379,24 @@ impl App {
                 }
                 items.push(Item::new("Set it to", Action::Said).with(choices));
             }
-            Given::Typed(_) | Given::List => items.push(Item::new("Type its value…", Action::EditSetting(key.clone(), column))),
+            Given::Typed(_) | Given::List => items.push(Item::new(
+                "Type its value…",
+                Action::EditSetting(key.clone(), column),
+            )),
         }
-        items.push(Item::new("Take it out of this file", Action::UnsetSetting(key.clone(), column)).when(set));
-        let why = (!set).then(|| format!("{} does not set {key}: there is nothing to take out of it.", capital(column.file())));
+        items.push(
+            Item::new(
+                "Take it out of this file",
+                Action::UnsetSetting(key.clone(), column),
+            )
+            .when(set),
+        );
+        let why = (!set).then(|| {
+            format!(
+                "{} does not set {key}: there is nothing to take out of it.",
+                capital(column.file())
+            )
+        });
         (title, why)
     }
 
@@ -360,7 +408,9 @@ impl App {
     pub(super) fn write_setting(&mut self, key: &str, column: Column, values: Option<Vec<String>>) {
         let global = self.config_file.clone();
         let written = match (column, &values) {
-            (Column::Global, Some(v)) => crate::config::set(&global, key, v).map(|_| global.clone()),
+            (Column::Global, Some(v)) => {
+                crate::config::set(&global, key, v).map(|_| global.clone())
+            }
             (Column::Global, None) => crate::config::unset(&global, key).map(|_| global.clone()),
             (_, Some(v)) => crate::config::set_local(&self.checkout, key, v),
             (_, None) => crate::config::unset_local(&self.checkout, key),
@@ -368,13 +418,22 @@ impl App {
         self.configure_again();
         self.status = match written {
             Ok(at) => {
-                let did = if values.is_some() { "written in" } else { "taken out of" };
+                let did = if values.is_some() {
+                    "written in"
+                } else {
+                    "taken out of"
+                };
                 let mut said = format!("{key} {did} {}", at.display());
                 let c = self.configuring.as_ref();
                 let local = c.and_then(|c| c.local.as_ref().ok().cloned());
-                let over = c.and_then(|c| c.rows.iter().find(|r| r.key == key)).is_some_and(|r| matches!(r.local, Cell::Set { .. }));
+                let over = c
+                    .and_then(|c| c.rows.iter().find(|r| r.key == key))
+                    .is_some_and(|r| matches!(r.local, Cell::Set { .. }));
                 if let (Column::Global, true, Some(l)) = (column, over, local) {
-                    said += &format!(": {} sets it too, and is the one used in this checkout", l.display());
+                    said += &format!(
+                        ": {} sets it too, and is the one used in this checkout",
+                        l.display()
+                    );
                 }
                 said
             }
@@ -386,8 +445,12 @@ impl App {
     /// file's column, from what that file gives it, else from what is in
     /// effect; nothing of a secret.
     pub(super) fn type_setting(&mut self, key: &str, column: Column) {
-        let Some(c) = self.configuring.as_mut() else { return };
-        let Some(row) = c.rows.iter().find(|r| r.key == key) else { return };
+        let Some(c) = self.configuring.as_mut() else {
+            return;
+        };
+        let Some(row) = c.rows.iter().find(|r| r.key == key) else {
+            return;
+        };
         let from = match (row.cell(column), crate::config::secret(key)) {
             (_, true) => String::new(),
             (Cell::Set { typed, .. }, _) => typed.clone(),
@@ -405,9 +468,13 @@ impl App {
     /// written, in the file's form, a secret not shown; or why it is
     /// refused, in `stacked config`'s words; and whether Enter takes it.
     pub(super) fn setting_said(&self, text: &str) -> (String, bool) {
-        let Some((key, column)) = self.configuring.as_ref().and_then(|c| c.typing.clone()) else { return (String::new(), false) };
+        let Some((key, column)) = self.configuring.as_ref().and_then(|c| c.typing.clone()) else {
+            return (String::new(), false);
+        };
         match crate::config::typed(&key, text).and_then(|v| crate::config::check(&key, &v)) {
-            Ok(_) if crate::config::secret(&key) => (format!("{key}, not shown, in {}", column.file()), true),
+            Ok(_) if crate::config::secret(&key) => {
+                (format!("{key}, not shown, in {}", column.file()), true)
+            }
             Ok(lit) => (format!("{key} = {lit}, in {}", column.file()), true),
             Err(e) => (e, false),
         }
@@ -415,7 +482,9 @@ impl App {
 
     /// `text`, typed for the setting being typed, written in its file.
     pub(super) fn setting_typed(&mut self, text: &str) {
-        let Some((key, column)) = self.configuring.as_mut().and_then(|c| c.typing.take()) else { return };
+        let Some((key, column)) = self.configuring.as_mut().and_then(|c| c.typing.take()) else {
+            return;
+        };
         match crate::config::typed(&key, text) {
             Ok(values) => self.write_setting(&key, column, Some(values)),
             Err(e) => self.status = e,
@@ -432,7 +501,9 @@ impl App {
     /// What the box of the line being typed says on its top: the setting,
     /// its file, and what to type.
     pub(super) fn setting_title(&self) -> String {
-        let Some((key, column)) = self.configuring.as_ref().and_then(|c| c.typing.clone()) else { return String::new() };
+        let Some((key, column)) = self.configuring.as_ref().and_then(|c| c.typing.clone()) else {
+            return String::new();
+        };
         let what = match crate::config::given(&key) {
             Ok(Given::Typed(what)) => what.to_string(),
             Ok(Given::List) => "a list, as [\"one\", \"two\"], or [] for none".into(),
@@ -443,7 +514,10 @@ impl App {
 
     /// Whether the line being typed is a secret's: drawn as dots.
     pub(super) fn typing_secret(&self) -> bool {
-        self.configuring.as_ref().and_then(|c| c.typing.as_ref()).is_some_and(|(k, _)| crate::config::secret(k))
+        self.configuring
+            .as_ref()
+            .and_then(|c| c.typing.as_ref())
+            .is_some_and(|(k, _)| crate::config::secret(k))
     }
 
     /// Why the test button of the notice (or of the bell, `bell`) is
@@ -451,13 +525,27 @@ impl App {
     /// page of stacked web; and a bell at 0 never rings.
     pub(super) fn test_why(&self, bell: bool) -> Option<String> {
         let why = match (self.host, bell) {
-            (Host::Terminal, false) => "No page shows the test notice here: this is stacked in a terminal, and notices are stacked web's, shown in its page. Press it in stacked web.",
-            (Host::Terminal, true) => "No page rings the bell here: this is stacked in a terminal, and the bell is stacked web's, rung in its page. Press it in stacked web.",
-            (Host::Window, false) => "StackED shows no notices: they are stacked web's, shown in its page. Press it in stacked web.",
-            (Host::Window, true) => "StackED rings no bell: it is stacked web's, rung in its page. Press it in stacked web.",
-            (Host::Web { pages: 0 }, false) => "No stacked web page is open, so there is nothing to show the notice in.",
-            (Host::Web { pages: 0 }, true) => "No stacked web page is open, so there is no page to ring the bell.",
-            (Host::Web { .. }, true) if self.bell_level() == 0 => "The bell's level is 0, so it never rings: set web.bell above 0 first.",
+            (Host::Terminal, false) => {
+                "No page shows the test notice here: this is stacked in a terminal, and notices are stacked web's, shown in its page. Press it in stacked web."
+            }
+            (Host::Terminal, true) => {
+                "No page rings the bell here: this is stacked in a terminal, and the bell is stacked web's, rung in its page. Press it in stacked web."
+            }
+            (Host::Window, false) => {
+                "StackED shows no notices: they are stacked web's, shown in its page. Press it in stacked web."
+            }
+            (Host::Window, true) => {
+                "StackED rings no bell: it is stacked web's, rung in its page. Press it in stacked web."
+            }
+            (Host::Web { pages: 0 }, false) => {
+                "No stacked web page is open, so there is nothing to show the notice in."
+            }
+            (Host::Web { pages: 0 }, true) => {
+                "No stacked web page is open, so there is no page to ring the bell."
+            }
+            (Host::Web { .. }, true) if self.bell_level() == 0 => {
+                "The bell's level is 0, so it never rings: set web.bell above 0 first."
+            }
             _ => return None,
         };
         Some(why.into())
@@ -466,7 +554,9 @@ impl App {
     /// The level the bell's test rings at: the one being typed for
     /// `web.bell`, if it is one; else the one in effect.
     fn bell_level(&self) -> u8 {
-        let Some(c) = self.configuring.as_ref() else { return self.cfg.web.bell };
+        let Some(c) = self.configuring.as_ref() else {
+            return self.cfg.web.bell;
+        };
         if let Mode::Prompt(p) = &self.mode
             && p.asking == Asking::Setting
             && c.typing.as_ref().is_some_and(|(k, _)| k == BELL)
@@ -487,9 +577,15 @@ impl App {
         if bell {
             let level = self.bell_level();
             self.tested.push(Tested::Bell(level));
-            self.status = format!("stacked web's page rings the bell once, at {level}: a browser plays a sound only once the page had a click or a key");
+            self.status = format!(
+                "stacked web's page rings the bell once, at {level}: a browser plays a sound only once the page had a click or a key"
+            );
         } else {
-            self.tested.push(Tested::Notice(Notice { run: TEST_RUN.into(), title: TEST_TITLE.into(), body: TEST_BODY.into() }));
+            self.tested.push(Tested::Notice(Notice {
+                run: TEST_RUN.into(),
+                title: TEST_TITLE.into(),
+                body: TEST_BODY.into(),
+            }));
             self.status = "the test notice is sent to stacked web's page, which shows it as the system's banner: the browser asks first whether the page may show banners, if you never said".into();
         }
     }
@@ -504,8 +600,12 @@ impl App {
     /// there: on the screen, or while the value of `web.bell` is typed,
     /// which the bell's then rings at.
     pub(super) fn click_test(&mut self, i: usize) {
-        let Some(c) = self.configuring.as_mut() else { return };
-        let Some(row) = c.rows.get(i).filter(|r| r.tested()) else { return };
+        let Some(c) = self.configuring.as_mut() else {
+            return;
+        };
+        let Some(row) = c.rows.get(i).filter(|r| r.tested()) else {
+            return;
+        };
         let bell = row.key == BELL;
         if !matches!(self.mode, Mode::Prompt(_)) {
             (c.sel, c.column) = (i, Column::Test);
@@ -516,7 +616,9 @@ impl App {
     /// Row `i`, in `column` if it is one, picked by the mouse, as the
     /// arrows would; the test button only on a row that has one.
     pub(super) fn pick_setting(&mut self, i: usize, column: Option<Column>) {
-        let Some(c) = self.configuring.as_mut() else { return };
+        let Some(c) = self.configuring.as_mut() else {
+            return;
+        };
         let Some(row) = c.rows.get(i) else { return };
         let tested = row.tested();
         c.sel = i;
@@ -530,7 +632,9 @@ impl App {
 
     /// Whether the cursor is on row `i`, in `column` if it is one.
     pub(super) fn on_setting(&self, i: usize, column: Option<Column>) -> bool {
-        self.configuring.as_ref().is_some_and(|c| c.sel == i && column.is_none_or(|col| col == c.column))
+        self.configuring
+            .as_ref()
+            .is_some_and(|c| c.sel == i && column.is_none_or(|col| col == c.column))
     }
 
     /// What Delete does on the screen: the cell the cursor is on taken out
@@ -609,15 +713,26 @@ impl App {
         let turned = self.turned(Wheeled::Settings);
         let free = self.free(Wheeled::Settings);
         let why = [self.test_why(false), self.test_why(true)];
-        let Some(c) = self.configuring.as_mut() else { return };
+        let Some(c) = self.configuring.as_mut() else {
+            return;
+        };
         let mut head: Vec<(String, Style)> = vec![(
             " Configure: each setting, what the global file and the local file give it, and what is in effect here".into(),
             color::header(),
         )];
-        head.push((format!(" Global: {}, the settings' file, which every checkout reads", c.global.display()), Style::new()));
+        head.push((
+            format!(
+                " Global: {}, the settings' file, which every checkout reads",
+                c.global.display()
+            ),
+            Style::new(),
+        ));
         head.push((
             match &c.local {
-                Ok(p) => format!(" Local: {}, this checkout's own, read over the global file", p.display()),
+                Ok(p) => format!(
+                    " Local: {}, this checkout's own, read over the global file",
+                    p.display()
+                ),
                 Err(why) => format!(" Local: none, as {why}"),
             },
             Style::new(),
@@ -626,7 +741,13 @@ impl App {
             head.push((format!(" Wrong: {wrong}"), color::warn()));
         }
         if c.wrong.len() > 3 {
-            head.push((format!(" Wrong: {} more, which `stacked config` says", c.wrong.len() - 3), color::warn()));
+            head.push((
+                format!(
+                    " Wrong: {} more, which `stacked config` says",
+                    c.wrong.len() - 3
+                ),
+                color::warn(),
+            ));
         }
         for (y, (text, st)) in head.iter().enumerate() {
             put(buf, body, 0, y, w, &fit(text, w), *st);
@@ -634,7 +755,14 @@ impl App {
         // The columns: the setting's name as wide as the longest, a third
         // of the screen at most; the room left, less the test button's, in
         // three, the files' and what is in effect.
-        let name_w = c.rows.iter().map(|r| r.key.chars().count()).max().unwrap_or(0).clamp(12, (w / 3).max(12)) + 2;
+        let name_w = c
+            .rows
+            .iter()
+            .map(|r| r.key.chars().count())
+            .max()
+            .unwrap_or(0)
+            .clamp(12, (w / 3).max(12))
+            + 2;
         let test_w = TEST.chars().count() + 3;
         let cell_w = w.saturating_sub(name_w + test_w + 3) / 3;
         let xs = [name_w + 1, name_w + 2 + cell_w, name_w + 3 + 2 * cell_w];
@@ -664,20 +792,45 @@ impl App {
         }
         c.top = c.top.min(c.rows.len().saturating_sub(room.max(1)));
         let c = (**c).clone();
-        let shown = Shown { top: c.top, rows: room, all: c.rows.len() };
+        let shown = Shown {
+            top: c.top,
+            rows: room,
+            all: c.rows.len(),
+        };
         let tw = self.pane_bar(Wheeled::Settings, list, buf.area, (0, room), shown);
         for (y, (i, row)) in c.rows.iter().enumerate().skip(c.top).take(room).enumerate() {
             let on = i == c.sel;
-            let name_st = if on { Style::new().patch(color::picked()) } else { Style::new() };
-            put(buf, list, 0, y, name_w.min(tw), &fit(&format!(" {}", row.key), name_w), name_st);
+            let name_st = if on {
+                Style::new().patch(color::picked())
+            } else {
+                Style::new()
+            };
+            put(
+                buf,
+                list,
+                0,
+                y,
+                name_w.min(tw),
+                &fit(&format!(" {}", row.key), name_w),
+                name_st,
+            );
             spot_in(&self.spots, list, (0, y, name_w, 1), Spot::Setting(i, None));
             // The files' cells, then what is in effect, which has no cell of
             // its own to change (its column given only to have one).
-            for (k, (cell, col)) in [(Some(&row.global), Column::Global), (Some(&row.local), Column::Local), (None, Column::Test)].into_iter().enumerate() {
+            for (k, (cell, col)) in [
+                (Some(&row.global), Column::Global),
+                (Some(&row.local), Column::Local),
+                (None, Column::Test),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let x = xs[k];
                 put(buf, list, x - 1, y, 1, "│", color::meta());
                 let (text, mut st) = match cell {
-                    Some(cell @ (Cell::Never { .. } | Cell::Unset)) => (cell.shown().to_string(), color::dim()),
+                    Some(cell @ (Cell::Never { .. } | Cell::Unset)) => {
+                        (cell.shown().to_string(), color::dim())
+                    }
                     Some(cell) => (cell.shown().to_string(), Style::new()),
                     None => (row.effect.clone(), Style::new()),
                 };
@@ -687,7 +840,12 @@ impl App {
                 let cw = cell_w.min(tw.saturating_sub(x));
                 put(buf, list, x, y, cw, &fit(&format!(" {text}"), cw), st);
                 if cell.is_some() {
-                    spot_in(&self.spots, list, (x, y, cell_w, 1), Spot::Setting(i, Some(col)));
+                    spot_in(
+                        &self.spots,
+                        list,
+                        (x, y, cell_w, 1),
+                        Spot::Setting(i, Some(col)),
+                    );
                 } else {
                     spot_in(&self.spots, list, (x, y, cell_w, 1), Spot::Setting(i, None));
                 }
@@ -696,7 +854,13 @@ impl App {
             if row.tested() {
                 let ok = why[(row.key == BELL) as usize].is_none();
                 let buttons = [(TEST.to_string(), ok, on && c.column == Column::Test)];
-                self.draw_buttons(buf, list, (test_x.saturating_sub(1), y, test_w + 1), &buttons, |_| Spot::Setting(i, Some(Column::Test)));
+                self.draw_buttons(
+                    buf,
+                    list,
+                    (test_x.saturating_sub(1), y, test_w + 1),
+                    &buttons,
+                    |_| Spot::Setting(i, Some(Column::Test)),
+                );
             }
         }
         self.areas.borrow_mut().push(list);
@@ -706,7 +870,9 @@ impl App {
     /// file's column; on a test button, what Enter does, or why it is
     /// grayed.
     pub(super) fn configure_hint(&self) -> String {
-        let Some(c) = self.configuring.as_ref() else { return String::new() };
+        let Some(c) = self.configuring.as_ref() else {
+            return String::new();
+        };
         if c.column == Column::Test {
             let bell = c.row().is_some_and(|r| r.key == BELL);
             return match self.test_why(bell) {
@@ -723,18 +889,29 @@ impl App {
             Some(Ok(_)) => "delete: take it out · ",
             _ => "",
         };
-        format!("↑↓ choose · {other} · enter: change it · {delete}esc: back · ?: what can I do here")
+        format!(
+            "↑↓ choose · {other} · enter: change it · {delete}esc: back · ?: what can I do here"
+        )
     }
 
     /// What `?` says on the screen.
     pub(super) fn configure_help(&self) -> Vec<String> {
-        let Some(c) = self.configuring.as_ref() else { return vec![] };
+        let Some(c) = self.configuring.as_ref() else {
+            return vec![];
+        };
         let mut out = vec![
             "This screen shows every setting of stacked, a row each: its name; what the global file gives it, the settings' file that every checkout reads; what the local file gives it, this checkout's own .stacked/local.toml; and what is in effect here, the local file's over the global file's, else the default.".to_string(),
         ];
         out.push(match &c.local {
-            Ok(l) => format!("The global file is {}. The local file is {}.", c.global.display(), l.display()),
-            Err(why) => format!("The global file is {}. There is no local file here, as {why}.", c.global.display()),
+            Ok(l) => format!(
+                "The global file is {}. The local file is {}.",
+                c.global.display(),
+                l.display()
+            ),
+            Err(why) => format!(
+                "The global file is {}. There is no local file here, as {why}.",
+                c.global.display()
+            ),
         });
         match (c.row(), c.column) {
             (Some(row), Column::Test) => {
@@ -748,7 +925,10 @@ impl App {
                         "Press Enter to send stacked web's page a test notice, \"{TEST_BODY}\", shown as the system's banner even while you look at the page. The browser asks first whether the page may show banners, if you never said."
                     ),
                 });
-                out.extend(self.test_why(bell).map(|why| format!("The button is grayed: {why}")));
+                out.extend(
+                    self.test_why(bell)
+                        .map(|why| format!("The button is grayed: {why}")),
+                );
             }
             (Some(row), column) => match row.cell(column) {
                 Cell::Never { why, .. } => out.push(why.clone()),
@@ -756,7 +936,9 @@ impl App {
                     let how = match row.given {
                         Given::OneOf(values) => format!("one of {}", values.join(", ")),
                         Given::Typed(what) => format!("typed: {what}"),
-                        Given::List => "typed as a list, as [\"one\", \"two\"], or [] for none".into(),
+                        Given::List => {
+                            "typed as a list, as [\"one\", \"two\"], or [] for none".into()
+                        }
                     };
                     out.push(format!(
                         "Press Enter for the menu of {} in {}: there, set it, {how}, or take it out of the file. It is written as `stacked config` writes it, and refused as it is refused.",
@@ -764,7 +946,11 @@ impl App {
                         column.file()
                     ));
                     if matches!(cell, Cell::Set { .. }) {
-                        out.push(format!("Press Delete to take {} out of {}.", row.key, column.file()));
+                        out.push(format!(
+                            "Press Delete to take {} out of {}.",
+                            row.key,
+                            column.file()
+                        ));
                     }
                 }
             },
@@ -780,7 +966,10 @@ impl App {
 /// `s` with its first letter a capital.
 fn capital(s: &str) -> String {
     let mut chars = s.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -790,13 +979,40 @@ mod tests {
     #[test]
     fn a_file_s_cell_says_what_it_writes_and_a_secret_only_that_it_is_set() {
         let text = "editor = \"hx\"\n[agent]\nargs = [\"-v\"]\n[reviews]\nurl = \"https://phab.example.com\"\ntoken = \"api-secret\"\n[web]\nbell = 40\n";
-        assert_eq!(cell_of(Some(text), "editor"), Cell::Set { shown: "\"hx\"".into(), typed: "hx".into() });
-        assert_eq!(cell_of(Some(text), "agent.args"), Cell::Set { shown: "[\"-v\"]".into(), typed: "[\"-v\"]".into() });
-        assert_eq!(cell_of(Some(text), "web.bell"), Cell::Set { shown: "40".into(), typed: "40".into() });
-        assert_eq!(cell_of(Some(text), "reviews.token"), Cell::Set { shown: "set, not shown".into(), typed: String::new() });
+        assert_eq!(
+            cell_of(Some(text), "editor"),
+            Cell::Set {
+                shown: "\"hx\"".into(),
+                typed: "hx".into()
+            }
+        );
+        assert_eq!(
+            cell_of(Some(text), "agent.args"),
+            Cell::Set {
+                shown: "[\"-v\"]".into(),
+                typed: "[\"-v\"]".into()
+            }
+        );
+        assert_eq!(
+            cell_of(Some(text), "web.bell"),
+            Cell::Set {
+                shown: "40".into(),
+                typed: "40".into()
+            }
+        );
+        assert_eq!(
+            cell_of(Some(text), "reviews.token"),
+            Cell::Set {
+                shown: "set, not shown".into(),
+                typed: String::new()
+            }
+        );
         assert_eq!(cell_of(Some(text), "view.layout"), Cell::Unset);
         assert_eq!(cell_of(None, "editor"), Cell::Unset);
-        assert_eq!(effect_of("reviews.token", &["api-secret".into()]), "set, not shown");
+        assert_eq!(
+            effect_of("reviews.token", &["api-secret".into()]),
+            "set, not shown"
+        );
         assert_eq!(effect_of("reviews.token", &[]), "not set");
         assert_eq!(effect_of("web.bell", &["0".into()]), "0");
         assert_eq!(effect_of("agent.args", &["-v".into()]), "[\"-v\"]");

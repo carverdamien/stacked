@@ -144,7 +144,11 @@ fn rows_of(pieces: &[Piece], w: usize) -> Vec<Row> {
 
 impl ListLine {
     fn of(text: impl Into<String>, style: Style, why: Option<Why>) -> ListLine {
-        ListLine { text: text.into(), style, why }
+        ListLine {
+            text: text.into(),
+            style,
+            why,
+        }
     }
 
     fn title(text: &str) -> ListLine {
@@ -156,7 +160,14 @@ impl HeadWhy {
     /// The view of HEAD `head` of stack `name` of `db`, at `rev`, Move HEAD
     /// doing as `moves` says from there; opened from screen `back`. Its
     /// cursor on its first line, where HEAD is.
-    pub(super) fn new(db: &Db, name: &str, head: Head, moves: Moves, rev: Option<usize>, back: Screen) -> HeadWhy {
+    pub(super) fn new(
+        db: &Db,
+        name: &str,
+        head: Head,
+        moves: Moves,
+        rev: Option<usize>,
+        back: Screen,
+    ) -> HeadWhy {
         let s = db.stack(name).ok();
         let patches = s.map_or(Vec::new(), |s| {
             s.patches
@@ -197,7 +208,10 @@ impl HeadWhy {
 
     /// What the line the cursor is on is.
     pub fn here(&self) -> Why {
-        self.lines.get(self.sel).and_then(|l| l.why).unwrap_or(Why::Where)
+        self.lines
+            .get(self.sel)
+            .and_then(|l| l.why)
+            .unwrap_or(Why::Where)
     }
 
     /// What the pane on the right says of the line the cursor is on: its
@@ -213,7 +227,11 @@ impl HeadWhy {
     /// those marked `!`, each by its patch's place and title; or HEAD on
     /// another base.
     fn list(&self) -> Vec<ListLine> {
-        let mut out = vec![ListLine::of(" where HEAD is, and why", color::file(), Some(Why::Where))];
+        let mut out = vec![ListLine::of(
+            " where HEAD is, and why",
+            color::file(),
+            Some(Why::Where),
+        )];
         if self.moves.case.is_ok() {
             return out;
         }
@@ -223,28 +241,55 @@ impl HeadWhy {
                     out.push(ListLine::title(" commits only your checkout has"));
                     for (j, sha) in on.above.iter().take(SHOWN).enumerate() {
                         let subject = on.subjects.get(j).map_or("", String::as_str);
-                        out.push(ListLine::of(format!("   ○ {} {subject}", sha8(sha)), Style::new(), Some(Why::Own(j))));
+                        out.push(ListLine::of(
+                            format!("   ○ {} {subject}", sha8(sha)),
+                            Style::new(),
+                            Some(Why::Own(j)),
+                        ));
                     }
                     if on.above.len() > SHOWN {
                         let more = on.above.len() - SHOWN;
-                        out.push(ListLine::of(format!("   ○ … {} more commit{}", crate::paint::thousands(more), plural(more)), color::dim(), None));
+                        out.push(ListLine::of(
+                            format!(
+                                "   ○ … {} more commit{}",
+                                crate::paint::thousands(more),
+                                plural(more)
+                            ),
+                            color::dim(),
+                            None,
+                        ));
                     }
                 }
-                for (title, revision) in [(" messages other than their patch's", false), (" revisions their patch does not name", true)] {
-                    let marked: Vec<&(usize, String, Mark)> = on.marks.iter().filter(|(_, _, m)| matches!(m, Mark::Revision { .. }) == revision).collect();
+                for (title, revision) in [
+                    (" messages other than their patch's", false),
+                    (" revisions their patch does not name", true),
+                ] {
+                    let marked: Vec<&(usize, String, Mark)> = on
+                        .marks
+                        .iter()
+                        .filter(|(_, _, m)| matches!(m, Mark::Revision { .. }) == revision)
+                        .collect();
                     if marked.is_empty() {
                         continue;
                     }
                     out.push(ListLine::title(title));
                     for (k, _, m) in marked {
                         let t = self.patches.get(*k).map_or("", |(t, _)| t.as_str());
-                        out.push(ListLine::of(format!("   {} {} {t}", m.sign(), k + 1), Style::new(), Some(Why::Marked(*k))));
+                        out.push(ListLine::of(
+                            format!("   {} {} {t}", m.sign(), k + 1),
+                            Style::new(),
+                            Some(Why::Marked(*k)),
+                        ));
                     }
                 }
             }
             At::Elsewhere => {
                 out.push(ListLine::title(" HEAD on another base"));
-                out.push(ListLine::of(format!("   ▶ HEAD {}: off the stack", self.head.on()), Style::new(), Some(Why::Elsewhere)));
+                out.push(ListLine::of(
+                    format!("   ▶ HEAD {}: off the stack", self.head.on()),
+                    Style::new(),
+                    Some(Why::Elsewhere),
+                ));
             }
         }
         out
@@ -265,11 +310,21 @@ impl HeadWhy {
     /// Move HEAD from moving HEAD now.
     fn where_said(&self) -> (String, Vec<Piece>) {
         let h = &self.head;
-        let mut out = vec![Piece::Text(format!("HEAD of your checkout, {}, is {}.", h.git_said(), h.said(&self.name))), Piece::Blank];
+        let mut out = vec![
+            Piece::Text(format!(
+                "HEAD of your checkout, {}, is {}.",
+                h.git_said(),
+                h.said(&self.name)
+            )),
+            Piece::Blank,
+        ];
         let why = match &self.moves.case {
             Ok(c) => {
                 out.push(Piece::Text(format!("Nothing keeps Move HEAD from moving HEAD now: {}. Press Esc, then choose Move HEAD… again to move HEAD.", case_said(*c, h))));
-                return (" where HEAD is: nothing keeps Move HEAD from moving it".into(), out);
+                return (
+                    " where HEAD is: nothing keeps Move HEAD from moving it".into(),
+                    out,
+                );
             }
             Err(why) => why,
         };
@@ -280,7 +335,10 @@ impl HeadWhy {
             Piece::Blank,
             Piece::Text("Once your checkout changes, stacked reads HEAD again, and this view with it. Once nothing keeps Move HEAD from moving HEAD, choosing Move HEAD… moves HEAD.".into()),
         ]);
-        (" where HEAD is, and why Move HEAD does not move it".into(), out)
+        (
+            " where HEAD is, and why Move HEAD does not move it".into(),
+            out,
+        )
     }
 
     /// What the comment of `why` says last: that Move HEAD can move HEAD
@@ -288,13 +346,19 @@ impl HeadWhy {
     /// other keeps Move HEAD from moving HEAD. The commits only the checkout
     /// has are dealt with together.
     fn then_said(&self, why: Why) -> &'static str {
-        let others = self.lines.iter().filter_map(|l| l.why).any(|w| match (w, why) {
-            (Why::Where, _) => false,
-            (Why::Own(_), Why::Own(_)) => false,
-            (w, why) => w != why,
-        });
+        let others = self
+            .lines
+            .iter()
+            .filter_map(|l| l.why)
+            .any(|w| match (w, why) {
+                (Why::Where, _) => false,
+                (Why::Own(_), Why::Own(_)) => false,
+                (w, why) => w != why,
+            });
         match others {
-            true => "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD.",
+            true => {
+                "Then, once the other lines of the list are dealt with too, Move HEAD can move HEAD."
+            }
             false => "Then Move HEAD can move HEAD.",
         }
     }
@@ -303,14 +367,25 @@ impl HeadWhy {
     /// git shows it, once read; then stacked's comment, the same for each of
     /// those commits, as they are dealt with together.
     fn own_said(&self, j: usize) -> (String, Vec<Piece>) {
-        let At::Stack(on) = &self.head.at else { return (String::new(), vec![]) };
-        let Some(sha) = on.above.get(j) else { return (String::new(), vec![]) };
+        let At::Stack(on) = &self.head.at else {
+            return (String::new(), vec![]);
+        };
+        let Some(sha) = on.above.get(j) else {
+            return (String::new(), vec![]);
+        };
         let mut out = vec![Piece::Heading("the commit, as git show shows it".into())];
         match &self.read {
-            None => out.push(Piece::Waiting("Reading the commit from your checkout…".into())),
-            Some(Err(e)) => out.push(Piece::Text(format!("stacked could not read the commit from your checkout: {e}"))),
+            None => out.push(Piece::Waiting(
+                "Reading the commit from your checkout…".into(),
+            )),
+            Some(Err(e)) => out.push(Piece::Text(format!(
+                "stacked could not read the commit from your checkout: {e}"
+            ))),
             Some(Ok(r)) => match r.own.iter().find(|c| c.sha == *sha) {
-                None => out.push(Piece::Text("stacked could not read the commit from your checkout: git did not show it.".into())),
+                None => out.push(Piece::Text(
+                    "stacked could not read the commit from your checkout: git did not show it."
+                        .into(),
+                )),
                 Some(c) => {
                     out.push(Piece::Commit(c.clone()));
                     match c.cut {
@@ -327,9 +402,15 @@ impl HeadWhy {
         }
         out.extend([Piece::Blank, Piece::Heading("stacked's comment".into())]);
         let (n, k) = (on.above.len(), on.commits.len());
-        let after = if k == 0 { "the base".to_string() } else { format!("patch {k}") };
+        let after = if k == 0 {
+            "the base".to_string()
+        } else {
+            format!("patch {k}")
+        };
         let which = match n {
-            1 => format!("This commit, after {after}, is not one of the stack's patches: only your checkout has it."),
+            1 => format!(
+                "This commit, after {after}, is not one of the stack's patches: only your checkout has it."
+            ),
             _ => format!(
                 "This commit is one of the {} commits after {after} that are not the stack's patches: only your checkout has them.",
                 crate::paint::thousands(n)
@@ -338,7 +419,11 @@ impl HeadWhy {
         // This commit, or these: the comment is of all of them. HEAD is
         // on no branch, and no branch or tag points to it: else Move HEAD
         // would move HEAD.
-        let (these, it) = if n == 1 { ("this commit", "it") } else { ("these commits", "them") };
+        let (these, it) = if n == 1 {
+            ("this commit", "it")
+        } else {
+            ("these commits", "them")
+        };
         let those = if n == 1 { "the commit" } else { "the commits" };
         out.push(Piece::Text(format!(
             "{which} Move HEAD would move HEAD away from {these}, which stacked did not make, and no branch or tag points to HEAD: once HEAD moved away, {those} would be left on no branch. stacked never does that, as {those} may be yours."
@@ -365,11 +450,17 @@ impl HeadWhy {
         out.push(Piece::Text(format!(
             "{or} a branch on HEAD in your checkout, to keep {these}. The branch is named {BRANCH} here, but any name not taken will do:"
         )));
-        out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&self.head.commit))));
+        out.push(Piece::Command(format!(
+            "git branch {BRANCH} {}",
+            sha12(&self.head.commit)
+        )));
         out.push(Piece::Text(format!(
             "Then Move HEAD can move HEAD: it leaves {BRANCH} where it is, keeping {it}, and `git switch {BRANCH}` takes you back to {these} whenever you want."
         )));
-        (format!(" commit {}, only in your checkout", sha12(sha)), out)
+        (
+            format!(" commit {}, only in your checkout", sha12(sha)),
+            out,
+        )
     }
 
     /// The commit of patch `k`, marked: the patch's message then the
@@ -377,14 +468,21 @@ impl HeadWhy {
     /// Move HEAD does not move HEAD over it, and the two ways to clear it,
     /// Reconcile with HEAD or the commit reworded in your checkout.
     fn marked_said(&self, k: usize) -> (String, Vec<Piece>) {
-        let At::Stack(on) = &self.head.at else { return (String::new(), vec![]) };
-        let (Some((_, theirs, m)), Some(sha)) = (on.marks.iter().find(|(at, _, _)| *at == k), on.commits.get(k)) else {
+        let At::Stack(on) = &self.head.at else {
+            return (String::new(), vec![]);
+        };
+        let (Some((_, theirs, m)), Some(sha)) = (
+            on.marks.iter().find(|(at, _, _)| *at == k),
+            on.commits.get(k),
+        ) else {
             return (String::new(), vec![]);
         };
         let ours = self.patches.get(k).map_or("", |(_, m)| m.as_str());
         let n = k + 1;
         let mut out = vec![
-            Piece::Heading(format!("the message of patch {n} in the stack, then of its commit in your checkout")),
+            Piece::Heading(format!(
+                "the message of patch {n} in the stack, then of its commit in your checkout"
+            )),
             Piece::Messages(ours.to_string(), theirs.clone()),
             Piece::Blank,
             Piece::Heading("stacked's comment".into()),
@@ -412,7 +510,9 @@ impl HeadWhy {
                 )));
                 (
                     format!(" the commit of patch {n}, {}: it names {t}", sha12(sha)),
-                    format!("it gives the patch its commit's message, {t} with it, in an edit for your review. Once you accept the edit, the patch names {t} too, and the mark is gone."),
+                    format!(
+                        "it gives the patch its commit's message, {t} with it, in an edit for your review. Once you accept the edit, the patch names {t} too, and the mark is gone."
+                    ),
                 )
             }
         };
@@ -425,10 +525,14 @@ impl HeadWhy {
             Mark::Revision { theirs: t, .. } => format!(", so that it no longer names {t}"),
             Mark::Message => String::new(),
         };
-        out.push(Piece::Text(format!("Or give the commit the patch's message, in your checkout{no_longer}. Run this command:")));
+        out.push(Piece::Text(format!(
+            "Or give the commit the patch's message, in your checkout{no_longer}. Run this command:"
+        )));
         if *sha == self.head.commit {
             out.push(Piece::Command("git commit --amend".into()));
-            out.push(Piece::Text(format!("Then write the message of patch {n} as the stack has it.")));
+            out.push(Piece::Text(format!(
+                "Then write the message of patch {n} as the stack has it."
+            )));
         } else {
             out.push(Piece::Command(format!("git rebase -i {}^", sha12(sha))));
             out.push(Piece::Text(format!(
@@ -439,7 +543,10 @@ impl HeadWhy {
         out.push(Piece::Text(format!(
             "Or put a branch on HEAD in your checkout, which keeps this commit as it is. The branch is named {BRANCH} here, but any name not taken will do:"
         )));
-        out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&self.head.commit))));
+        out.push(Piece::Command(format!(
+            "git branch {BRANCH} {}",
+            sha12(&self.head.commit)
+        )));
         out.push(Piece::Text(match m {
             Mark::Message => format!("Then Move HEAD can move HEAD: it makes the commit again from the patch, and leaves {BRANCH} where it is, keeping this commit."),
             Mark::Revision { .. } => format!("Then Move HEAD can move HEAD, still nowhere below this patch while the commit is marked, and leaves {BRANCH} where it is."),
@@ -473,7 +580,11 @@ impl HeadWhy {
                 });
             }
             Some(a) => {
-                out.push(Piece::Line(format!("HEAD      {}, {on}: {}", sha12(&h.commit), a.subject)));
+                out.push(Piece::Line(format!(
+                    "HEAD      {}, {on}: {}",
+                    sha12(&h.commit),
+                    a.subject
+                )));
                 out.push(Piece::Line(match &a.base {
                     Some(s) => format!("the base  {base}: {s}"),
                     None => format!("the base  {base}, which your checkout does not have"),
@@ -507,7 +618,11 @@ impl HeadWhy {
                         && ours > a.latest.len()
                     {
                         let more = ours - a.latest.len();
-                        out.push(Piece::Line(format!("○ … {} more commit{}", crate::paint::thousands(more), plural(more))));
+                        out.push(Piece::Line(format!(
+                            "○ … {} more commit{}",
+                            crate::paint::thousands(more),
+                            plural(more)
+                        )));
                     }
                 }
             }
@@ -533,18 +648,27 @@ impl HeadWhy {
                 out.push(Piece::Text(format!(
                     "Put a branch on HEAD, to keep its commits. The branch is named {BRANCH} here, but any name not taken will do:"
                 )));
-                out.push(Piece::Command(format!("git branch {BRANCH} {}", sha12(&h.commit))));
+                out.push(Piece::Command(format!(
+                    "git branch {BRANCH} {}",
+                    sha12(&h.commit)
+                )));
                 out.push(Piece::Text(format!(
                     "Then Move HEAD can move HEAD to any patch of the stack: it leaves {BRANCH} where it is, and `git switch {BRANCH}` takes you back to HEAD's commits whenever you want."
                 )));
             }
             false => {
-                out.push(Piece::Text("Switch your checkout to the stack's base:".into()));
+                out.push(Piece::Text(
+                    "Switch your checkout to the stack's base:".into(),
+                ));
                 out.push(Piece::Command(format!("git switch --detach {base}")));
-                out.push(Piece::Text("Then Move HEAD can move HEAD to any patch of the stack.".into()));
+                out.push(Piece::Text(
+                    "Then Move HEAD can move HEAD to any patch of the stack.".into(),
+                ));
             }
         }
-        out.push(Piece::Text("Or keep HEAD where it is, and leave Move HEAD alone.".into()));
+        out.push(Piece::Text(
+            "Or keep HEAD where it is, and leave Move HEAD alone.".into(),
+        ));
         (" HEAD, not on the stack's base".into(), out)
     }
 }
@@ -554,9 +678,18 @@ impl App {
     /// can, in a view of its own, opened from the screen this is on; what
     /// it shows of the commits read of the checkout away from the screen.
     pub(super) fn open_head_why(&mut self) {
-        let (Some(h), Some(moves)) = (self.head_here().cloned(), self.head_moves_here()) else { return };
+        let (Some(h), Some(moves)) = (self.head_here().cloned(), self.head_moves_here()) else {
+            return;
+        };
         let rev = self.db.head(&self.stack).map(|(r, _)| r);
-        self.head_why = Some(Box::new(HeadWhy::new(&self.db, &self.stack, h, moves, rev, self.screen)));
+        self.head_why = Some(Box::new(HeadWhy::new(
+            &self.db,
+            &self.stack,
+            h,
+            moves,
+            rev,
+            self.screen,
+        )));
         self.screen = Screen::HeadWhy;
         self.read_head_why();
     }
@@ -589,8 +722,16 @@ impl App {
     /// HEAD may do or the stack changed, the cursor on the line it was on
     /// if it is still there; the checkout read again if HEAD changed.
     pub(super) fn follow_head_why(&mut self) {
-        let Some(v) = self.head_why.as_ref().filter(|_| self.screen == Screen::HeadWhy) else { return };
-        let (Some(h), Some(moves)) = (self.head_here().cloned(), self.head_moves_here()) else { return };
+        let Some(v) = self
+            .head_why
+            .as_ref()
+            .filter(|_| self.screen == Screen::HeadWhy)
+        else {
+            return;
+        };
+        let (Some(h), Some(moves)) = (self.head_here().cloned(), self.head_moves_here()) else {
+            return;
+        };
         let rev = self.db.head(&self.stack).map(|(r, _)| r);
         if v.head == h && v.moves == moves && v.rev == rev {
             return;
@@ -624,11 +765,21 @@ impl App {
             self.screen = Screen::Main;
             return Effect::None;
         };
-        let stops: Vec<usize> = v.lines.iter().enumerate().filter(|(_, l)| l.why.is_some()).map(|(i, _)| i).collect();
+        let stops: Vec<usize> = v
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.why.is_some())
+            .map(|(i, _)| i)
+            .collect();
         let step = |from: usize, down: bool, n: usize| -> usize {
             let mut at = stops.iter().position(|&i| i == from).unwrap_or(0);
             for _ in 0..n {
-                at = if down { (at + 1).min(stops.len().saturating_sub(1)) } else { at.saturating_sub(1) };
+                at = if down {
+                    (at + 1).min(stops.len().saturating_sub(1))
+                } else {
+                    at.saturating_sub(1)
+                };
             }
             stops.get(at).copied().unwrap_or(from)
         };
@@ -688,7 +839,9 @@ impl App {
 
     /// Whether the view's cursor is on line `i` of its list.
     pub(super) fn on_why_line(&self, i: usize) -> bool {
-        self.head_why.as_ref().is_some_and(|v| v.sel == i && !v.in_main)
+        self.head_why
+            .as_ref()
+            .is_some_and(|v| v.sel == i && !v.in_main)
     }
 
     /// The view: its list on the left, the line the cursor is on lit; the
@@ -701,16 +854,27 @@ impl App {
         // Scrolled by the wheel, each pane by the lines it turned, as far as
         // the arrows take it; the list, since, until a key, where the wheel
         // left it, the line the cursor is on in sight or not.
-        let (list_turned, main_turned) = (self.turned(Wheeled::WhyList), self.turned(Wheeled::WhyMain));
+        let (list_turned, main_turned) =
+            (self.turned(Wheeled::WhyList), self.turned(Wheeled::WhyMain));
         let free = self.free(Wheeled::WhyList);
-        let Some(v) = self.head_why.as_mut() else { return };
+        let Some(v) = self.head_why.as_mut() else {
+            return;
+        };
         let list_w = if w < 60 { w } else { (w * 2 / 5).max(30) };
         let wide = v.in_main && (v.wide || w < 60);
         let room = h.saturating_sub(1);
         if !wide {
             let list = Rect::new(body.x, body.y, list_w as u16, body.height);
             self.scrolls.borrow_mut().push((list, Wheeled::WhyList));
-            put(buf, list, 0, 0, list_w, &fit(" why Move HEAD does not move HEAD", list_w), color::header());
+            put(
+                buf,
+                list,
+                0,
+                0,
+                list_w,
+                &fit(" why Move HEAD does not move HEAD", list_w),
+                color::header(),
+            );
             if let Some(n) = list_turned {
                 v.top = moved(v.top, n, v.lines.len().saturating_sub(room));
             }
@@ -724,13 +888,30 @@ impl App {
             // Longer than the list, its scroll bar beside the lines under its
             // title: in the line on its right, else, the list alone on the
             // screen, in its last column.
-            let shown = Shown { top: v.top, rows: room, all: v.lines.len() };
+            let shown = Shown {
+                top: v.top,
+                rows: room,
+                all: v.lines.len(),
+            };
             let tw = self.pane_bar(Wheeled::WhyList, list, buf.area, (1, room), shown);
-            let Some(v) = self.head_why.as_ref() else { return };
-            for (y, (i, l)) in v.lines.iter().enumerate().skip(v.top).take(room).enumerate() {
+            let Some(v) = self.head_why.as_ref() else {
+                return;
+            };
+            for (y, (i, l)) in v
+                .lines
+                .iter()
+                .enumerate()
+                .skip(v.top)
+                .take(room)
+                .enumerate()
+            {
                 let mut st = l.style;
                 if i == v.sel {
-                    st = if v.in_main { st.patch(color::picked()) } else { on_cursor(st) };
+                    st = if v.in_main {
+                        st.patch(color::picked())
+                    } else {
+                        on_cursor(st)
+                    };
                 }
                 put(buf, list, 0, y + 1, tw, &fit(&l.text, tw), st);
                 if l.why.is_some() {
@@ -746,8 +927,14 @@ impl App {
             }
             self.areas.borrow_mut().push(list);
         }
-        let Some(v) = self.head_why.as_mut() else { return };
-        let (main_x, main_w) = if wide { (0, w) } else { (list_w + 1, w - list_w - 1) };
+        let Some(v) = self.head_why.as_mut() else {
+            return;
+        };
+        let (main_x, main_w) = if wide {
+            (0, w)
+        } else {
+            (list_w + 1, w - list_w - 1)
+        };
         let main = Rect::new(body.x + main_x as u16, body.y, main_w as u16, body.height);
         self.areas.borrow_mut().push(main);
         self.scrolls.borrow_mut().push((main, Wheeled::WhyMain));
@@ -771,7 +958,11 @@ impl App {
         // Longer than the pane, or scrolled past its first line, its scroll
         // bar beside the lines under its title, in its last column, which its
         // rows, folded a column short of the pane, leave blank.
-        let shown = Shown { top: v.scroll, rows: room, all: v.rows.len() };
+        let shown = Shown {
+            top: v.scroll,
+            rows: room,
+            all: v.rows.len(),
+        };
         self.pane_bar(Wheeled::WhyMain, main, buf.area, (1, room), shown);
     }
 
@@ -779,8 +970,13 @@ impl App {
     /// the pane on the right.
     pub(super) fn head_why_hint(&self) -> String {
         match self.head_why.as_ref() {
-            Some(v) if v.in_main && (v.wide || self.body_w < 60) => "↑↓: scroll · ←: narrower · esc: back · ?: what can I do here".into(),
-            Some(v) if v.in_main => "↑↓: scroll · →: wider · ←: back to the list · esc: back · ?: what can I do here".into(),
+            Some(v) if v.in_main && (v.wide || self.body_w < 60) => {
+                "↑↓: scroll · ←: narrower · esc: back · ?: what can I do here".into()
+            }
+            Some(v) if v.in_main => {
+                "↑↓: scroll · →: wider · ←: back to the list · esc: back · ?: what can I do here"
+                    .into()
+            }
             _ => "↑↓ choose · →: read it · esc: back · space: menu · ?: what can I do here".into(),
         }
     }
@@ -793,8 +989,12 @@ impl App {
             "a commit with its patch's diff but another message (≠)"
         };
         let keys = match self.head_why.as_ref() {
-            Some(v) if v.in_main => "Press ↑↓ (pgup pgdn home end) to scroll what the pane on the right says, → to see it wide, the list out of sight, and ← to come back to the list; Esc to go back.",
-            _ => "Press ↑↓ for another line of the list; → or Enter to scroll what the pane on the right says, → again to see it wide, and ← to come back; Esc, or ←, to go back.",
+            Some(v) if v.in_main => {
+                "Press ↑↓ (pgup pgdn home end) to scroll what the pane on the right says, → to see it wide, the list out of sight, and ← to come back to the list; Esc to go back."
+            }
+            _ => {
+                "Press ↑↓ for another line of the list; → or Enter to scroll what the pane on the right says, → again to see it wide, and ← to come back; Esc, or ←, to go back."
+            }
         };
         vec![
             "This view says why Move HEAD does not move HEAD of your checkout from where HEAD is, and what you can do in your checkout so that Move HEAD can move HEAD. The view is only to read: nothing in it changes your checkout or the stack, and stacked runs none of the commands it gives.".into(),
@@ -814,14 +1014,23 @@ mod tests {
 
     /// HEAD at `c`, on main or detached, on the stack with `commits`,
     /// `marks` and `above`.
-    fn head(c: &str, branch: Option<&str>, commits: &[&str], marks: Vec<(usize, &str, Mark)>, above: &[&str]) -> Head {
+    fn head(
+        c: &str,
+        branch: Option<&str>,
+        commits: &[&str],
+        marks: Vec<(usize, &str, Mark)>,
+        above: &[&str],
+    ) -> Head {
         Head {
             dir: std::path::PathBuf::new(),
             branch: branch.map(String::from),
             commit: c.into(),
             at: At::Stack(OnStack {
                 commits: commits.iter().map(|s| s.to_string()).collect(),
-                marks: marks.into_iter().map(|(k, m, mark)| (k, m.to_string(), mark)).collect(),
+                marks: marks
+                    .into_iter()
+                    .map(|(k, m, mark)| (k, m.to_string(), mark))
+                    .collect(),
                 above: above.iter().map(|s| s.to_string()).collect(),
                 subjects: above.iter().map(|s| format!("Subject of {s}")).collect(),
             }),
@@ -843,7 +1052,9 @@ mod tests {
             name: "s".into(),
             base: "bbbbbbbbbbbbbbbbbbbb".into(),
             rev: None,
-            patches: (1..=n).map(|k| (format!("Bug {k} - part {k}"), format!("Bug {k} - part {k}"))).collect(),
+            patches: (1..=n)
+                .map(|k| (format!("Bug {k} - part {k}"), format!("Bug {k} - part {k}")))
+                .collect(),
             read: None,
             lines: Vec::new(),
             sel: 0,
@@ -862,12 +1073,28 @@ mod tests {
 
     /// What the pieces of `why` say that is a command.
     fn commands(v: &HeadWhy, why: Why) -> Vec<String> {
-        v.said(why).1.into_iter().filter_map(|p| if let Piece::Command(c) = p { Some(c) } else { None }).collect()
+        v.said(why)
+            .1
+            .into_iter()
+            .filter_map(|p| {
+                if let Piece::Command(c) = p {
+                    Some(c)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn each_thing_that_keeps_move_head_from_moving_head_is_a_line_of_the_list() {
-        let h = head("dddddddddddddddd", None, &["aaaaaaaaaaaaaaaa"], vec![(0, "Bug 1 - other words", Mark::Message)], &["cccccccccccccccc", "dddddddddddddddd"]);
+        let h = head(
+            "dddddddddddddddd",
+            None,
+            &["aaaaaaaaaaaaaaaa"],
+            vec![(0, "Bug 1 - other words", Mark::Message)],
+            &["cccccccccccccccc", "dddddddddddddddd"],
+        );
         let v = view(h.clone());
         assert_eq!(
             v.texts(),
@@ -881,51 +1108,143 @@ mod tests {
             ]
         );
         // Kept on a branch put on HEAD.
-        assert_eq!(commands(&v, Why::Own(1)), ["git branch my-work dddddddddddd"]);
+        assert_eq!(
+            commands(&v, Why::Own(1)),
+            ["git branch my-work dddddddddddd"]
+        );
         // The commit below the top: reworded with a rebase, or kept on a
         // branch.
-        assert_eq!(commands(&v, Why::Marked(0)), ["git rebase -i aaaaaaaaaaaa^", "git branch my-work dddddddddddd"]);
+        assert_eq!(
+            commands(&v, Why::Marked(0)),
+            [
+                "git rebase -i aaaaaaaaaaaa^",
+                "git branch my-work dddddddddddd"
+            ]
+        );
         // On a branch, or a tag pointing to HEAD: it keeps them, and
         // nothing keeps Move HEAD from moving HEAD.
         for (branch, refs, said) in [
-            (Some("main"), vec!["refs/heads/main"], "the branch main points to HEAD"),
-            (None, vec!["refs/heads/a", "refs/heads/b", "refs/tags/v1"], "the branches a and b and the tag v1 point to HEAD"),
+            (
+                Some("main"),
+                vec!["refs/heads/main"],
+                "the branch main points to HEAD",
+            ),
+            (
+                None,
+                vec!["refs/heads/a", "refs/heads/b", "refs/tags/v1"],
+                "the branches a and b and the tag v1 point to HEAD",
+            ),
         ] {
-            let kept = Head { branch: branch.map(String::from), refs: refs.into_iter().map(String::from).collect(), ..h.clone() };
+            let kept = Head {
+                branch: branch.map(String::from),
+                refs: refs.into_iter().map(String::from).collect(),
+                ..h.clone()
+            };
             let v = view(kept);
             assert_eq!(v.texts(), [" where HEAD is, and why"]);
-            assert!(matches!(&v.said(Why::Where).1[2], Piece::Text(t) if t.starts_with(&format!("Nothing keeps Move HEAD from moving HEAD now: {said}, keeping HEAD's commits as they are"))), "{:?}", v.said(Why::Where));
+            assert!(
+                matches!(&v.said(Why::Where).1[2], Piece::Text(t) if t.starts_with(&format!("Nothing keeps Move HEAD from moving HEAD now: {said}, keeping HEAD's commits as they are"))),
+                "{:?}",
+                v.said(Why::Where)
+            );
         }
         // Nothing marked, nothing above: nothing keeps it, said.
-        let v = view(head("aaaaaaaaaaaaaaaa", None, &["aaaaaaaaaaaaaaaa"], vec![], &[]));
+        let v = view(head(
+            "aaaaaaaaaaaaaaaa",
+            None,
+            &["aaaaaaaaaaaaaaaa"],
+            vec![],
+            &[],
+        ));
         assert_eq!(v.texts(), [" where HEAD is, and why"]);
-        assert!(matches!(&v.said(Why::Where).1[2], Piece::Text(t) if t.starts_with("Nothing keeps Move HEAD from moving HEAD now")), "{:?}", v.said(Why::Where));
+        assert!(
+            matches!(&v.said(Why::Where).1[2], Piece::Text(t) if t.starts_with("Nothing keeps Move HEAD from moving HEAD now")),
+            "{:?}",
+            v.said(Why::Where)
+        );
     }
 
     #[test]
     fn detached_the_commits_only_the_checkout_has_are_kept_on_a_branch_put_on_head() {
-        let v = view(head("dddddddddddddddd", None, &[], vec![], &["cccccccccccccccc", "dddddddddddddddd"]));
-        assert_eq!(commands(&v, Why::Own(0)), ["git branch my-work dddddddddddd"]);
-        let texts: Vec<String> = v.said(Why::Own(0)).1.into_iter().filter_map(|p| if let Piece::Text(t) = p { Some(t) } else { None }).collect();
+        let v = view(head(
+            "dddddddddddddddd",
+            None,
+            &[],
+            vec![],
+            &["cccccccccccccccc", "dddddddddddddddd"],
+        ));
+        assert_eq!(
+            commands(&v, Why::Own(0)),
+            ["git branch my-work dddddddddddd"]
+        );
+        let texts: Vec<String> = v
+            .said(Why::Own(0))
+            .1
+            .into_iter()
+            .filter_map(|p| {
+                if let Piece::Text(t) = p {
+                    Some(t)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert!(texts[0].starts_with("This commit is one of the 2 commits after the base that are not the stack's patches: only your checkout has them. "), "{texts:?}");
         assert!(
             texts.last().is_some_and(|t| t == "Then Move HEAD can move HEAD: it leaves my-work where it is, keeping them, and `git switch my-work` takes you back to these commits whenever you want."),
             "{texts:?}"
         );
         // On another base, its commits not known yet: kept on a branch too.
-        let v = view(Head { at: At::Elsewhere, ..head("dddddddddddddddd", None, &[], vec![], &[]) });
-        assert_eq!(commands(&v, Why::Elsewhere), ["git branch my-work dddddddddddd"]);
+        let v = view(Head {
+            at: At::Elsewhere,
+            ..head("dddddddddddddddd", None, &[], vec![], &[])
+        });
+        assert_eq!(
+            commands(&v, Why::Elsewhere),
+            ["git branch my-work dddddddddddd"]
+        );
     }
 
     #[test]
     fn the_top_commit_is_amended_and_one_marked_bang_locks_head() {
-        let bang = Mark::Revision { theirs: "D34".into(), ours: None };
-        let v = view(head("aaaaaaaaaaaaaaaa", None, &["aaaaaaaaaaaaaaaa"], vec![(0, "Bug 1 - part 1\n\nDifferential Revision: https://x/D34", bang)], &[]));
-        assert_eq!(v.texts(), [" where HEAD is, and why", " revisions their patch does not name", "   ! 1 Bug 1 - part 1"]);
-        assert_eq!(commands(&v, Why::Marked(0)), ["git commit --amend", "git branch my-work aaaaaaaaaaaa"]);
+        let bang = Mark::Revision {
+            theirs: "D34".into(),
+            ours: None,
+        };
+        let v = view(head(
+            "aaaaaaaaaaaaaaaa",
+            None,
+            &["aaaaaaaaaaaaaaaa"],
+            vec![(
+                0,
+                "Bug 1 - part 1\n\nDifferential Revision: https://x/D34",
+                bang,
+            )],
+            &[],
+        ));
+        assert_eq!(
+            v.texts(),
+            [
+                " where HEAD is, and why",
+                " revisions their patch does not name",
+                "   ! 1 Bug 1 - part 1"
+            ]
+        );
+        assert_eq!(
+            commands(&v, Why::Marked(0)),
+            ["git commit --amend", "git branch my-work aaaaaaaaaaaa"]
+        );
         let (title, pieces) = v.said(Why::Marked(0));
         assert_eq!(title, " the commit of patch 1, aaaaaaaaaaaa: it names D34");
-        assert!(pieces.iter().any(|p| matches!(p, Piece::Text(t) if t.contains(" HEAD is locked below this patch: "))), "{pieces:?}");
-        assert!(pieces.contains(&Piece::Messages("Bug 1 - part 1".into(), "Bug 1 - part 1\n\nDifferential Revision: https://x/D34".into())));
+        assert!(
+            pieces.iter().any(
+                |p| matches!(p, Piece::Text(t) if t.contains(" HEAD is locked below this patch: "))
+            ),
+            "{pieces:?}"
+        );
+        assert!(pieces.contains(&Piece::Messages(
+            "Bug 1 - part 1".into(),
+            "Bug 1 - part 1\n\nDifferential Revision: https://x/D34".into()
+        )));
     }
 }

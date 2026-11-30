@@ -65,10 +65,26 @@ answer({"result": result})
 /// (`phab::request`): Phabricator turning this machine away (HTTP 429), as
 /// such; another status, a page that is not JSON, or the error Conduit
 /// gives; or moz-phab's Python failing, with what it said.
-pub fn call(python: &Path, at: &Path, api: &str, token: &str, method: &str, params: Value) -> Result<Value, Error> {
+pub fn call(
+    python: &Path,
+    at: &Path,
+    api: &str,
+    token: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value, Error> {
     let mut c = Command::new(python);
-    c.args(["-I", "-c", HELPER]).current_dir(at).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let failed = |e: std::io::Error| Error::Said(format!("{method}: moz-phab's Python, {}: {e}", python.display()));
+    c.args(["-I", "-c", HELPER])
+        .current_dir(at)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let failed = |e: std::io::Error| {
+        Error::Said(format!(
+            "{method}: moz-phab's Python, {}: {e}",
+            python.display()
+        ))
+    };
     let mut child = c.spawn().map_err(failed)?;
     if let Some(mut input) = child.stdin.take() {
         let asked = json!({"api": api, "token": token, "method": method, "params": params});
@@ -77,8 +93,15 @@ pub fn call(python: &Path, at: &Path, api: &str, token: &str, method: &str, para
     let out = child.wait_with_output().map_err(failed)?;
     let Ok(v) = serde_json::from_slice::<Value>(&out.stdout) else {
         let said = String::from_utf8_lossy(&out.stderr);
-        let last = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("it said nothing");
-        return Err(Error::Said(format!("{method}: moz-phab's Python, {}, failed: {last}", python.display())));
+        let last = said
+            .lines()
+            .map(str::trim)
+            .rfind(|l| !l.is_empty())
+            .unwrap_or("it said nothing");
+        return Err(Error::Said(format!(
+            "{method}: moz-phab's Python, {}, failed: {last}",
+            python.display()
+        )));
     };
     if let Some(r) = v.get("result") {
         return Ok(r.clone());
@@ -90,9 +113,15 @@ pub fn call(python: &Path, at: &Path, api: &str, token: &str, method: &str, para
         });
     }
     if v.get("json").is_some() {
-        return Err(Error::Said(format!("{method}: Phabricator answered with a page that is not JSON")));
+        return Err(Error::Said(format!(
+            "{method}: Phabricator answered with a page that is not JSON"
+        )));
     }
-    let said = v.get("conduit").or(v.get("said")).and_then(Value::as_str).unwrap_or("moz-phab's Python said nothing of what went wrong");
+    let said = v
+        .get("conduit")
+        .or(v.get("said"))
+        .and_then(Value::as_str)
+        .unwrap_or("moz-phab's Python said nothing of what went wrong");
     Err(Error::Said(format!("{method}: {said}")))
 }
 
@@ -105,13 +134,22 @@ pub fn call(python: &Path, at: &Path, api: &str, token: &str, method: &str, para
 pub fn python(program: &Path) -> Result<PathBuf, String> {
     let found = match program.components().count() > 1 {
         true => Some(program.to_path_buf()),
-        false => std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(program)).find(|p| p.is_file())),
+        false => std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|d| d.join(program))
+                .find(|p| p.is_file())
+        }),
     };
     let Some(at) = found else {
-        return Err(format!("no {} on PATH: install moz-phab, or name it in reviews.moz_phab", program.display()));
+        return Err(format!(
+            "no {} on PATH: install moz-phab, or name it in reviews.moz_phab",
+            program.display()
+        ));
     };
     let mut head = vec![0; 4096];
-    let n = std::fs::File::open(&at).and_then(|mut f| std::io::Read::read(&mut f, &mut head)).map_err(|e| format!("{}: {e}", at.display()))?;
+    let n = std::fs::File::open(&at)
+        .and_then(|mut f| std::io::Read::read(&mut f, &mut head))
+        .map_err(|e| format!("{}: {e}", at.display()))?;
     let head = String::from_utf8_lossy(&head[..n]);
     interpreter(&head).ok_or(format!(
         "stacked cannot tell which Python runs {}: its first lines name none",
@@ -169,7 +207,8 @@ pub fn take(db_path: &Path, stack: &str) -> Result<Worktree, String> {
     drop(db);
     let (repo, base) = crate::ops::base_of(&s).map_err(|e| e.0)?;
     let (cfg, _) = crate::config::of(&repo);
-    let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
+    let dir =
+        crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
     let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
     let listed = crate::ask::for_take(db_path, &repo, &|_| {}).map_err(|e| e.0)?;
     let db = Db::load(db_path).map_err(|e| e.0)?;
@@ -193,7 +232,8 @@ pub fn take(db_path: &Path, stack: &str) -> Result<Worktree, String> {
         if !at.join(".git").exists() {
             crate::git::ready(&repo, &at, &base, "", 0, &|_| {}).map_err(|e| e.0)?;
         }
-        crate::worktree_lock::hold(&repo, &at, HOLDER, &s.name, std::process::id()).map_err(|e| e.0)?;
+        crate::worktree_lock::hold(&repo, &at, HOLDER, &s.name, std::process::id())
+            .map_err(|e| e.0)?;
         return Ok(Worktree { repo, at });
     }
 }
@@ -206,10 +246,24 @@ mod tests {
     fn the_python_of_moz_phab_is_the_one_its_first_lines_name() {
         // As pipx installs it, its venv's path holding a space.
         let pipx = "#!/bin/sh\n'''exec' '/Users/u/Library/Application Support/pipx/venvs/mozphab/bin/python' \"$0\" \"$@\"\n' '''\n# -*- coding: utf-8 -*-\n";
-        assert_eq!(interpreter(pipx), Some(PathBuf::from("/Users/u/Library/Application Support/pipx/venvs/mozphab/bin/python")));
-        assert_eq!(interpreter("#!/bin/sh\n'''exec' /opt/venv/bin/python \"$0\" \"$@\"\n"), Some(PathBuf::from("/opt/venv/bin/python")));
-        assert_eq!(interpreter("#!/home/u/.venv/bin/python3\nimport sys\n"), Some(PathBuf::from("/home/u/.venv/bin/python3")));
-        assert_eq!(interpreter("#!/usr/bin/env -S python3 -u\n"), Some(PathBuf::from("python3")));
+        assert_eq!(
+            interpreter(pipx),
+            Some(PathBuf::from(
+                "/Users/u/Library/Application Support/pipx/venvs/mozphab/bin/python"
+            ))
+        );
+        assert_eq!(
+            interpreter("#!/bin/sh\n'''exec' /opt/venv/bin/python \"$0\" \"$@\"\n"),
+            Some(PathBuf::from("/opt/venv/bin/python"))
+        );
+        assert_eq!(
+            interpreter("#!/home/u/.venv/bin/python3\nimport sys\n"),
+            Some(PathBuf::from("/home/u/.venv/bin/python3"))
+        );
+        assert_eq!(
+            interpreter("#!/usr/bin/env -S python3 -u\n"),
+            Some(PathBuf::from("python3"))
+        );
         assert_eq!(interpreter("#!/bin/sh\necho not python\n"), None);
         assert_eq!(interpreter("not a script"), None);
     }
@@ -221,9 +275,18 @@ mod tests {
         assert!(e.contains("moz-phab"), "{e}");
         let script = tmp.path().join("moz-phab");
         std::fs::write(&script, "echo hi\n").unwrap();
-        assert_eq!(python(&script).unwrap_err(), format!("stacked cannot tell which Python runs {}: its first lines name none", script.display()));
+        assert_eq!(
+            python(&script).unwrap_err(),
+            format!(
+                "stacked cannot tell which Python runs {}: its first lines name none",
+                script.display()
+            )
+        );
         std::fs::write(&script, "#!/opt/mozphab/bin/python\n").unwrap();
-        assert_eq!(python(&script), Ok(PathBuf::from("/opt/mozphab/bin/python")));
+        assert_eq!(
+            python(&script),
+            Ok(PathBuf::from("/opt/mozphab/bin/python"))
+        );
     }
 
     /// An executable script at `path` saying `text`, written by a process
@@ -231,9 +294,16 @@ mod tests {
     /// another test could still hold as it is run (ETXTBSY).
     fn executable(path: &Path, text: &str) {
         let mut c = Command::new("sh");
-        c.args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"]).arg(path).stdin(Stdio::piped());
+        c.args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(Stdio::piped());
         let mut child = c.spawn().unwrap();
-        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
         assert!(child.wait().unwrap().success());
     }
 
@@ -254,30 +324,55 @@ mod tests {
             None => "echo 'Traceback (most recent call last):' >&2\necho 'ModuleNotFoundError: no mozphab' >&2\nexit 1\n".into(),
         };
         let script = dir.join("python");
-        executable(&script, &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {here}/args\npwd > {here}/cwd\ncat > {here}/read\n{tail}"));
+        executable(
+            &script,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > {here}/args\npwd > {here}/cwd\ncat > {here}/read\n{tail}"
+            ),
+        );
         script
     }
 
     fn answer_of(dir: &Path, at: &Path, answer: Option<&str>) -> Result<Value, Error> {
         let python = python_answering(dir, answer);
-        call(&python, at, "https://p.example/api/", TOKEN, "differential.revision.search", json!({"constraints": {"ids": [11]}}))
+        call(
+            &python,
+            at,
+            "https://p.example/api/",
+            TOKEN,
+            "differential.revision.search",
+            json!({"constraints": {"ids": [11]}}),
+        )
     }
 
     #[test]
-    fn moz_phabs_python_is_given_the_token_and_the_parameters_on_its_standard_input_in_the_worktree() {
+    fn moz_phabs_python_is_given_the_token_and_the_parameters_on_its_standard_input_in_the_worktree()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let at = tempfile::tempdir().unwrap();
-        assert_eq!(answer_of(tmp.path(), at.path(), Some("{\"result\": {\"data\": []}}")), Ok(json!({"data": []})));
+        assert_eq!(
+            answer_of(tmp.path(), at.path(), Some("{\"result\": {\"data\": []}}")),
+            Ok(json!({"data": []}))
+        );
         let args = std::fs::read_to_string(tmp.path().join("args")).unwrap();
-        assert_eq!(args, format!("-I\n-c\n{HELPER}\n"), "the helper alone on its command line, isolated");
+        assert_eq!(
+            args,
+            format!("-I\n-c\n{HELPER}\n"),
+            "the helper alone on its command line, isolated"
+        );
         assert!(!args.contains(TOKEN));
-        let read: Value = serde_json::from_str(&std::fs::read_to_string(tmp.path().join("read")).unwrap()).unwrap();
+        let read: Value =
+            serde_json::from_str(&std::fs::read_to_string(tmp.path().join("read")).unwrap())
+                .unwrap();
         assert_eq!(
             read,
             json!({"api": "https://p.example/api/", "token": TOKEN, "method": "differential.revision.search", "params": {"constraints": {"ids": [11]}}})
         );
         let cwd = std::fs::read_to_string(tmp.path().join("cwd")).unwrap();
-        assert_eq!(Path::new(cwd.trim()).canonicalize().unwrap(), at.path().canonicalize().unwrap());
+        assert_eq!(
+            Path::new(cwd.trim()).canonicalize().unwrap(),
+            at.path().canonicalize().unwrap()
+        );
     }
 
     #[test]
@@ -285,18 +380,39 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let at = tmp.path();
         let m = "differential.revision.search";
-        assert_eq!(answer_of(tmp.path(), at, Some("{\"status\": 429}")), Err(Error::TurnedAway));
-        assert_eq!(answer_of(tmp.path(), at, Some("{\"status\": 502}")), Err(Error::Said(format!("{m}: Phabricator answered HTTP 502"))));
-        assert_eq!(answer_of(tmp.path(), at, Some("{\"json\": true}")), Err(Error::Said(format!("{m}: Phabricator answered with a page that is not JSON"))));
-        assert_eq!(answer_of(tmp.path(), at, Some("{\"conduit\": \"No such revision.\"}")), Err(Error::Said(format!("{m}: No such revision."))));
         assert_eq!(
-            answer_of(tmp.path(), at, Some("{\"said\": \"MaxRetryError: no route\"}")),
+            answer_of(tmp.path(), at, Some("{\"status\": 429}")),
+            Err(Error::TurnedAway)
+        );
+        assert_eq!(
+            answer_of(tmp.path(), at, Some("{\"status\": 502}")),
+            Err(Error::Said(format!("{m}: Phabricator answered HTTP 502")))
+        );
+        assert_eq!(
+            answer_of(tmp.path(), at, Some("{\"json\": true}")),
+            Err(Error::Said(format!(
+                "{m}: Phabricator answered with a page that is not JSON"
+            )))
+        );
+        assert_eq!(
+            answer_of(tmp.path(), at, Some("{\"conduit\": \"No such revision.\"}")),
+            Err(Error::Said(format!("{m}: No such revision.")))
+        );
+        assert_eq!(
+            answer_of(
+                tmp.path(),
+                at,
+                Some("{\"said\": \"MaxRetryError: no route\"}")
+            ),
             Err(Error::Said(format!("{m}: MaxRetryError: no route")))
         );
         let python = tmp.path().join("python");
         assert_eq!(
             answer_of(tmp.path(), at, None),
-            Err(Error::Said(format!("{m}: moz-phab's Python, {}, failed: ModuleNotFoundError: no mozphab", python.display())))
+            Err(Error::Said(format!(
+                "{m}: moz-phab's Python, {}, failed: ModuleNotFoundError: no mozphab",
+                python.display()
+            )))
         );
     }
 
@@ -312,34 +428,61 @@ mod tests {
                 .env("GIT_COMMITTER_EMAIL", "c@example.com")
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
         git(&["init", "-q", "-b", "main"]);
-        git(&["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "base",
+        ]);
         git(&["rev-parse", "HEAD"])
     }
 
     #[test]
-    fn the_calls_take_the_first_free_answer_only_worktree_of_the_stack_locked_until_they_are_done() {
+    fn the_calls_take_the_first_free_answer_only_worktree_of_the_stack_locked_until_they_are_done()
+    {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("repo");
         std::fs::create_dir_all(&dir).unwrap();
         let base = repo(&dir);
         let db = tmp.path().join("db.jsonl");
-        Db::edit(&db, |d| d.new_stack("s", &base, &dir.to_string_lossy()).map(|_| ())).unwrap();
+        Db::edit(&db, |d| {
+            d.new_stack("s", &base, &dir.to_string_lossy()).map(|_| ())
+        })
+        .unwrap();
         use crate::worktree_lock::Lock;
         let held = |at: &Path| crate::worktree_lock::list(&dir).unwrap().lock(at);
         let ours = |l: Option<Lock>| matches!(l, Some(Lock::Job { run, stack, pid, .. }) if run == HOLDER && stack == "s" && pid == std::process::id());
         // Made the first time, at the stack's base, and locked.
         let first = take(&db, "s").unwrap();
         let top = dir.canonicalize().unwrap().join(".stacked").join("s");
-        assert_eq!(first.at.canonicalize().unwrap(), top.join("answer-only-agent"));
-        assert_eq!(crate::git::git(&first.at, &["rev-parse", "HEAD"]).unwrap().trim(), base);
+        assert_eq!(
+            first.at.canonicalize().unwrap(),
+            top.join("answer-only-agent")
+        );
+        assert_eq!(
+            crate::git::git(&first.at, &["rev-parse", "HEAD"])
+                .unwrap()
+                .trim(),
+            base
+        );
         assert!(ours(held(&first.at)), "{:?}", held(&first.at));
         // Held, the next calls take the next one.
         let second = take(&db, "s").unwrap();
-        assert_eq!(second.at.canonicalize().unwrap(), top.join("answer-only-agent-2"));
+        assert_eq!(
+            second.at.canonicalize().unwrap(),
+            top.join("answer-only-agent-2")
+        );
         // Done, each is given back, for the next calls or ask to take.
         let at = first.at.clone();
         drop(first);
@@ -350,15 +493,28 @@ mod tests {
         drop(again);
         crate::worktree_lock::lock(&dir, &at, "mine").unwrap();
         let third = take(&db, "s").unwrap();
-        assert_eq!(third.at.canonicalize().unwrap(), top.join("answer-only-agent-3"), "the second is held still");
+        assert_eq!(
+            third.at.canonicalize().unwrap(),
+            top.join("answer-only-agent-3"),
+            "the second is held still"
+        );
         drop((second, third));
-        assert_eq!(held(&at), Some(Lock::Other("mine".into())), "a lock of anyone else's stays");
+        assert_eq!(
+            held(&at),
+            Some(Lock::Other("mine".into())),
+            "a lock of anyone else's stays"
+        );
     }
 
     /// A Python 3 of this machine, if it has one.
     fn python3() -> Option<PathBuf> {
-        let out = Command::new("python3").args(["-c", "import sys; print(sys.executable)"]).output().ok()?;
-        out.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+        let out = Command::new("python3")
+            .args(["-c", "import sys; print(sys.executable)"])
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
     }
 
     /// The helper run by a Python 3 of this machine, as moz-phab's would run
@@ -386,31 +542,70 @@ mod tests {
         // moz-phab's Python, its package found where moz-phab's would be:
         // `-I` leaves PYTHONPATH out, so the stand-in drops it.
         let wrapper = tmp.path().join("python");
-        executable(&wrapper, &format!("#!/bin/sh\nPYTHONPATH='{}' exec '{}' \"$2\" \"$3\"\n", tmp.path().join("pkg").display(), python3.display()));
+        executable(
+            &wrapper,
+            &format!(
+                "#!/bin/sh\nPYTHONPATH='{}' exec '{}' \"$2\" \"$3\"\n",
+                tmp.path().join("pkg").display(),
+                python3.display()
+            ),
+        );
         let repo = tmp.path().join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
-        let got = call(&wrapper, &repo, "https://p.example/api/", TOKEN, "conduit.ping", json!({"x": 1}));
-        Some((got, json!({"url": "https://p.example/api/conduit.ping", "args": {"x": 1}, "token": TOKEN})))
+        let got = call(
+            &wrapper,
+            &repo,
+            "https://p.example/api/",
+            TOKEN,
+            "conduit.ping",
+            json!({"x": 1}),
+        );
+        Some((
+            got,
+            json!({"url": "https://p.example/api/conduit.ping", "args": {"x": 1}, "token": TOKEN}),
+        ))
     }
 
     #[test]
     fn the_helper_calls_moz_phabs_conduit_with_stackeds_api_and_token() {
-        let Some((got, seen)) = helper_against("        return seen") else { return };
+        let Some((got, seen)) = helper_against("        return seen") else {
+            return;
+        };
         assert_eq!(got, Ok(seen));
     }
 
     #[test]
     fn the_helper_says_what_moz_phabs_conduit_raised() {
         let m = "conduit.ping";
-        let Some((got, _)) = helper_against("        raise ConduitAPIError('No such method.')") else { return };
+        let Some((got, _)) = helper_against("        raise ConduitAPIError('No such method.')")
+        else {
+            return;
+        };
         assert_eq!(got, Err(Error::Said(format!("{m}: No such method."))));
-        let (got, _) = helper_against("        raise OSError('HTTP 429 from https://p.example/api/conduit.ping')").unwrap();
+        let (got, _) = helper_against(
+            "        raise OSError('HTTP 429 from https://p.example/api/conduit.ping')",
+        )
+        .unwrap();
         assert_eq!(got, Err(Error::TurnedAway));
-        let (got, _) = helper_against("        raise OSError('HTTP 500 from https://p.example/api/conduit.ping')").unwrap();
-        assert_eq!(got, Err(Error::Said(format!("{m}: Phabricator answered HTTP 500"))));
+        let (got, _) = helper_against(
+            "        raise OSError('HTTP 500 from https://p.example/api/conduit.ping')",
+        )
+        .unwrap();
+        assert_eq!(
+            got,
+            Err(Error::Said(format!("{m}: Phabricator answered HTTP 500")))
+        );
         let (got, _) = helper_against("        return json.loads('<html>')").unwrap();
-        assert_eq!(got, Err(Error::Said(format!("{m}: Phabricator answered with a page that is not JSON"))));
+        assert_eq!(
+            got,
+            Err(Error::Said(format!(
+                "{m}: Phabricator answered with a page that is not JSON"
+            )))
+        );
         let (got, _) = helper_against("        raise TimeoutError('timed out')").unwrap();
-        assert_eq!(got, Err(Error::Said(format!("{m}: TimeoutError: timed out"))));
+        assert_eq!(
+            got,
+            Err(Error::Said(format!("{m}: TimeoutError: timed out")))
+        );
     }
 }

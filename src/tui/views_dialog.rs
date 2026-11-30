@@ -51,8 +51,16 @@ pub struct ViewsDialog {
 
 /// The views of the two diffs, in the order the dialog lists them; the
 /// code's; and the lines.
-const DIFFS: [InterLayout; 3] = [InterLayout::Interdiff, InterLayout::Columns, InterLayout::Sides];
-const CODE: [InterLayout; 3] = [InterLayout::ChangeUnified, InterLayout::ChangeSides, InterLayout::ChangeCompact];
+const DIFFS: [InterLayout; 3] = [
+    InterLayout::Interdiff,
+    InterLayout::Columns,
+    InterLayout::Sides,
+];
+const CODE: [InterLayout; 3] = [
+    InterLayout::ChangeUnified,
+    InterLayout::ChangeSides,
+    InterLayout::ChangeCompact,
+];
 const LINES: [InterLines; 2] = [InterLines::Every, InterLines::Changed];
 
 /// The views of what view `v` compares, in order.
@@ -97,7 +105,9 @@ fn view_said(v: InterLayout) -> &'static str {
     match v {
         InterLayout::Interdiff => "a sign for which version has the line, then its own",
         InterLayout::Columns => "a column per version: what its patch does with the line",
-        InterLayout::Sides | InterLayout::ChangeSides => "the old version on the left, the new one on the right",
+        InterLayout::Sides | InterLayout::ChangeSides => {
+            "the old version on the left, the new one on the right"
+        }
         InterLayout::ChangeUnified => "- for the old version's own lines, + for the new one's",
         InterLayout::ChangeCompact => "side by side, with no gap where one side has more lines",
     }
@@ -163,7 +173,12 @@ impl App {
     /// 1 on a screen of interdiffs: the dialog of their views, on the
     /// choices as they are, the cursor on what is compared.
     pub(super) fn open_views(&mut self) {
-        self.mode = Mode::Views(Box::new(ViewsDialog { line: COMPARE_LINE, list: None, button: DONE, was: (self.inter, self.inter_lines) }));
+        self.mode = Mode::Views(Box::new(ViewsDialog {
+            line: COMPARE_LINE,
+            list: None,
+            button: DONE,
+            was: (self.inter, self.inter_lines),
+        }));
     }
 
     /// The values of line `line` of the dialog, as drawn, in order, each
@@ -172,8 +187,17 @@ impl App {
     /// it, or the lines; none on the buttons' line.
     pub fn views_values(&self, line: usize) -> Vec<(&'static str, bool)> {
         match line {
-            COMPARE_LINE => vec![(compared(false), true), (compared(true), self.change_why().is_none() || self.inter.change())],
-            VIEW_LINE => views_of(self.inter).iter().map(|&v| (named(v), true)).collect(),
+            COMPARE_LINE => vec![
+                (compared(false), true),
+                (
+                    compared(true),
+                    self.change_why().is_none() || self.inter.change(),
+                ),
+            ],
+            VIEW_LINE => views_of(self.inter)
+                .iter()
+                .map(|&v| (named(v), true))
+                .collect(),
             LINES_LINE => LINES.iter().map(|&l| (lines_named(l), true)).collect(),
             _ => vec![],
         }
@@ -183,8 +207,14 @@ impl App {
     pub(super) fn views_set(&self, line: usize) -> usize {
         match line {
             COMPARE_LINE => self.inter.change() as usize,
-            VIEW_LINE => views_of(self.inter).iter().position(|&v| v == self.inter).unwrap_or(0),
-            LINES_LINE => LINES.iter().position(|&l| l == self.inter_lines).unwrap_or(0),
+            VIEW_LINE => views_of(self.inter)
+                .iter()
+                .position(|&v| v == self.inter)
+                .unwrap_or(0),
+            LINES_LINE => LINES
+                .iter()
+                .position(|&l| l == self.inter_lines)
+                .unwrap_or(0),
             _ => 0,
         }
     }
@@ -207,7 +237,11 @@ impl App {
         match line {
             COMPARE_LINE => {
                 let to = if k == 1 { &CODE } else { &DIFFS };
-                let v = to.iter().copied().find(|v| named(*v) == named(self.inter)).unwrap_or(to[0]);
+                let v = to
+                    .iter()
+                    .copied()
+                    .find(|v| named(*v) == named(self.inter))
+                    .unwrap_or(to[0]);
                 self.pick_inter(v);
             }
             VIEW_LINE => self.pick_inter(views_of(self.inter)[k.min(2)]),
@@ -229,7 +263,12 @@ impl App {
         match next {
             Some(k) => self.views_set_to(line, k),
             // The code past the end, where it cannot be compared: said why.
-            None if forward && line == COMPARE_LINE && values.get(at + 1).is_some_and(|(_, on)| !on) => self.views_set_to(line, at + 1),
+            None if forward
+                && line == COMPARE_LINE
+                && values.get(at + 1).is_some_and(|(_, on)| !on) =>
+            {
+                self.views_set_to(line, at + 1)
+            }
             None => {}
         }
     }
@@ -313,7 +352,9 @@ impl App {
         match line {
             COMPARE_LINE => compared_said(self.inter.change()).into(),
             VIEW_LINE if self.inter.sides() && self.inter_narrow() => match self.inter {
-                InterLayout::Sides => format!("too narrow here, under {need} columns: drawn as an interdiff"),
+                InterLayout::Sides => {
+                    format!("too narrow here, under {need} columns: drawn as an interdiff")
+                }
                 _ => format!("too narrow here, under {need} columns: drawn unified"),
             },
             VIEW_LINE => view_said(self.inter).into(),
@@ -366,14 +407,20 @@ impl App {
         if let Some(at) = d.list {
             let value = self.views_values(d.line).get(at).map_or("", |(v, _)| v);
             return vec![
-                format!("Press Enter to set {} to {value} and close the list: the screen follows at once. {}", what(d.line), whole(d.line, at)),
+                format!(
+                    "Press Enter to set {} to {value} and close the list: the screen follows at once. {}",
+                    what(d.line),
+                    whole(d.line, at)
+                ),
                 "Press ↑↓ for another value, Esc to close the list and set nothing.".into(),
                 done.into(),
             ];
         }
         if d.line == BUTTONS_LINE {
             let first = match d.button {
-                DONE => "Press Enter to keep what is set, for every interdiff on every screen, as long as the editor is open, and close the dialog.",
+                DONE => {
+                    "Press Enter to keep what is set, for every interdiff on every screen, as long as the editor is open, and close the dialog."
+                }
                 _ => "Press Enter to put back what the dialog opened on, and close it.",
             };
             return vec![
@@ -397,7 +444,9 @@ impl App {
                 ),
             });
         }
-        if let (COMPARE_LINE, Some(why)) = (d.line, self.change_why().filter(|_| !self.inter.change())) {
+        if let (COMPARE_LINE, Some(why)) =
+            (d.line, self.change_why().filter(|_| !self.inter.change()))
+        {
             out.push(format!("The code cannot be compared here: {why}."));
         }
         let list = match d.line {
@@ -411,7 +460,9 @@ impl App {
             ask_dialog::one_of(&names),
             what(d.line)
         ));
-        out.push(format!("Press ↑↓ to go from line to line and to the buttons. {done}"));
+        out.push(format!(
+            "Press ↑↓ to go from line to line and to the buttons. {done}"
+        ));
         out
     }
 
@@ -423,9 +474,16 @@ impl App {
             _ => "the lines",
         };
         match (d.line, d.list) {
-            (_, Some(_)) => format!("↑↓ choose · enter: set {what} · esc: close the list · ?: what it does"),
-            (BUTTONS_LINE, None) => "↑↓ choose · ←→: another button · enter: press it · esc: cancel · ?: what it does".into(),
-            _ => format!("↑↓ choose · ←→: set {what} · enter: open the list · esc: cancel · ?: what it does"),
+            (_, Some(_)) => {
+                format!("↑↓ choose · enter: set {what} · esc: close the list · ?: what it does")
+            }
+            (BUTTONS_LINE, None) => {
+                "↑↓ choose · ←→: another button · enter: press it · esc: cancel · ?: what it does"
+                    .into()
+            }
+            _ => format!(
+                "↑↓ choose · ←→: set {what} · enter: open the list · esc: cancel · ?: what it does"
+            ),
         }
     }
 
@@ -440,21 +498,42 @@ impl App {
         let (w, h) = (body.width as usize, body.height as usize);
         let bw = 64.min(w.saturating_sub(2));
         let said_w = bw.saturating_sub(6).max(1);
-        let note: Vec<String> = self.views_note().iter().flat_map(|l| wrap(l, bw.saturating_sub(4))).collect();
-        let line_st = |k: usize| if d.line == k { on_cursor(Style::new()) } else { Style::new() };
+        let note: Vec<String> = self
+            .views_note()
+            .iter()
+            .flat_map(|l| wrap(l, bw.saturating_sub(4)))
+            .collect();
+        let line_st = |k: usize| {
+            if d.line == k {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            }
+        };
         type Drawn = Option<(String, Style, Option<Spot>)>;
         let plain = |text: String| -> Drawn { Some((text, Style::new(), None)) };
         let mut rows: Vec<Drawn> = Vec::new();
         // Each line, the row it is drawn on, from the top of the box's
         // inside: the list of its values opens under it.
         let mut at = [0; 3];
-        for (k, (line, said)) in [(compare, compare_said), (view, view_said), (lines, lines_said)].into_iter().enumerate() {
+        for (k, (line, said)) in [
+            (compare, compare_said),
+            (view, view_said),
+            (lines, lines_said),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if k > 0 {
                 rows.push(plain(String::new()));
             }
             at[k] = rows.len();
             rows.push(Some((line, line_st(k), Some(Spot::ViewsLine(k)))));
-            rows.extend(wrap(&said, said_w).into_iter().map(|l| plain(format!("  {l}"))));
+            rows.extend(
+                wrap(&said, said_w)
+                    .into_iter()
+                    .map(|l| plain(format!("  {l}"))),
+            );
         }
         rows.push(plain(String::new()));
         rows.push(None);
@@ -470,7 +549,15 @@ impl App {
             let r = y + 1 + k;
             match row {
                 Some((text, st, spot)) => {
-                    put(buf, body, x + 1, r, bw - 2, &fit(&format!(" {text}"), bw - 2), *st);
+                    put(
+                        buf,
+                        body,
+                        x + 1,
+                        r,
+                        bw - 2,
+                        &fit(&format!(" {text}"), bw - 2),
+                        *st,
+                    );
                     if let Some(s) = spot {
                         spot_in(&self.spots, body, (x + 1, r, bw - 2, 1), *s);
                     }
@@ -479,7 +566,13 @@ impl App {
                     let buttons: Vec<(String, bool, bool)> = ["Done", "Cancel"]
                         .iter()
                         .enumerate()
-                        .map(|(b, label)| (format!("< {label} >"), true, d.line == BUTTONS_LINE && d.button == b))
+                        .map(|(b, label)| {
+                            (
+                                format!("< {label} >"),
+                                true,
+                                d.line == BUTTONS_LINE && d.button == b,
+                            )
+                        })
                         .collect();
                     self.draw_buttons(buf, body, (x, r, bw), &buttons, Spot::ViewsButton);
                 }
@@ -487,14 +580,23 @@ impl App {
         }
         // The list of the values of the line the cursor is on, open: under
         // that line, from the column of its value.
-        let Some(on) = d.list.filter(|_| d.line < BUTTONS_LINE) else { return };
+        let Some(on) = d.list.filter(|_| d.line < BUTTONS_LINE) else {
+            return;
+        };
         if at[d.line] + 2 >= bh {
             return;
         }
         let label = self.views_lines()[d.line * 2].clone();
         let col = label.chars().take_while(|c| *c != '[').count();
         let values = self.views_values(d.line);
-        self.draw_options(buf, body, (x + 2 + col, body.y + (y + 1 + at[d.line]) as u16), &values, on, Spot::ViewsOption);
+        self.draw_options(
+            buf,
+            body,
+            (x + 2 + col, body.y + (y + 1 + at[d.line]) as u16),
+            &values,
+            on,
+            Spot::ViewsOption,
+        );
     }
 }
 
@@ -509,16 +611,38 @@ mod tests {
         let short = |said: &str| said.chars().count() <= 56;
         // The views of each, side by side in both, each said in a line.
         let names: Vec<&str> = DIFFS.iter().chain(&CODE).map(|&v| named(v)).collect();
-        assert_eq!(names, ["interdiff", "columns", "side by side", "unified", "side by side", "compact"]);
+        assert_eq!(
+            names,
+            [
+                "interdiff",
+                "columns",
+                "side by side",
+                "unified",
+                "side by side",
+                "compact"
+            ]
+        );
         for v in DIFFS.iter().chain(&CODE) {
-            assert!(short(view_said(*v)) && view_whole(*v).len() > view_said(*v).len(), "{v:?}");
+            assert!(
+                short(view_said(*v)) && view_whole(*v).len() > view_said(*v).len(),
+                "{v:?}"
+            );
             assert!(views_of(*v).contains(v));
         }
         for l in LINES {
-            assert!(short(lines_said(l)) && lines_whole(l).len() > lines_said(l).len(), "{l:?}");
+            assert!(
+                short(lines_said(l)) && lines_whole(l).len() > lines_said(l).len(),
+                "{l:?}"
+            );
         }
-        assert_eq!((compared(false), compared(true)), ("the two diffs", "the code"));
+        assert_eq!(
+            (compared(false), compared(true)),
+            ("the two diffs", "the code")
+        );
         assert!(short(compared_said(false)) && short(compared_said(true)));
-        assert!(compared_whole(true).len() > compared_said(true).len() && compared_whole(false).len() > compared_said(false).len());
+        assert!(
+            compared_whole(true).len() > compared_said(true).len()
+                && compared_whole(false).len() > compared_said(false).len()
+        );
     }
 }

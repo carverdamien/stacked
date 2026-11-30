@@ -39,7 +39,10 @@ const BODY: usize = 300;
 fn sentence(said: &str) -> String {
     let said = said.trim_end_matches([' ', ':', ';', ',']);
     let mut chars = said.chars();
-    let mut out: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    let mut out: String = chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
     if !out.ends_with(['.', '?', '!', '…']) {
         out.push('.');
     }
@@ -71,7 +74,10 @@ fn landed_said(r: &Run) -> (&'static str, String) {
 /// which the bottom line says by their summary alone, named.
 fn failed_said(r: &Run) -> String {
     if crate::held::linted(r) {
-        return format!("the linter could not lint the stack {}: {}", r.stack, r.summary);
+        return format!(
+            "the linter could not lint the stack {}: {}",
+            r.stack, r.summary
+        );
     }
     if crate::reconcile::is(r) {
         return format!("the reconcile with HEAD failed: {}", r.summary);
@@ -93,7 +99,12 @@ fn failed_said(r: &Run) -> String {
 fn ended_by_you(r: &Run) -> bool {
     r.summary.starts_with(ask::STOPPED_SAID)
         || ask::info(r).is_some_and(|i| i.dropped)
-        || [crate::lint::STOPPED, crate::lint::DROPPED, crate::reconcile::DROPPED].contains(&r.summary.as_str())
+        || [
+            crate::lint::STOPPED,
+            crate::lint::DROPPED,
+            crate::reconcile::DROPPED,
+        ]
+        .contains(&r.summary.as_str())
         || pull_dropped(r)
         || push_stopped(r)
 }
@@ -126,7 +137,9 @@ fn push_stopped(r: &Run) -> bool {
 /// run, if `r` is a follow-up and that work still waits for your review.
 fn followed_up(db: &Db, r: &Run) -> Option<String> {
     let on = ask::info(r).filter(|i| i.follow)?.on?;
-    db.run(&on).filter(|w| crate::held::waiting(db, w)).map(|w| w.id.clone())
+    db.run(&on)
+        .filter(|w| crate::held::waiting(db, w))
+        .map(|w| w.id.clone())
 }
 
 impl App {
@@ -140,16 +153,23 @@ impl App {
 
     /// The notices kept since they were last taken, taken.
     pub fn take_notices(&mut self) -> Vec<Notice> {
-        self.notices.as_mut().map(std::mem::take).unwrap_or_default()
+        self.notices
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Each of `was`, the runs going when the database was read before, that
     /// landed since and tells something, kept as a notice, if notices are
     /// kept: not one this editor stops, which you stopped here.
     pub(super) fn notice_landed(&mut self, was: &[String]) {
-        let Some(mut kept) = self.notices.take() else { return };
+        let Some(mut kept) = self.notices.take() else {
+            return;
+        };
         for id in was.iter().filter(|id| !self.bg.stopping.contains(id)) {
-            let Some(r) = self.db.run(id).filter(|r| r.state != RunState::Started) else { continue };
+            let Some(r) = self.db.run(id).filter(|r| r.state != RunState::Started) else {
+                continue;
+            };
             if let Some(said) = self.notice_said(r) {
                 kept.push(Notice {
                     run: r.id.clone(),
@@ -178,13 +198,24 @@ impl App {
             // Failed, it waits for your review all the same when it holds
             // a tool the agent could not use.
             let failed = failed_said(r);
-            return Some(if waiting { format!("{failed}. Its work waits for your review") } else { failed });
+            return Some(if waiting {
+                format!("{failed}. Its work waits for your review")
+            } else {
+                failed
+            });
         }
         if waiting {
             let (what, how) = landed_said(r);
             // Gone on from an edit under review, guessing: reviewed after it.
-            let after = if ask::guessing(&self.db, r).is_some() { " after an edit under review" } else { "" };
-            return Some(format!("{what} waits for your review{after}: {}{how}", crate::held::left(&self.db, r)));
+            let after = if ask::guessing(&self.db, r).is_some() {
+                " after an edit under review"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "{what} waits for your review{after}: {}{how}",
+                crate::held::left(&self.db, r)
+            ));
         }
         followed_up(&self.db, r).map(|_| format!("a follow-up landed: {}", r.summary))
     }
@@ -196,7 +227,9 @@ impl App {
     fn try_push_said(&self, r: &Run) -> Option<String> {
         #[cfg(feature = "try-push")]
         return match r.state {
-            RunState::Failed => (!ended_by_you(r)).then(|| format!("the try push was not made: {}", r.summary)),
+            RunState::Failed => {
+                (!ended_by_you(r)).then(|| format!("the try push was not made: {}", r.summary))
+            }
             _ => crate::try_push::over_said(r)
                 .filter(|_| crate::held::waiting(&self.db, r))
                 .map(|said| format!("{said}. Its summary waits for your review")),
@@ -221,14 +254,18 @@ impl App {
         if self.screen != Screen::Main || !matches!(self.mode, Mode::Normal) {
             return;
         }
-        let Some(r) = self.db.run(run).cloned() else { return };
+        let Some(r) = self.db.run(run).cloned() else {
+            return;
+        };
         if self.db.stack(&r.stack).is_err() {
             return;
         }
         if r.stack != self.stack {
             self.switch_stack(&r.stack);
         }
-        let review = crate::held::waiting(&self.db, &r).then(|| r.id.clone()).or_else(|| followed_up(&self.db, &r));
+        let review = crate::held::waiting(&self.db, &r)
+            .then(|| r.id.clone())
+            .or_else(|| followed_up(&self.db, &r));
         match review {
             Some(id) => self.open_review(&id, None),
             None => {
@@ -246,11 +283,17 @@ mod tests {
 
     #[test]
     fn a_notice_s_body_is_a_sentence() {
-        assert_eq!(sentence("the agent's answer failed: it ran out"), "The agent's answer failed: it ran out.");
+        assert_eq!(
+            sentence("the agent's answer failed: it ran out"),
+            "The agent's answer failed: it ran out."
+        );
         assert_eq!(sentence("done."), "Done.");
         assert_eq!(sentence("éclat?"), "Éclat?");
         assert_eq!(sentence("cut short…"), "Cut short…");
         // Nothing said after a summary's colon: a full stop in its place.
-        assert_eq!(sentence("the agent's change failed: the agent failed (1): "), "The agent's change failed: the agent failed (1).");
+        assert_eq!(
+            sentence("the agent's change failed: the agent failed (1): "),
+            "The agent's change failed: the agent failed (1)."
+        );
     }
 }

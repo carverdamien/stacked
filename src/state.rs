@@ -47,7 +47,10 @@ impl State {
     /// The state kept in `file`: none if there is no file, or it cannot be
     /// read.
     fn load(file: &Path) -> State {
-        std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+        std::fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     /// Kept in `file`, its folder made if need be: written whole beside
@@ -57,10 +60,15 @@ impl State {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let Ok(text) = serde_json::to_string_pretty(self) else { return };
+        let Ok(text) = serde_json::to_string_pretty(self) else {
+            return;
+        };
         let mut part = file.as_os_str().to_owned();
         part.push(format!(".{}", std::process::id()));
-        if std::fs::write(&part, text + "\n").and_then(|_| std::fs::rename(&part, file)).is_err() {
+        if std::fs::write(&part, text + "\n")
+            .and_then(|_| std::fs::rename(&part, file))
+            .is_err()
+        {
             let _ = std::fs::remove_file(&part);
         }
     }
@@ -80,7 +88,12 @@ impl Lock {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let f = std::fs::File::options().create(true).truncate(false).write(true).open(PathBuf::from(name)).ok()?;
+        let f = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(PathBuf::from(name))
+            .ok()?;
         (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0).then_some(Lock(f))
     }
 }
@@ -210,7 +223,10 @@ mod tests {
 
     /// The names in `dir`, sorted.
     fn names(dir: &Path) -> Vec<String> {
-        let mut out: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut out: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         out.sort();
         out
     }
@@ -221,7 +237,10 @@ mod tests {
         // In folders not yet there: made.
         let file = tmp.path().join("Application Support/StackED/state.json");
         assert_eq!(recent(&file), Vec::<PathBuf>::new());
-        assert!(!file.exists() && !file.parent().unwrap().exists(), "nothing written, nor locked, for nothing changed");
+        assert!(
+            !file.exists() && !file.parent().unwrap().exists(),
+            "nothing written, nor locked, for nothing changed"
+        );
         let d = dbs(tmp.path(), &["a.jsonl", "b.jsonl", "c.jsonl"]);
         for db in &d {
             opened(&file, db);
@@ -231,7 +250,10 @@ mod tests {
         opened(&file, &d[0]);
         assert_eq!(recent(&file), [d[0].clone(), d[2].clone(), d[1].clone()]);
         // Ten opened: the latest eight.
-        let more = dbs(tmp.path(), &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+        let more = dbs(
+            tmp.path(),
+            &["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+        );
         for db in &more {
             opened(&file, db);
         }
@@ -282,12 +304,21 @@ mod tests {
         // it is.
         let before = serde_json::json!({"recent": [d[0]], "open": [], "searches": ["two"], "effort": "xhigh"});
         std::fs::write(&file, before.to_string()).unwrap();
-        assert_eq!((recent(&file), searches(&file)), (d.clone(), vec!["two".to_string()]));
+        assert_eq!(
+            (recent(&file), searches(&file)),
+            (d.clone(), vec!["two".to_string()])
+        );
         // Written again: without it.
         searched(&file, "three");
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("effort") && !text.contains("xhigh"), "{text}");
-        assert_eq!((recent(&file), searches(&file)), (d, vec!["three".to_string(), "two".to_string()]));
+        assert!(
+            !text.contains("effort") && !text.contains("xhigh"),
+            "{text}"
+        );
+        assert_eq!(
+            (recent(&file), searches(&file)),
+            (d, vec!["three".to_string(), "two".to_string()])
+        );
     }
 
     #[test]
@@ -303,12 +334,23 @@ mod tests {
         // Left out of what is read, and of the file.
         assert_eq!(recent(&file), [d[2].clone(), d[0].clone()]);
         assert_eq!(kept(&file).recent, [d[2].clone(), d[0].clone()]);
-        assert_eq!(kept(&file).open, [d[0].clone(), d[2].clone()], "from the windows to open again too");
+        assert_eq!(
+            kept(&file).open,
+            [d[0].clone(), d[2].clone()],
+            "from the windows to open again too"
+        );
         // As StackED.app starts: the windows open again but the one gone,
         // which is kept on neither list.
         std::fs::remove_file(&d[2]).unwrap();
         assert_eq!(reopen(&file), [d[0].clone()]);
-        assert_eq!(kept(&file), State { recent: vec![d[0].clone()], open: vec![d[0].clone()], ..Default::default() });
+        assert_eq!(
+            kept(&file),
+            State {
+                recent: vec![d[0].clone()],
+                open: vec![d[0].clone()],
+                ..Default::default()
+            }
+        );
         // The windows closed: none to open again.
         keep_open(&file, &[]);
         assert_eq!(reopen(&file), Vec::<PathBuf>::new());
@@ -325,7 +367,10 @@ mod tests {
         opened(&file, &d[0]);
         assert_eq!(kept(&file).recent, d);
         // Nothing left beside it but its lock.
-        assert_eq!(names(tmp.path()), ["a.jsonl", "state.json", "state.json.lock"]);
+        assert_eq!(
+            names(tmp.path()),
+            ["a.jsonl", "state.json", "state.json.lock"]
+        );
     }
 
     #[test]
@@ -337,7 +382,12 @@ mod tests {
         for _ in 0..20 {
             let tmp = tempfile::tempdir().unwrap();
             let file = tmp.path().join("state.json");
-            let d = dbs(tmp.path(), &["a.jsonl", "b.jsonl", "c.jsonl", "d.jsonl", "e.jsonl", "f.jsonl"]);
+            let d = dbs(
+                tmp.path(),
+                &[
+                    "a.jsonl", "b.jsonl", "c.jsonl", "d.jsonl", "e.jsonl", "f.jsonl",
+                ],
+            );
             let start = std::sync::Arc::new(std::sync::Barrier::new(d.len()));
             let writers: Vec<_> = d
                 .iter()
@@ -355,7 +405,14 @@ mod tests {
             let mut kept = recent(&file);
             kept.sort();
             assert_eq!(kept, d, "each database opened is on the list");
-            assert_eq!(names(tmp.path()).iter().filter(|n| n.starts_with("state.json.")).count(), 1, "no part left, the lock alone");
+            assert_eq!(
+                names(tmp.path())
+                    .iter()
+                    .filter(|n| n.starts_with("state.json."))
+                    .count(),
+                1,
+                "no part left, the lock alone"
+            );
         }
     }
 

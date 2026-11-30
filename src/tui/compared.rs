@@ -19,7 +19,10 @@ pub(super) fn row(kind: Kind, text: impl Into<String>) -> Row {
 
 /// `text`, a sentence, as rows of `kind` folded to `w`, each indented.
 pub(super) fn said_rows(rows: &mut Vec<Row>, kind: Kind, text: &str, w: usize) {
-    for (k, piece) in wrap(text, w.saturating_sub(3).max(10)).into_iter().enumerate() {
+    for (k, piece) in wrap(text, w.saturating_sub(3).max(10))
+        .into_iter()
+        .enumerate()
+    {
         rows.push(Row {
             cont: k > 0,
             ..row(kind, format!("   {piece}"))
@@ -44,7 +47,11 @@ pub(super) fn diff_rows(rows: &mut Vec<Row>, line: &str, words: &[(usize, usize)
         let room = if first { w } else { w - 1 };
         let end = (at + room).min(chars.len());
         let lead = usize::from(!first);
-        let mut text: String = if first { String::new() } else { crate::rows::FOLDED.to_string() };
+        let mut text: String = if first {
+            String::new()
+        } else {
+            crate::rows::FOLDED.to_string()
+        };
         text.extend(&chars[at..end]);
         let words = words
             .iter()
@@ -98,13 +105,17 @@ pub(super) fn message_rows(rows: &mut Vec<Row>, before: &str, after: &str, w: us
     let d = crate::messages::diff(before, after);
     // Each version's lines as it writes them, the white space ending each
     // too, a carriage return as well; the same lines as `messages` reads.
-    let (wrote_a, wrote_b): (Vec<&str>, Vec<&str>) = (before.split('\n').collect(), after.split('\n').collect());
+    let (wrote_a, wrote_b): (Vec<&str>, Vec<&str>) =
+        (before.split('\n').collect(), after.split('\n').collect());
     let only_wrapped = before != after && d.runs.iter().all(|r| r.same);
     if only_wrapped {
         said_rows(rows, Kind::Meta, ONLY_WRAPPED, w);
     }
     for run in &d.runs {
-        let (was, is) = (d.ours.get(run.ours.clone()).unwrap_or_default(), d.theirs.get(run.theirs.clone()).unwrap_or_default());
+        let (was, is) = (
+            d.ours.get(run.ours.clone()).unwrap_or_default(),
+            d.theirs.get(run.theirs.clone()).unwrap_or_default(),
+        );
         let written_alike = wrote_a.get(run.ours.clone()) == wrote_b.get(run.theirs.clone());
         if run.same && (written_alike || !only_wrapped) {
             for l in is {
@@ -126,7 +137,10 @@ pub(super) fn message_rows(rows: &mut Vec<Row>, before: &str, after: &str, w: us
 /// a comment nor a read mark, nor is found again as one.
 pub(super) fn commit_rows(c: &crate::head::Commit, w: usize) -> Vec<Row> {
     let p = Patch::new(c.sha.clone(), None, None, c.message.clone(), c.diff.clone());
-    patch_rows(&p, &[], w, &Deco::default()).into_iter().map(drawn).collect()
+    patch_rows(&p, &[], w, &Deco::default())
+        .into_iter()
+        .map(drawn)
+        .collect()
 }
 
 /// Row `r` of a patch's, drawn only: what it says and how, none of what

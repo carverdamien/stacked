@@ -64,7 +64,9 @@ fn number(s: &str) -> Option<(usize, usize)> {
 /// The id of a run `s` starts with, as ids are written (letters, digits,
 /// `-` and `_`, not ending with `-`), and how long it is.
 fn run_id(s: &str) -> Option<&str> {
-    let len = s.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).unwrap_or(s.len());
+    let len = s
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        .unwrap_or(s.len());
     let id = s[..len].trim_end_matches('-');
     (!id.is_empty()).then_some(id)
 }
@@ -80,7 +82,9 @@ pub fn mentions(text: &str) -> Vec<Mention> {
         if wordy(text[..at].chars().next_back()) {
             continue;
         }
-        let Some((n, len)) = number(&text[at + 2..]) else { continue };
+        let Some((n, len)) = number(&text[at + 2..]) else {
+            continue;
+        };
         let mut end = at + 2 + len;
         let mut left = None;
         // `@p2@sx`: the patch alone, its `@s` part not a rev.
@@ -93,7 +97,11 @@ pub fn mentions(text: &str) -> Vec<Mention> {
             left = Some(Left::Work(run.to_string()));
             end += 2 + run.len();
         }
-        out.push(Mention { at: at..end, n, left });
+        out.push(Mention {
+            at: at..end,
+            n,
+            left,
+        });
         from = end;
     }
     out
@@ -121,7 +129,13 @@ pub fn rewrite(text: &str, mut f: impl FnMut(&Mention) -> Option<String>) -> Str
 /// left at `rev`; one not in the stack before (`m.left`), whose change
 /// `gone` gives, named by its place again once there. None when it stays
 /// as it is.
-pub fn renumbered(m: &Mention, was: &[String], now: &[String], rev: usize, gone: impl FnOnce(&Left, usize) -> Option<String>) -> Option<String> {
+pub fn renumbered(
+    m: &Mention,
+    was: &[String],
+    now: &[String],
+    rev: usize,
+    gone: impl FnOnce(&Left, usize) -> Option<String>,
+) -> Option<String> {
     let place = |c: &str| now.iter().position(|x| x == c).map(|k| k + 1);
     let new = match &m.left {
         None => {
@@ -158,18 +172,36 @@ mod tests {
     use super::*;
 
     fn said(text: &str) -> Vec<(&str, usize, Option<Left>)> {
-        mentions(text).into_iter().map(|m| (&text[m.at], m.n, m.left)).collect()
+        mentions(text)
+            .into_iter()
+            .map(|m| (&text[m.at], m.n, m.left))
+            .collect()
     }
 
     #[test]
     fn mentions_name_a_patch_in_the_stack_one_that_left_it_or_one_of_work() {
-        assert_eq!(said("see @p2, and @p10."), vec![("@p2", 2, None), ("@p10", 10, None)]);
-        assert_eq!(said("(@p3@s120)"), vec![("@p3@s120", 3, Some(Left::At(120)))]);
-        assert_eq!(said("@p3@wrun-landed-, @p1@wkmnop."), vec![("@p3@wrun-landed", 3, Some(Left::Work("run-landed".into()))), ("@p1@wkmnop", 1, Some(Left::Work("kmnop".into())))]);
+        assert_eq!(
+            said("see @p2, and @p10."),
+            vec![("@p2", 2, None), ("@p10", 10, None)]
+        );
+        assert_eq!(
+            said("(@p3@s120)"),
+            vec![("@p3@s120", 3, Some(Left::At(120)))]
+        );
+        assert_eq!(
+            said("@p3@wrun-landed-, @p1@wkmnop."),
+            vec![
+                ("@p3@wrun-landed", 3, Some(Left::Work("run-landed".into()))),
+                ("@p1@wkmnop", 1, Some(Left::Work("kmnop".into())))
+            ]
+        );
         // A word, or none of them.
         assert_eq!(said("@param @p0 x@p2 @p2x @p"), vec![]);
         // The `@s` part not a rev, the `@w` part no run: the patch alone.
-        assert_eq!(said("@p2@sx @p2@s0 @p2@w."), vec![("@p2", 2, None), ("@p2", 2, None), ("@p2", 2, None)]);
+        assert_eq!(
+            said("@p2@sx @p2@s0 @p2@w."),
+            vec![("@p2", 2, None), ("@p2", 2, None), ("@p2", 2, None)]
+        );
         // The `@r` of a reference is another mention.
         assert_eq!(said("@r1 @p1"), vec![("@p1", 1, None)]);
     }
@@ -184,7 +216,10 @@ mod tests {
         assert_eq!(out, "@p2 @p2@s40 @p3 @p9");
         // Undone: b back, as it was.
         let gone = |left: &Left, n: usize| (*left == Left::At(40)).then(|| was[n - 1].clone());
-        assert_eq!(rewrite(&out, |m| renumbered(m, &now, &was, 41, gone)), "@p1 @p2 @p3 @p9");
+        assert_eq!(
+            rewrite(&out, |m| renumbered(m, &now, &was, 41, gone)),
+            "@p1 @p2 @p3 @p9"
+        );
     }
 
     #[test]
@@ -195,7 +230,11 @@ mod tests {
         let out = rewrite("@p1 @p2 @p3 @p9 @p1@s4", |m| of_work(m, &work, &now, "r1"));
         assert_eq!(out, "@p1@wr1 @p1 @p3 @p9 @p1@s4");
         // The work accepted: w is there, by its place.
-        let gone = |left: &Left, n: usize| (*left == Left::Work("r1".into())).then(|| work[n - 1].clone());
-        assert_eq!(rewrite(&out, |m| renumbered(m, &now, &work, 9, gone)), "@p1 @p2 @p3 @p9 @p1@s4");
+        let gone =
+            |left: &Left, n: usize| (*left == Left::Work("r1".into())).then(|| work[n - 1].clone());
+        assert_eq!(
+            rewrite(&out, |m| renumbered(m, &now, &work, 9, gone)),
+            "@p1 @p2 @p3 @p9 @p1@s4"
+        );
     }
 }

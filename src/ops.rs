@@ -67,7 +67,13 @@ fn plan_drafts(olds: &[Patch], drafts: Vec<Draft>, written: &Written) -> Vec<Pat
         // Its code as it was, whatever its commit: reworded, or rebased.
         let code = |o: &Patch| !d.diff.trim().is_empty() && same_effect(&o.diff, &d.diff);
         // Its title as stored, or as git gave it back.
-        let titled = |o: &Patch| o.title() == d.title() || written.drafts.get(&o.id).is_some_and(|w| w.title() == d.title());
+        let titled = |o: &Patch| {
+            o.title() == d.title()
+                || written
+                    .drafts
+                    .get(&o.id)
+                    .is_some_and(|w| w.title() == d.title())
+        };
         let at = from_commit
             .or_else(|| left.iter().position(|o| code(o) && titled(o)))
             .or_else(|| left.iter().position(|o| code(o)))
@@ -76,7 +82,11 @@ fn plan_drafts(olds: &[Patch], drafts: Vec<Draft>, written: &Written) -> Vec<Pat
             Some(i) => {
                 let old = left.remove(i);
                 let d = as_stored(old, d, written);
-                if unchanged(old, &d) { old.clone() } else { revise(old, d) }
+                if unchanged(old, &d) {
+                    old.clone()
+                } else {
+                    revise(old, d)
+                }
             }
             None => new_patch(d),
         });
@@ -154,7 +164,9 @@ fn effect(d: &str) -> impl Iterator<Item = &str> {
 /// derives.
 fn header_line(l: &str) -> Option<&str> {
     let l = l.trim_end();
-    let derived = ["index ", "similarity index ", "dissimilarity index "].iter().any(|p| l.starts_with(p));
+    let derived = ["index ", "similarity index ", "dissimilarity index "]
+        .iter()
+        .any(|p| l.starts_with(p));
     (!derived).then_some(l)
 }
 
@@ -199,13 +211,18 @@ fn changes(d: &str) -> Vec<FileChanges<'_>> {
             (in_hunk, in_run) = (true, false);
             continue;
         }
-        let Some(file) = files.last_mut() else { continue };
+        let Some(file) = files.last_mut() else {
+            continue;
+        };
         if !in_hunk {
             file.header.extend(header_line(l));
             continue;
         }
         let changed = l.starts_with(['-', '+']) || (in_run && l.starts_with('\\'));
-        if changed && in_run && let Some(run) = file.runs.last_mut() {
+        if changed
+            && in_run
+            && let Some(run) = file.runs.last_mut()
+        {
             run.push(l);
         } else if changed {
             file.runs.push(vec![l]);
@@ -239,11 +256,13 @@ pub fn plan_checked(
     let kept = |planned: &[Patch], k: usize| planned[k].diff != theirs[k].diff;
     let taken = |old: &Patch, k: usize| revise(old, as_stored(old, theirs[k].clone(), written));
     while (0..planned.len()).any(|k| kept(&planned, k)) {
-        let astray = on.ok_or_else(|| Error("nothing to check on".into())).and_then(|(repo, base)| {
-            let mine: Vec<&str> = planned.iter().map(|p| p.diff.as_str()).collect();
-            let drafts: Vec<&str> = theirs.iter().map(|d| d.diff.as_str()).collect();
-            crate::check::astray(repo, base, &mine, &drafts)
-        });
+        let astray = on
+            .ok_or_else(|| Error("nothing to check on".into()))
+            .and_then(|(repo, base)| {
+                let mine: Vec<&str> = planned.iter().map(|p| p.diff.as_str()).collect();
+                let drafts: Vec<&str> = theirs.iter().map(|d| d.diff.as_str()).collect();
+                crate::check::astray(repo, base, &mine, &drafts)
+            });
         match astray {
             Ok(None) => break,
             Ok(Some(k)) if kept(&planned, k) => planned[k] = taken(&planned[k], k),
@@ -300,7 +319,10 @@ pub fn import(
     let commits: Vec<Option<String>> = drafts.iter().map(|d| d.commit.clone()).collect();
     let mut parent = base.as_ref().map(|(b, _)| b.clone()).unwrap_or_default();
     let olds: Vec<Patch> = if replace {
-        std::mem::take(&mut patches).iter().map(|id| db.patch(id).clone()).collect()
+        std::mem::take(&mut patches)
+            .iter()
+            .map(|id| db.patch(id).clone())
+            .collect()
     } else {
         vec![]
     };
@@ -308,7 +330,10 @@ pub fn import(
         on = base.or(on);
     }
     // Replacing the stack, the drafts apply to its base.
-    let at = on.as_ref().filter(|_| replace).map(|(b, r)| (std::path::Path::new(r.as_str()), b.as_str()));
+    let at = on
+        .as_ref()
+        .filter(|_| replace)
+        .map(|(b, r)| (std::path::Path::new(r.as_str()), b.as_str()));
     let made = match_drafts(db, &olds, drafts, &Written::default(), at)?;
     // Each commit is the patch it was imported as: recorded so, HEAD has
     // it as that patch (`head`).
@@ -355,7 +380,11 @@ pub fn edited_from(db: &Db, name: &str, work: Option<&str>) -> Result<Stack> {
         .run(id)
         .filter(|r| r.stack == name && crate::held::waiting(db, r))
         .and_then(|r| r.held.as_ref()?.stack.clone())
-        .ok_or_else(|| Error(format!("run {id} holds no change of {name} that waits for review")))?;
+        .ok_or_else(|| {
+            Error(format!(
+                "run {id} holds no change of {name} that waits for review"
+            ))
+        })?;
     Ok(Stack {
         patches: c.patches,
         base: c.base.or(s.base.clone()),
@@ -367,12 +396,24 @@ pub fn edited_from(db: &Db, name: &str, work: Option<&str>) -> Result<Stack> {
 /// it changes), for your review: in place of `work`, if it edits it. What
 /// came of it: nothing, if they are the patches it started from, `was`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn land(db: &mut Db, name: &str, was: &[String], patches: Vec<String>, op: &str, of: &str, said: &str, work: Option<&str>) -> Result<Edited> {
+pub(crate) fn land(
+    db: &mut Db,
+    name: &str,
+    was: &[String],
+    patches: Vec<String>,
+    op: &str,
+    of: &str,
+    said: &str,
+    work: Option<&str>,
+) -> Result<Edited> {
     if patches == was {
         return Ok(Edited::Unchanged("nothing changed".into()));
     }
     let run = crate::held::hold_by_hand(db, name, patches, op, of, said, work)?;
-    Ok(Edited::Landed { said: said.into(), run })
+    Ok(Edited::Landed {
+        said: said.into(),
+        run,
+    })
 }
 
 /// What an edit by hand came to, `done`, as it lands: once it is filed,
@@ -389,7 +430,12 @@ fn filed(path: &std::path::Path, done: Result<Edited>) -> Result<Edited> {
 
 /// `patches` with `d` the new version of the one at `at`, stored, and the
 /// edit as the history says it; none when it is the same.
-pub(crate) fn revised(db: &mut Db, patches: &[String], at: usize, d: Draft) -> Result<Option<(Vec<String>, String)>> {
+pub(crate) fn revised(
+    db: &mut Db,
+    patches: &[String],
+    at: usize,
+    d: Draft,
+) -> Result<Option<(Vec<String>, String)>> {
     let old = db.patch(&patches[at]).clone();
     let id = db.add_patch(revise(&old, d))?;
     if id == old.id {
@@ -397,7 +443,10 @@ pub(crate) fn revised(db: &mut Db, patches: &[String], at: usize, d: Draft) -> R
     }
     let mut out = patches.to_vec();
     out[at] = id.clone();
-    Ok(Some((out, format!("edit {} as {}", &old.id[..8], &id[..8]))))
+    Ok(Some((
+        out,
+        format!("edit {} as {}", &old.id[..8], &id[..8]),
+    )))
 }
 
 /// `c`, the conflict an edit of `work` has, if it is of landed work.
@@ -432,7 +481,11 @@ pub fn move_patch(db: &mut Db, name: &str, from: usize, to: usize) -> Result<usi
     }
     let id = patches.remove(from);
     patches.insert(to, id.clone());
-    db.set_stack(name, patches, &format!("move {} from {} to {}", &id[..8], from + 1, to + 1))
+    db.set_stack(
+        name,
+        patches,
+        &format!("move {} from {} to {}", &id[..8], from + 1, to + 1),
+    )
 }
 
 pub fn drop_patches(db: &mut Db, name: &str, at: &[usize]) -> Result<usize> {
@@ -456,7 +509,11 @@ pub fn replace(db: &mut Db, name: &str, at: usize, d: Draft, verb: &str) -> Resu
         return Ok(db.head(name).unwrap().0);
     }
     patches[at] = id.clone();
-    db.set_stack(name, patches, &format!("{verb} {} as {}", &old.id[..8], &id[..8]))
+    db.set_stack(
+        name,
+        patches,
+        &format!("{verb} {} as {}", &old.id[..8], &id[..8]),
+    )
 }
 
 /// The patch as it is edited and shown: its mail.
@@ -546,7 +603,10 @@ impl InterLine {
 
 impl From<&str> for InterLine {
     fn from(text: &str) -> InterLine {
-        InterLine { text: text.into(), ..Default::default() }
+        InterLine {
+            text: text.into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -593,11 +653,18 @@ fn inter_as(old: &Patch, new: &Patch, letter: bool) -> (String, Vec<InterLine>) 
     let (text, mut lines) = match (Mail::of(&a, old), Mail::of(&b, new)) {
         (Some(x), Some(y)) if (x.title, x.body) != (y.title, y.body) => {
             // The same words, only wrapped or spaced otherwise.
-            let wrapped = letter && [(x.title, y.title), (x.body, y.body)].iter().all(|(p, q)| crate::messages::diff(p, q).runs.iter().all(|r| r.same));
+            let wrapped = letter
+                && [(x.title, y.title), (x.body, y.body)]
+                    .iter()
+                    .all(|(p, q)| crate::messages::diff(p, q).runs.iter().all(|r| r.same));
             hunks(&mail_rows(&x, &y, wrapped), names)
         }
         _ => {
-            let text = similar::TextDiff::from_lines(&a, &b).unified_diff().context_radius(3).header(names.0, names.1).to_string();
+            let text = similar::TextDiff::from_lines(&a, &b)
+                .unified_diff()
+                .context_radius(3)
+                .header(names.0, names.1)
+                .to_string();
             let lines = text.lines().map(InterLine::from).collect();
             (text, lines)
         }
@@ -615,7 +682,10 @@ fn mail_places<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(Option<usize>, 
     // Where a hunk's lines start on side `side` (`-`, `+`) of its header,
     // `@@ -a,b +c,d @@`: from 0, a range of none starting after its line.
     let start = |head: &str, side: char| -> usize {
-        let range = head.split(' ').find_map(|w| w.strip_prefix(side)).unwrap_or("1");
+        let range = head
+            .split(' ')
+            .find_map(|w| w.strip_prefix(side))
+            .unwrap_or("1");
         let (at, n) = range.split_once(',').unwrap_or((range, "1"));
         let at: usize = at.parse().unwrap_or(1);
         if n == "0" { at } else { at.saturating_sub(1) }
@@ -658,11 +728,16 @@ fn mail_places<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(Option<usize>, 
 /// two versions, each with its mail as `render` writes it; a mail not
 /// written so has no line of its diff told apart.
 fn mark_code(lines: &mut [InterLine], (old, a): (&Patch, &str), (new, b): (&Patch, &str)) {
-    let (Some(from_a), Some(from_b)) = (diff_start(old, a), diff_start(new, b)) else { return };
+    let (Some(from_a), Some(from_b)) = (diff_start(old, a), diff_start(new, b)) else {
+        return;
+    };
     let places = mail_places(lines.iter().map(|l| l.text.as_str()));
     // The lines of each version's diff taken out, and put in, by the line
     // of the diff each is: what changed in those is worked out.
-    let (mut taken, mut put) = (vec![false; old.diff.lines().count()], vec![false; new.diff.lines().count()]);
+    let (mut taken, mut put) = (
+        vec![false; old.diff.lines().count()],
+        vec![false; new.diff.lines().count()],
+    );
     for (l, &(o, n)) in lines.iter().zip(&places) {
         let line = match (l.text.chars().next(), o, n) {
             (Some('-'), Some(o), _) if o >= from_a => taken.get_mut(o - from_a),
@@ -684,7 +759,10 @@ fn mark_code(lines: &mut [InterLine], (old, a): (&Patch, &str), (new, b): (&Patc
     // Where a line at line `at` of a mail whose diff starts at `from` is in
     // that diff, `all` saying it of each line there.
     let (under_a, under_b) = (unders(&old.diff), unders(&new.diff));
-    let side = |at: Option<usize>, from: usize, all: &[Under]| at.and_then(|k| k.checked_sub(from)).and_then(|k| all.get(k).copied());
+    let side = |at: Option<usize>, from: usize, all: &[Under]| {
+        at.and_then(|k| k.checked_sub(from))
+            .and_then(|k| all.get(k).copied())
+    };
     for (l, (o, n)) in lines.iter_mut().zip(places) {
         (l.part, l.words) = match (l.text.chars().next(), o, n) {
             (Some(' '), _, Some(n)) if n >= from_b => (part(&is, n - from_b).0, vec![]),
@@ -736,7 +814,13 @@ pub fn code_places(lines: &[&InterLine], old: &Patch, new: &Patch) -> Vec<[Optio
     let places = |diff: &str| -> Vec<Option<CodePlace>> {
         let mut out = vec![None; diff.lines().count()];
         for fd in crate::diff::parse_diff(diff, "") {
-            let at = |line: usize, gone: bool| Some(CodePlace { path: fd.path.clone(), line, gone });
+            let at = |line: usize, gone: bool| {
+                Some(CodePlace {
+                    path: fd.path.clone(),
+                    line,
+                    gone,
+                })
+            };
             for j in 0..fd.header.len() {
                 if let Some(o) = out.get_mut(fd.at + j) {
                     *o = at(0, false);
@@ -759,7 +843,10 @@ pub fn code_places(lines: &[&InterLine], old: &Patch, new: &Patch) -> Vec<[Optio
     mail_places(lines.iter().map(|l| l.text.as_str()))
         .into_iter()
         .map(|(o, n)| {
-            let of = |at: Option<usize>, from: usize, all: &[Option<CodePlace>]| at.and_then(|k| k.checked_sub(from)).and_then(|k| all.get(k).cloned().flatten());
+            let of = |at: Option<usize>, from: usize, all: &[Option<CodePlace>]| {
+                at.and_then(|k| k.checked_sub(from))
+                    .and_then(|k| all.get(k).cloned().flatten())
+            };
             [of(o, from_a, &was), of(n, from_b, &is)]
         })
         .collect()
@@ -784,7 +871,8 @@ fn line_parts(diff: &str, wanted: &[bool]) -> Vec<(Part, Vec<(usize, usize)>)> {
         out[k].0 = Part::Hunk;
         let start = k + 1;
         k = start;
-        while k < lines.len() && !lines[k].starts_with("@@") && !lines[k].starts_with("diff --git ") {
+        while k < lines.len() && !lines[k].starts_with("@@") && !lines[k].starts_with("diff --git ")
+        {
             out[k].0 = Part::Line;
             k += 1;
         }
@@ -804,7 +892,9 @@ fn line_parts(diff: &str, wanted: &[bool]) -> Vec<(Part, Vec<(usize, usize)>)> {
 /// (`other_bases`). With no such line, which is what the interdiff shows
 /// of the bases, they are not asked.
 pub fn one_base(lines: &[InterLine], old: &str, new: &str) -> bool {
-    let alone = lines.iter().any(|l| l.part == Part::Line && matches!(l.text.as_bytes(), [b'-' | b'+', b' ' | b'-', ..]));
+    let alone = lines.iter().any(|l| {
+        l.part == Part::Line && matches!(l.text.as_bytes(), [b'-' | b'+', b' ' | b'-', ..])
+    });
     !alone || !other_bases(old, new)
 }
 
@@ -816,23 +906,37 @@ pub fn one_base(lines: &[InterLine], old: &str, new: &str) -> bool {
 /// On one base, both read each file as it is there, at the same places.
 pub fn other_bases(theirs: &str, mine: &str) -> bool {
     use crate::diff::{FileDiff, Hunk};
-    let (a, b) = (crate::diff::parse_diff(theirs, ""), crate::diff::parse_diff(mine, ""));
+    let (a, b) = (
+        crate::diff::parse_diff(theirs, ""),
+        crate::diff::parse_diff(mine, ""),
+    );
     let made = |f: &FileDiff| f.header.iter().any(|l| l.starts_with("new file mode"));
     // The lines of the file before the patch, by their number there.
     let before = |f: &FileDiff| -> HashMap<usize, String> {
-        let kept = f.hunks.iter().flat_map(|h| &h.lines).filter(|l| matches!(l.origin, ' ' | '-'));
-        kept.map(|l| (l.old_no, l.text.get(1..).unwrap_or_default().to_string())).collect()
+        let kept = f
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| matches!(l.origin, ' ' | '-'));
+        kept.map(|l| (l.old_no, l.text.get(1..).unwrap_or_default().to_string()))
+            .collect()
     };
     let start = |h: &Hunk| h.lines.first().map(|l| l.old_no);
     fn lines(h: &crate::diff::Hunk) -> Vec<&str> {
         h.lines.iter().map(|l| l.text.as_str()).collect()
     }
     a.iter().any(|fa| {
-        let Some(fb) = b.iter().find(|f| f.path == fa.path) else { return false };
+        let Some(fb) = b.iter().find(|f| f.path == fa.path) else {
+            return false;
+        };
         let (x, y) = (before(fa), before(fb));
         made(fa) != made(fb)
             || x.iter().any(|(k, t)| y.get(k).is_some_and(|u| u != t))
-            || fa.hunks.iter().any(|ha| fb.hunks.iter().any(|hb| lines(ha) == lines(hb) && start(ha) != start(hb)))
+            || fa.hunks.iter().any(|ha| {
+                fb.hunks
+                    .iter()
+                    .any(|hb| lines(ha) == lines(hb) && start(ha) != start(hb))
+            })
     })
 }
 
@@ -852,11 +956,16 @@ impl<'a> Mail<'a> {
     /// `mail`, patch `p`'s, in its parts: none if it is not as `render`
     /// writes it.
     fn of(mail: &'a str, p: &Patch) -> Option<Mail<'a>> {
-        let starts: Vec<usize> = std::iter::once(0).chain(mail.match_indices('\n').map(|(i, _)| i + 1)).collect();
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(mail.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
         let start = |k: usize| starts.get(k).copied().unwrap_or(mail.len());
         let line = |k: usize| &mail[start(k)..start(k + 1)];
         let subject = mail.lines().position(|l| l.starts_with("Subject: "))?;
-        let sep = mail.lines().count().checked_sub(p.diff.lines().count() + 1)?;
+        let sep = mail
+            .lines()
+            .count()
+            .checked_sub(p.diff.lines().count() + 1)?;
         (subject + 2 <= sep && line(subject + 1) == "\n" && line(sep) == "---\n").then(|| Mail {
             head: &mail[..start(subject)],
             title: line(subject),
@@ -932,12 +1041,24 @@ fn by_line(rows: &mut Vec<Row>, a: &str, b: &str) {
 /// of it marked.
 fn by_message(rows: &mut Vec<Row>, a: &str, b: &str, wrapped: bool) {
     let d = crate::messages::diff(a, b);
-    let (la, lb): (Vec<&str>, Vec<&str>) = (a.split_inclusive('\n').collect(), b.split_inclusive('\n').collect());
+    let (la, lb): (Vec<&str>, Vec<&str>) = (
+        a.split_inclusive('\n').collect(),
+        b.split_inclusive('\n').collect(),
+    );
     // What a line has that the other version has not, counted from its sign.
     let own = |m: Option<&crate::messages::Marked>| {
-        Some(m.map_or((vec![], false), |m| (m.words.iter().map(|&(s, e)| (s + 1, e + 1)).collect(), m.broken)))
+        Some(m.map_or((vec![], false), |m| {
+            (
+                m.words.iter().map(|&(s, e)| (s + 1, e + 1)).collect(),
+                m.broken,
+            )
+        }))
     };
-    let row = |sign: char, line: &str, old: usize, new: usize, own: Option<(Vec<(usize, usize)>, bool)>| Row {
+    let row = |sign: char,
+               line: &str,
+               old: usize,
+               new: usize,
+               own: Option<(Vec<(usize, usize)>, bool)>| Row {
         sign,
         line: line.into(),
         old,
@@ -946,15 +1067,33 @@ fn by_message(rows: &mut Vec<Row>, a: &str, b: &str, wrapped: bool) {
         own,
     };
     for run in d.runs {
-        let (x, y) = (la.get(run.ours.clone()).unwrap_or_default(), lb.get(run.theirs.clone()).unwrap_or_default());
+        let (x, y) = (
+            la.get(run.ours.clone()).unwrap_or_default(),
+            lb.get(run.theirs.clone()).unwrap_or_default(),
+        );
         if run.same && x == y {
-            rows.extend(y.iter().map(|l| Row { kept: true, ..row(' ', l, 1, 1, None) }));
+            rows.extend(y.iter().map(|l| Row {
+                kept: true,
+                ..row(' ', l, 1, 1, None)
+            }));
         } else if run.same && !wrapped {
             // Written otherwise: once, as the new version writes it.
-            rows.extend(y.iter().enumerate().map(|(k, l)| row(' ', l, if k == 0 { x.len() } else { 0 }, 1, None)));
+            rows.extend(
+                y.iter()
+                    .enumerate()
+                    .map(|(k, l)| row(' ', l, if k == 0 { x.len() } else { 0 }, 1, None)),
+            );
         } else {
-            rows.extend(run.ours.zip(x).map(|(i, l)| row('-', l, 1, 0, own(d.ours.get(i)))));
-            rows.extend(run.theirs.zip(y).map(|(j, l)| row('+', l, 0, 1, own(d.theirs.get(j)))));
+            rows.extend(
+                run.ours
+                    .zip(x)
+                    .map(|(i, l)| row('-', l, 1, 0, own(d.ours.get(i)))),
+            );
+            rows.extend(
+                run.theirs
+                    .zip(y)
+                    .map(|(j, l)| row('+', l, 0, 1, own(d.theirs.get(j)))),
+            );
         }
     }
 }
@@ -1006,10 +1145,18 @@ fn hunks(rows: &[Row], names: (&str, &str)) -> (String, Vec<InterLine>) {
         n => format!("{},{n}", from + 1),
     };
     // A line written, ended with a newline.
-    fn put(out: &mut (String, Vec<InterLine>), text: String, own: Option<(Vec<(usize, usize)>, bool)>) {
+    fn put(
+        out: &mut (String, Vec<InterLine>),
+        text: String,
+        own: Option<(Vec<(usize, usize)>, bool)>,
+    ) {
         out.0.push_str(&text);
         out.0.push('\n');
-        out.1.push(InterLine { text, own, ..Default::default() });
+        out.1.push(InterLine {
+            text,
+            own,
+            ..Default::default()
+        });
     }
     let mut out = (String::new(), Vec::new());
     for (k, g) in groups.iter().enumerate() {
@@ -1018,7 +1165,15 @@ fn hunks(rows: &[Row], names: (&str, &str)) -> (String, Vec<InterLine>) {
             put(&mut out, format!("--- {}", names.0), None);
             put(&mut out, format!("+++ {}", names.1), None);
         }
-        put(&mut out, format!("@@ -{} +{} @@", range(old[from], old[to]), range(new[from], new[to])), None);
+        put(
+            &mut out,
+            format!(
+                "@@ -{} +{} @@",
+                range(old[from], old[to]),
+                range(new[from], new[to])
+            ),
+            None,
+        );
         for r in &rows[from..to] {
             let bare = r.line.strip_suffix('\n').unwrap_or(&r.line);
             let bare = bare.strip_suffix('\r').unwrap_or(bare);
@@ -1059,14 +1214,21 @@ pub fn line_of_mail(p: &Patch, m: usize) -> MailLine {
     if m + 1 >= diff_at {
         return MailLine::Diff(m.saturating_sub(diff_at));
     }
-    let subject = lines.iter().position(|l| l.starts_with("Subject: ")).unwrap_or(0);
+    let subject = lines
+        .iter()
+        .position(|l| l.starts_with("Subject: "))
+        .unwrap_or(0);
     if m <= subject {
         return MailLine::Message(0);
     }
     // The body after a blank line, the blank lines it started with gone.
     let rest = p.message.split_once('\n').map_or("", |(_, b)| b);
     let lead = rest.len() - rest.trim_start_matches('\n').len();
-    let at = if m == subject + 1 { 1 } else { 1 + lead + (m - subject - 2) };
+    let at = if m == subject + 1 {
+        1
+    } else {
+        1 + lead + (m - subject - 2)
+    };
     MailLine::Message(at.min(p.message.split('\n').count().saturating_sub(1)))
 }
 
@@ -1081,10 +1243,17 @@ pub fn interdiff_places(lines: &[&str]) -> Vec<usize> {
         .map(|l| {
             if let Some(head) = l.strip_prefix("@@ ") {
                 // `@@ -a,b +c,d @@`: d lines of the new mail from line c.
-                let new = head.split(' ').find_map(|w| w.strip_prefix('+')).unwrap_or("1");
+                let new = head
+                    .split(' ')
+                    .find_map(|w| w.strip_prefix('+'))
+                    .unwrap_or("1");
                 let (start, n) = new.split_once(',').unwrap_or((new, "1"));
                 let start: usize = start.parse().unwrap_or(1);
-                at = if n == "0" { start } else { start.saturating_sub(1) };
+                at = if n == "0" {
+                    start
+                } else {
+                    start.saturating_sub(1)
+                };
                 return at;
             }
             match l.chars().next() {
@@ -1111,10 +1280,17 @@ pub fn previous<'a>(db: &'a Db, p: &Patch) -> Option<&'a Patch> {
 /// checkout made. Its text; None where it is not there, or is not text.
 pub fn file_at(db: &Db, s: &Stack, at: usize, path: &str) -> Result<Option<String>> {
     let (repo, base) = base_of(s)?;
-    let diffs: Vec<&str> = s.patches[..=at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    let diffs: Vec<&str> = s.patches[..=at]
+        .iter()
+        .map(|id| db.patch(id).diff.as_str())
+        .collect();
     let pad = crate::check::Pad::new(&repo, &base, &diffs, &[path])?;
     if let Err(k) = pad.apply_each(&diffs) {
-        return err(format!("patch {} of {} does not apply on the patches below it", k + 1, s.name));
+        return err(format!(
+            "patch {} of {} does not apply on the patches below it",
+            k + 1,
+            s.name
+        ));
     }
     pad.text(path)
 }
@@ -1157,7 +1333,12 @@ fn strip_errors(text: &str) -> String {
 /// lock held, so the stack is checked to be as it was before anything is
 /// written. It lands for your review. What came of it. The editor runs in
 /// `here`, the folder stacked runs in.
-pub fn edit_stack(path: &std::path::Path, name: &str, work: Option<&str>, here: &std::path::Path) -> Result<Edited> {
+pub fn edit_stack(
+    path: &std::path::Path,
+    name: &str,
+    work: Option<&str>,
+    here: &std::path::Path,
+) -> Result<Edited> {
     use crate::todo::{self, Action};
     let db = Db::load(path)?;
     db.writable(name)?;
@@ -1172,12 +1353,18 @@ pub fn edit_stack(path: &std::path::Path, name: &str, work: Option<&str>, here: 
     let (lines, drafts) = loop {
         let edited = edit_text(&list, ".todo", here)?;
         let Some(lines) = todo::parse(&strip_errors(&edited))? else {
-            return Ok(Edited::Unchanged("the list was emptied; nothing changed".into()));
+            return Ok(Edited::Unchanged(
+                "the list was emptied; nothing changed".into(),
+            ));
         };
         // The stack taken meanwhile, by the agent or a pull from Phabricator
         // say: the list waits in the editor, why at its top.
         if let Err(e) = Db::load(path).and_then(|now| may_edit(&now, name, work)) {
-            list = with_error(&e.0, &edited, "save again then, or empty the list to give up");
+            list = with_error(
+                &e.0,
+                &edited,
+                "save again then, or empty the list to give up",
+            );
             continue;
         }
         let plan = || -> Result<Plan> {
@@ -1221,39 +1408,56 @@ pub fn edit_stack(path: &std::path::Path, name: &str, work: Option<&str>, here: 
         };
         match plan() {
             Ok(p) => break p,
-            Err(e) => list = with_error(&e.0, &edited, "change the list and save, or empty it to give up"),
-        }
-    };
-    filed(path, Db::edit(path, |db| {
-        may_edit(db, name, work)?;
-        if db.head(name).map(|(r, _)| r) != Some(rev) || edited_from(db, name, work)?.patches != s.patches {
-            return err(format!("{name} changed while it was being edited; nothing changed"));
-        }
-        let mut patches = Vec::new();
-        let mut verbs = Vec::new();
-        for ((action, id), draft) in lines.iter().zip(drafts) {
-            match (action, draft) {
-                (Action::Drop, _) => verbs.push(format!("drop {}", &id[..8])),
-                (_, Some(d)) => {
-                    let old = db.patch(id).clone();
-                    let new = db.add_patch(revise(&old, d))?;
-                    if new != old.id {
-                        let verb = if *action == Action::Edit { "edit" } else { "reword" };
-                        verbs.push(format!("{verb} {}", &id[..8]));
-                    }
-                    patches.push(new);
-                }
-                (_, None) => patches.push(id.clone()),
+            Err(e) => {
+                list = with_error(
+                    &e.0,
+                    &edited,
+                    "change the list and save, or empty it to give up",
+                )
             }
         }
-        let op = if verbs.is_empty() {
-            "reorder".to_string()
-        } else {
-            verbs.join(", ")
-        };
-        let said = format!("the stack edited as a list: {op}");
-        land(db, name, &s.patches, patches, &op, "the stack", &said, work)
-    }))
+    };
+    filed(
+        path,
+        Db::edit(path, |db| {
+            may_edit(db, name, work)?;
+            if db.head(name).map(|(r, _)| r) != Some(rev)
+                || edited_from(db, name, work)?.patches != s.patches
+            {
+                return err(format!(
+                    "{name} changed while it was being edited; nothing changed"
+                ));
+            }
+            let mut patches = Vec::new();
+            let mut verbs = Vec::new();
+            for ((action, id), draft) in lines.iter().zip(drafts) {
+                match (action, draft) {
+                    (Action::Drop, _) => verbs.push(format!("drop {}", &id[..8])),
+                    (_, Some(d)) => {
+                        let old = db.patch(id).clone();
+                        let new = db.add_patch(revise(&old, d))?;
+                        if new != old.id {
+                            let verb = if *action == Action::Edit {
+                                "edit"
+                            } else {
+                                "reword"
+                            };
+                            verbs.push(format!("{verb} {}", &id[..8]));
+                        }
+                        patches.push(new);
+                    }
+                    (_, None) => patches.push(id.clone()),
+                }
+            }
+            let op = if verbs.is_empty() {
+                "reorder".to_string()
+            } else {
+                verbs.join(", ")
+            };
+            let said = format!("the stack edited as a list: {op}");
+            land(db, name, &s.patches, patches, &op, "the stack", &said, work)
+        }),
+    )
 }
 
 /// The line (from 1) of `p`'s mail, as it is edited, that `row` of its
@@ -1266,7 +1470,10 @@ pub fn mail_line(p: &Patch, row: &crate::rows::Row) -> usize {
         return lines.len().saturating_sub(p.diff.lines().count()) + d + 1;
     }
     let Some(m) = row.msg_at else { return 1 };
-    let subject = lines.iter().position(|l| l.starts_with("Subject: ")).unwrap_or(0);
+    let subject = lines
+        .iter()
+        .position(|l| l.starts_with("Subject: "))
+        .unwrap_or(0);
     if m == 0 {
         return subject + 1;
     }
@@ -1306,12 +1513,18 @@ pub fn edit_patch(
     let draft = loop {
         let edited = strip_errors(&edit_file(&text, "edit.patch", line, here)?);
         if edited.trim().is_empty() {
-            return Ok(Edited::Unchanged("the patch was emptied; nothing changed".into()));
+            return Ok(Edited::Unchanged(
+                "the patch was emptied; nothing changed".into(),
+            ));
         }
         // The stack taken meanwhile, by the agent or a pull from Phabricator
         // say: the edit waits in the editor, why at its top.
         if let Err(e) = Db::load(path).and_then(|now| may_edit(&now, name, work)) {
-            text = with_error(&e.0, &edited, "save again then, or empty the file to give up");
+            text = with_error(
+                &e.0,
+                &edited,
+                "save again then, or empty the file to give up",
+            );
             continue;
         }
         let tried = crate::mbox::parse_mail(&edited).and_then(|d| {
@@ -1323,23 +1536,41 @@ pub fn edit_patch(
         match tried {
             Ok(d) => break d,
             Err(e) => {
-                text = with_error(&e.0, &edited, "fix it and save, or empty the file to give up");
+                text = with_error(
+                    &e.0,
+                    &edited,
+                    "fix it and save, or empty the file to give up",
+                );
                 // Where it was, below what was said at the top.
                 line = line.map(|l| l + text.lines().take_while(|l| l.starts_with(ERROR)).count());
             }
         }
     };
-    filed(path, Db::edit(path, |db| {
-        may_edit(db, name, work)?;
-        let now = edited_from(db, name, work)?;
-        if now.patches.get(at) != Some(&old.id) {
-            return err(format!("{name} changed while it was being edited; nothing changed"));
-        }
-        match revised(db, &now.patches, at, draft)? {
-            None => Ok(Edited::Unchanged("nothing changed".into())),
-            Some((patches, op)) => land(db, name, &now.patches, patches, &op, &format!("patch {}", at + 1), &format!("edited {}", old.title()), work),
-        }
-    }))
+    filed(
+        path,
+        Db::edit(path, |db| {
+            may_edit(db, name, work)?;
+            let now = edited_from(db, name, work)?;
+            if now.patches.get(at) != Some(&old.id) {
+                return err(format!(
+                    "{name} changed while it was being edited; nothing changed"
+                ));
+            }
+            match revised(db, &now.patches, at, draft)? {
+                None => Ok(Edited::Unchanged("nothing changed".into())),
+                Some((patches, op)) => land(
+                    db,
+                    name,
+                    &now.patches,
+                    patches,
+                    &op,
+                    &format!("patch {}", at + 1),
+                    &format!("edited {}", old.title()),
+                    work,
+                ),
+            }
+        }),
+    )
 }
 
 /// Drops the changes the patch at `at` of stack `name` makes to `file`:
@@ -1363,25 +1594,43 @@ pub fn drop_file(path: &std::path::Path, name: &str, at: usize, file: &str) -> R
     };
     let diff = with_section(&old.diff, k, None);
     if !diff.lines().any(|l| l.starts_with("diff --git ")) {
-        return err(format!("{} changes nothing but {file}: drop the patch instead; nothing changed", old.title()));
+        return err(format!(
+            "{} changes nothing but {file}: drop the patch instead; nothing changed",
+            old.title()
+        ));
     }
-    let draft = Draft { diff, ..Draft::from(&old) };
+    let draft = Draft {
+        diff,
+        ..Draft::from(&old)
+    };
     let new = revise(&old, draft.clone());
     let mut all: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     all[at] = &new;
     crate::check::stack(&s, &all)?;
     let said = format!("dropped the changes to {file} from {}", old.title());
-    filed(path, Db::edit(path, |db| {
-        by_hand(db, name)?;
-        let now = db.stack(name)?.clone();
-        if now.patches.get(at) != Some(&old.id) {
-            return err(format!("{name} changed meanwhile; nothing changed"));
-        }
-        match revised(db, &now.patches, at, draft)? {
-            None => Ok(Edited::Unchanged("nothing changed".into())),
-            Some((patches, op)) => land(db, name, &now.patches, patches, &op, &format!("patch {}", at + 1), &said, None),
-        }
-    }))
+    filed(
+        path,
+        Db::edit(path, |db| {
+            by_hand(db, name)?;
+            let now = db.stack(name)?.clone();
+            if now.patches.get(at) != Some(&old.id) {
+                return err(format!("{name} changed meanwhile; nothing changed"));
+            }
+            match revised(db, &now.patches, at, draft)? {
+                None => Ok(Edited::Unchanged("nothing changed".into())),
+                Some((patches, op)) => land(
+                    db,
+                    name,
+                    &now.patches,
+                    patches,
+                    &op,
+                    &format!("patch {}", at + 1),
+                    &said,
+                    None,
+                ),
+            }
+        }),
+    )
 }
 
 /// Wraps the long lines of the messages of the patches at `places` (from
@@ -1391,38 +1640,65 @@ pub fn drop_file(path: &std::path::Path, name: &str, at: usize, file: &str) -> R
 /// long lines of the messages of patches 2 and 3 at 72 columns`. Of those,
 /// a patch with nothing to wrap is left as it is; none having any, nothing
 /// changes. What came of it.
-pub fn wrap_messages(path: &std::path::Path, name: &str, places: &[usize], width: usize) -> Result<Edited> {
+pub fn wrap_messages(
+    path: &std::path::Path,
+    name: &str,
+    places: &[usize],
+    width: usize,
+) -> Result<Edited> {
     let mut places = places.to_vec();
     places.sort_unstable();
     places.dedup();
-    filed(path, Db::edit(path, |db| {
-        db.writable(name)?;
-        by_hand(db, name)?;
-        let was = db.stack(name)?.patches.clone();
-        let mut patches = was.clone();
-        let mut done = Vec::new();
-        for &at in &places {
-            let Some(id) = was.get(at) else {
-                return err(format!("{name} has {} patches", was.len()));
-            };
-            let old = db.patch(id).clone();
-            let Some(w) = crate::wrap::wrapped(&old.message, width) else { continue };
-            if let Some((p, _)) = revised(db, &patches, at, Draft { message: w.message, ..Draft::from(&old) })? {
-                patches = p;
-                done.push(at);
+    filed(
+        path,
+        Db::edit(path, |db| {
+            db.writable(name)?;
+            by_hand(db, name)?;
+            let was = db.stack(name)?.patches.clone();
+            let mut patches = was.clone();
+            let mut done = Vec::new();
+            for &at in &places {
+                let Some(id) = was.get(at) else {
+                    return err(format!("{name} has {} patches", was.len()));
+                };
+                let old = db.patch(id).clone();
+                let Some(w) = crate::wrap::wrapped(&old.message, width) else {
+                    continue;
+                };
+                if let Some((p, _)) = revised(
+                    db,
+                    &patches,
+                    at,
+                    Draft {
+                        message: w.message,
+                        ..Draft::from(&old)
+                    },
+                )? {
+                    patches = p;
+                    done.push(at);
+                }
             }
-        }
-        let messages = |n: usize| if n == 1 { "message" } else { "messages" };
-        if done.is_empty() {
-            let has = if places.len() == 1 { "has" } else { "have" };
-            let of = crate::head::patches_said(&places);
-            return Ok(Edited::Unchanged(format!("nothing changed: the {} of {of} {has} no long lines to wrap at {width} columns", messages(places.len()))));
-        }
-        let of = crate::head::patches_said(&done);
-        let op = format!("wrap the long lines of the {} of {of} at {width} columns", messages(done.len()));
-        let said = format!("wrapped the long lines of the {} of {of} at {width} columns", messages(done.len()));
-        land(db, name, &was, patches, &op, &of, &said, None)
-    }))
+            let messages = |n: usize| if n == 1 { "message" } else { "messages" };
+            if done.is_empty() {
+                let has = if places.len() == 1 { "has" } else { "have" };
+                let of = crate::head::patches_said(&places);
+                return Ok(Edited::Unchanged(format!(
+                    "nothing changed: the {} of {of} {has} no long lines to wrap at {width} columns",
+                    messages(places.len())
+                )));
+            }
+            let of = crate::head::patches_said(&done);
+            let op = format!(
+                "wrap the long lines of the {} of {of} at {width} columns",
+                messages(done.len())
+            );
+            let said = format!(
+                "wrapped the long lines of the {} of {of} at {width} columns",
+                messages(done.len())
+            );
+            land(db, name, &was, patches, &op, &of, &said, None)
+        }),
+    )
 }
 
 /// What came of an edit by hand.
@@ -1435,7 +1711,11 @@ pub enum Edited {
     /// The stack does not apply with it (why): the edit, kept to edit
     /// again; and, when a later patch no longer applies on it, the
     /// conflict to resolve by hand.
-    Refused { why: String, kept: Kept, conflict: Option<Box<Conflict>> },
+    Refused {
+        why: String,
+        kept: Kept,
+        conflict: Option<Box<Conflict>>,
+    },
 }
 
 /// A later patch that no longer applies once patches below it are edited,
@@ -1529,8 +1809,12 @@ pub fn edit_code(
     here: &std::path::Path,
 ) -> Result<Edited> {
     match (place, again) {
-        (_, Some(Kept::Commit { place, commit })) => edit_in(path, name, at, file, line, &place, Some(commit), work),
-        (Place::Copy, Some(Kept::Text(text))) => edit_copy(path, name, at, file, line, Some(text), work, here),
+        (_, Some(Kept::Commit { place, commit })) => {
+            edit_in(path, name, at, file, line, &place, Some(commit), work)
+        }
+        (Place::Copy, Some(Kept::Text(text))) => {
+            edit_copy(path, name, at, file, line, Some(text), work, here)
+        }
         (Place::Copy, None) => edit_copy(path, name, at, file, line, None, work, here),
         (place, _) => edit_in(path, name, at, file, line, place, None, work),
     }
@@ -1568,7 +1852,10 @@ fn edit_copy(
     let patches: Vec<&Patch> = s.patches[..=at].iter().map(|id| db.patch(id)).collect();
     let (before, after) = crate::check::texts(&repo, &base, &patches, &from, file)?;
     let Some(after) = after else {
-        return err(format!("{} deletes {file}, or it is not text: edit the patch as mail instead", old.title()));
+        return err(format!(
+            "{} deletes {file}, or it is not text: edit the patch as mail instead",
+            old.title()
+        ));
     };
     let start = text.unwrap_or_else(|| after.clone());
     let short = file.rsplit('/').next().unwrap_or(file);
@@ -1600,24 +1887,38 @@ fn edit_copy(
             conflict: of_work(conflict_of(&db, &s, vec![(at, draft)], &said), work),
         });
     }
-    filed(path, Db::edit(path, |db| {
-        // The agent took the stack meanwhile: yours is kept, to take up again.
-        if let Err(e) = may_edit(db, name, work) {
-            return Ok(Edited::Refused {
-                why: e.0,
-                kept: Kept::Text(edited.clone()),
-                conflict: None,
-            });
-        }
-        let now = edited_from(db, name, work)?;
-        if now.patches.get(at) != Some(&old.id) {
-            return err(format!("{name} changed while it was being edited; nothing changed"));
-        }
-        match revised(db, &now.patches, at, draft)? {
-            None => Ok(Edited::Unchanged("nothing changed".into())),
-            Some((patches, op)) => land(db, name, &now.patches, patches, &op, &format!("patch {}", at + 1), &said, work),
-        }
-    }))
+    filed(
+        path,
+        Db::edit(path, |db| {
+            // The agent took the stack meanwhile: yours is kept, to take up again.
+            if let Err(e) = may_edit(db, name, work) {
+                return Ok(Edited::Refused {
+                    why: e.0,
+                    kept: Kept::Text(edited.clone()),
+                    conflict: None,
+                });
+            }
+            let now = edited_from(db, name, work)?;
+            if now.patches.get(at) != Some(&old.id) {
+                return err(format!(
+                    "{name} changed while it was being edited; nothing changed"
+                ));
+            }
+            match revised(db, &now.patches, at, draft)? {
+                None => Ok(Edited::Unchanged("nothing changed".into())),
+                Some((patches, op)) => land(
+                    db,
+                    name,
+                    &now.patches,
+                    patches,
+                    &op,
+                    &format!("patch {}", at + 1),
+                    &said,
+                    work,
+                ),
+            }
+        }),
+    )
 }
 
 /// Edits the patch at `at` of stack `name` in a checkout of the stack up
@@ -1668,7 +1969,10 @@ fn edit_in(
     };
     // Nothing of yours to lose, and no switching midway.
     if crate::git::unfinished_tracked(&dir)? {
-        return err(format!("{} has uncommitted changes: commit or stash them first; nothing changed", dir.display()));
+        return err(format!(
+            "{} has uncommitted changes: commit or stash them first; nothing changed",
+            dir.display()
+        ));
     }
     let back = crate::git::head_of(&dir)?;
     let before = crate::git::untracked(&dir)?;
@@ -1708,36 +2012,59 @@ fn edit_in(
         crate::git::discard(&dir, &before);
         crate::git::back_to(&dir, &back)?;
     }
-    let kept = |commit: String| Kept::Commit { place: place.clone(), commit };
+    let kept = |commit: String| Kept::Commit {
+        place: place.clone(),
+        commit,
+    };
     match taken? {
         Taken::Unchanged => Ok(Edited::Unchanged("saved as it was: nothing changed".into())),
-        Taken::Refused { why, commit, conflict } => Ok(Edited::Refused {
+        Taken::Refused {
+            why,
+            commit,
+            conflict,
+        } => Ok(Edited::Refused {
             why,
             kept: kept(commit),
             conflict: of_work(conflict, work),
         }),
-        Taken::Ready { draft, said, commit } => filed(path, Db::edit(path, |db| {
-            if let Err(e) = may_edit(db, name, work) {
-                return Ok(Edited::Refused {
-                    why: e.0,
-                    kept: kept(commit.clone()),
-                    conflict: None,
-                });
-            }
-            // Edited meanwhile: yours is kept, to take up again.
-            let now = edited_from(db, name, work);
-            let Some(now) = now.ok().filter(|now| now.patches.get(at) == Some(&old.id)) else {
-                return Ok(Edited::Refused {
-                    why: format!("{name} changed while it was being edited"),
-                    kept: kept(commit.clone()),
-                    conflict: None,
-                });
-            };
-            match revised(db, &now.patches, at, draft.clone())? {
-                None => Ok(Edited::Unchanged("nothing changed".into())),
-                Some((patches, op)) => land(db, name, &now.patches, patches, &op, &format!("patch {}", at + 1), &said, work),
-            }
-        })),
+        Taken::Ready {
+            draft,
+            said,
+            commit,
+        } => filed(
+            path,
+            Db::edit(path, |db| {
+                if let Err(e) = may_edit(db, name, work) {
+                    return Ok(Edited::Refused {
+                        why: e.0,
+                        kept: kept(commit.clone()),
+                        conflict: None,
+                    });
+                }
+                // Edited meanwhile: yours is kept, to take up again.
+                let now = edited_from(db, name, work);
+                let Some(now) = now.ok().filter(|now| now.patches.get(at) == Some(&old.id)) else {
+                    return Ok(Edited::Refused {
+                        why: format!("{name} changed while it was being edited"),
+                        kept: kept(commit.clone()),
+                        conflict: None,
+                    });
+                };
+                match revised(db, &now.patches, at, draft.clone())? {
+                    None => Ok(Edited::Unchanged("nothing changed".into())),
+                    Some((patches, op)) => land(
+                        db,
+                        name,
+                        &now.patches,
+                        patches,
+                        &op,
+                        &format!("patch {}", at + 1),
+                        &said,
+                        work,
+                    ),
+                }
+            }),
+        ),
     }
 }
 
@@ -1755,7 +2082,12 @@ impl ByHand {
     /// The worktree at `at` locked for an edit by hand of stack `name`: a
     /// stale lock of stacked's given up first; refused, with why, while git
     /// reports it locked by anyone else (another edit going on, you).
-    fn take(db: &std::path::Path, repo: &std::path::Path, at: &std::path::Path, name: &str) -> Result<ByHand> {
+    fn take(
+        db: &std::path::Path,
+        repo: &std::path::Path,
+        at: &std::path::Path,
+        name: &str,
+    ) -> Result<ByHand> {
         use crate::worktree_lock as wl;
         let listed = wl::list(at)?;
         if let Some(l) = listed.lock(at) {
@@ -1786,12 +2118,16 @@ impl Drop for ByHand {
 /// Move HEAD would move HEAD there, and no commit of HEAD's is marked `!`
 /// (`head::Moves::edits_here`); else refused, with why.
 fn here_edits(db: &Db, name: &str, here: &std::path::Path) -> Result<()> {
-    let Some((h, m)) = crate::head::moves_of(db, name, here)? else { return Ok(()) };
+    let Some((h, m)) = crate::head::moves_of(db, name, here)? else {
+        return Ok(());
+    };
     if m.edits_here() {
         return Ok(());
     }
     let why = h.lock_said().or(m.case.err()).unwrap_or_default();
-    err(format!("this checkout is not offered for edits by hand: {why}; nothing changed"))
+    err(format!(
+        "this checkout is not offered for edits by hand: {why}; nothing changed"
+    ))
 }
 
 /// What an edit in a checkout came to, before anything is written.
@@ -1799,10 +2135,18 @@ enum Taken {
     Unchanged,
     /// Not taken (why); the commit holding it; the conflict a later patch
     /// has with it, to resolve by hand.
-    Refused { why: String, commit: String, conflict: Option<Box<Conflict>> },
+    Refused {
+        why: String,
+        commit: String,
+        conflict: Option<Box<Conflict>>,
+    },
     /// The patch's new version, what it changed said, and the commit
     /// holding it.
-    Ready { draft: Draft, said: String, commit: String },
+    Ready {
+        draft: Draft,
+        said: String,
+        commit: String,
+    },
 }
 
 /// The edit made in the checkout at `dir`, as the patch at `at`: what it
@@ -1820,7 +2164,10 @@ fn take_edit(
 ) -> Result<Taken> {
     use crate::git::git;
     git(dir, &["add", "--update"])?;
-    let new: Vec<String> = crate::git::untracked(dir)?.difference(before).cloned().collect();
+    let new: Vec<String> = crate::git::untracked(dir)?
+        .difference(before)
+        .cloned()
+        .collect();
     if !new.is_empty() {
         let mut args = vec!["add", "--"];
         args.extend(new.iter().map(String::as_str));
@@ -1834,13 +2181,54 @@ fn take_edit(
     // As stacked makes commits in your checkout (`git::am_commits`): its
     // committer date its author date, unsigned, so that it is the commit
     // Move HEAD makes of the patch it is.
-    let when = git(dir, &["log", "-1", "--no-show-signature", "--format=%ad", "--date=raw", "HEAD"])?;
-    let amend = ["-c", "commit.gpgsign=false", "commit", "--quiet", "--amend", "--no-edit", "--no-verify", "--allow-empty"];
-    crate::git::git_env(dir, &amend, None, &[("GIT_COMMITTER_DATE", std::path::Path::new(when.trim()))])?;
+    let when = git(
+        dir,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%ad",
+            "--date=raw",
+            "HEAD",
+        ],
+    )?;
+    let amend = [
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "--amend",
+        "--no-edit",
+        "--no-verify",
+        "--allow-empty",
+    ];
+    crate::git::git_env(
+        dir,
+        &amend,
+        None,
+        &[("GIT_COMMITTER_DATE", std::path::Path::new(when.trim()))],
+    )?;
     let commit = crate::git::rev_parse(dir, "HEAD")?;
-    let mail = git(dir, &["format-patch", "-1", "--stdout", "--no-signature", "--keep-subject", "HEAD"])?;
-    let diff = crate::mbox::parse_mbox(&mail)?.into_iter().next().map(|d| d.diff).unwrap_or_default();
-    let draft = Draft { diff, ..Draft::from(old) };
+    let mail = git(
+        dir,
+        &[
+            "format-patch",
+            "-1",
+            "--stdout",
+            "--no-signature",
+            "--keep-subject",
+            "HEAD",
+        ],
+    )?;
+    let diff = crate::mbox::parse_mbox(&mail)?
+        .into_iter()
+        .next()
+        .map(|d| d.diff)
+        .unwrap_or_default();
+    let draft = Draft {
+        diff,
+        ..Draft::from(old)
+    };
     if !draft.diff.lines().any(|l| l.starts_with("diff --git ")) {
         return Ok(Taken::Refused {
             why: format!("{} would change nothing: drop it instead", old.title()),
@@ -1862,7 +2250,11 @@ fn take_edit(
             conflict: conflict_of(db, s, vec![(at, draft)], &said),
         });
     }
-    Ok(Taken::Ready { draft, said, commit })
+    Ok(Taken::Ready {
+        draft,
+        said,
+        commit,
+    })
 }
 
 /// `a.txt`, `a.txt and b.txt`, `a.txt, b.txt and c.txt`.
@@ -1881,7 +2273,11 @@ fn said_places(edits: &[(usize, Draft)]) -> String {
     at.dedup();
     let named: Vec<String> = at.iter().map(usize::to_string).collect();
     let named: Vec<&str> = named.iter().map(String::as_str).collect();
-    format!("{} {}", if at.len() == 1 { "patch" } else { "patches" }, said_files(&named))
+    format!(
+        "{} {}",
+        if at.len() == 1 { "patch" } else { "patches" },
+        said_files(&named)
+    )
 }
 
 /// The path a file of a diff had before it: as its rename or copy says,
@@ -1889,7 +2285,10 @@ fn said_places(edits: &[(usize, Draft)]) -> String {
 fn from_of(fd: &crate::diff::FileDiff) -> String {
     fd.header
         .iter()
-        .find_map(|l| l.strip_prefix("rename from ").or_else(|| l.strip_prefix("copy from ")))
+        .find_map(|l| {
+            l.strip_prefix("rename from ")
+                .or_else(|| l.strip_prefix("copy from "))
+        })
         .map_or(fd.path.clone(), String::from)
 }
 
@@ -1927,12 +2326,21 @@ const BASE: &str = "before your edit";
 /// and a file of it that can be resolved by hand: one the patch changes,
 /// neither adds nor deletes, and that is text on every side. `said`, what
 /// the edit by hand was.
-fn conflict_of(db: &Db, s: &Stack, edits: Vec<(usize, Draft)>, said: &str) -> Option<Box<Conflict>> {
+fn conflict_of(
+    db: &Db,
+    s: &Stack,
+    edits: Vec<(usize, Draft)>,
+    said: &str,
+) -> Option<Box<Conflict>> {
     use crate::check::Pad;
     let (repo, base) = base_of(s).ok()?;
     let olds: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let news = with_edits(&olds, &edits);
-    let diffs: Vec<&str> = olds.iter().map(|p| p.diff.as_str()).chain(news.iter().map(|p| p.diff.as_str())).collect();
+    let diffs: Vec<&str> = olds
+        .iter()
+        .map(|p| p.diff.as_str())
+        .chain(news.iter().map(|p| p.diff.as_str()))
+        .collect();
     // The patches as edited, in turn, to the first that does not apply,
     // and the first of its files that does not: as the edits leave it
     // below the patch, the file is `ours`.
@@ -1941,16 +2349,32 @@ fn conflict_of(db: &Db, s: &Stack, edits: Vec<(usize, Draft)>, said: &str) -> Op
     if at <= edits.first()?.0 {
         return None;
     }
-    let k = parts_of(&news[at].diff).iter().position(|d| !pad.would_apply(d))?;
-    let fd = crate::diff::parse_diff(&news[at].diff, "").into_iter().nth(k)?;
-    if fd.header.iter().any(|l| l.starts_with("new file mode ") || l.starts_with("deleted file mode ")) {
+    let k = parts_of(&news[at].diff)
+        .iter()
+        .position(|d| !pad.would_apply(d))?;
+    let fd = crate::diff::parse_diff(&news[at].diff, "")
+        .into_iter()
+        .nth(k)?;
+    if fd
+        .header
+        .iter()
+        .any(|l| l.starts_with("new file mode ") || l.starts_with("deleted file mode "))
+    {
         return None;
     }
     let from = from_of(&fd);
     let ours = pad.text(&from).ok()??;
     // The patch as it was, on the patches below as they were.
     let old = Pad::new(&repo, &base, &diffs, &[]).ok()?;
-    if old.apply_each(&olds[..at].iter().map(|p| p.diff.as_str()).collect::<Vec<_>>()).is_err() {
+    if old
+        .apply_each(
+            &olds[..at]
+                .iter()
+                .map(|p| p.diff.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .is_err()
+    {
         return None;
     }
     let was = old.text(&from).ok()??;
@@ -1978,7 +2402,14 @@ fn conflict_of(db: &Db, s: &Stack, edits: Vec<(usize, Draft)>, said: &str) -> Op
 /// disagree, in the style the repository's git is set to
 /// (`merge.conflictStyle`). None if git could not merge them.
 fn merge(repo: &std::path::Path, ours: &str, was: &str, theirs: &str, at: usize) -> Option<String> {
-    merge_as(repo, ours, was, theirs, [OURS, BASE, &format!("patch {}", at + 1)]).map(|(text, _)| text)
+    merge_as(
+        repo,
+        ours,
+        was,
+        theirs,
+        [OURS, BASE, &format!("patch {}", at + 1)],
+    )
+    .map(|(text, _)| text)
 }
 
 /// How a pull's conflict markers name the patches under a patch it makes
@@ -1991,7 +2422,13 @@ pub const PULL_BASE: &str = "the stack below, as it was";
 /// As `merge`, the markers labelled `labels`: what `ours` is, what `was`
 /// is, and what `theirs` is. The merged text, and whether it holds a
 /// conflict marked.
-fn merge_as(repo: &std::path::Path, ours: &str, was: &str, theirs: &str, labels: [&str; 3]) -> Option<(String, bool)> {
+fn merge_as(
+    repo: &std::path::Path,
+    ours: &str,
+    was: &str,
+    theirs: &str,
+    labels: [&str; 3],
+) -> Option<(String, bool)> {
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     // A folder for each merge, named as all that stacked makes in the
@@ -2002,10 +2439,16 @@ fn merge_as(repo: &std::path::Path, ours: &str, was: &str, theirs: &str, labels:
     std::fs::create_dir_all(&dir).ok()?;
     let sides = [("ours", ours), ("was", was), ("theirs", theirs)];
     let files: Vec<std::path::PathBuf> = sides.iter().map(|(n, _)| dir.join(n)).collect();
-    let written = sides.iter().zip(&files).all(|((_, text), f)| std::fs::write(f, text).is_ok());
+    let written = sides
+        .iter()
+        .zip(&files)
+        .all(|((_, text), f)| std::fs::write(f, text).is_ok());
     let mut cmd = Command::new("git");
     cmd.args(["merge-file", "-p"]);
-    match crate::git::git(repo, &["config", "--get", "merge.conflictStyle"]).unwrap_or_default().trim() {
+    match crate::git::git(repo, &["config", "--get", "merge.conflictStyle"])
+        .unwrap_or_default()
+        .trim()
+    {
         "diff3" => {
             cmd.arg("--diff3");
         }
@@ -2014,7 +2457,10 @@ fn merge_as(repo: &std::path::Path, ours: &str, was: &str, theirs: &str, labels:
         }
         _ => {}
     }
-    cmd.args(["-L", labels[0], "-L", labels[1], "-L", labels[2]]).args(&files).current_dir(repo).stderr(Stdio::null());
+    cmd.args(["-L", labels[0], "-L", labels[1], "-L", labels[2]])
+        .args(&files)
+        .current_dir(repo)
+        .stderr(Stdio::null());
     let out = if written { cmd.output().ok() } else { None };
     let _ = std::fs::remove_dir_all(&dir);
     // The number of conflicts, 127 at most; else git could not merge.
@@ -2036,7 +2482,14 @@ fn merge_as(repo: &std::path::Path, ours: &str, was: &str, theirs: &str, labels:
 /// the diff not applying on `was` either. Nothing is written but in a pad
 /// of the check's own (`check::Pad`): the repository is only read.
 #[cfg(feature = "moz-phab")]
-pub(crate) fn rebased(repo: &std::path::Path, base: &str, ours: &[&str], was: &[&str], diff: &str, labels: [&str; 3]) -> std::result::Result<(String, Vec<String>), String> {
+pub(crate) fn rebased(
+    repo: &std::path::Path,
+    base: &str,
+    ours: &[&str],
+    was: &[&str],
+    diff: &str,
+    labels: [&str; 3],
+) -> std::result::Result<(String, Vec<String>), String> {
     use crate::check::Pad;
     let all: Vec<&str> = ours.iter().chain(was).chain([&diff]).copied().collect();
     let now = Pad::new(repo, base, &all, &[]).map_err(|e| e.0)?;
@@ -2048,7 +2501,10 @@ pub(crate) fn rebased(repo: &std::path::Path, base: &str, ours: &[&str], was: &[
         return Err("the patches it was made on cannot be read".into());
     }
     // What comes before the first file, then each file.
-    let head: String = diff.split_inclusive('\n').take_while(|l| !l.starts_with("diff --git ")).collect();
+    let head: String = diff
+        .split_inclusive('\n')
+        .take_while(|l| !l.starts_with("diff --git "))
+        .collect();
     let parts = parts_of(diff);
     let files = crate::diff::parse_diff(diff, "");
     if parts.len() != files.len() {
@@ -2062,22 +2518,41 @@ pub(crate) fn rebased(repo: &std::path::Path, base: &str, ours: &[&str], was: &[
             continue;
         }
         let whole = fd.header.iter().any(|l| {
-            ["new file mode ", "deleted file mode ", "rename from ", "copy from ", "Binary files ", "GIT binary patch"]
-                .iter()
-                .any(|h| l.starts_with(h))
+            [
+                "new file mode ",
+                "deleted file mode ",
+                "rename from ",
+                "copy from ",
+                "Binary files ",
+                "GIT binary patch",
+            ]
+            .iter()
+            .any(|h| l.starts_with(h))
         });
         if whole {
-            return Err(format!("its conflict in {} cannot be marked, as it adds, deletes, renames or copies the file, or the file is not text", fd.path));
+            return Err(format!(
+                "its conflict in {} cannot be marked, as it adds, deletes, renames or copies the file, or the file is not text",
+                fd.path
+            ));
         }
         let from = from_of(fd);
-        let not_text = || format!("its conflict in {} cannot be marked, as the file is not text", fd.path);
+        let not_text = || {
+            format!(
+                "its conflict in {} cannot be marked, as the file is not text",
+                fd.path
+            )
+        };
         let ours_text = now.text(&from).map_err(|e| e.0)?.ok_or_else(not_text)?;
         let was_text = then.text(&from).map_err(|e| e.0)?.ok_or_else(not_text)?;
         if !then.apply(part) {
-            return Err(format!("its change of {} does not apply on what it was made on either", fd.path));
+            return Err(format!(
+                "its change of {} does not apply on what it was made on either",
+                fd.path
+            ));
         }
         let theirs_text = then.text(&fd.path).map_err(|e| e.0)?.ok_or_else(not_text)?;
-        let (merged, conflicts) = merge_as(repo, &ours_text, &was_text, &theirs_text, labels).ok_or_else(|| format!("git could not merge its change of {}", fd.path))?;
+        let (merged, conflicts) = merge_as(repo, &ours_text, &was_text, &theirs_text, labels)
+            .ok_or_else(|| format!("git could not merge its change of {}", fd.path))?;
         if conflicts {
             marked.push(fd.path.clone());
         }
@@ -2093,8 +2568,13 @@ pub(crate) fn rebased(repo: &std::path::Path, base: &str, ours: &[&str], was: &[
 /// Whether `text` still holds a conflict marker `merge` wrote for patch
 /// `at`.
 fn has_markers(text: &str, at: usize) -> bool {
-    let marks = [format!("<<<<<<< {OURS}"), format!("||||||| {BASE}"), format!(">>>>>>> patch {}", at + 1)];
-    text.lines().any(|l| marks.iter().any(|m| l.trim_end() == m))
+    let marks = [
+        format!("<<<<<<< {OURS}"),
+        format!("||||||| {BASE}"),
+        format!(">>>>>>> patch {}", at + 1),
+    ];
+    text.lines()
+        .any(|l| marks.iter().any(|m| l.trim_end() == m))
 }
 
 /// Resolves conflict `c` by hand, in the editor: the file of the patch
@@ -2105,19 +2585,31 @@ fn has_markers(text: &str, at: usize) -> bool {
 /// resolve again, or the next one does. `kept`, the edit by hand as it was
 /// kept, comes back with it. The editor runs in `here`, the folder stacked
 /// runs in.
-pub fn resolve(path: &std::path::Path, name: &str, c: &Conflict, kept: Kept, here: &std::path::Path) -> Result<Edited> {
+pub fn resolve(
+    path: &std::path::Path,
+    name: &str,
+    c: &Conflict,
+    kept: Kept,
+    here: &std::path::Path,
+) -> Result<Edited> {
     let work = c.work.as_deref();
     let db = Db::load(path)?;
     db.writable(name)?;
     may_edit(&db, name, work)?;
     let s = edited_from(&db, name, work)?;
     if s.patches != c.patches {
-        return err(format!("{name} changed while it was being edited; nothing changed"));
+        return err(format!(
+            "{name} changed while it was being edited; nothing changed"
+        ));
     }
     let (repo, _) = base_of(&s)?;
     let olds: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let patch = with_edits(&olds, &c.edits).swap_remove(c.at);
-    let line = c.text.lines().position(|l| l.starts_with("<<<<<<< ")).map_or(1, |i| i + 1);
+    let line = c
+        .text
+        .lines()
+        .position(|l| l.starts_with("<<<<<<< "))
+        .map_or(1, |i| i + 1);
     let short = c.file.rsplit('/').next().unwrap_or(&c.file);
     let edited = edit_file(&c.text, short, Some(line), here)?;
     let again = |why: String| Edited::Refused {
@@ -2130,16 +2622,27 @@ pub fn resolve(path: &std::path::Path, name: &str, c: &Conflict, kept: Kept, her
         })),
     };
     if has_markers(&edited, c.at) {
-        return Ok(again(format!("{} still has conflict markers: take them out once you have resolved it", c.file)));
+        return Ok(again(format!(
+            "{} still has conflict markers: take them out once you have resolved it",
+            c.file
+        )));
     }
     let files = crate::diff::parse_diff(&patch.diff, "");
     let Some(k) = files.iter().position(|f| f.path == c.file) else {
-        return err(format!("patch {} no longer changes {}; nothing changed", c.at + 1, c.file));
+        return err(format!(
+            "patch {} no longer changes {}; nothing changed",
+            c.at + 1,
+            c.file
+        ));
     };
     let section = file_section(&repo, &files[k], &c.from, Some(&c.ours), &edited)?;
     let diff = with_section(&patch.diff, k, section.as_deref());
     if !diff.lines().any(|l| l.starts_with("diff --git ")) {
-        return Ok(again(format!("patch {} ({}) would change nothing: drop it instead", c.at + 1, patch.title())));
+        return Ok(again(format!(
+            "patch {} ({}) would change nothing: drop it instead",
+            c.at + 1,
+            patch.title()
+        )));
     }
     let draft = Draft {
         diff,
@@ -2158,25 +2661,47 @@ pub fn resolve(path: &std::path::Path, name: &str, c: &Conflict, kept: Kept, her
             conflict: of_work(conflict_of(&db, &s, edits, &c.said), work),
         });
     }
-    let said = format!("{}, and resolved {} by hand", c.said, said_places(&edits[1..]));
-    filed(path, Db::edit(path, |db| {
-        // The agent took the stack meanwhile: what you resolved is kept, to
-        // take up again.
-        if let Err(e) = may_edit(db, name, work) {
-            return Ok(again(e.0));
-        }
-        if edited_from(db, name, work)?.patches != c.patches {
-            return err(format!("{name} changed while it was being edited; nothing changed"));
-        }
-        let (patches, op) = put_edits(db, &c.patches, &edits)?;
-        land(db, name, &c.patches, patches, &op, &said_places(&edits), &said, work)
-    }))
+    let said = format!(
+        "{}, and resolved {} by hand",
+        c.said,
+        said_places(&edits[1..])
+    );
+    filed(
+        path,
+        Db::edit(path, |db| {
+            // The agent took the stack meanwhile: what you resolved is kept, to
+            // take up again.
+            if let Err(e) = may_edit(db, name, work) {
+                return Ok(again(e.0));
+            }
+            if edited_from(db, name, work)?.patches != c.patches {
+                return err(format!(
+                    "{name} changed while it was being edited; nothing changed"
+                ));
+            }
+            let (patches, op) = put_edits(db, &c.patches, &edits)?;
+            land(
+                db,
+                name,
+                &c.patches,
+                patches,
+                &op,
+                &said_places(&edits),
+                &said,
+                work,
+            )
+        }),
+    )
 }
 
 /// `patches` with each of `edits` the new version of the patch at its
 /// place, stored, as one change: the first edited by hand, the others
 /// resolved. The edit as the history says it.
-fn put_edits(db: &mut Db, patches: &[String], edits: &[(usize, Draft)]) -> Result<(Vec<String>, String)> {
+fn put_edits(
+    db: &mut Db,
+    patches: &[String],
+    edits: &[(usize, Draft)],
+) -> Result<(Vec<String>, String)> {
     let mut patches = patches.to_vec();
     let mut verbs = Vec::new();
     for (k, (at, d)) in edits.iter().enumerate() {
@@ -2195,7 +2720,13 @@ fn put_edits(db: &mut Db, patches: &[String], edits: &[(usize, Draft)]) -> Resul
 /// its header with the blob ids of what it is now, and the hunks from
 /// `old` (the file before the patch, at `from`; None for a file the patch
 /// adds). None when it no longer changes the file at all.
-fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, old: Option<&str>, new: &str) -> Result<Option<String>> {
+fn file_section(
+    repo: &std::path::Path,
+    fd: &crate::diff::FileDiff,
+    from: &str,
+    old: Option<&str>,
+    new: &str,
+) -> Result<Option<String>> {
     use std::process::{Command, Stdio};
     // A folder for each diff, gone once the diff is made, whatever happens:
     // two edits finishing at once, in two of StackED's windows, each diff
@@ -2228,7 +2759,12 @@ fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, 
             .spawn()
             .map_err(|e| Error(format!("git: {e}")))?;
         use std::io::Write;
-        child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| Error(e.to_string()))?;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .map_err(|e| Error(e.to_string()))?;
         let out = child.wait_with_output().map_err(|e| Error(e.to_string()))?;
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
@@ -2249,9 +2785,15 @@ fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, 
         _ => return err("git diff could not compare the file as it was and as it is"),
     };
     let moved = fd.header.iter().any(|l| {
-        ["rename from ", "copy from ", "old mode ", "new file mode ", "deleted file mode "]
-            .iter()
-            .any(|h| l.starts_with(h))
+        [
+            "rename from ",
+            "copy from ",
+            "old mode ",
+            "new file mode ",
+            "deleted file mode ",
+        ]
+        .iter()
+        .any(|h| l.starts_with(h))
     });
     if hunks.is_empty() && !moved {
         return Ok(None);
@@ -2259,7 +2801,10 @@ fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, 
     let mode = fd
         .header
         .iter()
-        .find_map(|l| l.strip_prefix("new file mode ").or_else(|| l.strip_prefix("new mode ")))
+        .find_map(|l| {
+            l.strip_prefix("new file mode ")
+                .or_else(|| l.strip_prefix("new mode "))
+        })
         .map(String::from)
         .or_else(|| {
             fd.header
@@ -2269,7 +2814,10 @@ fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, 
         });
     let mut out = vec![fd.header[0].clone()];
     for l in &fd.header[1..] {
-        if l.starts_with("index ") || l.starts_with("similarity index ") || l.starts_with("dissimilarity index ") {
+        if l.starts_with("index ")
+            || l.starts_with("similarity index ")
+            || l.starts_with("dissimilarity index ")
+        {
             continue;
         }
         if l.starts_with("--- ") || l.starts_with("+++ ") {
@@ -2277,16 +2825,33 @@ fn file_section(repo: &std::path::Path, fd: &crate::diff::FileDiff, from: &str, 
         }
         out.push(l.clone());
     }
-    let same_mode = !fd.header.iter().any(|l| l.starts_with("new file mode ") || l.starts_with("old mode "));
+    let same_mode = !fd
+        .header
+        .iter()
+        .any(|l| l.starts_with("new file mode ") || l.starts_with("old mode "));
     out.push(match (&mode, same_mode) {
         (Some(m), true) => format!("index {old_id}..{new_id} {m}"),
         _ => format!("index {old_id}..{new_id}"),
     });
     if !hunks.is_empty() {
-        let minus = fd.header.iter().find(|l| l.starts_with("--- ")).cloned().unwrap_or_else(|| {
-            if old.is_none() { "--- /dev/null".into() } else { format!("--- a/{from}") }
-        });
-        let plus = fd.header.iter().find(|l| l.starts_with("+++ ")).cloned().unwrap_or_else(|| format!("+++ b/{}", fd.path));
+        let minus = fd
+            .header
+            .iter()
+            .find(|l| l.starts_with("--- "))
+            .cloned()
+            .unwrap_or_else(|| {
+                if old.is_none() {
+                    "--- /dev/null".into()
+                } else {
+                    format!("--- a/{from}")
+                }
+            });
+        let plus = fd
+            .header
+            .iter()
+            .find(|l| l.starts_with("+++ "))
+            .cloned()
+            .unwrap_or_else(|| format!("+++ b/{}", fd.path));
         out.push(minus);
         out.push(plus);
         out.extend(hunks);
@@ -2332,7 +2897,12 @@ static EDITED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::
 /// if one is given, and gives back what was saved. The editor is the
 /// settings', else $VISUAL, $EDITOR or vi, told the line as it takes it; it
 /// runs in `here`, the folder stacked runs in.
-pub fn edit_file(text: &str, name: &str, line: Option<usize>, here: &std::path::Path) -> Result<String> {
+pub fn edit_file(
+    text: &str,
+    name: &str,
+    line: Option<usize>,
+    here: &std::path::Path,
+) -> Result<String> {
     let n = EDITED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("stacked-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| Error(e.to_string()))?;
@@ -2365,7 +2935,8 @@ pub fn stand_in(edit: Option<Editing>) {
 /// What runs the editor in a terminal of its own, rather than in the one
 /// stacked was started from: given the command as `run_editor` builds it,
 /// it runs it there and gives back how it exited, or why it could not.
-pub type Terminal = Box<dyn FnMut(&mut std::process::Command) -> std::io::Result<std::process::ExitStatus>>;
+pub type Terminal =
+    Box<dyn FnMut(&mut std::process::Command) -> std::io::Result<std::process::ExitStatus>>;
 
 thread_local! {
     /// What runs the editor this thread starts in a terminal of its own,
@@ -2393,8 +2964,13 @@ fn run_editor(file: &std::path::Path, line: Option<usize>, dir: &std::path::Path
     // opens a window of its own.
     #[cfg(feature = "app")]
     if crate::bundle::no_terminal() && !crate::config::own_window(&editor) {
-        return crate::bundle::edit_in_window(&cfg.editing(line), file, dir, &crate::launcher::terminal)
-            .map_err(|e| Error(format!("{editor} {}", e.0)));
+        return crate::bundle::edit_in_window(
+            &cfg.editing(line),
+            file,
+            dir,
+            &crate::launcher::terminal,
+        )
+        .map_err(|e| Error(format!("{editor} {}", e.0)));
     }
     let mut cmd = std::process::Command::new("sh");
     cmd.arg("-c").arg(cfg.editing(line)).arg("editor").arg(file);
@@ -2405,9 +2981,13 @@ fn run_editor(file: &std::path::Path, line: Option<usize>, dir: &std::path::Path
     // One editor at a time in the terminal: StackED's windows share the one
     // `stacked app` was started from. So in a terminal of its own too.
     static TERMINAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _terminal = TERMINAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _terminal = TERMINAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let ran = OWN_TERMINAL.with(|t| t.borrow_mut().as_mut().map(|run| run(&mut cmd)));
-    let status = ran.unwrap_or_else(|| cmd.status()).map_err(|e| Error(format!("{editor}: {e}")))?;
+    let status = ran
+        .unwrap_or_else(|| cmd.status())
+        .map_err(|e| Error(format!("{editor}: {e}")))?;
     if !status.success() {
         return err(format!("{editor} failed; nothing changed"));
     }
@@ -2444,7 +3024,13 @@ mod tests {
 
     /// A patch of change `a` saying `message`, adding `line` to f.
     fn saying(message: &str, line: &str) -> Patch {
-        Patch::new("a".into(), Some("T <t@x>".into()), None, message.into(), adds(line))
+        Patch::new(
+            "a".into(),
+            Some("T <t@x>".into()),
+            None,
+            message.into(),
+            adds(line),
+        )
     }
 
     /// The lines of an interdiff, as written.
@@ -2455,7 +3041,10 @@ mod tests {
     /// What of `l` only its version has, as it reads.
     fn own_said(l: &InterLine) -> Vec<String> {
         let chars: Vec<char> = l.text.chars().collect();
-        l.own.iter().flat_map(|(w, _)| w.iter().map(|&(s, e)| chars[s..e].iter().collect())).collect()
+        l.own
+            .iter()
+            .flat_map(|(w, _)| w.iter().map(|&(s, e)| chars[s..e].iter().collect()))
+            .collect()
     }
 
     const WRAPPED: &str = "Bug 1 - two\n\nThe parser reads the whole file\nbefore it checks the header.\n\nThat is all.\n";
@@ -2487,7 +3076,10 @@ mod tests {
         );
         assert!(lines.iter().all(|l| l.own.is_none()), "{lines:?}");
         // As text, the same lines.
-        assert_eq!(interdiff(&old, &new).lines().collect::<Vec<_>>(), texts(&lines));
+        assert_eq!(
+            interdiff(&old, &new).lines().collect::<Vec<_>>(),
+            texts(&lines)
+        );
         // Each where it is in the new version's mail.
         let mail: Vec<String> = render(&new).lines().map(String::from).collect();
         let body: Vec<&str> = texts(&lines)[2..].to_vec();
@@ -2507,22 +3099,47 @@ mod tests {
         let said: Vec<&str> = changed.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(
             said,
-            ["-The parser reads the whole file", "-before it checks the header.", "+The parser reads the whole", "+file before it checks", "+the header.  "]
+            [
+                "-The parser reads the whole file",
+                "-before it checks the header.",
+                "+The parser reads the whole",
+                "+file before it checks",
+                "+the header.  "
+            ]
         );
-        assert!(changed.iter().all(|l| l.own == Some((vec![], false))), "{changed:?}");
-        assert!(texts(&lines).contains(&" Subject: Bug 1 - two") && texts(&lines).contains(&" That is all."), "{lines:?}");
+        assert!(
+            changed.iter().all(|l| l.own == Some((vec![], false))),
+            "{changed:?}"
+        );
+        assert!(
+            texts(&lines).contains(&" Subject: Bug 1 - two")
+                && texts(&lines).contains(&" That is all."),
+            "{lines:?}"
+        );
         // A word otherwise too: as `interdiff_lines` has it, the paragraph
         // wrapped otherwise once, as the new version writes it.
-        let (old, new) = (saying(WRAPPED, "x"), saying(&REWRAPPED.replace("That is all.", "That is not all."), "x"));
-        assert_eq!(letter_interdiff_lines(&old, &new), interdiff_lines(&old, &new));
+        let (old, new) = (
+            saying(WRAPPED, "x"),
+            saying(&REWRAPPED.replace("That is all.", "That is not all."), "x"),
+        );
+        assert_eq!(
+            letter_interdiff_lines(&old, &new),
+            interdiff_lines(&old, &new)
+        );
         // The same messages: the mails diffed line by line, as ever.
         let (old, new) = (saying(WRAPPED, "x"), saying(WRAPPED, "y"));
-        assert_eq!(letter_interdiff_lines(&old, &new), interdiff_lines(&old, &new));
+        assert_eq!(
+            letter_interdiff_lines(&old, &new),
+            interdiff_lines(&old, &new)
+        );
     }
 
     #[test]
     fn a_word_changed_in_a_paragraph_wrapped_otherwise_is_marked_alone() {
-        let (old, new) = (saying(WRAPPED, "x"), saying(&REWRAPPED.replace("whole", "entire"), "x"));
+        let (old, new) = (
+            saying(WRAPPED, "x"),
+            saying(&REWRAPPED.replace("whole", "entire"), "x"),
+        );
         let lines = interdiff_lines(&old, &new);
         let changed: Vec<&InterLine> = lines.iter().filter(|l| l.own.is_some()).collect();
         // The old version's two lines taken out, the new one's three put in,
@@ -2530,23 +3147,51 @@ mod tests {
         let said: Vec<&str> = changed.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(
             said,
-            ["-The parser reads the whole file", "-before it checks the header.", "+The parser reads the entire", "+file before it checks", "+the header.  "]
+            [
+                "-The parser reads the whole file",
+                "-before it checks the header.",
+                "+The parser reads the entire",
+                "+file before it checks",
+                "+the header.  "
+            ]
         );
         // What only one has: the word, nothing else.
         let own: Vec<Vec<String>> = changed.iter().map(|l| own_said(l)).collect();
-        assert_eq!(own, [vec!["whole".to_string()], vec![], vec!["entire".to_string()], vec![], vec![]]);
+        assert_eq!(
+            own,
+            [
+                vec!["whole".to_string()],
+                vec![],
+                vec!["entire".to_string()],
+                vec![],
+                vec![]
+            ]
+        );
         // The title and the last paragraph, the same: no line of them taken
         // out or put in.
-        assert!(texts(&lines).contains(&" Subject: Bug 1 - two") && texts(&lines).contains(&" That is all."), "{lines:?}");
+        assert!(
+            texts(&lines).contains(&" Subject: Bug 1 - two")
+                && texts(&lines).contains(&" That is all."),
+            "{lines:?}"
+        );
     }
 
     #[test]
     fn a_command_wrapped_otherwise_is_taken_out_and_put_in() {
         let one = "Bug 1 - build\n\nBuild it so:\n\n$ ./mach build --foo\n";
-        let (old, new) = (saying(one, "x"), saying(&one.replace("build --foo", "build\n  --foo"), "x"));
+        let (old, new) = (
+            saying(one, "x"),
+            saying(&one.replace("build --foo", "build\n  --foo"), "x"),
+        );
         let lines = interdiff_lines(&old, &new);
-        let changed: Vec<(&str, Vec<String>, bool)> =
-            lines.iter().filter_map(|l| l.own.as_ref().map(|(_, broken)| (l.text.as_str(), own_said(l), *broken))).collect();
+        let changed: Vec<(&str, Vec<String>, bool)> = lines
+            .iter()
+            .filter_map(|l| {
+                l.own
+                    .as_ref()
+                    .map(|(_, broken)| (l.text.as_str(), own_said(l), *broken))
+            })
+            .collect();
         // The space before `--foo` in the one; the end of the line, marked,
         // and the indent, in the other.
         assert_eq!(
@@ -2566,24 +3211,52 @@ mod tests {
         // The message and the diff changed: the diff's lines, from the
         // `---` on, as the mails diffed line by line have them.
         let before = |p: &Patch, q: &Patch| {
-            let text = similar::TextDiff::from_lines(&render(p), &render(q)).unified_diff().context_radius(3).to_string();
-            text.lines().skip_while(|l| *l != " ---").map(String::from).collect::<Vec<_>>()
+            let text = similar::TextDiff::from_lines(&render(p), &render(q))
+                .unified_diff()
+                .context_radius(3)
+                .to_string();
+            text.lines()
+                .skip_while(|l| *l != " ---")
+                .map(String::from)
+                .collect::<Vec<_>>()
         };
-        let (old, new) = (saying(WRAPPED, "the parser"), saying(&REWRAPPED.replace("whole", "entire"), "the new parser"));
+        let (old, new) = (
+            saying(WRAPPED, "the parser"),
+            saying(&REWRAPPED.replace("whole", "entire"), "the new parser"),
+        );
         let lines = interdiff_lines(&old, &new);
-        let after: Vec<String> = lines.iter().map(|l| l.text.clone()).skip_while(|l| l != " ---").collect();
+        let after: Vec<String> = lines
+            .iter()
+            .map(|l| l.text.clone())
+            .skip_while(|l| l != " ---")
+            .collect();
         assert_eq!(after, before(&old, &new));
-        assert!(after.contains(&"-+the parser".to_string()) && after.contains(&"++the new parser".to_string()), "{after:?}");
+        assert!(
+            after.contains(&"-+the parser".to_string())
+                && after.contains(&"++the new parser".to_string()),
+            "{after:?}"
+        );
         // Nothing of them marked as the message's lines are: their words
         // are paired as a diff's (`rows::word_spans`).
-        assert!(lines.iter().skip_while(|l| l.text != " ---").all(|l| l.own.is_none()));
+        assert!(
+            lines
+                .iter()
+                .skip_while(|l| l.text != " ---")
+                .all(|l| l.own.is_none())
+        );
         // With no line of the diff near the message, its hunks of its own.
         let far = |n: usize| (1..=n).map(|k| format!("+line {k}\n")).collect::<String>();
         let long = |message: &str, last: &str| {
-            let diff = format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -0,0 +1,21 @@\n{}+{last}\n", far(20));
+            let diff = format!(
+                "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -0,0 +1,21 @@\n{}+{last}\n",
+                far(20)
+            );
             Patch::new("a".into(), None, None, message.into(), diff)
         };
-        let (old, new) = (long(WRAPPED, "end"), long(&WRAPPED.replace("whole", "entire"), "END"));
+        let (old, new) = (
+            long(WRAPPED, "end"),
+            long(&WRAPPED.replace("whole", "entire"), "END"),
+        );
         let text = interdiff(&old, &new);
         let hunks: Vec<&str> = text.lines().filter(|l| l.starts_with("@@")).collect();
         assert_eq!(hunks, ["@@ -1,7 +1,7 @@", "@@ -29,4 +29,4 @@"], "{text}");
@@ -2592,18 +3265,47 @@ mod tests {
 
     #[test]
     fn the_lines_of_the_diffs_are_marked_with_what_their_own_version_changed_in_them() {
-        let replaced = |index: &str, line: &str| format!("diff --git a/f b/f\nindex {index} 100644\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-    sum += i;\n+{line}\n b\n");
-        let p = |message: &str, index: &str, line: &str| Patch::new("a".into(), Some("T <t@x>".into()), None, message.into(), replaced(index, line));
+        let replaced = |index: &str, line: &str| {
+            format!(
+                "diff --git a/f b/f\nindex {index} 100644\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-    sum += i;\n+{line}\n b\n"
+            )
+        };
+        let p = |message: &str, index: &str, line: &str| {
+            Patch::new(
+                "a".into(),
+                Some("T <t@x>".into()),
+                None,
+                message.into(),
+                replaced(index, line),
+            )
+        };
         let old = p(WRAPPED, "1..2", "    sum += *i as u64;");
         // The messages the same, the mails diffed line by line; the title
         // otherwise, compared as messages are: either way, the lines under
         // the `---` are the diffs', and none over it; each a file's header,
         // a hunk's or a line of a hunk, as its version's diff has it.
-        for new in [p(WRAPPED, "1..3", "    sum += u64::from(*i);"), p(&WRAPPED.replace("two", "three"), "1..3", "    sum += u64::from(*i);")] {
+        for new in [
+            p(WRAPPED, "1..3", "    sum += u64::from(*i);"),
+            p(
+                &WRAPPED.replace("two", "three"),
+                "1..3",
+                "    sum += u64::from(*i);",
+            ),
+        ] {
             let lines = interdiff_lines(&old, &new);
-            let sep = lines.iter().position(|l| l.text == " ---").unwrap_or_else(|| panic!("{lines:#?}"));
-            assert!(lines[..=sep].iter().all(|l| l.part == Part::Mail), "{lines:#?}");
-            let parts: Vec<(&str, Part)> = lines[sep + 1..].iter().filter(|l| !l.text.starts_with("@@")).map(|l| (l.text.as_str(), l.part)).collect();
+            let sep = lines
+                .iter()
+                .position(|l| l.text == " ---")
+                .unwrap_or_else(|| panic!("{lines:#?}"));
+            assert!(
+                lines[..=sep].iter().all(|l| l.part == Part::Mail),
+                "{lines:#?}"
+            );
+            let parts: Vec<(&str, Part)> = lines[sep + 1..]
+                .iter()
+                .filter(|l| !l.text.starts_with("@@"))
+                .map(|l| (l.text.as_str(), l.part))
+                .collect();
             assert_eq!(
                 parts,
                 [
@@ -2625,31 +3327,55 @@ mod tests {
             // counted from the interdiff's sign as `own` is; nothing in a
             // line both have, nor in one its diff pairs with none.
             let said = |text: &str| -> Vec<String> {
-                let l = lines.iter().find(|l| l.text == text).unwrap_or_else(|| panic!("no {text:?} in {lines:#?}"));
+                let l = lines
+                    .iter()
+                    .find(|l| l.text == text)
+                    .unwrap_or_else(|| panic!("no {text:?} in {lines:#?}"));
                 let chars: Vec<char> = l.text.chars().collect();
-                l.words.iter().map(|&(s, e)| chars[s..e].iter().collect()).collect()
+                l.words
+                    .iter()
+                    .map(|&(s, e)| chars[s..e].iter().collect())
+                    .collect()
             };
             assert_eq!(said("-+    sum += *i as u64;"), ["*", " as u64"]);
-            assert!(said("++    sum += u64::from(*i);").concat().contains("u64::from("), "{lines:#?}");
+            assert!(
+                said("++    sum += u64::from(*i);")
+                    .concat()
+                    .contains("u64::from("),
+                "{lines:#?}"
+            );
             assert!(said(" -    sum += i;").is_empty() && said("-index 1..2 100644").is_empty());
         }
     }
 
     #[test]
     fn two_diffs_are_on_other_bases_when_they_read_a_file_otherwise_before_the_patch() {
-        let diff = |start: usize, lines: &str| format!("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -{start},3 +{start},3 @@\n{lines}");
+        let diff = |start: usize, lines: &str| {
+            format!(
+                "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -{start},3 +{start},3 @@\n{lines}"
+            )
+        };
         let mine = diff(10, " line 10\n-line 11\n+LINE 11\n line 12\n");
         // On one base: the same lines at the same places, whatever each
         // changes; more of the file around them in one; another file.
         assert!(!other_bases(&mine, &mine));
-        assert!(!other_bases(&diff(10, " line 10\n-line 11\n+Line 11\n line 12\n"), &mine));
+        assert!(!other_bases(
+            &diff(10, " line 10\n-line 11\n+Line 11\n line 12\n"),
+            &mine
+        ));
         let wider = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -9,5 +9,5 @@\n line 9\n line 10\n-line 11\n+Line 11\n line 12\n line 13\n";
         assert!(!other_bases(wider, &mine));
         assert!(!other_bases(&mine.replace("a.txt", "b.txt"), &mine));
         // The same hunk elsewhere, as lines were added above it below the
         // patch; another line at the same place, as one was changed there.
-        assert!(other_bases(&diff(14, " line 10\n-line 11\n+LINE 11\n line 12\n"), &mine));
-        assert!(other_bases(&diff(10, " line 10\n-line 11\n+Line 11\n LINE 12\n"), &mine));
+        assert!(other_bases(
+            &diff(14, " line 10\n-line 11\n+LINE 11\n line 12\n"),
+            &mine
+        ));
+        assert!(other_bases(
+            &diff(10, " line 10\n-line 11\n+Line 11\n LINE 12\n"),
+            &mine
+        ));
         // A file the one makes, which the other finds there.
         let made = "diff --git a/a.txt b/a.txt\nnew file mode 100644\n--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+LINE 11\n";
         assert!(other_bases(made, &mine) && other_bases(&mine, made));
@@ -2658,11 +3384,21 @@ mod tests {
     #[test]
     fn without_a_change_to_the_title_or_the_body_the_mails_are_diffed_as_ever() {
         let whole = |p: &Patch, q: &Patch| {
-            similar::TextDiff::from_lines(&render(p), &render(q)).unified_diff().context_radius(3).header(&p.id[..8], &q.id[..8]).to_string()
+            similar::TextDiff::from_lines(&render(p), &render(q))
+                .unified_diff()
+                .context_radius(3)
+                .header(&p.id[..8], &q.id[..8])
+                .to_string()
         };
         // Its diff changed, its author too, its message not.
         let (old, new) = (saying(WRAPPED, "x"), saying(WRAPPED, "y"));
-        let other = Patch::new("a".into(), Some("U <u@x>".into()), None, WRAPPED.into(), adds("y"));
+        let other = Patch::new(
+            "a".into(),
+            Some("U <u@x>".into()),
+            None,
+            WRAPPED.into(),
+            adds("y"),
+        );
         for (p, q) in [(&old, &new), (&old, &other)] {
             assert_eq!(interdiff(p, q), whole(p, q));
             let lines = interdiff_lines(p, q);
@@ -2670,7 +3406,10 @@ mod tests {
             assert!(lines.iter().all(|l| l.own.is_none()));
         }
         // A message that only gains empty lines at its ends: its mail the same.
-        let spaced = saying(&format!("{}\n\n", WRAPPED.replacen("\n\n", "\n\n\n", 1)), "y");
+        let spaced = saying(
+            &format!("{}\n\n", WRAPPED.replacen("\n\n", "\n\n\n", 1)),
+            "y",
+        );
         assert_eq!(interdiff(&old, &spaced), whole(&old, &spaced));
     }
 
@@ -2691,16 +3430,30 @@ mod tests {
         assert!(same_effect(&at, &hunk_at(348)));
         assert!(same_effect(&at, &at.replace("@@ fn f()", "@@ fn helper()")));
         assert!(same_effect(&at, &at.replace(" @@ fn f()", " @@")));
-        assert!(same_effect(&at, &at.replace("index 1..2 100644", "index 5..6 100644")));
+        assert!(same_effect(
+            &at,
+            &at.replace("index 1..2 100644", "index 5..6 100644")
+        ));
         assert!(same_effect(&at, &at.replace("index 3..4 100644\n", "")));
         // A header's line ending in white space or not, as git ends `---`
         // and `+++` with a tab for a name holding a space; an empty line in
         // a hunk, the empty context line git applies it as; the similarity
         // of a rename.
-        let spaced = |end: &str| format!("diff --git a/f g b/f g\n--- a/f g{end}\n+++ b/f g{end}\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n \n");
+        let spaced = |end: &str| {
+            format!(
+                "diff --git a/f g b/f g\n--- a/f g{end}\n+++ b/f g{end}\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n \n"
+            )
+        };
         assert!(same_effect(&spaced("\t"), &spaced("")));
-        assert!(same_effect(&spaced(""), &spaced("").replace("+B\n \n", "+B\n\n")));
-        let renamed = |n: u32| format!("diff --git a/f b/h\nsimilarity index {n}%\nrename from f\nrename to h\nindex 1..2 100644\n--- a/f\n+++ b/h\n@@ -1 +1 @@\n-x\n+y\n");
+        assert!(same_effect(
+            &spaced(""),
+            &spaced("").replace("+B\n \n", "+B\n\n")
+        ));
+        let renamed = |n: u32| {
+            format!(
+                "diff --git a/f b/h\nsimilarity index {n}%\nrename from f\nrename to h\nindex 1..2 100644\n--- a/f\n+++ b/h\n@@ -1 +1 @@\n-x\n+y\n"
+            )
+        };
         assert!(same_effect(&renamed(90), &renamed(92)));
         // A line added, removed or kept other (it would apply elsewhere),
         // white space a line added ends with too.
@@ -2711,19 +3464,44 @@ mod tests {
         // A file fewer, one more, or the two in another order.
         let (f, g) = at.split_at(at.find("diff --git a/g").unwrap());
         assert!(!same_effect(&at, f));
-        assert!(!same_effect(&at, &format!("{at}diff --git a/h b/h\nnew file mode 100644\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n")));
+        assert!(!same_effect(
+            &at,
+            &format!(
+                "{at}diff --git a/h b/h\nnew file mode 100644\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n"
+            )
+        ));
         assert!(!same_effect(&at, &format!("{g}{f}")));
         // A file's mode changed too, or a file added with another mode.
-        assert!(!same_effect(&at, &at.replace("index 1..2 100644\n", "old mode 100644\nnew mode 100755\nindex 1..2\n")));
-        let added = |mode: &str| format!("diff --git a/h b/h\nnew file mode {mode}\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n");
+        assert!(!same_effect(
+            &at,
+            &at.replace(
+                "index 1..2 100644\n",
+                "old mode 100644\nnew mode 100755\nindex 1..2\n"
+            )
+        ));
+        let added = |mode: &str| {
+            format!(
+                "diff --git a/h b/h\nnew file mode {mode}\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n"
+            )
+        };
         assert!(!same_effect(&added("100644"), &added("100755")));
         // The same lines, its hunk split in two.
         let merged = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,8 +1,10 @@\n a\n+b\n c\n d\n e\n f\n g\n+h\n i\n j\n";
         let split = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,4 +1,5 @@\n a\n+b\n c\n d\n@@ -5,4 +6,5 @@\n e\n f\n g\n+h\n i\n j\n";
         assert!(!same_effect(merged, split));
         // A draft so moved, its title other, is its patch's new version.
-        let old = Patch::new("a".into(), Some("T <t@x>".into()), None, "Bug XXXXXXX - A\n".into(), at.clone());
-        let planned = plan_drafts(std::slice::from_ref(&old), vec![draft("Bug 2084269 - A", &hunk_at(348))], &Written::default());
+        let old = Patch::new(
+            "a".into(),
+            Some("T <t@x>".into()),
+            None,
+            "Bug XXXXXXX - A\n".into(),
+            at.clone(),
+        );
+        let planned = plan_drafts(
+            std::slice::from_ref(&old),
+            vec![draft("Bug 2084269 - A", &hunk_at(348))],
+            &Written::default(),
+        );
         assert_eq!(planned[0].change, "a");
     }
 
@@ -2733,9 +3511,16 @@ mod tests {
     /// or more, in one, as the context merges them.
     fn with_context(n: usize) -> String {
         let old: String = (1..=30).map(|k| format!("line {k}\n")).collect();
-        let new = old.replace("line 10\n", "LINE 10\n").replace("line 20\n", "LINE 20\n").replace("line 21\n", "line 21\nnew\n");
+        let new = old
+            .replace("line 10\n", "LINE 10\n")
+            .replace("line 20\n", "LINE 20\n")
+            .replace("line 21\n", "line 21\nnew\n");
         let d = similar::TextDiff::from_lines(&old, &new);
-        let hunks = d.unified_diff().context_radius(n).header("a/f", "b/f").to_string();
+        let hunks = d
+            .unified_diff()
+            .context_radius(n)
+            .header("a/f", "b/f")
+            .to_string();
         format!("diff --git a/f b/f\nindex 1..2 100644\n{hunks}")
     }
 
@@ -2753,7 +3538,10 @@ mod tests {
         for n in [5, 10] {
             let wide = with_context(n);
             assert_eq!(wide.matches("\n@@ ").count(), 1, "{wide}");
-            assert!(same_changes(&three, &wide) && !same_effect(&three, &wide), "{wide}");
+            assert!(
+                same_changes(&three, &wide) && !same_effect(&three, &wide),
+                "{wide}"
+            );
         }
         // A hunk split in two by its context, or merged.
         let merged = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,8 +1,10 @@\n a\n+b\n c\n d\n e\n f\n g\n+h\n i\n j\n";
@@ -2763,7 +3551,10 @@ mod tests {
         // none named, other lines kept around it.
         let at = hunk_at(336);
         assert!(same_changes(&at, &hunk_at(348)));
-        assert!(same_changes(&at, &at.replace("@@ fn f()", "@@ fn helper()")));
+        assert!(same_changes(
+            &at,
+            &at.replace("@@ fn f()", "@@ fn helper()")
+        ));
         assert!(same_changes(&at, &at.replace("index 1..2 100644\n", "")));
         assert!(same_changes(&at, &at.replace(" e\n", " E\n")));
         // An empty line in a hunk, the empty context line git applies it as.
@@ -2791,34 +3582,69 @@ mod tests {
         // A file more, or fewer.
         let (f, _) = at.split_at(at.find("diff --git a/g").unwrap());
         assert!(!same_changes(&at, f));
-        assert!(!same_changes(&at, &format!("{at}diff --git a/h b/h\nnew file mode 100644\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n")));
+        assert!(!same_changes(
+            &at,
+            &format!(
+                "{at}diff --git a/h b/h\nnew file mode 100644\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n"
+            )
+        ));
         // A file's mode changed too, or a file added with another mode.
-        assert!(!same_changes(&at, &at.replace("index 1..2 100644\n", "old mode 100644\nnew mode 100755\nindex 1..2\n")));
-        let added = |mode: &str| format!("diff --git a/h b/h\nnew file mode {mode}\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n");
+        assert!(!same_changes(
+            &at,
+            &at.replace(
+                "index 1..2 100644\n",
+                "old mode 100644\nnew mode 100755\nindex 1..2\n"
+            )
+        ));
+        let added = |mode: &str| {
+            format!(
+                "diff --git a/h b/h\nnew file mode {mode}\nindex 0..5\n--- /dev/null\n+++ b/h\n@@ -0,0 +1 @@\n+h\n"
+            )
+        };
         assert!(!same_changes(&added("100644"), &added("100755")));
         // A line added with no newline at its end, or with one.
         let eof = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\\ No newline at end of file\n";
-        assert!(!same_changes(eof, &eof.replace("\\ No newline at end of file\n", "")));
+        assert!(!same_changes(
+            eof,
+            &eof.replace("\\ No newline at end of file\n", "")
+        ));
         // A run split in two by a line kept between its lines, an empty one
         // too.
         assert!(!same_changes(&gapped(""), &gapped(" x\n")));
         assert!(!same_changes(&gapped(""), &gapped("\n")));
         // The same lines changed one after another, but a run of them split
         // across two files otherwise.
-        let two = |f: &str, g: &str| format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n{f}diff --git a/g b/g\n--- a/g\n+++ b/g\n@@ -1,2 +1,2 @@\n c\n{g}");
-        assert!(!same_changes(&two("-b\n+B\n", "-d\n+D\n"), &two("-b\n", "+B\n-d\n+D\n")));
+        let two = |f: &str, g: &str| {
+            format!(
+                "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n a\n{f}diff --git a/g b/g\n--- a/g\n+++ b/g\n@@ -1,2 +1,2 @@\n c\n{g}"
+            )
+        };
+        assert!(!same_changes(
+            &two("-b\n+B\n", "-d\n+D\n"),
+            &two("-b\n", "+B\n-d\n+D\n")
+        ));
     }
 
     #[test]
     fn a_draft_with_the_message_author_and_effect_of_its_patch_is_that_patch_as_stored() {
-        let old = Patch::new("a".into(), Some("T <t@x>".into()), Some("Mon, 2 Mar 2026 10:00:00 +0000".into()), "A\n".into(), hunk_at(336));
+        let old = Patch::new(
+            "a".into(),
+            Some("T <t@x>".into()),
+            Some("Mon, 2 Mar 2026 10:00:00 +0000".into()),
+            "A\n".into(),
+            hunk_at(336),
+        );
         // Moved down its file under another heading, its commit made again
         // at another time: the patch, its id and its diff as they were.
         let moved = Draft {
             date: Some("Tue, 3 Mar 2026 11:00:00 +0000".into()),
             ..draft("A", &hunk_at(348).replace("@@ fn f()", "@@ fn helper()"))
         };
-        let planned = plan_drafts(std::slice::from_ref(&old), vec![moved.clone()], &Written::default());
+        let planned = plan_drafts(
+            std::slice::from_ref(&old),
+            vec![moved.clone()],
+            &Written::default(),
+        );
         assert_eq!(planned, std::slice::from_ref(&old));
         // From the commit it was given, read back as git writes it now: the
         // same.
@@ -2826,35 +3652,78 @@ mod tests {
             commits: HashMap::from([("c1".to_string(), old.id.clone())]),
             ..Default::default()
         };
-        let from = Draft { commit: Some("c1".into()), ..moved.clone() };
-        assert_eq!(plan_drafts(std::slice::from_ref(&old), vec![from], &written), std::slice::from_ref(&old));
+        let from = Draft {
+            commit: Some("c1".into()),
+            ..moved.clone()
+        };
+        assert_eq!(
+            plan_drafts(std::slice::from_ref(&old), vec![from], &written),
+            std::slice::from_ref(&old)
+        );
         // Its message other, its author, or its effect: its new version,
         // with the diff as git writes it now.
         for d in [
-            Draft { message: "A, said otherwise\n".into(), ..moved.clone() },
-            Draft { author: Some("U <u@x>".into()), ..moved.clone() },
+            Draft {
+                message: "A, said otherwise\n".into(),
+                ..moved.clone()
+            },
+            Draft {
+                author: Some("U <u@x>".into()),
+                ..moved.clone()
+            },
             draft("A", &hunk_at(336).replace("+d", "+D")),
         ] {
-            let p = plan_drafts(std::slice::from_ref(&old), vec![d.clone()], &Written::default()).remove(0);
-            assert!(p.change == "a" && p.id != old.id && p.diff == d.diff, "{d:?}");
+            let p = plan_drafts(
+                std::slice::from_ref(&old),
+                vec![d.clone()],
+                &Written::default(),
+            )
+            .remove(0);
+            assert!(
+                p.change == "a" && p.id != old.id && p.diff == d.diff,
+                "{d:?}"
+            );
         }
         // With nothing to check its diff as stored on, it is its draft's
         // new version too.
-        let p = plan_checked(std::slice::from_ref(&old), vec![moved.clone()], &Written::default(), None).remove(0);
-        assert!(p.change == "a" && p.id != old.id && p.diff == moved.diff, "{p:?}");
+        let p = plan_checked(
+            std::slice::from_ref(&old),
+            vec![moved.clone()],
+            &Written::default(),
+            None,
+        )
+        .remove(0);
+        assert!(
+            p.change == "a" && p.id != old.id && p.diff == moved.diff,
+            "{p:?}"
+        );
     }
 
     #[test]
     fn a_draft_with_the_diff_of_a_patch_is_its_new_version_reworded() {
         let old = |change: &str, title: &str, diff: &str| {
-            Patch::new(change.into(), Some("T <t@x>".into()), None, format!("{title}\n"), diff.into())
+            Patch::new(
+                change.into(),
+                Some("T <t@x>".into()),
+                None,
+                format!("{title}\n"),
+                diff.into(),
+            )
         };
-        let olds = [old("a", "A", &adds("x")), old("b", "B", &adds("y")), old("c", "C", &adds("x")), old("e", "E", "")];
+        let olds = [
+            old("a", "A", &adds("x")),
+            old("b", "B", &adds("y")),
+            old("c", "C", &adds("x")),
+            old("e", "E", ""),
+        ];
         let drafts = vec![
             // Of A and C, the same diff: the one with its title.
             draft("C", &adds("x")),
             // Its message other, its blobs too: A, reworded.
-            draft("A, said otherwise", &adds("x").replace("index 1..2", "index 3..4")),
+            draft(
+                "A, said otherwise",
+                &adds("x").replace("index 1..2", "index 3..4"),
+            ),
             // Its code other, its title kept: B.
             draft("B", &adds("z")),
             // A diff of nothing, its title other: not E.
@@ -2872,7 +3741,13 @@ mod tests {
         // Two empty lines under the title, two spaces at its end, and a name
         // that format-patch quotes: git gives them back otherwise from the
         // commit stacked made of the patch, c1.
-        let old = Patch::new("a".into(), Some("Thor, A. <t@x>".into()), None, "A  \n\n\nOne.\n\nTwo.".into(), adds("x"));
+        let old = Patch::new(
+            "a".into(),
+            Some("Thor, A. <t@x>".into()),
+            None,
+            "A  \n\n\nOne.\n\nTwo.".into(),
+            adds("x"),
+        );
         let back = Draft {
             author: Some("\"Thor, A.\" <t@x>".into()),
             message: "A\n\nOne.\n\nTwo.".into(),
@@ -2880,47 +3755,118 @@ mod tests {
         };
         let written = Written {
             commits: HashMap::from([("c1".to_string(), old.id.clone())]),
-            drafts: HashMap::from([(old.id.clone(), Draft { commit: Some("c1".into()), ..back.clone() })]),
+            drafts: HashMap::from([(
+                old.id.clone(),
+                Draft {
+                    commit: Some("c1".into()),
+                    ..back.clone()
+                },
+            )]),
         };
         // That commit as it was, or made again as a rebase that rewords
         // another makes it: the patch itself, as stored.
         for commit in ["c1", "c2"] {
-            let d = Draft { commit: Some(commit.into()), ..back.clone() };
-            assert_eq!(plan_drafts(std::slice::from_ref(&old), vec![d], &written), std::slice::from_ref(&old), "{commit}");
+            let d = Draft {
+                commit: Some(commit.into()),
+                ..back.clone()
+            };
+            assert_eq!(
+                plan_drafts(std::slice::from_ref(&old), vec![d], &written),
+                std::slice::from_ref(&old),
+                "{commit}"
+            );
         }
         // Its code changed, its commit made again: found by the title git
         // gave back, its new version, with the message and the author as
         // stored.
-        let d = Draft { commit: Some("c2".into()), diff: adds("y"), ..back.clone() };
+        let d = Draft {
+            commit: Some("c2".into()),
+            diff: adds("y"),
+            ..back.clone()
+        };
         let p = plan_drafts(std::slice::from_ref(&old), vec![d], &written).remove(0);
-        assert!(p.change == "a" && p.diff == adds("y") && p.message == old.message && p.author == old.author, "{p:?}");
+        assert!(
+            p.change == "a"
+                && p.diff == adds("y")
+                && p.message == old.message
+                && p.author == old.author,
+            "{p:?}"
+        );
         // Its diff as stored kept, then nothing to check it on: its draft's
         // new version, with the message and the author as stored too.
-        let moved = Draft { diff: adds("x").replace("index 1..2", "index 3..4"), ..back.clone() };
-        let p = plan_checked(std::slice::from_ref(&old), vec![moved.clone()], &written, None).remove(0);
-        assert!(p.change == "a" && p.diff == moved.diff && p.message == old.message && p.author == old.author, "{p:?}");
+        let moved = Draft {
+            diff: adds("x").replace("index 1..2", "index 3..4"),
+            ..back.clone()
+        };
+        let p = plan_checked(
+            std::slice::from_ref(&old),
+            vec![moved.clone()],
+            &written,
+            None,
+        )
+        .remove(0);
+        assert!(
+            p.change == "a"
+                && p.diff == moved.diff
+                && p.message == old.message
+                && p.author == old.author,
+            "{p:?}"
+        );
         // Its message changed otherwise, if only in its white space (an empty
         // line more, spaces at the end of a line, as a commit made with its
         // message verbatim may have them): its new version, with that
         // message, the author as stored.
-        for message in ["A\n\nOne, said otherwise.\n\nTwo.", "A\n\nOne.\n\n\nTwo.", "A\n\nOne.  \n\nTwo."] {
-            let d = Draft { message: message.into(), ..back.clone() };
+        for message in [
+            "A\n\nOne, said otherwise.\n\nTwo.",
+            "A\n\nOne.\n\n\nTwo.",
+            "A\n\nOne.  \n\nTwo.",
+        ] {
+            let d = Draft {
+                message: message.into(),
+                ..back.clone()
+            };
             let p = plan_drafts(std::slice::from_ref(&old), vec![d], &written).remove(0);
-            assert!(p.change == "a" && p.id != old.id && p.message == message && p.author == old.author, "{p:?}");
+            assert!(
+                p.change == "a" && p.id != old.id && p.message == message && p.author == old.author,
+                "{p:?}"
+            );
         }
         // Another author: its new version, with that author, the message as
         // stored.
-        let d = Draft { author: Some("U <u@x>".into()), ..back.clone() };
+        let d = Draft {
+            author: Some("U <u@x>".into()),
+            ..back.clone()
+        };
         let p = plan_drafts(std::slice::from_ref(&old), vec![d], &written).remove(0);
-        assert!(p.change == "a" && p.id != old.id && p.message == old.message && p.author.as_deref() == Some("U <u@x>"), "{p:?}");
+        assert!(
+            p.change == "a"
+                && p.id != old.id
+                && p.message == old.message
+                && p.author.as_deref() == Some("U <u@x>"),
+            "{p:?}"
+        );
     }
 
     #[test]
     fn a_line_of_an_interdiff_is_where_it_is_in_the_new_version() {
-        let patch = |message: &str, line: &str| Patch::new("a".into(), Some("T <t@x>".into()), None, message.into(), adds(line));
-        let (old, new) = (patch("A\n\nBody.\n", "x"), patch("A, said otherwise\n\nBody.\n", "y"));
+        let patch = |message: &str, line: &str| {
+            Patch::new(
+                "a".into(),
+                Some("T <t@x>".into()),
+                None,
+                message.into(),
+                adds(line),
+            )
+        };
+        let (old, new) = (
+            patch("A\n\nBody.\n", "x"),
+            patch("A, said otherwise\n\nBody.\n", "y"),
+        );
         let text = interdiff(&old, &new);
-        let lines: Vec<&str> = text.lines().skip_while(|l| l.starts_with("--- ") || l.starts_with("+++ ")).collect();
+        let lines: Vec<&str> = text
+            .lines()
+            .skip_while(|l| l.starts_with("--- ") || l.starts_with("+++ "))
+            .collect();
         let places = interdiff_places(&lines);
         let mail: Vec<String> = render(&new).lines().map(String::from).collect();
         // A line kept, or added, is that line of the new mail.
@@ -2931,11 +3877,23 @@ mod tests {
         }
         // Each is a line of the patch: of its message, of its diff; one
         // taken out, the line in its place.
-        let of = |s: &str| lines.iter().zip(&places).find(|(l, _)| **l == s).map(|(_, at)| line_of_mail(&new, *at));
+        let of = |s: &str| {
+            lines
+                .iter()
+                .zip(&places)
+                .find(|(l, _)| **l == s)
+                .map(|(_, at)| line_of_mail(&new, *at))
+        };
         // As `mail_line` has it the other way, for the patch's own lines:
         // not the mail's headers, nor the `---` before the diff.
-        let own = |at: usize| !(mail[at].starts_with("From: ") || mail[at].starts_with("Date: ") || mail[at] == "---");
-        for (l, at) in lines.iter().zip(&places).filter(|(l, at)| (l.starts_with(' ') || l.starts_with('+')) && own(**at)) {
+        let own = |at: usize| {
+            !(mail[at].starts_with("From: ") || mail[at].starts_with("Date: ") || mail[at] == "---")
+        };
+        for (l, at) in lines
+            .iter()
+            .zip(&places)
+            .filter(|(l, at)| (l.starts_with(' ') || l.starts_with('+')) && own(**at))
+        {
             let rows = crate::rows::patch_rows(&new, &[], 80, &crate::rows::Deco::default());
             let row = match line_of_mail(&new, *at) {
                 MailLine::Message(i) => rows.iter().find(|r| r.msg_at == Some(i)),
@@ -2946,7 +3904,10 @@ mod tests {
             }
         }
         assert_eq!(of("-Subject: A"), Some(MailLine::Message(0)));
-        assert_eq!(of("+Subject: A, said otherwise"), Some(MailLine::Message(0)));
+        assert_eq!(
+            of("+Subject: A, said otherwise"),
+            Some(MailLine::Message(0))
+        );
         assert_eq!(of(" Body."), Some(MailLine::Message(2)));
         assert_eq!(of("-+x"), Some(MailLine::Diff(5)));
         assert_eq!(of("++y"), Some(MailLine::Diff(5)));
@@ -2957,10 +3918,17 @@ mod tests {
         // A repository for git to run in, as an edit's has.
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path();
-        let init = std::process::Command::new("git").args(["init", "-q"]).current_dir(repo).status().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
         assert!(init.success());
-        let fd = crate::diff::parse_diff("diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-one\n+two\n", "")
-            .remove(0);
+        let fd = crate::diff::parse_diff(
+            "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-one\n+two\n",
+            "",
+        )
+        .remove(0);
         // What this process has made in the temporary directory for diffs:
         // an entry with another id first is another process's.
         let ours = || -> std::collections::BTreeSet<String> {
@@ -2984,14 +3952,23 @@ mod tests {
                     start.wait();
                     for k in 0..25 {
                         let saved = format!("{side} {k}\n");
-                        let section = file_section(repo, fd, "f", Some("one\n"), &saved).unwrap().unwrap();
-                        assert!(section.ends_with(&format!("@@ -1 +1 @@\n-one\n+{saved}")), "{section}");
+                        let section = file_section(repo, fd, "f", Some("one\n"), &saved)
+                            .unwrap()
+                            .unwrap();
+                        assert!(
+                            section.ends_with(&format!("@@ -1 +1 @@\n-one\n+{saved}")),
+                            "{section}"
+                        );
                     }
                 });
             }
         });
         // Each folder is gone once its diff is made.
         let left: Vec<String> = ours().difference(&before).cloned().collect();
-        assert!(left.is_empty(), "left in {}: {left:?}", std::env::temp_dir().display());
+        assert!(
+            left.is_empty(),
+            "left in {}: {left:?}",
+            std::env::temp_dir().display()
+        );
     }
 }

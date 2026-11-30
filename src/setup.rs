@@ -61,7 +61,11 @@ pub fn on_path(program: &str, path: &OsStr) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(path)
         .filter(|d| !d.as_os_str().is_empty())
-        .any(|d| d.join(program).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        .any(|d| {
+            d.join(program)
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
 }
 
 /// `text` as claude writes a permission rule, for `--allowedTools`, if it
@@ -76,37 +80,58 @@ pub fn rule(text: &str) -> std::result::Result<String, String> {
     }
     // The tools are given claude as a list, a comma between each.
     if t.contains(',') {
-        return Err(format!("{t} holds a comma, which would cut it in two in the list claude is given"));
+        return Err(format!(
+            "{t} holds a comma, which would cut it in two in the list claude is given"
+        ));
     }
-    let word = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
     if let Some(rest) = t.strip_prefix("mcp__") {
         let (server, tool) = match rest.split_once("__") {
             Some((s, tool)) => (s, Some(tool)),
             None => (rest, None),
         };
         return match tool {
-            _ if !word(server) => Err(format!("{t} names no MCP server: a server's tool is mcp__SERVER__TOOL, all its tools mcp__SERVER__*")),
+            _ if !word(server) => Err(format!(
+                "{t} names no MCP server: a server's tool is mcp__SERVER__TOOL, all its tools mcp__SERVER__*"
+            )),
             None | Some("*") => Ok(t.to_string()),
             Some(tool) if word(tool) => Ok(t.to_string()),
-            Some(_) => Err(format!("{t} names no tool of {server}: a server's tool is mcp__SERVER__TOOL, all its tools mcp__SERVER__*")),
+            Some(_) => Err(format!(
+                "{t} names no tool of {server}: a server's tool is mcp__SERVER__TOOL, all its tools mcp__SERVER__*"
+            )),
         };
     }
     let (name, pattern) = match t.split_once('(') {
         Some((name, rest)) => (name, Some(rest)),
         None => (t, None),
     };
-    let tool = name.starts_with(|c: char| c.is_ascii_uppercase()) && name.chars().all(|c| c.is_ascii_alphanumeric());
+    let tool = name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name.chars().all(|c| c.is_ascii_alphanumeric());
     if !tool && t.starts_with(|c: char| c.is_ascii_uppercase()) {
-        return Err(format!("{t} is not a tool's name, as Bash or WebFetch, then what it may do between parentheses"));
+        return Err(format!(
+            "{t} is not a tool's name, as Bash or WebFetch, then what it may do between parentheses"
+        ));
     }
     if !tool {
-        let command = if t.contains(' ') { format!("Bash({t})") } else { format!("Bash({t} *)") };
-        return Err(format!("{t} is not a tool's name: a command is let run as {command}"));
+        let command = if t.contains(' ') {
+            format!("Bash({t})")
+        } else {
+            format!("Bash({t} *)")
+        };
+        return Err(format!(
+            "{t} is not a tool's name: a command is let run as {command}"
+        ));
     }
     match pattern.map(|p| p.strip_suffix(')')) {
         None => Ok(t.to_string()),
         Some(None) => Err(format!("{t} has no ) to close what {name} may do")),
-        Some(Some(inner)) if inner.trim().is_empty() => Err(format!("{t} says nothing between its parentheses: {name}(PROGRAM *) lets a program run")),
+        Some(Some(inner)) if inner.trim().is_empty() => Err(format!(
+            "{t} says nothing between its parentheses: {name}(PROGRAM *) lets a program run"
+        )),
         Some(Some(_)) => Ok(t.to_string()),
     }
 }
@@ -123,7 +148,9 @@ pub fn rule(text: &str) -> std::result::Result<String, String> {
 /// wider rule (`Bash(./mach *)`) is never the same as a narrower one
 /// (`Bash(./mach build *)`).
 pub(crate) fn same(rule: &str) -> String {
-    if let Some(prefix) = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(":*)"))
+    if let Some(prefix) = rule
+        .strip_prefix("Bash(")
+        .and_then(|r| r.strip_suffix(":*)"))
         && !prefix.is_empty()
         && prefix.trim() == prefix
         && !prefix.contains(['*', '\\'])
@@ -152,7 +179,10 @@ pub(crate) fn shown(rule: &str) -> String {
 /// home's `~/.claude`) is none.
 fn in_checkout(top: &Path, name: &Path) -> Option<PathBuf> {
     let root = top.canonicalize().ok()?;
-    root.join(name).canonicalize().ok().filter(|r| r.starts_with(&root) && r.is_file())
+    root.join(name)
+        .canonicalize()
+        .ok()
+        .filter(|r| r.starts_with(&root) && r.is_file())
 }
 
 /// A rule the checkout's own claude settings allow, which the setup lists:
@@ -176,7 +206,10 @@ pub fn allowed(top: &Path) -> Vec<Allowed> {
     for file in [LOCAL_SETTINGS, ".claude/settings.json"] {
         for r in rules_in(top, file, "allow") {
             if !gives(&r) && !out.iter().any(|a| a.rule == r && a.file == file) {
-                out.push(Allowed { rule: r, file: file.to_string() });
+                out.push(Allowed {
+                    rule: r,
+                    file: file.to_string(),
+                });
             }
         }
     }
@@ -208,9 +241,20 @@ pub fn denied(top: &Path) -> Vec<String> {
 /// a rule (`rule`), as written; one claude could not be given in a list
 /// (a comma in it) left out.
 pub(crate) fn rules_in(top: &Path, file: &str, what: &str) -> Vec<String> {
-    let Some(real) = in_checkout(top, Path::new(file)) else { return vec![] };
-    let Some(v) = std::fs::read_to_string(&real).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return vec![] };
-    let rules = v.pointer(&format!("/permissions/{what}")).and_then(|a| a.as_array()).into_iter().flatten();
+    let Some(real) = in_checkout(top, Path::new(file)) else {
+        return vec![];
+    };
+    let Some(v) = std::fs::read_to_string(&real)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return vec![];
+    };
+    let rules = v
+        .pointer(&format!("/permissions/{what}"))
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten();
     rules.filter_map(|r| rule(r.as_str()?).ok()).collect()
 }
 
@@ -231,20 +275,49 @@ pub struct Skilled {
 /// skills allow, once, with each. Only files of the checkout are read: a
 /// folder a link takes out of it is not.
 pub fn skilled(top: &Path) -> Vec<Skilled> {
-    let Some(root) = top.canonicalize().ok() else { return vec![] };
-    let Some(dir) = root.join(".claude/skills").canonicalize().ok().filter(|d| d.starts_with(&root) && d.is_dir()) else { return vec![] };
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let Some(root) = top.canonicalize().ok() else {
+        return vec![];
+    };
+    let Some(dir) = root
+        .join(".claude/skills")
+        .canonicalize()
+        .ok()
+        .filter(|d| d.starts_with(&root) && d.is_dir())
+    else {
+        return vec![];
+    };
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     folders.sort();
     let mut out: Vec<Skilled> = Vec::new();
     for folder in folders {
-        let Some(text) = in_checkout(&root, &folder.join("SKILL.md")).and_then(|f| std::fs::read_to_string(f).ok()) else { continue };
+        let Some(text) = in_checkout(&root, &folder.join("SKILL.md"))
+            .and_then(|f| std::fs::read_to_string(f).ok())
+        else {
+            continue;
+        };
         let (name, tools) = header(&text);
-        let Some(name) = name.or_else(|| folder.file_name().map(|n| n.to_string_lossy().into_owned())) else { continue };
-        for r in tools.iter().filter_map(|t| rule(t).ok()).filter(|r| !gives(r)) {
+        let Some(name) =
+            name.or_else(|| folder.file_name().map(|n| n.to_string_lossy().into_owned()))
+        else {
+            continue;
+        };
+        for r in tools
+            .iter()
+            .filter_map(|t| rule(t).ok())
+            .filter(|r| !gives(r))
+        {
             match out.iter_mut().find(|s| s.rule == r) {
                 Some(s) if !s.skills.contains(&name) => s.skills.push(name.clone()),
                 Some(_) => {}
-                None => out.push(Skilled { rule: r, skills: vec![name.clone()] }),
+                None => out.push(Skilled {
+                    rule: r,
+                    skills: vec![name.clone()],
+                }),
             }
         }
     }
@@ -275,9 +348,17 @@ fn header(text: &str) -> (Option<String>, Vec<String>) {
             }
         }
         // A key of the header's own, not one under another.
-        let Some((key, value)) = line.split_once(':').filter(|_| !line.starts_with(char::is_whitespace)) else { continue };
+        let Some((key, value)) = line
+            .split_once(':')
+            .filter(|_| !line.starts_with(char::is_whitespace))
+        else {
+            continue;
+        };
         match key.trim() {
-            "name" => name = Some(value.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty()),
+            "name" => {
+                name = Some(value.trim().trim_matches(['"', '\'']).to_string())
+                    .filter(|n| !n.is_empty())
+            }
             "allowed-tools" if value.trim().is_empty() => listed = true,
             "allowed-tools" => tools.extend(entries(value)),
             _ => {}
@@ -324,7 +405,11 @@ fn gives(rule: &str) -> bool {
         Some((tool, rest)) => (tool, rest.strip_suffix(')')),
         None => (rule, None),
     };
-    GIVEN.contains(&tool) || (tool == "Bash" && inner.and_then(|i| i.split([' ', ':']).next()).is_some_and(gives_program))
+    GIVEN.contains(&tool)
+        || (tool == "Bash"
+            && inner
+                .and_then(|i| i.split([' ', ':']).next())
+                .is_some_and(gives_program))
 }
 
 /// Whether stacked gives program `w` already, as it wants it given, or would
@@ -337,7 +422,11 @@ fn gives_program(w: &str) -> bool {
         || w == "stacked"
         || crate::claude::READ_COMMANDS.contains(&w)
         || SHELL.contains(&w)
-        || refused.split(',').any(|r| r.strip_prefix("Bash(").and_then(|r| r.split_whitespace().next()) == Some(w))
+        || refused.split(',').any(|r| {
+            r.strip_prefix("Bash(")
+                .and_then(|r| r.split_whitespace().next())
+                == Some(w)
+        })
 }
 
 /// A program the checkout's instructions to the agent name in code, which
@@ -358,7 +447,9 @@ pub struct Named {
 /// are read: one an import or a link takes out of it (a home's, as
 /// `@~/.claude/…`) is not. Each by its path from the top, with what it holds.
 fn instructions(top: &Path) -> Vec<(String, String)> {
-    let Ok(root) = top.canonicalize() else { return vec![] };
+    let Ok(root) = top.canonicalize() else {
+        return vec![];
+    };
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut out = Vec::new();
     let mut read = |real: PathBuf, out: &mut Vec<(String, String)>| {
@@ -367,13 +458,23 @@ fn instructions(top: &Path) -> Vec<(String, String)> {
         }
         let text = std::fs::read_to_string(&real).ok()?;
         seen.push(real.clone());
-        out.push((real.strip_prefix(&root).unwrap_or(&real).display().to_string(), text.clone()));
+        out.push((
+            real.strip_prefix(&root)
+                .unwrap_or(&real)
+                .display()
+                .to_string(),
+            text.clone(),
+        ));
         Some(text)
     };
     for name in ["CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", "AGENT.md"] {
-        let Some(real) = in_checkout(&root, Path::new(name)) else { continue };
+        let Some(real) = in_checkout(&root, Path::new(name)) else {
+            continue;
+        };
         let folder = real.parent().map_or(root.clone(), Path::to_path_buf);
-        let Some(text) = read(real, &mut out) else { continue };
+        let Some(text) = read(real, &mut out) else {
+            continue;
+        };
         if !name.ends_with("CLAUDE.md") {
             continue;
         }
@@ -422,8 +523,16 @@ fn scan(text: &str) -> (Vec<String>, Vec<(Option<String>, String)>) {
         }
         let (ticks, tildes) = (run('`'), run('~'));
         if !indented && (ticks >= 3 || tildes >= 3) {
-            let (c, n) = if ticks >= 3 { ('`', ticks) } else { ('~', tildes) };
-            let lang = t[n..].split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+            let (c, n) = if ticks >= 3 {
+                ('`', ticks)
+            } else {
+                ('~', tildes)
+            };
+            let lang = t[n..]
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
             fence = Some((c, n, lang, false));
             continue;
         }
@@ -459,7 +568,13 @@ fn spans_of(line: &str) -> (String, Vec<String>) {
         };
         match close {
             Some(j) => {
-                spans.push(chars[i + n..j].iter().collect::<String>().trim().to_string());
+                spans.push(
+                    chars[i + n..j]
+                        .iter()
+                        .collect::<String>()
+                        .trim()
+                        .to_string(),
+                );
                 i = j + n;
             }
             None => {
@@ -475,10 +590,15 @@ fn spans_of(line: &str) -> (String, Vec<String>) {
 /// and what the line sets first (`A=b`). None if it has none.
 fn program_of(line: &str) -> Option<&str> {
     let t = line.trim();
-    let t = t.strip_prefix("$ ").or_else(|| t.strip_prefix("% ")).unwrap_or(t);
+    let t = t
+        .strip_prefix("$ ")
+        .or_else(|| t.strip_prefix("% "))
+        .unwrap_or(t);
     let sets = |w: &str| {
-        w.split_once('=')
-            .is_some_and(|(k, _)| k.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        w.split_once('=').is_some_and(|(k, _)| {
+            k.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
     };
     t.split_whitespace().find(|w| !sets(w))
 }
@@ -486,9 +606,10 @@ fn program_of(line: &str) -> Option<&str> {
 /// Shells and their builtins, and what runs another program: none a program
 /// of its own to let run.
 pub(crate) const SHELL: [&str; 44] = [
-    "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "cd", "echo", "export", "source", ".", "set", "unset", "alias", "eval",
-    "exec", "exit", "pwd", "pushd", "popd", "true", "false", "test", "printf", "read", "type", "command", "builtin", "env", "time",
-    "nohup", "xargs", "sudo", "if", "then", "else", "fi", "for", "while", "do", "done", "case",
+    "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "cd", "echo", "export", "source",
+    ".", "set", "unset", "alias", "eval", "exec", "exit", "pwd", "pushd", "popd", "true", "false",
+    "test", "printf", "read", "type", "command", "builtin", "env", "time", "nohup", "xargs",
+    "sudo", "if", "then", "else", "fi", "for", "while", "do", "done", "case",
 ];
 
 /// The programs the agent's instruction files in the checkout `top`
@@ -507,7 +628,8 @@ pub fn named(top: &Path, path: &OsStr) -> Vec<Named> {
         !w.starts_with('-')
             && !w.ends_with('/')
             && w.chars().any(|c| c.is_ascii_alphabetic())
-            && w.chars().all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._+-/".contains(c))
     };
     // Whether `w` is there to run: none if it is a path naming no file of
     // the checkout that may be run.
@@ -518,7 +640,9 @@ pub fn named(top: &Path, path: &OsStr) -> Vec<Named> {
             return Some(on_path(w, path));
         }
         let (root, real) = (root.as_ref()?, top.join(w).canonicalize().ok()?);
-        let runs = real.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        let runs = real
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
         (real.starts_with(root) && runs).then_some(true)
     };
     let mut out: Vec<Named> = Vec::new();
@@ -537,13 +661,19 @@ pub fn named(top: &Path, path: &OsStr) -> Vec<Named> {
             if t.starts_with('#') || (prompted && !(t.starts_with("$ ") || t.starts_with("% "))) {
                 continue;
             }
-            let Some(w) = program_of(t).filter(|w| word(w) && !gives_program(w)) else { continue };
+            let Some(w) = program_of(t).filter(|w| word(w) && !gives_program(w)) else {
+                continue;
+            };
             let rule = format!("Bash({w} *)");
             if out.iter().any(|n| n.rule == rule && n.file == file) {
                 continue;
             }
             match found(w) {
-                Some(found) if found || sure => out.push(Named { rule, file: file.clone(), found }),
+                Some(found) if found || sure => out.push(Named {
+                    rule,
+                    file: file.clone(),
+                    found,
+                }),
                 _ => {}
             }
         }
@@ -640,7 +770,9 @@ impl Kind {
         let (tool, any) = (tool_of(rule), rule == "Bash");
         let changes = any || (tool != "Bash" && CHANGING.contains(&tool));
         match self {
-            Kind::Change if any || WEB.contains(&tool) => Some("it can reach the network: a change could touch a remote"),
+            Kind::Change if any || WEB.contains(&tool) => {
+                Some("it can reach the network: a change could touch a remote")
+            }
             Kind::Answer if changes => Some("it changes things: an answer could too"),
             #[cfg(feature = "try-push")]
             Kind::Try if changes => Some("it changes things: an answer could too"),
@@ -708,7 +840,10 @@ impl Start {
             true => agent.answer_tools.clone(),
             false => {
                 let mut out: Vec<String> = ANSWER_TOOLS.iter().map(|t| t.to_string()).collect();
-                for a in allowed.iter().filter(|a| Kind::Answer.warn(&a.rule).is_none()) {
+                for a in allowed
+                    .iter()
+                    .filter(|a| Kind::Answer.warn(&a.rule).is_none())
+                {
                     if !out.contains(&a.rule) {
                         out.push(a.rule.clone());
                     }
@@ -717,9 +852,17 @@ impl Start {
             }
         };
         Start {
-            change: if set[Kind::Change.col()] { agent.change_tools.clone() } else { Vec::new() },
+            change: if set[Kind::Change.col()] {
+                agent.change_tools.clone()
+            } else {
+                Vec::new()
+            },
             #[cfg(feature = "try-push")]
-            try_push: if set[Kind::Try.col()] { agent.try_tools.clone() } else { answer.clone() },
+            try_push: if set[Kind::Try.col()] {
+                agent.try_tools.clone()
+            } else {
+                answer.clone()
+            },
             answer,
             set,
             every: agent.tools.clone(),
@@ -737,9 +880,12 @@ impl Start {
     /// kind of ask, as the checkout `dir`'s own settings say: each list it
     /// sets, and that file. None outside a checkout.
     pub fn accepted_in(mut self, dir: &Path) -> Start {
-        let Some(file) = crate::config::local_path(dir) else { return self };
+        let Some(file) = crate::config::local_path(dir) else {
+            return self;
+        };
         for way in Way::ALL {
-            if let Ok(Some(list)) = crate::config::local_value(dir, crate::config::accepted_key(*way))
+            if let Ok(Some(list)) =
+                crate::config::local_value(dir, crate::config::accepted_key(*way))
                 && !list.is_empty()
             {
                 self.accepted.push((*way, list));
@@ -790,10 +936,15 @@ impl Chosen {
     /// list, and agent.tools if it changes. What the reviews allowed, the
     /// checkout's own settings alone hold (`accepted`).
     pub fn settings(&self) -> Vec<(&'static str, Vec<String>)> {
-        let mut out: Vec<(&'static str, Vec<String>)> = [Kind::Change, Kind::Answer, #[cfg(feature = "try-push")] Kind::Try]
-            .into_iter()
-            .map(|k| (k.key(), self.of(k).to_vec()))
-            .collect();
+        let mut out: Vec<(&'static str, Vec<String>)> = [
+            Kind::Change,
+            Kind::Answer,
+            #[cfg(feature = "try-push")]
+            Kind::Try,
+        ]
+        .into_iter()
+        .map(|k| (k.key(), self.of(k).to_vec()))
+        .collect();
         if let Some(every) = &self.every {
             out.push(("agent.tools", every.clone()));
         }
@@ -802,7 +953,11 @@ impl Chosen {
 
     /// What saving writes, said: each list as it is to be.
     pub fn said(&self) -> String {
-        let mut out = format!("change_tools: {}; answer_tools: {}", listed(&self.change), listed(&self.answer));
+        let mut out = format!(
+            "change_tools: {}; answer_tools: {}",
+            listed(&self.change),
+            listed(&self.answer)
+        );
         #[cfg(feature = "try-push")]
         {
             out += &format!("; try_tools: {}", listed(&self.try_push));
@@ -816,13 +971,21 @@ impl Chosen {
     /// What saving writes of what the reviews allowed, said: each list a
     /// rule was taken out of, as it is to be. Empty when none is.
     pub fn accepted_said(&self) -> String {
-        self.accepted.iter().map(|(k, l)| format!("{}: {}", k.trim_start_matches("agent."), listed(l))).collect::<Vec<_>>().join("; ")
+        self.accepted
+            .iter()
+            .map(|(k, l)| format!("{}: {}", k.trim_start_matches("agent."), listed(l)))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 }
 
 /// What `tools` are said as: each, or none.
 fn listed(tools: &[String]) -> String {
-    if tools.is_empty() { "none".to_string() } else { tools.join(", ") }
+    if tools.is_empty() {
+        "none".to_string()
+    } else {
+        tools.join(", ")
+    }
 }
 
 /// A row of the screen. A row's boxes, and the marks of what stacked always
@@ -837,21 +1000,38 @@ enum Row {
     Columns,
     /// What stacked always gives, said: `always` in the column of each kind
     /// of ask that has it, nothing to let or not.
-    Always { said: String, given: Boxes },
+    Always {
+        said: String,
+        given: Boxes,
+    },
     /// An MCP server: all its tools let, now and to come, or not, in each
     /// column; that written as the settings write it (`mcp__NAME__*`,
     /// `mcp__NAME`); where else it comes from.
-    Server { name: String, form: String, all: Boxes, from: Vec<Source> },
+    Server {
+        name: String,
+        form: String,
+        all: Boxes,
+        from: Vec<Source>,
+    },
     /// A tool, or a command, as it is written: let or not in each column;
     /// of a server, or not; where it comes from.
-    Tool { name: String, server: Option<String>, on: Boxes, from: Vec<Source> },
+    Tool {
+        name: String,
+        server: Option<String>,
+        on: Boxes,
+        from: Vec<Source>,
+    },
     /// Where a command or a tool is added, typed.
     Add,
     /// A warning of the row above it, to read: nothing to let or not.
     Note(&'static str),
     /// A rule a review of the agent's work allowed from now on, for the
     /// asks made in `way`: kept, or taken out, its one box ticked or not.
-    Accepted { rule: String, way: Way, kept: bool },
+    Accepted {
+        rule: String,
+        way: Way,
+        kept: bool,
+    },
 }
 
 /// Where a rule the setup lists comes from.
@@ -879,7 +1059,8 @@ enum Source {
 /// it; the skills that let it run; the files of the instructions that name
 /// it, and that it is not on PATH, if it is not.
 fn said(from: &[Source]) -> Vec<String> {
-    let (mut files, mut skills, mut named, mut found): (Vec<&str>, Vec<&str>, Vec<&str>, bool) = Default::default();
+    let (mut files, mut skills, mut named, mut found): (Vec<&str>, Vec<&str>, Vec<&str>, bool) =
+        Default::default();
     for f in from {
         match f {
             Source::Allowed(file) if !files.contains(&file.as_str()) => files.push(file),
@@ -924,12 +1105,18 @@ fn said(from: &[Source]) -> Vec<String> {
 /// checkout not known; else of `linter`, the checkout's, its command and
 /// the rule that lets it run (`Linter::rule`), or why none is given.
 fn linter_said(linter: Option<&Linter>) -> String {
-    let Some(linter) = linter else { return LINTER_GIVEN.to_string() };
+    let Some(linter) = linter else {
+        return LINTER_GIVEN.to_string();
+    };
     let one = "the checkout's linter, when it has one";
     match (linter.command(), linter.rule()) {
-        (Some(c), Some(r)) => format!("this checkout's linter, {c}, to run on the files a change changes ({r})"),
+        (Some(c), Some(r)) => {
+            format!("this checkout's linter, {c}, to run on the files a change changes ({r})")
+        }
         (Some(c), None) => format!("{one}: not {c}, which no narrow rule lets run"),
-        (None, _) if *linter == Linter::Off => format!("{one}: lint is turned off in this checkout"),
+        (None, _) if *linter == Linter::Off => {
+            format!("{one}: lint is turned off in this checkout")
+        }
         (None, _) => format!("{one}: this checkout has none"),
     }
 }
@@ -948,9 +1135,11 @@ const SKILLS_SAID: [&str; 3] = [
 /// What the setup says of agent.tools, what every ask may use: ticked in
 /// each column.
 #[cfg(not(feature = "try-push"))]
-const EVERY_SAID: &str = "ticked in both columns below; taken out of one, a tool is kept in the other's list alone";
+const EVERY_SAID: &str =
+    "ticked in both columns below; taken out of one, a tool is kept in the other's list alone";
 #[cfg(feature = "try-push")]
-const EVERY_SAID: &str = "ticked in each column below; taken out of one, a tool is kept in the others' lists alone";
+const EVERY_SAID: &str =
+    "ticked in each column below; taken out of one, a tool is kept in the others' lists alone";
 
 /// What the setup says when it was saved by this stacked already.
 #[cfg(not(feature = "try-push"))]
@@ -960,7 +1149,8 @@ const SAVED_SAID: &str = "Ticked as the settings say now. Saving writes each lis
 
 /// What the columns' heading says each is for.
 #[cfg(not(feature = "try-push"))]
-const COLUMNS_SAID: &str = "read only is for answer-only asks; change is for asks that change the stack";
+const COLUMNS_SAID: &str =
+    "read only is for answer-only asks; change is for asks that change the stack";
 #[cfg(feature = "try-push")]
 const COLUMNS_SAID: &str = "read only is for answer-only asks; change is for asks that change the stack; try push is for asks that select a try push's tasks";
 
@@ -1006,7 +1196,11 @@ fn mark(on: bool) -> &'static str {
 fn centred(text: &str, w: usize) -> String {
     let text: String = text.chars().take(w).collect();
     let left = (w - text.chars().count()) / 2;
-    format!("{}{text}{}", " ".repeat(left), " ".repeat(w - text.chars().count() - left))
+    format!(
+        "{}{text}{}",
+        " ".repeat(left),
+        " ".repeat(w - text.chars().count() - left)
+    )
 }
 
 /// A row being made: what it lets use (`same`); each way its sources write
@@ -1024,7 +1218,13 @@ impl Item {
     /// The row for `form`, from `from` if a source gives it, of `server` if
     /// it is a server's, and its whole if `whole`.
     fn new(form: &str, from: Option<Source>, server: Option<String>, whole: bool) -> Item {
-        Item { key: same(form), forms: vec![form.to_string()], from: from.into_iter().collect(), server, whole }
+        Item {
+            key: same(form),
+            forms: vec![form.to_string()],
+            from: from.into_iter().collect(),
+            server,
+            whole,
+        }
     }
 }
 
@@ -1042,7 +1242,10 @@ struct Items {
 impl Items {
     /// Each row made so far.
     fn all(&mut self) -> impl Iterator<Item = &mut Item> {
-        self.before.iter_mut().chain(&mut self.served).chain(&mut self.after)
+        self.before
+            .iter_mut()
+            .chain(&mut self.served)
+            .chain(&mut self.after)
     }
 
     /// `form`, from `source`: on the row of what it lets use, if there is
@@ -1057,7 +1260,11 @@ impl Items {
             return;
         }
         let item = Item::new(form, Some(source), None, false);
-        if self.past { self.after.push(item) } else { self.before.push(item) }
+        if self.past {
+            self.after.push(item)
+        } else {
+            self.before.push(item)
+        }
     }
 }
 
@@ -1119,11 +1326,18 @@ enum Choice {
 
 /// Esc's menu, as the comment editor's: saving first, throwing away under
 /// a line, then going on.
-const MENU: [(&str, Choice); 4] = [("Save it", Choice::Save), ("", Choice::Line), ("Throw it away", Choice::Throw), ("Keep choosing", Choice::Keep)];
+const MENU: [(&str, Choice); 4] = [
+    ("Save it", Choice::Save),
+    ("", Choice::Line),
+    ("Throw it away", Choice::Throw),
+    ("Keep choosing", Choice::Keep),
+];
 
 /// The MCP server tool `t` is of, if it is one's (`mcp__NAME__TOOL`).
 fn server_of(t: &str) -> Option<String> {
-    t.strip_prefix("mcp__").and_then(|r| r.split_once("__")).map(|(s, _)| s.to_string())
+    t.strip_prefix("mcp__")
+        .and_then(|r| r.split_once("__"))
+        .map(|(s, _)| s.to_string())
 }
 
 impl Setup {
@@ -1160,15 +1374,28 @@ impl Setup {
         // gives for one of them goes on its row.
         let mut items = Items::default();
         for s in &names {
-            items.served.push(Item::new(&format!("mcp__{s}__*"), None, Some(s.clone()), true));
-            for t in tools.iter().filter(|t| server_of(t).as_deref() == Some(s.as_str())) {
-                items.served.push(Item::new(t, None, Some(s.clone()), false));
+            items.served.push(Item::new(
+                &format!("mcp__{s}__*"),
+                None,
+                Some(s.clone()),
+                true,
+            ));
+            for t in tools
+                .iter()
+                .filter(|t| server_of(t).as_deref() == Some(s.as_str()))
+            {
+                items
+                    .served
+                    .push(Item::new(t, None, Some(s.clone()), false));
             }
         }
         for t in ANSWER_TOOLS {
             items.put(t, Source::Stacked("stacked's default for answers"));
         }
-        items.put(SKILL, Source::Stacked("claude's tool for the checkout's skills"));
+        items.put(
+            SKILL,
+            Source::Stacked("claude's tool for the checkout's skills"),
+        );
         for a in &start.allowed {
             items.put(&a.rule, Source::Allowed(a.file.clone()));
         }
@@ -1179,30 +1406,55 @@ impl Setup {
             items.put(&n.rule, Source::Named(n.file.clone(), n.found));
         }
         items.past = true;
-        for t in tools.iter().filter(|t| server_of(t).is_none() && !GIVEN.contains(&t.as_str())) {
+        for t in tools
+            .iter()
+            .filter(|t| server_of(t).is_none() && !GIVEN.contains(&t.as_str()))
+        {
             items.put(t, Source::Agent);
         }
         // What the settings let that is none of those: kept, unless taken
         // out.
-        let lists: Vec<&String> = Kind::ALL.iter().flat_map(|k| start.of(*k)).chain(&start.every).collect();
+        let lists: Vec<&String> = Kind::ALL
+            .iter()
+            .flat_map(|k| start.of(*k))
+            .chain(&start.every)
+            .collect();
         for t in lists {
             let key = same(t);
             if !items.all().any(|i| i.key == key) {
-                items.after.push(Item::new(t, Some(Source::Settings), None, false));
+                items
+                    .after
+                    .push(Item::new(t, Some(Source::Settings), None, false));
             }
         }
         // How the settings write what they let: agent.tools first, then each
         // list they set. A row's rule but an MCP server's is its key, as
         // `shown` writes it.
-        let written: Vec<&String> =
-            start.every.iter().chain(Kind::ALL.iter().filter(|k| start.set[k.col()]).flat_map(|k| start.of(*k))).collect();
+        let written: Vec<&String> = start
+            .every
+            .iter()
+            .chain(
+                Kind::ALL
+                    .iter()
+                    .filter(|k| start.set[k.col()])
+                    .flat_map(|k| start.of(*k)),
+            )
+            .collect();
         let form = |i: &Item| match written.iter().find(|w| same(w) == i.key) {
             _ if !i.key.starts_with("mcp__") => i.key.clone(),
             Some(w) => w.to_string(),
             None if i.forms.iter().all(|f| *f == i.forms[0]) => i.forms[0].clone(),
             None => i.key.clone(),
         };
-        let ticked = |key: &str| Kind::ALL.map(|kind| start.of(kind).iter().chain(&start.every).any(|t| same(t) == key));
+        let ticked = |key: &str| {
+            Kind::ALL.map(|kind| {
+                start
+                    .of(kind)
+                    .iter()
+                    .chain(&start.every)
+                    .any(|t| same(t) == key)
+            })
+        };
         // What every ask is refused, said once however it is written.
         let mut denied: Vec<&String> = Vec::new();
         for d in &start.denied {
@@ -1212,28 +1464,52 @@ impl Setup {
         }
         let mut rows = Vec::new();
         if !denied.is_empty() {
-            rows.push(Row::Heading("Refused to every ask, whatever the lists say".into()));
-            rows.extend(denied.iter().map(|r| Row::Given(format!("{r}: denied in {LOCAL_SETTINGS}, refused to every ask"))));
+            rows.push(Row::Heading(
+                "Refused to every ask, whatever the lists say".into(),
+            ));
+            rows.extend(denied.iter().map(|r| {
+                Row::Given(format!(
+                    "{r}: denied in {LOCAL_SETTINGS}, refused to every ask"
+                ))
+            }));
         }
         if !start.every.is_empty() {
-            rows.push(Row::Heading("Every ask, builds and tests too: agent.tools".into()));
-            rows.push(Row::Given(format!("{}: {EVERY_SAID}", start.every.join(", "))));
+            rows.push(Row::Heading(
+                "Every ask, builds and tests too: agent.tools".into(),
+            ));
+            rows.push(Row::Given(format!(
+                "{}: {EVERY_SAID}",
+                start.every.join(", ")
+            )));
         }
         // What the reviews allowed from now on: each rule, kept unless
         // unticked.
         if start.accepted.iter().any(|(_, l)| !l.is_empty()) {
             rows.push(Row::Heading(format!("Allowed from now on in reviews of the agent's work, in {}: untick a rule to take it out", start.accepted_in)));
             for (way, list) in &start.accepted {
-                rows.extend(list.iter().map(|r| Row::Accepted { rule: r.clone(), way: *way, kept: true }));
+                rows.extend(list.iter().map(|r| Row::Accepted {
+                    rule: r.clone(),
+                    way: *way,
+                    kept: true,
+                }));
             }
         }
         rows.push(Row::Columns);
         // What a try push is given, as an answer is. The linter, said of
         // the checkout.
-        let given = |answer: bool, change: bool| Kind::ALL.map(|k| if k == Kind::Change { change } else { answer });
+        let given = |answer: bool, change: bool| {
+            Kind::ALL.map(|k| if k == Kind::Change { change } else { answer })
+        };
         rows.extend(GIVEN_SAID.iter().map(|&(said, answer, change)| {
-            let said = if said == LINTER_GIVEN { linter_said(start.linter.as_ref()) } else { said.to_string() };
-            Row::Always { said, given: given(answer, change) }
+            let said = if said == LINTER_GIVEN {
+                linter_said(start.linter.as_ref())
+            } else {
+                said.to_string()
+            };
+            Row::Always {
+                said,
+                given: given(answer, change),
+            }
         }));
         // The boxes of the server last listed, all its tools let.
         let mut whole: Boxes = [false; KINDS];
@@ -1242,13 +1518,23 @@ impl Setup {
             match &i.server {
                 Some(name) if i.whole => {
                     whole = on;
-                    rows.push(Row::Server { name: name.clone(), form: form(i), all: on, from: i.from.clone() });
+                    rows.push(Row::Server {
+                        name: name.clone(),
+                        form: form(i),
+                        all: on,
+                        from: i.from.clone(),
+                    });
                     continue;
                 }
                 Some(_) => on = Kind::ALL.map(|k| on[k.col()] || whole[k.col()]),
                 None => {}
             }
-            rows.push(Row::Tool { name: form(i), server: i.server.clone(), on, from: i.from.clone() });
+            rows.push(Row::Tool {
+                name: form(i),
+                server: i.server.clone(),
+                on,
+                from: i.from.clone(),
+            });
             if i.key == SKILL {
                 rows.extend(SKILLS_SAID.map(Row::Note));
             }
@@ -1257,7 +1543,9 @@ impl Setup {
         let sel = rows.iter().position(Row::picks).unwrap_or(0);
         let now = match start.set.iter().any(|s| *s) {
             true => SAVED_SAID,
-            false => "None of these lists is set yet: ticked as stacked has it, and as the settings say. Saving writes each list.",
+            false => {
+                "None of these lists is set yet: ticked as stacked has it, and as the settings say. Saving writes each list."
+            }
         };
         let mut s = Setup {
             rows,
@@ -1286,7 +1574,9 @@ impl Setup {
 
     /// Whether all of `server`'s tools are let `kind`'s asks.
     fn all(&self, kind: Kind, server: &str) -> bool {
-        self.rows.iter().any(|r| matches!(r, Row::Server { name, all, .. } if name == server && all[kind.col()]))
+        self.rows.iter().any(
+            |r| matches!(r, Row::Server { name, all, .. } if name == server && all[kind.col()]),
+        )
     }
 
     /// What `kind`'s asks are let use, as ticked in its column: each server
@@ -1298,7 +1588,9 @@ impl Setup {
         for r in &self.rows {
             let t = match r {
                 Row::Server { form, all, .. } if all[c] => form.clone(),
-                Row::Tool { name, server, on, .. } if on[c] && !server.as_deref().is_some_and(|s| self.all(kind, s)) => name.clone(),
+                Row::Tool {
+                    name, server, on, ..
+                } if on[c] && !server.as_deref().is_some_and(|s| self.all(kind, s)) => name.clone(),
                 _ => continue,
             };
             if seen.insert(t.clone()) {
@@ -1319,7 +1611,11 @@ impl Setup {
         for t in &self.every {
             let key = same(t);
             let written = self.rows.iter().find_map(|r| match r {
-                Row::Server { form: rule, .. } | Row::Tool { name: rule, .. } if same(rule) == key => Some(rule.clone()),
+                Row::Server { form: rule, .. } | Row::Tool { name: rule, .. }
+                    if same(rule) == key =>
+                {
+                    Some(rule.clone())
+                }
                 _ => None,
             });
             let t = written.unwrap_or_else(|| t.clone());
@@ -1327,7 +1623,13 @@ impl Setup {
                 kept.push(t);
             }
         }
-        let list = |k: Kind| lists[k.col()].iter().filter(|t| !kept.contains(t)).cloned().collect();
+        let list = |k: Kind| {
+            lists[k.col()]
+                .iter()
+                .filter(|t| !kept.contains(t))
+                .cloned()
+                .collect()
+        };
         // What the reviews allowed: each list a rule was taken out of.
         let mut accepted: Vec<(&'static str, Vec<String>)> = Vec::new();
         for way in Way::ALL {
@@ -1339,7 +1641,11 @@ impl Setup {
                     _ => None,
                 })
                 .collect();
-            let left: Vec<String> = all.iter().filter(|(_, k)| *k).map(|(r, _)| (*r).clone()).collect();
+            let left: Vec<String> = all
+                .iter()
+                .filter(|(_, k)| *k)
+                .map(|(r, _)| (*r).clone())
+                .collect();
             if left.len() < all.len() {
                 accepted.push((crate::config::accepted_key(*way), left));
             }
@@ -1364,8 +1670,14 @@ impl Setup {
             Some(Row::Server { name, all, .. }) => {
                 for r in &mut self.rows {
                     match r {
-                        Row::Server { name: n, all: a, .. } if *n == name => a[c] = !all[c],
-                        Row::Tool { server: Some(s), on, .. } if *s == name => on[c] = !all[c],
+                        Row::Server {
+                            name: n, all: a, ..
+                        } if *n == name => a[c] = !all[c],
+                        Row::Tool {
+                            server: Some(s),
+                            on,
+                            ..
+                        } if *s == name => on[c] = !all[c],
                         _ => {}
                     }
                 }
@@ -1414,7 +1726,10 @@ impl Setup {
 
     /// The line to type a command or a tool in, open.
     fn open_adding(&mut self) {
-        self.adding = Some(Adding { ed: Editor::new("").single(), wrong: rule("").err() });
+        self.adding = Some(Adding {
+            ed: Editor::new("").single(),
+            wrong: rule("").err(),
+        });
     }
 
     /// `rule`'s row, the cursor on it: one of its own, last, neither box
@@ -1422,12 +1737,28 @@ impl Setup {
     /// use the same already (`same`), that one, as it is. Whether it is new.
     pub fn add(&mut self, rule: &str) -> bool {
         let key = same(rule);
-        if let Some(at) = self.rows.iter().position(|r| r.key().as_deref() == Some(key.as_str())) {
+        if let Some(at) = self
+            .rows
+            .iter()
+            .position(|r| r.key().as_deref() == Some(key.as_str()))
+        {
             self.sel = at;
             return false;
         }
-        let at = self.rows.iter().position(|r| *r == Row::Add).unwrap_or(self.rows.len());
-        self.rows.insert(at, Row::Tool { name: shown(rule), server: None, on: [false; KINDS], from: vec![Source::Added] });
+        let at = self
+            .rows
+            .iter()
+            .position(|r| *r == Row::Add)
+            .unwrap_or(self.rows.len());
+        self.rows.insert(
+            at,
+            Row::Tool {
+                name: shown(rule),
+                server: None,
+                on: [false; KINDS],
+                from: vec![Source::Added],
+            },
+        );
         self.sel = at;
         true
     }
@@ -1486,7 +1817,9 @@ impl Setup {
         }
         if let Some(at) = self.menu {
             // ↑↓ past the line between its items.
-            let picks: Vec<usize> = (0..MENU.len()).filter(|&k| MENU[k].1 != Choice::Line).collect();
+            let picks: Vec<usize> = (0..MENU.len())
+                .filter(|&k| MENU[k].1 != Choice::Line)
+                .collect();
             let here = picks.iter().position(|&k| k == at).unwrap_or(0);
             match k.code {
                 KeyCode::Up => self.menu = Some(picks[here.saturating_sub(1)]),
@@ -1528,7 +1861,10 @@ impl Setup {
     /// at `x`, if the row has one there.
     pub fn at(&self, x: usize, y: usize) -> Option<(usize, Option<Kind>)> {
         let first = 2 + usize::from(self.pinned);
-        let k = y.checked_sub(first).filter(|&k| k + usize::from(self.pinned) < self.room)? + self.top;
+        let k = y
+            .checked_sub(first)
+            .filter(|&k| k + usize::from(self.pinned) < self.room)?
+            + self.top;
         let row = self.rows.get(k).filter(|r| r.picks())?;
         // A rule a review allowed has its one box in the first column.
         let accepted = matches!(row, Row::Accepted { .. });
@@ -1552,7 +1888,9 @@ impl Setup {
     /// on it; on the row to add a command or a tool, the line to type it in,
     /// open; on another row, that row picked.
     pub fn click(&mut self, x: usize, y: usize) {
-        let Some((k, col)) = self.at(x, y) else { return };
+        let Some((k, col)) = self.at(x, y) else {
+            return;
+        };
         self.sel = k;
         match col {
             Some(c) => {
@@ -1577,21 +1915,56 @@ impl Setup {
     fn cells(&self, k: usize) -> (Option<[String; KINDS]>, String) {
         let empty = || Some(Kind::ALL.map(|_| String::new()));
         let boxes = |on: &Boxes| Some(on.map(|o| mark(o).to_string()));
-        let after = |all: Vec<String>| if all.is_empty() { String::new() } else { format!("   {}", all.join("; ")) };
+        let after = |all: Vec<String>| {
+            if all.is_empty() {
+                String::new()
+            } else {
+                format!("   {}", all.join("; "))
+            }
+        };
         match &self.rows[k] {
             Row::Heading(t) => (None, format!(" {t}")),
             Row::Given(t) => (None, format!("   {t}")),
-            Row::Columns => (Some(Kind::ALL.map(|kind| kind.label().to_string())), COLUMNS_SAID.to_string()),
-            Row::Always { said, given } => (Some(given.map(|g| if g { "always".to_string() } else { String::new() })), said.clone()),
-            Row::Server { name, form, all, from } => {
-                (boxes(all), format!("all of the MCP server {name}'s tools, those to come too ({form}){}", after(said(from))))
-            }
-            Row::Tool { name, server: Some(s), on, from } => {
+            Row::Columns => (
+                Some(Kind::ALL.map(|kind| kind.label().to_string())),
+                COLUMNS_SAID.to_string(),
+            ),
+            Row::Always { said, given } => (
+                Some(given.map(|g| {
+                    if g {
+                        "always".to_string()
+                    } else {
+                        String::new()
+                    }
+                })),
+                said.clone(),
+            ),
+            Row::Server {
+                name,
+                form,
+                all,
+                from,
+            } => (
+                boxes(all),
+                format!(
+                    "all of the MCP server {name}'s tools, those to come too ({form}){}",
+                    after(said(from))
+                ),
+            ),
+            Row::Tool {
+                name,
+                server: Some(s),
+                on,
+                from,
+            } => {
                 let short = name.strip_prefix(&format!("mcp__{s}__")).unwrap_or(name);
                 (boxes(on), format!("  {short}{}", after(said(from))))
             }
             Row::Tool { name, on, from, .. } => {
-                let all = said(from).into_iter().chain(warnings(name).into_iter().map(String::from)).collect();
+                let all = said(from)
+                    .into_iter()
+                    .chain(warnings(name).into_iter().map(String::from))
+                    .collect();
                 (boxes(on), format!("{name}{}", after(all)))
             }
             Row::Add => (empty(), "+ add a command or a tool…".to_string()),
@@ -1599,7 +1972,10 @@ impl Setup {
             Row::Accepted { rule, way, kept } => {
                 let mut cells = Kind::ALL.map(|_| String::new());
                 cells[0] = mark(*kept).to_string();
-                (Some(cells), format!("{rule}   for {}", crate::refusals::kind_said(*way)))
+                (
+                    Some(cells),
+                    format!("{rule}   for {}", crate::refusals::kind_said(*way)),
+                )
             }
         }
     }
@@ -1634,23 +2010,53 @@ impl Setup {
         if h < 5 {
             return None;
         }
-        let head = format!(" What each kind of ask may use, besides what stacked always gives it: {}", self.said);
+        let head = format!(
+            " What each kind of ask may use, besides what stacked always gives it: {}",
+            self.said
+        );
         put(buf, area, 0, 0, w, &fit(&head, w), color::header());
-        put(buf, area, 0, 1, w, &fit(&format!(" {}", self.now), w), color::dim());
-        let st = if self.changed() { color::note() } else { color::dim() };
+        put(
+            buf,
+            area,
+            0,
+            1,
+            w,
+            &fit(&format!(" {}", self.now), w),
+            color::dim(),
+        );
+        let st = if self.changed() {
+            color::note()
+        } else {
+            color::dim()
+        };
         // What the reviews allowed taken out first, as the lists are long.
         let chosen = self.chosen();
         let taken = match chosen.accepted_said() {
             s if s.is_empty() => String::new(),
             s => format!(" in {}: {s};", self.accepted_in),
         };
-        put(buf, area, 0, h - 2, w, &fit(&format!(" To be,{taken} in {}: {}", self.to, chosen.said()), w), st);
+        put(
+            buf,
+            area,
+            0,
+            h - 2,
+            w,
+            &fit(
+                &format!(" To be,{taken} in {}: {}", self.to, chosen.said()),
+                w,
+            ),
+            st,
+        );
         // The first row drawn: the one picked always shows, and so do the
         // rows above it when none of them can be picked. Once the columns'
         // heading is above the first row drawn, it is drawn on the first
         // line, over the rest, to say which box is which.
         let room = h - 4;
-        let heading = self.rows.iter().position(|r| *r == Row::Columns).unwrap_or(0);
+        let heading = self
+            .rows
+            .iter()
+            .position(|r| *r == Row::Columns)
+            .unwrap_or(0);
         let mut top = self.top.min(self.sel);
         if !self.rows[..self.sel].iter().any(Row::picks) && self.sel < room {
             top = 0;
@@ -1664,7 +2070,10 @@ impl Setup {
         }
         (self.top, self.room, self.pinned) = (top, room, pinned);
         let first = 2 + usize::from(pinned);
-        for (y, k) in (top..self.rows.len()).take(room - usize::from(pinned)).enumerate() {
+        for (y, k) in (top..self.rows.len())
+            .take(room - usize::from(pinned))
+            .enumerate()
+        {
             self.draw_row(buf, area, k, first + y, w);
         }
         if pinned {
@@ -1672,14 +2081,30 @@ impl Setup {
         }
         // What the keys do, as the comment editor says it; typing a command,
         // why Enter does not take it, if it does not.
-        let esc = if self.changed() { "esc: save or throw away" } else { "esc: close" };
+        let esc = if self.changed() {
+            "esc: save or throw away"
+        } else {
+            "esc: close"
+        };
         let keys = match (&self.adding, self.menu, self.rows.get(self.sel)) {
-            (Some(Adding { wrong: Some(why), .. }), ..) => format!(" {why} · esc: back"),
+            (
+                Some(Adding {
+                    wrong: Some(why), ..
+                }),
+                ..,
+            ) => format!(" {why} · esc: back"),
             (Some(_), ..) => " enter: add it · esc: back".to_string(),
             (None, Some(_), _) => " ↑↓ choose · enter: do it · esc: keep choosing".to_string(),
-            (None, None, Some(Row::Add)) => format!(" ↑↓: pick · enter: add a command or a tool · s: save · {esc}"),
-            (None, None, Some(Row::Accepted { .. })) => format!(" ↑↓: pick · space: keep it or take it out · a: add a command or a tool · s: save · {esc}"),
-            (None, None, _) => format!(" ↑↓←→: pick · space: let {} use it or not · a: add a command or a tool · s: save · {esc}", self.col.named()),
+            (None, None, Some(Row::Add)) => {
+                format!(" ↑↓: pick · enter: add a command or a tool · s: save · {esc}")
+            }
+            (None, None, Some(Row::Accepted { .. })) => format!(
+                " ↑↓: pick · space: keep it or take it out · a: add a command or a tool · s: save · {esc}"
+            ),
+            (None, None, _) => format!(
+                " ↑↓←→: pick · space: let {} use it or not · a: add a command or a tool · s: save · {esc}",
+                self.col.named()
+            ),
         };
         put(buf, area, 0, h - 1, w, &fit(&keys, w), color::status());
         if let Some(at) = self.menu {
@@ -1702,7 +2127,9 @@ impl Setup {
         let st = match row {
             Row::Heading(_) | Row::Columns | Row::Server { .. } => color::file(),
             Row::Given(_) | Row::Always { .. } | Row::Add => color::dim(),
-            Row::Tool { name, server: None, .. } if !warnings(name).is_empty() => color::note(),
+            Row::Tool {
+                name, server: None, ..
+            } if !warnings(name).is_empty() => color::note(),
             Row::Tool { .. } | Row::Accepted { .. } => Style::new(),
             Row::Note(_) => color::note(),
         };
@@ -1717,7 +2144,11 @@ impl Setup {
                 let (at, cw) = COLUMNS[kind.col()];
                 let dim = matches!(row, Row::Tool { server: Some(s), .. } if self.all(kind, s));
                 let bst = if dim { color::dim() } else { Style::new() };
-                let on = if accepted { kind.col() == 0 } else { kind == self.col };
+                let on = if accepted {
+                    kind.col() == 0
+                } else {
+                    kind == self.col
+                };
                 let bst = if picked && on { on_cursor(bst) } else { bst };
                 put(buf, area, at, y, cw, &centred(&cells[kind.col()], cw), bst);
             }
@@ -1733,18 +2164,42 @@ impl Setup {
     fn draw_menu(&self, buf: &mut Buffer, area: Rect, at: usize) {
         let (w, h) = (area.width as usize, area.height as usize);
         let title = format!("the setup, in {}", self.to);
-        let widest = MENU.iter().map(|(l, _)| l.chars().count()).max().unwrap_or(0);
+        let widest = MENU
+            .iter()
+            .map(|(l, _)| l.chars().count())
+            .max()
+            .unwrap_or(0);
         let bw = (widest.max(title.chars().count() + 2).max(24) + 4).min(w.saturating_sub(2));
         let bh = MENU.len() + 2;
         let (x, y) = (w.saturating_sub(bw) / 2, h.saturating_sub(bh) / 2);
         window(buf, area, x, y, bw, bh, &title, color::meta());
         for (r, (label, what)) in MENU.iter().enumerate() {
             if *what == Choice::Line {
-                put(buf, area, x + 1, y + 1 + r, bw - 2, &"─".repeat(bw - 2), color::meta());
+                put(
+                    buf,
+                    area,
+                    x + 1,
+                    y + 1 + r,
+                    bw - 2,
+                    &"─".repeat(bw - 2),
+                    color::meta(),
+                );
                 continue;
             }
-            let st = if r == at { on_cursor(Style::new()) } else { Style::new() };
-            put(buf, area, x + 1, y + 1 + r, bw - 2, &fit(&format!(" {label}"), bw - 2), st);
+            let st = if r == at {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
+            put(
+                buf,
+                area,
+                x + 1,
+                y + 1 + r,
+                bw - 2,
+                &fit(&format!(" {label}"), bw - 2),
+                st,
+            );
         }
     }
 
@@ -1752,7 +2207,14 @@ impl Setup {
     /// server's.
     fn short(&self, k: usize) -> String {
         match &self.rows[k] {
-            Row::Tool { name, server: Some(s), .. } => name.strip_prefix(&format!("mcp__{s}__")).unwrap_or(name).to_string(),
+            Row::Tool {
+                name,
+                server: Some(s),
+                ..
+            } => name
+                .strip_prefix(&format!("mcp__{s}__"))
+                .unwrap_or(name)
+                .to_string(),
             Row::Tool { name, .. } => name.clone(),
             _ => String::new(),
         }
@@ -1761,9 +2223,16 @@ impl Setup {
     /// Row `k`, a server's or a tool's, asked line by line: which kinds of
     /// ask may use what it names, all at once, Enter keeping it as it is;
     /// for a server, all its tools at once, or each.
-    fn ask_row(&mut self, k: usize, ask: &mut dyn FnMut(&str) -> String, say: &mut dyn FnMut(&str)) {
+    fn ask_row(
+        &mut self,
+        k: usize,
+        ask: &mut dyn FnMut(&str) -> String,
+        say: &mut dyn FnMut(&str),
+    ) {
         match self.rows[k].clone() {
-            Row::Server { name, form, all, .. } => {
+            Row::Server {
+                name, form, all, ..
+            } => {
                 let its: Vec<usize> = (0..self.rows.len()).filter(|&i| matches!(&self.rows[i], Row::Tool { server: Some(s), .. } if *s == name)).collect();
                 let on = |s: &Setup, i: usize| match &s.rows[i] {
                     Row::Tool { on, .. } => *on,
@@ -1772,7 +2241,10 @@ impl Setup {
                 let short: Vec<String> = its.iter().map(|&i| self.short(i)).collect();
                 say(&match short.is_empty() {
                     true => format!("  The MCP server {name} has no tools now."),
-                    false => format!("  The MCP server {name} has these tools: {}.", short.join(", ")),
+                    false => format!(
+                        "  The MCP server {name} has these tools: {}.",
+                        short.join(", ")
+                    ),
                 });
                 // What Enter keeps: in each column, all of its tools, or
                 // none; else each as it is.
@@ -1780,14 +2252,24 @@ impl Setup {
                     true => Some(true),
                     false => (!its.iter().any(|&i| on(self, i)[kind.col()])).then_some(false),
                 });
-                let now = now.iter().all(Option::is_some).then(|| now.map(|b| b.unwrap_or(false)));
-                let a = ask(&format!("  Which asks may use all of the MCP server {name}'s tools, those to come too ({form})? {}", options(now, true)));
+                let now = now
+                    .iter()
+                    .all(Option::is_some)
+                    .then(|| now.map(|b| b.unwrap_or(false)));
+                let a = ask(&format!(
+                    "  Which asks may use all of the MCP server {name}'s tools, those to come too ({form})? {}",
+                    options(now, true)
+                ));
                 match (chosen_of(&a), a.trim().to_ascii_lowercase().as_str()) {
                     (Some(to), _) => self.set(k, to),
                     (None, "e" | "each") => {
                         for i in its {
                             let was = on(self, i);
-                            let a = ask(&format!("    Which asks may use {}? {}", self.short(i), options(Some(was), false)));
+                            let a = ask(&format!(
+                                "    Which asks may use {}? {}",
+                                self.short(i),
+                                options(Some(was), false)
+                            ));
                             self.set(i, chosen_of(&a).unwrap_or(was));
                         }
                     }
@@ -1824,7 +2306,10 @@ impl Setup {
                 if !notes.is_empty() {
                     warned += &sentence(&notes.join(" "));
                 }
-                let a = ask(&format!("  Which asks may use {name}{places}?{warned} {}", options(Some(on), false)));
+                let a = ask(&format!(
+                    "  Which asks may use {name}{places}?{warned} {}",
+                    options(Some(on), false)
+                ));
                 if let Some(to) = chosen_of(&a) {
                     self.set(k, to);
                 }
@@ -1838,7 +2323,13 @@ impl Setup {
 /// capital, a full stop at its end.
 fn sentence(text: &str) -> String {
     let mut c = text.chars();
-    c.next().map_or(String::new(), |f| format!(" {}{}.", f.to_uppercase(), c.as_str().trim_end_matches(['.', ','])))
+    c.next().map_or(String::new(), |f| {
+        format!(
+            " {}{}.",
+            f.to_uppercase(),
+            c.as_str().trim_end_matches(['.', ','])
+        )
+    })
 }
 
 /// The answers to a row's question asked line by line, and the boxes each
@@ -1846,8 +2337,26 @@ fn sentence(text: &str) -> String {
 /// both the read-only kinds use it, answers and try pushes, as the screen's
 /// own column for try pushes can tell them apart.
 const CHOICES: [(char, &str, Boxes); 4] = [
-    ('r', "read only", [true, false, #[cfg(feature = "try-push")] true]),
-    ('c', "change", [false, true, #[cfg(feature = "try-push")] false]),
+    (
+        'r',
+        "read only",
+        [
+            true,
+            false,
+            #[cfg(feature = "try-push")]
+            true,
+        ],
+    ),
+    (
+        'c',
+        "change",
+        [
+            false,
+            true,
+            #[cfg(feature = "try-push")]
+            false,
+        ],
+    ),
     ('b', "both", [true; KINDS]),
     ('n', "neither", [false; KINDS]),
 ];
@@ -1874,7 +2383,10 @@ fn options(now: Option<Boxes>, each: bool) -> String {
 /// in full.
 fn chosen_of(a: &str) -> Option<Boxes> {
     let a = a.trim().to_ascii_lowercase();
-    CHOICES.iter().find(|(letter, label, _)| a == letter.to_string() || a == *label).map(|&(_, _, to)| to)
+    CHOICES
+        .iter()
+        .find(|(letter, label, _)| a == letter.to_string() || a == *label)
+        .map(|&(_, _, to)| to)
 }
 
 /// The screen, run on the terminal until it is saved or left: what to
@@ -1914,21 +2426,35 @@ pub fn run(mut s: Setup) -> Result<Option<Chosen>> {
 /// the `try-push` feature, for answers and try pushes both), Enter keeping
 /// it as it was; then any command or tool to add, until a line is left
 /// empty, each asked so in turn. What is to be saved.
-pub fn ask_lines(s: &mut Setup, ask: &mut dyn FnMut(&str) -> String, say: &mut dyn FnMut(&str)) -> Chosen {
+pub fn ask_lines(
+    s: &mut Setup,
+    ask: &mut dyn FnMut(&str) -> String,
+    say: &mut dyn FnMut(&str),
+) -> Chosen {
     for k in 0..s.rows.len() {
         if s.rows[k] != Row::Add {
             say(&s.line(k));
         }
     }
-    if matches!(ask("Keep them as they are? [Y/n: one by one]").to_ascii_lowercase().as_str(), "n" | "no") {
+    if matches!(
+        ask("Keep them as they are? [Y/n: one by one]")
+            .to_ascii_lowercase()
+            .as_str(),
+        "n" | "no"
+    ) {
         for k in 0..s.rows.len() {
-            if matches!(s.rows[k], Row::Server { .. } | Row::Tool { server: None, .. } | Row::Accepted { .. }) {
+            if matches!(
+                s.rows[k],
+                Row::Server { .. } | Row::Tool { server: None, .. } | Row::Accepted { .. }
+            ) {
                 s.ask_row(k, ask, say);
             }
         }
     }
     loop {
-        let a = ask("Add a command or a tool, as claude writes a permission rule (Bash(PROGRAM *), WebFetch, mcp__SERVER__TOOL), or press Enter for none:");
+        let a = ask(
+            "Add a command or a tool, as claude writes a permission rule (Bash(PROGRAM *), WebFetch, mcp__SERVER__TOOL), or press Enter for none:",
+        );
         if a.trim().is_empty() {
             break;
         }
@@ -1976,7 +2502,13 @@ mod tests {
         let mut buf = Buffer::empty(area);
         s.draw(&mut buf, area);
         (0..buf.area.height)
-            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string())
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -1988,7 +2520,10 @@ mod tests {
 
     /// The line of `shown` that is `line`.
     fn line_of(shown: &str, line: &str) -> usize {
-        shown.lines().position(|l| l == line).unwrap_or_else(|| panic!("{line:?} in:\n{shown}"))
+        shown
+            .lines()
+            .position(|l| l == line)
+            .unwrap_or_else(|| panic!("{line:?} in:\n{shown}"))
     }
 
     fn strings(v: &[&str]) -> Vec<String> {
@@ -2037,7 +2572,15 @@ mod tests {
     /// with what it says its own. A line that is no such row, as it is.
     fn two(line: &str) -> String {
         let chars: Vec<char> = line.chars().collect();
-        let cell = |at: usize, w: usize| chars.iter().skip(at).take(w).collect::<String>().trim().to_string();
+        let cell = |at: usize, w: usize| {
+            chars
+                .iter()
+                .skip(at)
+                .take(w)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        };
         let (r, c) = (cell(1, 9), cell(12, 6));
         let text: String = chars.iter().skip(TWO_TEXT).collect();
         if layout(&[&r, &c], &TWO, TWO_TEXT, &text) != line {
@@ -2058,33 +2601,82 @@ mod tests {
     /// What saving says it writes in try_tools, after the other lists:
     /// `tools`, with the `try-push` feature; nothing without.
     fn try_said(tools: &str) -> String {
-        if cfg!(feature = "try-push") { format!("; try_tools: {tools}") } else { String::new() }
+        if cfg!(feature = "try-push") {
+            format!("; try_tools: {tools}")
+        } else {
+            String::new()
+        }
     }
 
     /// Where the row for `name` is, a tool's or a server's.
     fn row_of(s: &Setup, name: &str) -> usize {
         s.rows
             .iter()
-            .position(|r| matches!(r, Row::Tool { name: n, .. } if n == name) || matches!(r, Row::Server { name: n, .. } if n == name))
+            .position(|r| {
+                matches!(r, Row::Tool { name: n, .. } if n == name)
+                    || matches!(r, Row::Server { name: n, .. } if n == name)
+            })
             .unwrap()
     }
 
     #[test]
     fn a_rule_reads_as_claude_writes_them() {
-        for ok in ["WebFetch", "Bash(make check *)", "WebFetch(domain:example.com)", "mcp__moz__get_bug", "mcp__moz__*", "mcp__moz", "mcp__my-notes__read_it"] {
+        for ok in [
+            "WebFetch",
+            "Bash(make check *)",
+            "WebFetch(domain:example.com)",
+            "mcp__moz__get_bug",
+            "mcp__moz__*",
+            "mcp__moz",
+            "mcp__my-notes__read_it",
+        ] {
             assert_eq!(rule(ok).as_deref(), Ok(ok), "{ok}");
         }
-        assert_eq!(rule("  Bash(jq *) ").as_deref(), Ok("Bash(jq *)"), "trimmed");
+        assert_eq!(
+            rule("  Bash(jq *) ").as_deref(),
+            Ok("Bash(jq *)"),
+            "trimmed"
+        );
         let wrong = |t: &str| rule(t).unwrap_err();
-        assert_eq!(wrong(""), "type a tool, as WebFetch, or a command, as Bash(PROGRAM *)");
-        assert_eq!(wrong("lint"), "lint is not a tool's name: a command is let run as Bash(lint *)");
-        assert_eq!(wrong("make check"), "make check is not a tool's name: a command is let run as Bash(make check)");
-        assert_eq!(wrong("Bash(make check *"), "Bash(make check * has no ) to close what Bash may do");
-        assert_eq!(wrong("Bash()"), "Bash() says nothing between its parentheses: Bash(PROGRAM *) lets a program run");
-        assert_eq!(wrong("Bash (jq *)"), "Bash (jq *) is not a tool's name, as Bash or WebFetch, then what it may do between parentheses");
-        assert!(wrong("Bash(jq *),Read").contains("holds a comma"), "{}", wrong("Bash(jq *),Read"));
-        assert!(wrong("mcp__").contains("names no MCP server"), "{}", wrong("mcp__"));
-        assert!(wrong("mcp__moz__get bug").starts_with("mcp__moz__get bug names no tool of moz"), "{}", wrong("mcp__moz__get bug"));
+        assert_eq!(
+            wrong(""),
+            "type a tool, as WebFetch, or a command, as Bash(PROGRAM *)"
+        );
+        assert_eq!(
+            wrong("lint"),
+            "lint is not a tool's name: a command is let run as Bash(lint *)"
+        );
+        assert_eq!(
+            wrong("make check"),
+            "make check is not a tool's name: a command is let run as Bash(make check)"
+        );
+        assert_eq!(
+            wrong("Bash(make check *"),
+            "Bash(make check * has no ) to close what Bash may do"
+        );
+        assert_eq!(
+            wrong("Bash()"),
+            "Bash() says nothing between its parentheses: Bash(PROGRAM *) lets a program run"
+        );
+        assert_eq!(
+            wrong("Bash (jq *)"),
+            "Bash (jq *) is not a tool's name, as Bash or WebFetch, then what it may do between parentheses"
+        );
+        assert!(
+            wrong("Bash(jq *),Read").contains("holds a comma"),
+            "{}",
+            wrong("Bash(jq *),Read")
+        );
+        assert!(
+            wrong("mcp__").contains("names no MCP server"),
+            "{}",
+            wrong("mcp__")
+        );
+        assert!(
+            wrong("mcp__moz__get bug").starts_with("mcp__moz__get bug names no tool of moz"),
+            "{}",
+            wrong("mcp__moz__get bug")
+        );
     }
 
     #[test]
@@ -2116,7 +2708,11 @@ mod tests {
         ] {
             assert_ne!(same(a), same(b), "{a} and {b}");
         }
-        assert_eq!(same("Bash(git * push:*)"), "Bash(git * push:*)", "as written");
+        assert_eq!(
+            same("Bash(git * push:*)"),
+            "Bash(git * push:*)",
+            "as written"
+        );
     }
 
     #[test]
@@ -2125,7 +2721,14 @@ mod tests {
         let s = fresh();
         #[cfg(feature = "try-push")]
         assert_eq!(s.try_push, s.answer, "try pushes, as answers");
-        assert_eq!((s.change, s.answer, s.set), (vec![], strings(&["Bash(curl *)", "Bash(jq *)"]), [false; KINDS]));
+        assert_eq!(
+            (s.change, s.answer, s.set),
+            (
+                vec![],
+                strings(&["Bash(curl *)", "Bash(jq *)"]),
+                [false; KINDS]
+            )
+        );
         // A list a file sets is as it says; agent.tools, every ask's, kept
         // apart.
         let agent = Agent {
@@ -2134,36 +2737,71 @@ mod tests {
             tools: strings(&["mcp__moz__*"]),
             ..Agent::default()
         };
-        let s = Start::new(&agent, sets(&[Kind::Change, Kind::Answer]), None, OsStr::new(""));
+        let s = Start::new(
+            &agent,
+            sets(&[Kind::Change, Kind::Answer]),
+            None,
+            OsStr::new(""),
+        );
         // A try push's list not set: as the answers' starts, the settings'.
         #[cfg(feature = "try-push")]
         assert_eq!(s.try_push, strings(&["Bash(curl *)"]));
         assert_eq!(
             (s.change, s.answer, s.every, s.set),
-            (strings(&["Bash(make check *)"]), strings(&["Bash(curl *)"]), strings(&["mcp__moz__*"]), sets(&[Kind::Change, Kind::Answer]))
+            (
+                strings(&["Bash(make check *)"]),
+                strings(&["Bash(curl *)"]),
+                strings(&["mcp__moz__*"]),
+                sets(&[Kind::Change, Kind::Answer])
+            )
         );
         // One a file does not set, as stacked has it: the change list, here.
-        assert!(Start::new(&agent, sets(&[Kind::Answer]), None, OsStr::new("")).change.is_empty());
+        assert!(
+            Start::new(&agent, sets(&[Kind::Answer]), None, OsStr::new(""))
+                .change
+                .is_empty()
+        );
         // A try push's list a file sets: as it says.
         #[cfg(feature = "try-push")]
         {
-            let agent = Agent { try_tools: strings(&["mcp__moz__*"]), ..agent.clone() };
-            let s = Start::new(&agent, sets(&[Kind::Answer, Kind::Try]), None, OsStr::new(""));
-            assert_eq!((s.answer, s.try_push), (strings(&["Bash(curl *)"]), strings(&["mcp__moz__*"])));
+            let agent = Agent {
+                try_tools: strings(&["mcp__moz__*"]),
+                ..agent.clone()
+            };
+            let s = Start::new(
+                &agent,
+                sets(&[Kind::Answer, Kind::Try]),
+                None,
+                OsStr::new(""),
+            );
+            assert_eq!(
+                (s.answer, s.try_push),
+                (strings(&["Bash(curl *)"]), strings(&["mcp__moz__*"]))
+            );
         }
         // What is on PATH: a file there that may be run.
         let tmp = tempfile::tempdir().unwrap();
         executable(&tmp.path().join("bin/lint"));
         std::fs::write(tmp.path().join("bin/notes"), "").unwrap();
         std::fs::create_dir(tmp.path().join("bin/dir")).unwrap();
-        let path = std::env::join_paths([tmp.path().join("nowhere"), tmp.path().join("bin")]).unwrap();
+        let path =
+            std::env::join_paths([tmp.path().join("nowhere"), tmp.path().join("bin")]).unwrap();
         assert!(on_path("lint", &path));
-        assert!(!on_path("notes", &path) && !on_path("dir", &path) && !on_path("lint", OsStr::new("")));
+        assert!(
+            !on_path("notes", &path) && !on_path("dir", &path) && !on_path("lint", OsStr::new(""))
+        );
     }
 
     #[test]
     fn one_list_a_box_for_each_kind_what_stacked_gives_marked_in_its_column() {
-        let tools = strings(&["Read", "Bash", "WebFetch", "mcp__moz__get_bug", "mcp__moz__get_revision", "mcp__notes__write"]);
+        let tools = strings(&[
+            "Read",
+            "Bash",
+            "WebFetch",
+            "mcp__moz__get_bug",
+            "mcp__moz__get_revision",
+            "mcp__notes__write",
+        ]);
         let servers = strings(&["moz", "notes"]);
         // As the settings were: notes' write let every ask; a command of the
         // change list's own, kept as it is.
@@ -2173,7 +2811,13 @@ mod tests {
             every: strings(&["mcp__notes__write"]),
             ..fresh()
         };
-        let mut s = Setup::new(&tools, &servers, &start, "local.toml", "the agent's tools, in repo");
+        let mut s = Setup::new(
+            &tools,
+            &servers,
+            &start,
+            "local.toml",
+            "the agent's tools, in repo",
+        );
         let shown = screen(&mut s);
         let lines = [
             " What each kind of ask may use, besides what stacked always gives it: the agent's tools, in repo",
@@ -2214,7 +2858,11 @@ mod tests {
         }
         assert!(!shown.contains("Read   one of"), "given already: {shown}");
         let curls = 2 + usize::from(cfg!(feature = "try-push"));
-        assert_eq!(shown.matches("Bash(curl *)").count(), curls, "on its row, and in what saving writes: {shown}");
+        assert_eq!(
+            shown.matches("Bash(curl *)").count(),
+            curls,
+            "on its row, and in what saving writes: {shown}"
+        );
         // The cursor starts on the first box: read only's, of curl.
         assert_eq!((s.sel, s.col), (row_of(&s, "Bash(curl *)"), Kind::Answer));
         // moz let changes, all of it at once: its change box.
@@ -2226,14 +2874,20 @@ mod tests {
         // One of its tools taken back: moz is no longer let whole.
         press(&mut s, KeyCode::Down);
         press(&mut s, KeyCode::Char(' '));
-        assert_eq!(s.chosen().change, ["mcp__moz__get_revision", "Bash(make check *)"]);
+        assert_eq!(
+            s.chosen().change,
+            ["mcp__moz__get_revision", "Bash(make check *)"]
+        );
         // notes' write taken out of the change column: it leaves
         // agent.tools, and goes on for answers alone.
         s.pick(row_of(&s, "mcp__notes__write"));
         press(&mut s, KeyCode::Enter);
         let c = s.chosen();
         assert_eq!(c.every, Some(vec![]));
-        assert_eq!(c.answer, ["Bash(curl *)", "Bash(jq *)", "mcp__notes__write"]);
+        assert_eq!(
+            c.answer,
+            ["Bash(curl *)", "Bash(jq *)", "mcp__notes__write"]
+        );
         assert!(c.said().ends_with("; tools: none"), "{}", c.said());
         // make check taken out of the changes, curl of the answers; saved,
         // the setup done.
@@ -2242,13 +2896,18 @@ mod tests {
         s.pick(row_of(&s, "Bash(curl *)"));
         press(&mut s, KeyCode::Left);
         press(&mut s, KeyCode::Char(' '));
-        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else { panic!() };
+        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else {
+            panic!()
+        };
         // Try pushes keep curl and notes' write, as their column was not
         // touched.
         let try_push = strings(&["Bash(curl *)", "Bash(jq *)", "mcp__notes__write"]);
         let mut settings = vec![
             ("agent.change_tools", strings(&["mcp__moz__get_revision"])),
-            ("agent.answer_tools", strings(&["Bash(jq *)", "mcp__notes__write"])),
+            (
+                "agent.answer_tools",
+                strings(&["Bash(jq *)", "mcp__notes__write"]),
+            ),
             ("agent.try_tools", try_push),
             ("agent.tools", vec![]),
         ];
@@ -2269,33 +2928,78 @@ mod tests {
         // and line by line alike.
         let line = |s: &mut Setup| {
             let shown = screen(s);
-            let on = shown.lines().find(|l| l.contains("linter")).unwrap_or_else(|| panic!("no linter in:\n{shown}")).to_string();
+            let on = shown
+                .lines()
+                .find(|l| l.contains("linter"))
+                .unwrap_or_else(|| panic!("no linter in:\n{shown}"))
+                .to_string();
             let mut said = Vec::new();
             ask_lines(s, &mut |_| String::new(), &mut |l| said.push(l.to_string()));
-            assert_eq!(said.iter().filter(|l| l.contains("linter")).collect::<Vec<_>>(), [&on], "line by line");
+            assert_eq!(
+                said.iter()
+                    .filter(|l| l.contains("linter"))
+                    .collect::<Vec<_>>(),
+                [&on],
+                "line by line"
+            );
             on
         };
         let said = |text: &str| two(&format!("            always   {text}"));
         // No checkout known: as stacked gives it, for changes alone.
-        let given = said("the checkout's linter, when it has one, to run on the files a change changes");
-        assert_eq!(line(&mut Setup::new(&[], &[], &fresh(), "local.toml", "here")), given);
+        let given =
+            said("the checkout's linter, when it has one, to run on the files a change changes");
+        assert_eq!(
+            line(&mut Setup::new(&[], &[], &fresh(), "local.toml", "here")),
+            given
+        );
         // A checkout: its linter named, with the rule that lets it run.
         let tmp = tempfile::tempdir().unwrap();
         let top = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir(&top).unwrap();
         crate::git::git(&top, &["init", "-q"]).unwrap();
-        let at = |top: &Path| Setup::new(&[], &[], &Start::new(&Agent::default(), [false; KINDS], Some(top), OsStr::new("")), "local.toml", "here");
-        assert_eq!(line(&mut at(&top)), said("the checkout's linter, when it has one: this checkout has none"));
+        let at = |top: &Path| {
+            Setup::new(
+                &[],
+                &[],
+                &Start::new(&Agent::default(), [false; KINDS], Some(top), OsStr::new("")),
+                "local.toml",
+                "here",
+            )
+        };
+        assert_eq!(
+            line(&mut at(&top)),
+            said("the checkout's linter, when it has one: this checkout has none")
+        );
         executable(&top.join("mach"));
-        assert_eq!(line(&mut at(&top)), said("this checkout's linter, ./mach lint --fix, to run on the files a change changes (Bash(./mach lint *))"));
-        let set = |command: &str| crate::config::set_local(&top, "lint.command", &[command.to_string()]).unwrap();
+        assert_eq!(
+            line(&mut at(&top)),
+            said(
+                "this checkout's linter, ./mach lint --fix, to run on the files a change changes (Bash(./mach lint *))"
+            )
+        );
+        let set = |command: &str| {
+            crate::config::set_local(&top, "lint.command", &[command.to_string()]).unwrap()
+        };
         set("eslint --fix");
-        assert_eq!(line(&mut at(&top)), said("this checkout's linter, eslint --fix, to run on the files a change changes (Bash(eslint *))"));
+        assert_eq!(
+            line(&mut at(&top)),
+            said(
+                "this checkout's linter, eslint --fix, to run on the files a change changes (Bash(eslint *))"
+            )
+        );
         // One no narrow rule lets run, or lint off: none given, and why.
         set("sh -c 'eslint --fix \"$@\"' sh");
-        assert_eq!(line(&mut at(&top)), said("the checkout's linter, when it has one: not sh -c 'eslint --fix \"$@\"' sh, which no narrow rule lets run"));
+        assert_eq!(
+            line(&mut at(&top)),
+            said(
+                "the checkout's linter, when it has one: not sh -c 'eslint --fix \"$@\"' sh, which no narrow rule lets run"
+            )
+        );
         set("");
-        assert_eq!(line(&mut at(&top)), said("the checkout's linter, when it has one: lint is turned off in this checkout"));
+        assert_eq!(
+            line(&mut at(&top)),
+            said("the checkout's linter, when it has one: lint is turned off in this checkout")
+        );
     }
 
     #[test]
@@ -2306,7 +3010,10 @@ mod tests {
         assert_eq!(s.col, Kind::Answer);
         assert!(screen(&mut s).ends_with("\n ↑↓←→: pick · space: let read-only asks use it or not · a: add a command or a tool · s: save · esc: close"));
         press(&mut s, KeyCode::Char(' '));
-        assert_eq!((s.chosen().answer, s.chosen().change), (strings(&["Bash(curl *)", "Bash(jq *)", "WebFetch"]), vec![]));
+        assert_eq!(
+            (s.chosen().answer, s.chosen().change),
+            (strings(&["Bash(curl *)", "Bash(jq *)", "WebFetch"]), vec![])
+        );
         // → to the change column: Space lets changes use it too.
         press(&mut s, KeyCode::Right);
         assert_eq!(s.col, Kind::Change);
@@ -2320,11 +3027,23 @@ mod tests {
         // before, round past either end.
         press(&mut s, KeyCode::Left);
         press(&mut s, KeyCode::Char(' '));
-        assert_eq!((s.chosen().answer, s.chosen().change), (strings(&["Bash(curl *)", "Bash(jq *)"]), strings(&["WebFetch"])));
+        assert_eq!(
+            (s.chosen().answer, s.chosen().change),
+            (
+                strings(&["Bash(curl *)", "Bash(jq *)"]),
+                strings(&["WebFetch"])
+            )
+        );
         press(&mut s, KeyCode::Left);
         assert_eq!(s.col, Kind::Answer);
         let last = Kind::ALL[KINDS - 1];
-        for (code, then) in [(KeyCode::Right, Kind::Change), (KeyCode::Right, last), (KeyCode::Right, last), (KeyCode::Tab, Kind::Answer), (KeyCode::BackTab, last)] {
+        for (code, then) in [
+            (KeyCode::Right, Kind::Change),
+            (KeyCode::Right, last),
+            (KeyCode::Right, last),
+            (KeyCode::Tab, Kind::Answer),
+            (KeyCode::BackTab, last),
+        ] {
             press(&mut s, code);
             assert_eq!(s.col, then, "{code:?}");
         }
@@ -2337,29 +3056,54 @@ mod tests {
         // A click on a box ticks it or not, the cursor going there; one on
         // what a row says picks the row; one between the boxes, the same.
         let shown = screen(&mut s);
-        let jq = line_of(&shown, &two("    [x]      [ ]     Bash(jq *)   stacked's default for answers"));
+        let jq = line_of(
+            &shown,
+            &two("    [x]      [ ]     Bash(jq *)   stacked's default for answers"),
+        );
         s.click(5, jq);
         assert_eq!((s.sel, s.col), (row_of(&s, "Bash(jq *)"), Kind::Answer));
         assert_eq!(s.chosen().answer, ["Bash(curl *)"]);
         s.click(14, jq);
-        assert_eq!((s.chosen().change, s.col), (strings(&["Bash(jq *)", "WebFetch"]), Kind::Change));
+        assert_eq!(
+            (s.chosen().change, s.col),
+            (strings(&["Bash(jq *)", "WebFetch"]), Kind::Change)
+        );
         let before = s.chosen();
-        let curl = line_of(&shown, &two("    [x]      [ ]     Bash(curl *)   stacked's default for answers"));
+        let curl = line_of(
+            &shown,
+            &two("    [x]      [ ]     Bash(curl *)   stacked's default for answers"),
+        );
         for x in [TEXT + 9, 10] {
             s.click(x, curl);
-            assert_eq!((s.sel, s.chosen()), (row_of(&s, "Bash(curl *)"), before.clone()), "{x}");
+            assert_eq!(
+                (s.sel, s.chosen()),
+                (row_of(&s, "Bash(curl *)"), before.clone()),
+                "{x}"
+            );
         }
         // The mouse over a box picks its row and its column, ticking nothing.
         s.hover(4, jq);
-        assert_eq!((s.sel, s.col, s.chosen()), (row_of(&s, "Bash(jq *)"), Kind::Answer, before.clone()));
+        assert_eq!(
+            (s.sel, s.col, s.chosen()),
+            (row_of(&s, "Bash(jq *)"), Kind::Answer, before.clone())
+        );
         // What stacked always gives has no box, and no row of it is picked;
         // nor is the top line, nor the keys'.
-        let given = line_of(&shown, &two("  always    always   Read, Grep, Glob, LS, and git show, log and diff"));
+        let given = line_of(
+            &shown,
+            &two("  always    always   Read, Grep, Glob, LS, and git show, log and diff"),
+        );
         for (x, y) in [(3, given), (13, given), (5, 0), (5, 39)] {
             assert_eq!(s.at(x, y), None, "{x}, {y}");
         }
         // A click on the row to add one opens the line to type it in.
-        s.click(TEXT + 4, line_of(&shown, &two("                     + add a command or a tool…")));
+        s.click(
+            TEXT + 4,
+            line_of(
+                &shown,
+                &two("                     + add a command or a tool…"),
+            ),
+        );
         assert!(s.adding.is_some());
     }
 
@@ -2371,23 +3115,70 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let top = tmp.path().join("repo");
         std::fs::create_dir_all(top.join(".claude")).unwrap();
-        std::fs::write(top.join(".claude/settings.local.json"), r#"{"permissions": {"allow": ["Bash(searchfox-cli:*)"]}}"#).unwrap();
-        let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), OsStr::new(""));
+        std::fs::write(
+            top.join(".claude/settings.local.json"),
+            r#"{"permissions": {"allow": ["Bash(searchfox-cli:*)"]}}"#,
+        )
+        .unwrap();
+        let start = Start::new(
+            &Agent::default(),
+            [false; KINDS],
+            Some(&top),
+            OsStr::new(""),
+        );
         assert_eq!(start.try_push, start.answer);
         let mut s = Setup::new(&strings(&["WebFetch"]), &[], &start, "local.toml", "here");
         let shown = screen(&mut s);
         let heading = " read only  change  try push  read only is for answer-only asks; change is for asks that change the stack; try push is for asks that select a try push's tasks";
         assert_eq!(times(&shown, heading), 1, "{shown}");
-        let curl = three("[x]", "[ ]", "[x]", "Bash(curl *)   stacked's default for answers");
-        assert_eq!(curl, "    [x]      [ ]      [x]     Bash(curl *)   stacked's default for answers", "the try push column at 20, 8 wide");
+        let curl = three(
+            "[x]",
+            "[ ]",
+            "[x]",
+            "Bash(curl *)   stacked's default for answers",
+        );
+        assert_eq!(
+            curl, "    [x]      [ ]      [x]     Bash(curl *)   stacked's default for answers",
+            "the try push column at 20, 8 wide"
+        );
         for line in [
-            three("always", "always", "always", "Read, Grep, Glob, LS, and git show, log and diff"),
-            three("always", "", "always", "commands that only read: grep, rg, cat, ls, diff…, and git blame, ls-files, rev-parse…"),
-            three("", "always", "", "commands that read: grep, rg, find, cat, sed, sort…"),
-            three("always", "", "always", "stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments"),
+            three(
+                "always",
+                "always",
+                "always",
+                "Read, Grep, Glob, LS, and git show, log and diff",
+            ),
+            three(
+                "always",
+                "",
+                "always",
+                "commands that only read: grep, rg, cat, ls, diff…, and git blame, ls-files, rev-parse…",
+            ),
+            three(
+                "",
+                "always",
+                "",
+                "commands that read: grep, rg, find, cat, sed, sort…",
+            ),
+            three(
+                "always",
+                "",
+                "always",
+                "stacked's commands that read the stack: export, show, log, tree, versions, interdiff, comments",
+            ),
             curl.clone(),
-            three("[x]", "[ ]", "[x]", "Bash(searchfox-cli *)   allowed in .claude/settings.local.json"),
-            three("[ ]", "[ ]", "[ ]", "WebFetch   one of the agent's tools; it can reach the network: a change could touch a remote"),
+            three(
+                "[x]",
+                "[ ]",
+                "[x]",
+                "Bash(searchfox-cli *)   allowed in .claude/settings.local.json",
+            ),
+            three(
+                "[ ]",
+                "[ ]",
+                "[ ]",
+                "WebFetch   one of the agent's tools; it can reach the network: a change could touch a remote",
+            ),
         ] {
             assert_eq!(times(&shown, &line), 1, "{line:?} in:\n{shown}");
         }
@@ -2402,25 +3193,62 @@ mod tests {
         let curl = line_of(&screen(&mut s), &curl);
         s.click(23, curl);
         let c = s.chosen();
-        assert_eq!(c.answer, strings(&["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"]));
-        assert_eq!(c.try_push, strings(&["Bash(jq *)", "Bash(searchfox-cli *)", "WebFetch"]));
+        assert_eq!(
+            c.answer,
+            strings(&["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"])
+        );
+        assert_eq!(
+            c.try_push,
+            strings(&["Bash(jq *)", "Bash(searchfox-cli *)", "WebFetch"])
+        );
         assert_eq!(c.change, Vec::<String>::new());
         // Saved: its list too.
         let settings = c.settings();
-        assert!(settings.contains(&("agent.try_tools", strings(&["Bash(jq *)", "Bash(searchfox-cli *)", "WebFetch"]))), "{settings:?}");
-        assert!(settings.iter().all(|(k, _)| k.ends_with("_tools")), "{settings:?}");
-        assert!(c.said().contains("; try_tools: Bash(jq *), Bash(searchfox-cli *), WebFetch"), "{}", c.said());
+        assert!(
+            settings.contains(&(
+                "agent.try_tools",
+                strings(&["Bash(jq *)", "Bash(searchfox-cli *)", "WebFetch"])
+            )),
+            "{settings:?}"
+        );
+        assert!(
+            settings.iter().all(|(k, _)| k.ends_with("_tools")),
+            "{settings:?}"
+        );
+        assert!(
+            c.said()
+                .contains("; try_tools: Bash(jq *), Bash(searchfox-cli *), WebFetch"),
+            "{}",
+            c.said()
+        );
         // agent.tools ticked in all three columns: taken out of one, kept in
         // the two others' alone.
-        let start = Start { every: strings(&["mcp__notes__read"]), ..fresh() };
-        let mut s = Setup::new(&strings(&["mcp__notes__read"]), &[], &start, "local.toml", "here");
-        assert!(screen(&mut s).contains(&format!("\n{}\n", three("[x]", "[x]", "[x]", "  read"))), "{}", screen(&mut s));
+        let start = Start {
+            every: strings(&["mcp__notes__read"]),
+            ..fresh()
+        };
+        let mut s = Setup::new(
+            &strings(&["mcp__notes__read"]),
+            &[],
+            &start,
+            "local.toml",
+            "here",
+        );
+        assert!(
+            screen(&mut s).contains(&format!("\n{}\n", three("[x]", "[x]", "[x]", "  read"))),
+            "{}",
+            screen(&mut s)
+        );
         s.pick(row_of(&s, "mcp__notes__read"));
         press(&mut s, KeyCode::Right);
         press(&mut s, KeyCode::Char(' '));
         let c = s.chosen();
         assert_eq!((c.every.clone(), c.change.clone()), (Some(vec![]), vec![]));
-        assert!(c.answer.contains(&"mcp__notes__read".to_string()) && c.try_push.contains(&"mcp__notes__read".to_string()), "{c:?}");
+        assert!(
+            c.answer.contains(&"mcp__notes__read".to_string())
+                && c.try_push.contains(&"mcp__notes__read".to_string()),
+            "{c:?}"
+        );
         // Line by line, read only lets both the read-only kinds use it.
         assert_eq!(chosen_of("r"), Some([true, false, true]));
         assert_eq!(chosen_of("b"), Some([true, true, true]));
@@ -2436,37 +3264,84 @@ mod tests {
         // it, which is the newer; one skill allows it the newer way, another
         // the older, and a narrower command of it too.
         std::fs::create_dir_all(top.join(".claude")).unwrap();
-        std::fs::write(top.join(".claude/settings.local.json"), r#"{"permissions": {"allow": ["Bash(searchfox-cli:*)"]}}"#).unwrap();
-        std::fs::write(top.join("AGENTS.md"), "```sh\nsearchfox-cli --define Foo\n```\n").unwrap();
+        std::fs::write(
+            top.join(".claude/settings.local.json"),
+            r#"{"permissions": {"allow": ["Bash(searchfox-cli:*)"]}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            top.join("AGENTS.md"),
+            "```sh\nsearchfox-cli --define Foo\n```\n",
+        )
+        .unwrap();
         let skill = |folder: &str, text: &str| {
             let at = top.join(".claude/skills").join(folder);
             std::fs::create_dir_all(&at).unwrap();
             std::fs::write(at.join("SKILL.md"), text).unwrap();
         };
-        skill("spec-trace", "---\nname: spec-trace\nallowed-tools: Bash(searchfox-cli *)\n---\n");
-        skill("xref", "---\nallowed-tools: Bash(searchfox-cli:*), Bash(searchfox-cli query *)\n---\n");
+        skill(
+            "spec-trace",
+            "---\nname: spec-trace\nallowed-tools: Bash(searchfox-cli *)\n---\n",
+        );
+        skill(
+            "xref",
+            "---\nallowed-tools: Bash(searchfox-cli:*), Bash(searchfox-cli query *)\n---\n",
+        );
         // One row, saying each source; ticked for answers, as what your
         // claude settings allow is; written the newer way, as no setting
         // writes it.
         let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), &path);
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
         let shown = screen(&mut s);
-        let row = &two("    [x]      [ ]     Bash(searchfox-cli *)   allowed in .claude/settings.local.json; allowed by the skills spec-trace, xref; named in AGENTS.md");
+        let row = &two(
+            "    [x]      [ ]     Bash(searchfox-cli *)   allowed in .claude/settings.local.json; allowed by the skills spec-trace, xref; named in AGENTS.md",
+        );
         assert_eq!(times(&shown, row), 1, "{shown}");
-        assert_eq!(times(&shown, &two("    [ ]      [ ]     Bash(searchfox-cli query *)   allowed by the skill xref")), 1, "narrower, apart: {shown}");
-        let rows = shown.lines().filter(|l| l.contains("searchfox-cli") && !l.starts_with(" To be")).count();
+        assert_eq!(
+            times(
+                &shown,
+                &two(
+                    "    [ ]      [ ]     Bash(searchfox-cli query *)   allowed by the skill xref"
+                )
+            ),
+            1,
+            "narrower, apart: {shown}"
+        );
+        let rows = shown
+            .lines()
+            .filter(|l| l.contains("searchfox-cli") && !l.starts_with(" To be"))
+            .count();
         assert_eq!(rows, 2, "a row each: {shown}");
-        assert!(shown.lines().any(|l| l.starts_with(" To be") && l.contains("Bash(searchfox-cli *)")), "and in what saving writes: {shown}");
-        assert_eq!(s.chosen().answer, ["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"]);
+        assert!(
+            shown
+                .lines()
+                .any(|l| l.starts_with(" To be") && l.contains("Bash(searchfox-cli *)")),
+            "and in what saving writes: {shown}"
+        );
+        assert_eq!(
+            s.chosen().answer,
+            ["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"]
+        );
         // Let changes use it too: written the same way in both lists.
         s.pick(row_of(&s, "Bash(searchfox-cli *)"));
         press(&mut s, KeyCode::Right);
         press(&mut s, KeyCode::Char(' '));
-        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else { panic!() };
-        assert_eq!((c.change, c.answer), (strings(&["Bash(searchfox-cli *)"]), strings(&["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"])));
+        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else {
+            panic!()
+        };
+        assert_eq!(
+            (c.change, c.answer),
+            (
+                strings(&["Bash(searchfox-cli *)"]),
+                strings(&["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli *)"])
+            )
+        );
         // The settings writing it the older way: the row the same, ticked as
         // they say; saved the newer way, in each list it is ticked for.
-        let agent = Agent { answer_tools: strings(&["Bash(curl *)", "Bash(searchfox-cli:*)"]), ..Agent::default() };
+        let agent = Agent {
+            answer_tools: strings(&["Bash(curl *)", "Bash(searchfox-cli:*)"]),
+            ..Agent::default()
+        };
         let start = Start::new(&agent, sets(&[Kind::Answer]), Some(&top), &path);
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
         let shown = screen(&mut s);
@@ -2477,29 +3352,81 @@ mod tests {
         press(&mut s, KeyCode::Right);
         press(&mut s, KeyCode::Char(' '));
         let c = s.chosen();
-        assert_eq!((c.change, c.answer), (strings(&["Bash(searchfox-cli *)"]), strings(&["Bash(curl *)", "Bash(searchfox-cli *)"])));
+        assert_eq!(
+            (c.change, c.answer),
+            (
+                strings(&["Bash(searchfox-cli *)"]),
+                strings(&["Bash(curl *)", "Bash(searchfox-cli *)"])
+            )
+        );
         // agent.tools writing it the older way: the row ticked in both
         // columns; agent.tools saved with it written the newer way.
-        let agent = Agent { tools: strings(&["mcp__moz", "Bash(searchfox-cli:*)"]), ..Agent::default() };
-        let mut s = Setup::new(&[], &[], &Start::new(&agent, [false; KINDS], Some(&top), &path), "local.toml", "here");
-        let both = format!("\n{}", two("    [x]      [x]     Bash(searchfox-cli *)   allowed in"));
+        let agent = Agent {
+            tools: strings(&["mcp__moz", "Bash(searchfox-cli:*)"]),
+            ..Agent::default()
+        };
+        let mut s = Setup::new(
+            &[],
+            &[],
+            &Start::new(&agent, [false; KINDS], Some(&top), &path),
+            "local.toml",
+            "here",
+        );
+        let both = format!(
+            "\n{}",
+            two("    [x]      [x]     Bash(searchfox-cli *)   allowed in")
+        );
         assert!(screen(&mut s).contains(&both), "{}", screen(&mut s));
         let c = s.chosen();
-        assert_eq!((c.change, c.answer, c.every), (vec![], strings(&["Bash(curl *)", "Bash(jq *)"]), Some(strings(&["mcp__moz", "Bash(searchfox-cli *)"]))));
+        assert_eq!(
+            (c.change, c.answer, c.every),
+            (
+                vec![],
+                strings(&["Bash(curl *)", "Bash(jq *)"]),
+                Some(strings(&["mcp__moz", "Bash(searchfox-cli *)"]))
+            )
+        );
         // What is denied twice, each way: said once.
-        let start = Start { denied: strings(&["Bash(rm:*)", "Bash(rm *)", "Bash(rm -rf:*)"]), ..fresh() };
+        let start = Start {
+            denied: strings(&["Bash(rm:*)", "Bash(rm *)", "Bash(rm -rf:*)"]),
+            ..fresh()
+        };
         let shown = screen(&mut Setup::new(&[], &[], &start, "local.toml", "here"));
         assert_eq!(shown.matches("Bash(rm").count(), 2, "{shown}");
-        assert_eq!(times(&shown, "   Bash(rm -rf:*): denied in .claude/settings.local.json, refused to every ask"), 1, "{shown}");
+        assert_eq!(
+            times(
+                &shown,
+                "   Bash(rm -rf:*): denied in .claude/settings.local.json, refused to every ask"
+            ),
+            1,
+            "{shown}"
+        );
     }
 
     #[test]
     fn what_means_otherwise_stays_a_row_of_its_own() {
-        let allowed = |rule: &str| Allowed { rule: rule.into(), file: LOCAL_SETTINGS.into() };
+        let allowed = |rule: &str| Allowed {
+            rule: rule.into(),
+            file: LOCAL_SETTINGS.into(),
+        };
         let start = Start {
-            allowed: ["Bash(./mach file-info:*)", "Bash(./mach *)", "Bash(make)", "Bash(git * push:*)"].map(allowed).to_vec(),
-            skilled: vec![Skilled { rule: "Bash(git * push *)".into(), skills: strings(&["push"]) }],
-            named: vec![Named { rule: "Bash(make *)".into(), file: "AGENTS.md".into(), found: true }],
+            allowed: [
+                "Bash(./mach file-info:*)",
+                "Bash(./mach *)",
+                "Bash(make)",
+                "Bash(git * push:*)",
+            ]
+            .map(allowed)
+            .to_vec(),
+            skilled: vec![Skilled {
+                rule: "Bash(git * push *)".into(),
+                skills: strings(&["push"]),
+            }],
+            named: vec![Named {
+                rule: "Bash(make *)".into(),
+                file: "AGENTS.md".into(),
+                found: true,
+            }],
             ..fresh()
         };
         let start = Start {
@@ -2509,18 +3436,51 @@ mod tests {
             set: sets(&[Kind::Answer]),
             ..start
         };
-        let mut s = Setup::new(&strings(&["mcp__moz__get_bug"]), &[], &start, "local.toml", "here");
+        let mut s = Setup::new(
+            &strings(&["mcp__moz__get_bug"]),
+            &[],
+            &start,
+            "local.toml",
+            "here",
+        );
         let shown = screen(&mut s);
         // A row each: the narrower command written the newer way, as every
         // command is; the rest, which no other way of writing means, as
         // written.
-        for rule in ["Bash(./mach file-info *)", "Bash(./mach *)", "Bash(make)", "Bash(make *)", "Bash(git * push:*)", "Bash(git * push *)"] {
-            assert_eq!(shown.lines().filter(|l| l.contains(&format!("     {rule}   "))).count(), 1, "{rule} in:\n{shown}");
+        for rule in [
+            "Bash(./mach file-info *)",
+            "Bash(./mach *)",
+            "Bash(make)",
+            "Bash(make *)",
+            "Bash(git * push:*)",
+            "Bash(git * push *)",
+        ] {
+            assert_eq!(
+                shown
+                    .lines()
+                    .filter(|l| l.contains(&format!("     {rule}   ")))
+                    .count(),
+                1,
+                "{rule} in:\n{shown}"
+            );
         }
         assert!(!shown.contains("file-info:*"), "{shown}");
         // All of moz's tools, as the settings write them, on the server's row.
-        assert_eq!(times(&shown, &two("    [x]      [ ]     all of the MCP server moz's tools, those to come too (mcp__moz)")), 1, "{shown}");
-        assert_eq!(times(&shown, &two("    [x]      [ ]       get_bug")), 1, "{shown}");
+        assert_eq!(
+            times(
+                &shown,
+                &two(
+                    "    [x]      [ ]     all of the MCP server moz's tools, those to come too (mcp__moz)"
+                )
+            ),
+            1,
+            "{shown}"
+        );
+        assert_eq!(
+            times(&shown, &two("    [x]      [ ]       get_bug")),
+            1,
+            "{shown}"
+        );
         assert_eq!(s.chosen().answer, ["mcp__moz"]);
     }
 
@@ -2533,9 +3493,14 @@ mod tests {
         let path = tmp.path().join("bin").into_os_string();
         // What is outside the checkout is never read: a file beside it, and
         // a home's.
-        std::fs::write(tmp.path().join("outside.md"), "```sh\noutsider --all\n```\n").unwrap();
+        std::fs::write(
+            tmp.path().join("outside.md"),
+            "```sh\noutsider --all\n```\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(top.join(".claude")).unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("outside.md"), top.join(".claude/CLAUDE.md")).unwrap();
+        std::os::unix::fs::symlink(tmp.path().join("outside.md"), top.join(".claude/CLAUDE.md"))
+            .unwrap();
         std::fs::write(
             top.join("CLAUDE.md"),
             "Read @AGENTS.md first, then @../outside.md and @~/.claude/notes.md.\n\nList with `ls -la`; never `@nothing` in code.\n",
@@ -2555,14 +3520,29 @@ mod tests {
         assert_eq!(
             found,
             [
-                Named { rule: "Bash(searchfox-cli *)".into(), file: "AGENTS.md".into(), found: true },
-                Named { rule: "Bash(notthere *)".into(), file: "AGENTS.md".into(), found: false },
-                Named { rule: "Bash(./tools/run.sh *)".into(), file: "AGENTS.md".into(), found: true },
+                Named {
+                    rule: "Bash(searchfox-cli *)".into(),
+                    file: "AGENTS.md".into(),
+                    found: true
+                },
+                Named {
+                    rule: "Bash(notthere *)".into(),
+                    file: "AGENTS.md".into(),
+                    found: false
+                },
+                Named {
+                    rule: "Bash(./tools/run.sh *)".into(),
+                    file: "AGENTS.md".into(),
+                    found: true
+                },
             ]
         );
         // Listed once each, unticked, where they are named said; the
         // settings ticking one win.
-        let agent = Agent { change_tools: strings(&["Bash(./tools/run.sh *)"]), ..Agent::default() };
+        let agent = Agent {
+            change_tools: strings(&["Bash(./tools/run.sh *)"]),
+            ..Agent::default()
+        };
         let start = Start::new(&agent, sets(&[Kind::Change]), Some(&top), &path);
         assert_eq!(start.named, found);
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
@@ -2581,9 +3561,25 @@ mod tests {
         // Named by two files: once, each file said.
         std::fs::write(top.join("CLAUDE.md"), "Build with `./tools/run.sh`.\n").unwrap();
         let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), &path);
-        assert_eq!(start.named.iter().filter(|n| n.rule == "Bash(./tools/run.sh *)").count(), 2, "{:?}", start.named);
+        assert_eq!(
+            start
+                .named
+                .iter()
+                .filter(|n| n.rule == "Bash(./tools/run.sh *)")
+                .count(),
+            2,
+            "{:?}",
+            start.named
+        );
         let shown = screen(&mut Setup::new(&[], &[], &start, "local.toml", "here"));
-        assert_eq!(times(&shown, &two("    [ ]      [ ]     Bash(./tools/run.sh *)   named in CLAUDE.md, AGENTS.md")), 1, "{shown}");
+        assert_eq!(
+            times(
+                &shown,
+                &two("    [ ]      [ ]     Bash(./tools/run.sh *)   named in CLAUDE.md, AGENTS.md")
+            ),
+            1,
+            "{shown}"
+        );
         // A checkout with none of those files names nothing.
         assert!(named(tmp.path(), &path).is_empty());
     }
@@ -2609,9 +3605,16 @@ mod tests {
         .unwrap();
         assert_eq!(denied(&top), ["Bash(rm:*)"]);
         // The instructions name the same program.
-        std::fs::write(top.join("AGENTS.md"), "```sh\nsearchfox-cli --define Foo\n```\n").unwrap();
+        std::fs::write(
+            top.join("AGENTS.md"),
+            "```sh\nsearchfox-cli --define Foo\n```\n",
+        )
+        .unwrap();
         let found = allowed(&top);
-        let one = |rule: &str, file: &str| Allowed { rule: rule.into(), file: file.into() };
+        let one = |rule: &str, file: &str| Allowed {
+            rule: rule.into(),
+            file: file.into(),
+        };
         assert_eq!(
             found,
             [
@@ -2622,8 +3625,21 @@ mod tests {
         );
         // Ticked for answers, as you allow them yourself; not for changes,
         // which reach no network unless ticked.
-        let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), OsStr::new(""));
-        assert_eq!(start.answer, ["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli:*)", "WebFetch(domain:example.com)"]);
+        let start = Start::new(
+            &Agent::default(),
+            [false; KINDS],
+            Some(&top),
+            OsStr::new(""),
+        );
+        assert_eq!(
+            start.answer,
+            [
+                "Bash(curl *)",
+                "Bash(jq *)",
+                "Bash(searchfox-cli:*)",
+                "WebFetch(domain:example.com)"
+            ]
+        );
         assert!(start.change.is_empty());
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
         let shown = screen(&mut s);
@@ -2637,27 +3653,81 @@ mod tests {
         {
             assert_eq!(times(&shown, &line), 1, "{line:?} in:\n{shown}");
         }
-        assert!(!shown.contains("grep:*") && !shown.contains("tracked"), "{shown}");
+        assert!(
+            !shown.contains("grep:*") && !shown.contains("tracked"),
+            "{shown}"
+        );
         // What is denied is said, not let or not: no box of its own; and it
         // is said above the list.
         assert_eq!(shown.matches("rm:*").count(), 1, "{shown}");
-        assert!(line_of(&shown, "   Bash(rm:*): denied in .claude/settings.local.json, refused to every ask") < shown.lines().position(|l| l.starts_with(" read only  change")).unwrap());
-        assert!(!s.chosen().answer.iter().chain(&s.chosen().change).any(|t| t.contains("rm:*")));
+        assert!(
+            line_of(
+                &shown,
+                "   Bash(rm:*): denied in .claude/settings.local.json, refused to every ask"
+            ) < shown
+                .lines()
+                .position(|l| l.starts_with(" read only  change"))
+                .unwrap()
+        );
+        assert!(
+            !s.chosen()
+                .answer
+                .iter()
+                .chain(&s.chosen().change)
+                .any(|t| t.contains("rm:*"))
+        );
         // What changes things is not ticked for answers, allowed or not.
-        std::fs::write(top.join(".claude/settings.json"), r#"{"permissions": {"allow": ["Edit(src/**)", "Bash"]}}"#).unwrap();
-        let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), OsStr::new(""));
-        assert_eq!(start.answer, ["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli:*)"]);
+        std::fs::write(
+            top.join(".claude/settings.json"),
+            r#"{"permissions": {"allow": ["Edit(src/**)", "Bash"]}}"#,
+        )
+        .unwrap();
+        let start = Start::new(
+            &Agent::default(),
+            [false; KINDS],
+            Some(&top),
+            OsStr::new(""),
+        );
+        assert_eq!(
+            start.answer,
+            ["Bash(curl *)", "Bash(jq *)", "Bash(searchfox-cli:*)"]
+        );
         // The settings setting the answers' list win.
-        let agent = Agent { answer_tools: strings(&["Bash(curl *)"]), ..Agent::default() };
-        assert_eq!(Start::new(&agent, sets(&[Kind::Answer]), Some(&top), OsStr::new("")).answer, ["Bash(curl *)"]);
+        let agent = Agent {
+            answer_tools: strings(&["Bash(curl *)"]),
+            ..Agent::default()
+        };
+        assert_eq!(
+            Start::new(&agent, sets(&[Kind::Answer]), Some(&top), OsStr::new("")).answer,
+            ["Bash(curl *)"]
+        );
         // A link out of the checkout is not read.
-        std::fs::write(tmp.path().join("theirs.json"), r#"{"permissions": {"allow": ["Bash(theirs:*)"], "deny": ["Bash(theirs:*)"]}}"#).unwrap();
+        std::fs::write(
+            tmp.path().join("theirs.json"),
+            r#"{"permissions": {"allow": ["Bash(theirs:*)"], "deny": ["Bash(theirs:*)"]}}"#,
+        )
+        .unwrap();
         std::fs::remove_file(top.join(".claude/settings.local.json")).unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("theirs.json"), top.join(".claude/settings.local.json")).unwrap();
-        assert!(!allowed(&top).iter().any(|a| a.rule.contains("theirs")), "{:?}", allowed(&top));
+        std::os::unix::fs::symlink(
+            tmp.path().join("theirs.json"),
+            top.join(".claude/settings.local.json"),
+        )
+        .unwrap();
+        assert!(
+            !allowed(&top).iter().any(|a| a.rule.contains("theirs")),
+            "{:?}",
+            allowed(&top)
+        );
         assert!(denied(&top).is_empty(), "{:?}", denied(&top));
         // What stacked gives, as it wants it given: none to suggest.
-        for given in ["Read", "Grep(src/**)", "Bash(rg:*)", "Bash(git log *)", "Bash(git push:*)", "Bash(cd *)"] {
+        for given in [
+            "Read",
+            "Grep(src/**)",
+            "Bash(rg:*)",
+            "Bash(git log *)",
+            "Bash(git push:*)",
+            "Bash(cd *)",
+        ] {
             assert!(gives(given), "{given}");
         }
         for not in ["WebFetch", "Bash", "Bash(make:*)", "mcp__moz__get_bug"] {
@@ -2675,7 +3745,10 @@ mod tests {
             std::fs::write(at.join("SKILL.md"), text).unwrap();
         };
         // On the line, a comma between each, the skill named in its header.
-        skill("commit", "---\nname: jj-commit\ndescription: Commits.\nallowed-tools: Bash(jj commit:*), Bash(jj log:*)\n---\nHow to commit.\n");
+        skill(
+            "commit",
+            "---\nname: jj-commit\ndescription: Commits.\nallowed-tools: Bash(jj commit:*), Bash(jj log:*)\n---\nHow to commit.\n",
+        );
         // Listed under it, quoted, a stray comma after one; one no rule;
         // one another skill allows too.
         skill(
@@ -2684,15 +3757,29 @@ mod tests {
         );
         // A space between each, no name but its folder's; what stacked gives
         // left out.
-        skill("lint", "---\ndescription: Lints.\nallowed-tools: Read Grep Bash(./tools/lint *)\n---\n");
+        skill(
+            "lint",
+            "---\ndescription: Lints.\nallowed-tools: Read Grep Bash(./tools/lint *)\n---\n",
+        );
         // No header: nothing it says counts.
         skill("plain", "Just text.\nallowed-tools: Bash(nope *)\n");
         // A skill a link takes out of the checkout is not read.
-        std::fs::write(tmp.path().join("theirs.md"), "---\nallowed-tools: Bash(theirs *)\n---\n").unwrap();
+        std::fs::write(
+            tmp.path().join("theirs.md"),
+            "---\nallowed-tools: Bash(theirs *)\n---\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(top.join(".claude/skills/linked")).unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("theirs.md"), top.join(".claude/skills/linked/SKILL.md")).unwrap();
+        std::os::unix::fs::symlink(
+            tmp.path().join("theirs.md"),
+            top.join(".claude/skills/linked/SKILL.md"),
+        )
+        .unwrap();
         let found = skilled(&top);
-        let one = |rule: &str, skills: &[&str]| Skilled { rule: rule.into(), skills: strings(skills) };
+        let one = |rule: &str, skills: &[&str]| Skilled {
+            rule: rule.into(),
+            skills: strings(skills),
+        };
         assert_eq!(
             found,
             [
@@ -2704,7 +3791,12 @@ mod tests {
         );
         // Listed once, unticked in both columns, the skills that allow it
         // said; a command the newer way, however a skill writes it.
-        let start = Start::new(&Agent::default(), [false; KINDS], Some(&top), OsStr::new(""));
+        let start = Start::new(
+            &Agent::default(),
+            [false; KINDS],
+            Some(&top),
+            OsStr::new(""),
+        );
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
         let shown = screen(&mut s);
         for line in [
@@ -2717,18 +3809,39 @@ mod tests {
         {
             assert_eq!(times(&shown, &line), 1, "{line:?} in:\n{shown}");
         }
-        assert!(!shown.contains("theirs") && !shown.contains("nope") && !shown.contains("Agent]"), "{shown}");
-        assert_eq!((s.chosen().change, s.chosen().answer), (vec![], strings(&["Bash(curl *)", "Bash(jq *)"])));
+        assert!(
+            !shown.contains("theirs") && !shown.contains("nope") && !shown.contains("Agent]"),
+            "{shown}"
+        );
+        assert_eq!(
+            (s.chosen().change, s.chosen().answer),
+            (vec![], strings(&["Bash(curl *)", "Bash(jq *)"]))
+        );
         // The settings ticking one win: the try pushes', as the answers'
         // start.
-        let agent = Agent { answer_tools: strings(&["Bash(jj log:*)"]), ..Agent::default() };
-        let mut s = Setup::new(&[], &[], &Start::new(&agent, sets(&[Kind::Answer]), Some(&top), OsStr::new("")), "local.toml", "here");
-        let log = two("    [x]      [ ]     Bash(jj log *)   allowed by the skills jj-commit, file-bug");
-        assert!(screen(&mut s).contains(&format!("\n{log}\n")), "{}", screen(&mut s));
+        let agent = Agent {
+            answer_tools: strings(&["Bash(jj log:*)"]),
+            ..Agent::default()
+        };
+        let mut s = Setup::new(
+            &[],
+            &[],
+            &Start::new(&agent, sets(&[Kind::Answer]), Some(&top), OsStr::new("")),
+            "local.toml",
+            "here",
+        );
+        let log =
+            two("    [x]      [ ]     Bash(jj log *)   allowed by the skills jj-commit, file-bug");
+        assert!(
+            screen(&mut s).contains(&format!("\n{log}\n")),
+            "{}",
+            screen(&mut s)
+        );
         // The skills' folder a link takes out of the checkout: none read.
         let other = tmp.path().join("other");
         std::fs::create_dir_all(other.join(".claude")).unwrap();
-        std::os::unix::fs::symlink(top.join(".claude/skills"), other.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink(top.join(".claude/skills"), other.join(".claude/skills"))
+            .unwrap();
         assert!(skilled(&other).is_empty());
     }
 
@@ -2755,20 +3868,41 @@ mod tests {
         s.pick(row_of(&s, "Skill"));
         press(&mut s, KeyCode::Char(' '));
         let c = s.chosen();
-        assert_eq!((c.change, c.answer), (vec![], strings(&["Bash(curl *)", "Bash(jq *)", "Skill"])));
+        assert_eq!(
+            (c.change, c.answer),
+            (vec![], strings(&["Bash(curl *)", "Bash(jq *)", "Skill"]))
+        );
         press(&mut s, KeyCode::Right);
         press(&mut s, KeyCode::Char(' '));
         assert_eq!(s.chosen().change, ["Skill"]);
         // There for answers, the agent saying nothing of it; as the settings
         // tick it, unticked else.
-        let start = Start { answer: strings(&["Skill"]), ..fresh() };
+        let start = Start {
+            answer: strings(&["Skill"]),
+            ..fresh()
+        };
         let mut s = Setup::new(&[], &[], &start, "local.toml", "here");
-        let skill = three("[x]", "[ ]", "[ ]", "Skill   claude's tool for the checkout's skills");
-        assert!(screen(&mut s).contains(&format!("\n{skill}\n")), "{}", screen(&mut s));
+        let skill = three(
+            "[x]",
+            "[ ]",
+            "[ ]",
+            "Skill   claude's tool for the checkout's skills",
+        );
+        assert!(
+            screen(&mut s).contains(&format!("\n{skill}\n")),
+            "{}",
+            screen(&mut s)
+        );
         // Added by hand: its row, as it is.
         let mut s = Setup::new(&[], &[], &fresh(), "local.toml", "here");
         assert!(!s.add("Skill"));
-        assert_eq!((s.sel, s.chosen().answer), (row_of(&s, "Skill"), strings(&["Bash(curl *)", "Bash(jq *)"])));
+        assert_eq!(
+            (s.sel, s.chosen().answer),
+            (
+                row_of(&s, "Skill"),
+                strings(&["Bash(curl *)", "Bash(jq *)"])
+            )
+        );
     }
 
     #[test]
@@ -2778,7 +3912,12 @@ mod tests {
         press(&mut s, KeyCode::Char('a'));
         let shown = screen(&mut s);
         assert!(shown.contains("a command or a tool, as claude writes it: Bash(PROGRAM *), WebFetch, mcp__SERVER__TOOL"), "{shown}");
-        assert!(shown.ends_with("\n type a tool, as WebFetch, or a command, as Bash(PROGRAM *) · esc: back"), "{shown}");
+        assert!(
+            shown.ends_with(
+                "\n type a tool, as WebFetch, or a command, as Bash(PROGRAM *) · esc: back"
+            ),
+            "{shown}"
+        );
         // Why Enter does not take what is typed, said in full under it.
         typed(&mut s, "make check");
         let shown = screen(&mut s);
@@ -2789,12 +3928,23 @@ mod tests {
             press(&mut s, KeyCode::Backspace);
         }
         typed(&mut s, "Bash(make check *)");
-        assert!(screen(&mut s).ends_with("\n enter: add it · esc: back"), "{}", screen(&mut s));
+        assert!(
+            screen(&mut s).ends_with("\n enter: add it · esc: back"),
+            "{}",
+            screen(&mut s)
+        );
         // Added: a row of its own, last, neither box ticked, the cursor on
         // it; nothing to be written for it until a box is.
         press(&mut s, KeyCode::Enter);
         assert!(s.adding.is_none());
-        assert_eq!((s.sel, s.chosen().change, s.chosen().answer), (row_of(&s, "Bash(make check *)"), vec![], strings(&["Bash(curl *)", "Bash(jq *)"])));
+        assert_eq!(
+            (s.sel, s.chosen().change, s.chosen().answer),
+            (
+                row_of(&s, "Bash(make check *)"),
+                vec![],
+                strings(&["Bash(curl *)", "Bash(jq *)"])
+            )
+        );
         let shown = screen(&mut s);
         let added = format!(
             "\n{}\n{}\n",
@@ -2809,13 +3959,30 @@ mod tests {
         // however written: that row, as it is, the cursor on it.
         press(&mut s, KeyCode::End);
         assert_eq!(s.rows[s.sel], Row::Add);
-        assert!(screen(&mut s).ends_with(" ↑↓: pick · enter: add a command or a tool · s: save · esc: save or throw away"), "{}", screen(&mut s));
+        assert!(
+            screen(&mut s).ends_with(
+                " ↑↓: pick · enter: add a command or a tool · s: save · esc: save or throw away"
+            ),
+            "{}",
+            screen(&mut s)
+        );
         press(&mut s, KeyCode::Enter);
         typed(&mut s, "Bash(jq:*)");
         press(&mut s, KeyCode::Enter);
-        assert_eq!((s.sel, s.chosen().answer), (row_of(&s, "Bash(jq *)"), strings(&["Bash(curl *)", "Bash(jq *)"])));
+        assert_eq!(
+            (s.sel, s.chosen().answer),
+            (
+                row_of(&s, "Bash(jq *)"),
+                strings(&["Bash(curl *)", "Bash(jq *)"])
+            )
+        );
         let jqs = 2 + usize::from(cfg!(feature = "try-push"));
-        assert_eq!(screen(&mut s).matches("jq").count(), jqs, "its row, and what saving writes: {}", screen(&mut s));
+        assert_eq!(
+            screen(&mut s).matches("jq").count(),
+            jqs,
+            "its row, and what saving writes: {}",
+            screen(&mut s)
+        );
         // Esc goes back, nothing added.
         press(&mut s, KeyCode::Char('a'));
         typed(&mut s, "WebFetch");
@@ -2839,7 +4006,9 @@ mod tests {
         assert_eq!(press(&mut s, KeyCode::Esc), Step::Leave);
         // Saved as it is: each list written all the same, and nothing else.
         let mut s = open();
-        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else { panic!() };
+        let Step::Save(c) = press(&mut s, KeyCode::Char('s')) else {
+            panic!()
+        };
         let chosen = Chosen {
             answer: strings(&["Bash(curl *)", "Bash(jq *)"]),
             #[cfg(feature = "try-push")]
@@ -2847,30 +4016,51 @@ mod tests {
             ..Chosen::default()
         };
         assert_eq!(c, chosen);
-        assert!(c.settings().iter().all(|(k, _)| k.ends_with("_tools")), "{:?}", c.settings());
+        assert!(
+            c.settings().iter().all(|(k, _)| k.ends_with("_tools")),
+            "{:?}",
+            c.settings()
+        );
         // Changed: a menu, on saving it; ↑↓ past the line between its items.
         let mut s = open();
         press(&mut s, KeyCode::Char(' '));
-        assert!(screen(&mut s).ends_with("esc: save or throw away"), "{}", screen(&mut s));
+        assert!(
+            screen(&mut s).ends_with("esc: save or throw away"),
+            "{}",
+            screen(&mut s)
+        );
         assert_eq!(press(&mut s, KeyCode::Esc), Step::Stay);
         let shown = screen(&mut s);
-        for item in ["the setup, in local.toml", " Save it", " Throw it away", " Keep choosing"] {
+        for item in [
+            "the setup, in local.toml",
+            " Save it",
+            " Throw it away",
+            " Keep choosing",
+        ] {
             assert!(shown.contains(item), "{item:?} in:\n{shown}");
         }
-        assert!(shown.ends_with("↑↓ choose · enter: do it · esc: keep choosing"), "{shown}");
+        assert!(
+            shown.ends_with("↑↓ choose · enter: do it · esc: keep choosing"),
+            "{shown}"
+        );
         assert_eq!(s.menu, Some(0));
         press(&mut s, KeyCode::Down);
         assert_eq!(s.menu, Some(2), "past the line");
         // Keep choosing, or Esc: back to the boxes, what was chosen kept.
         press(&mut s, KeyCode::Down);
         assert_eq!(press(&mut s, KeyCode::Enter), Step::Stay);
-        assert_eq!((s.menu, s.chosen().answer), (None, strings(&["Bash(jq *)"])));
+        assert_eq!(
+            (s.menu, s.chosen().answer),
+            (None, strings(&["Bash(jq *)"]))
+        );
         press(&mut s, KeyCode::Char('q'));
         assert_eq!(press(&mut s, KeyCode::Esc), Step::Stay);
         assert_eq!(s.menu, None);
         // Saved from it; thrown away from it, each the screen's end.
         press(&mut s, KeyCode::Esc);
-        let Step::Save(c) = press(&mut s, KeyCode::Enter) else { panic!() };
+        let Step::Save(c) = press(&mut s, KeyCode::Enter) else {
+            panic!()
+        };
         assert_eq!(c.answer, ["Bash(jq *)"]);
         let changed = || {
             let mut s = open();
@@ -2883,7 +4073,10 @@ mod tests {
         assert_eq!(press(&mut s, KeyCode::Enter), Step::Leave);
         // Ctrl-c, out whatever is open.
         let mut s = changed();
-        assert_eq!(s.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)), Step::Leave);
+        assert_eq!(
+            s.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            Step::Leave
+        );
     }
 
     #[test]
@@ -2901,7 +4094,9 @@ mod tests {
         // At the top, the server's row under what stacked always gives.
         let shown = screen_of(&mut s, 21);
         assert!(shown.contains(&format!(" {SAVED_SAID}")), "{shown}");
-        let moz = two("    [x]      [ ]     all of the MCP server moz's tools, those to come too (mcp__moz__*)");
+        let moz = two(
+            "    [x]      [ ]     all of the MCP server moz's tools, those to come too (mcp__moz__*)",
+        );
         assert!(shown.contains(&format!("\n{moz}\n")), "{shown}");
         // Scrolled down: the heading of the columns on the first line of the
         // list, the row picked shown, and the mouse on the rows as drawn.
@@ -2913,11 +4108,18 @@ mod tests {
         assert_eq!(lines[17], two("    [x]      [ ]       tool_30"), "{shown}");
         assert_eq!(s.at(5, 17), Some((s.sel, Some(Kind::Answer))));
         assert_eq!(s.at(5, 2), None, "the heading");
-        assert_eq!(s.at(5, 3).map(|(k, _)| s.short(k)), Some("tool_16".to_string()), "{shown}");
+        assert_eq!(
+            s.at(5, 3).map(|(k, _)| s.short(k)),
+            Some("tool_16".to_string()),
+            "{shown}"
+        );
         // Back up to the top: what is above the list shows again.
         press(&mut s, KeyCode::Home);
         let shown = screen_of(&mut s, 20);
-        assert!(shown.lines().nth(2) == Some(" Refused to every ask, whatever the lists say"), "{shown}");
+        assert!(
+            shown.lines().nth(2) == Some(" Refused to every ask, whatever the lists say"),
+            "{shown}"
+        );
     }
 
     /// The line of a rule the reviews allowed from now on, its box `mark`
@@ -2929,7 +4131,10 @@ mod tests {
     #[test]
     fn what_reviews_allowed_from_now_on_is_listed_each_to_keep_or_take_out() {
         let start = Start {
-            accepted: vec![(Way::Answer, strings(&["Bash(searchfox-cli *)", "WebFetch"])), (Way::Test, strings(&["Bash(./mach build *)"]))],
+            accepted: vec![
+                (Way::Answer, strings(&["Bash(searchfox-cli *)", "WebFetch"])),
+                (Way::Test, strings(&["Bash(./mach build *)"])),
+            ],
             accepted_in: "/repo/.stacked/local.toml".into(),
             ..fresh()
         };
@@ -2952,14 +4157,24 @@ mod tests {
         press(&mut s, KeyCode::Right);
         press(&mut s, KeyCode::Char(' '));
         let c = s.chosen();
-        assert_eq!(c.accepted, [("agent.answer_accepted", strings(&["Bash(searchfox-cli *)"]))]);
+        assert_eq!(
+            c.accepted,
+            [("agent.answer_accepted", strings(&["Bash(searchfox-cli *)"]))]
+        );
         assert_eq!(c.accepted_said(), "answer_accepted: Bash(searchfox-cli *)");
-        assert!(c.settings().iter().all(|(k, _)| k.ends_with("_tools")), "{:?}", c.settings());
+        assert!(
+            c.settings().iter().all(|(k, _)| k.ends_with("_tools")),
+            "{:?}",
+            c.settings()
+        );
         let shown = screen(&mut s);
         let out = accepted("[ ]", "WebFetch   for answer-only asks");
         assert!(shown.lines().any(|l| l == out), "{out:?} in:\n{shown}");
         let to_be = " To be, in /repo/.stacked/local.toml: answer_accepted: Bash(searchfox-cli *); in /repo/.stacked/local.toml: change_tools: none;";
-        assert!(shown.lines().any(|l| l.starts_with(to_be)), "{to_be:?} in:\n{shown}");
+        assert!(
+            shown.lines().any(|l| l.starts_with(to_be)),
+            "{to_be:?} in:\n{shown}"
+        );
         // A click on its box: kept again, nothing to write.
         s.click(5, line_of(&shown, &out));
         assert!(s.chosen().accepted.is_empty());
@@ -2975,8 +4190,17 @@ mod tests {
             },
             &mut |_| {},
         );
-        assert!(asked.contains(&"  Keep WebFetch, allowed from now on in a review, for answer-only asks? [Y/n]".to_string()), "{asked:?}");
-        assert_eq!(c.accepted, [("agent.answer_accepted", strings(&["Bash(searchfox-cli *)"]))]);
+        assert!(
+            asked.contains(
+                &"  Keep WebFetch, allowed from now on in a review, for answer-only asks? [Y/n]"
+                    .to_string()
+            ),
+            "{asked:?}"
+        );
+        assert_eq!(
+            c.accepted,
+            [("agent.answer_accepted", strings(&["Bash(searchfox-cli *)"]))]
+        );
     }
 
     #[test]
@@ -2984,7 +4208,11 @@ mod tests {
         let tools = strings(&["Bash", "mcp__moz__get_bug", "mcp__moz__get_revision"]);
         let start = Start {
             every: strings(&["mcp__moz__get_bug"]),
-            named: vec![Named { rule: "Bash(lint *)".into(), file: "AGENTS.md".into(), found: false }],
+            named: vec![Named {
+                rule: "Bash(lint *)".into(),
+                file: "AGENTS.md".into(),
+                found: false,
+            }],
             denied: strings(&["Bash(rm:*)", "Bash(rm *)"]),
             ..fresh()
         };
@@ -2993,7 +4221,23 @@ mod tests {
         // both, moz's tools each, get_bug kept and get_revision for changes,
         // Bash kept. Then a command added after a wrong one, typed the older
         // way, for changes; jq again, written otherwise, for answers again.
-        let answers = ["n", "", "n", "r", "b", "e", "", "c", "", "make check", "Bash(make check:*)", "c", "Bash(jq:*)", "r", ""];
+        let answers = [
+            "n",
+            "",
+            "n",
+            "r",
+            "b",
+            "e",
+            "",
+            "c",
+            "",
+            "make check",
+            "Bash(make check:*)",
+            "c",
+            "Bash(jq:*)",
+            "r",
+            "",
+        ];
         let mut answers = answers.into_iter();
         let (mut asked, mut said) = (Vec::new(), Vec::new());
         let c = ask_lines(
@@ -3049,8 +4293,18 @@ mod tests {
         ] {
             assert!(asked.contains(&q.to_string()), "{q:?} in {asked:#?}");
         }
-        assert_eq!(c.change, ["Bash(lint *)", "mcp__moz__get_revision", "Bash(make check *)"]);
-        assert_eq!(c.answer, ["Bash(curl *)", "Bash(jq *)", "Skill", "Bash(lint *)"]);
+        assert_eq!(
+            c.change,
+            [
+                "Bash(lint *)",
+                "mcp__moz__get_revision",
+                "Bash(make check *)"
+            ]
+        );
+        assert_eq!(
+            c.answer,
+            ["Bash(curl *)", "Bash(jq *)", "Skill", "Bash(lint *)"]
+        );
         // Read only, line by line, is for try pushes too.
         #[cfg(feature = "try-push")]
         assert_eq!(c.try_push, c.answer);
@@ -3067,6 +4321,9 @@ mod tests {
             &mut |_| {},
         );
         assert_eq!(asked.len(), 2, "{asked:#?}");
-        assert_eq!((c.change, c.answer, c.every), (vec![], strings(&["Bash(curl *)", "Bash(jq *)"]), None));
+        assert_eq!(
+            (c.change, c.answer, c.every),
+            (vec![], strings(&["Bash(curl *)", "Bash(jq *)"]), None)
+        );
     }
 }

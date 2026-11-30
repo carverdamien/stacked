@@ -70,11 +70,18 @@ impl App {
                     items.extend(self.pull_drop_item());
                 }
                 PhabOf::Patch => {
-                    if let Some((d, link)) = self.shown_patch().and_then(|p| crate::phab::revision_of(&p.message)) {
-                        items.push(Item::new(format!("Open {d} in your browser"), Action::OpenLink(link)));
+                    if let Some((d, link)) = self
+                        .shown_patch()
+                        .and_then(|p| crate::phab::revision_of(&p.message))
+                    {
+                        items.push(Item::new(
+                            format!("Open {d} in your browser"),
+                            Action::OpenLink(link),
+                        ));
                     }
                     let held = self.submit_held(self.sel);
-                    let (item, submit_why) = self.submit_item(self.read_only().is_none() && held.is_none());
+                    let (item, submit_why) =
+                        self.submit_item(self.read_only().is_none() && held.is_none());
                     items.push(item);
                     why.extend(held.into_iter().chain(submit_why));
                     why.extend(self.revision_items(&mut items));
@@ -84,7 +91,11 @@ impl App {
                 }
             }
             items.push(Item::new(revisions::FETCH, Action::Fetch));
-            return Some(PhabItems { title: self.phab_title(of), items, why });
+            return Some(PhabItems {
+                title: self.phab_title(of),
+                items,
+                why,
+            });
         }
         let _ = of;
         None
@@ -97,7 +108,10 @@ impl App {
     pub(super) fn phab_title(&self, of: PhabOf) -> String {
         let on = match of {
             PhabOf::Stack => Some(format!("the stack {}", self.stack)),
-            PhabOf::Patch => self.shown_patch().and_then(|p| crate::phab::revision_of(&p.message)).map(|(d, _)| d),
+            PhabOf::Patch => self
+                .shown_patch()
+                .and_then(|p| crate::phab::revision_of(&p.message))
+                .map(|(d, _)| d),
         };
         on.map_or_else(|| PHABRICATOR.into(), |on| format!("{on} on {PHABRICATOR}"))
     }
@@ -107,7 +121,11 @@ impl App {
     /// them, the stack being read-only first. Nothing to say, no note.
     #[cfg(feature = "moz-phab")]
     pub(super) fn phab_menu(&self, of: PhabOf) -> Menu {
-        let PhabItems { title, items, why: grayed } = self.phab_items(of).unwrap_or_else(|| PhabItems {
+        let PhabItems {
+            title,
+            items,
+            why: grayed,
+        } = self.phab_items(of).unwrap_or_else(|| PhabItems {
             title: self.phab_title(of),
             items: Vec::new(),
             why: Vec::new(),

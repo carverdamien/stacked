@@ -7,7 +7,9 @@
 use std::collections::HashSet;
 
 use crate::db::{Db, Note, Patch, Record, Stack, local_time};
-use crate::thread::{Role, all_turns, last_mine, last_mine_at, last_reply_way, last_role, thread_turns};
+use crate::thread::{
+    Role, all_turns, last_mine, last_mine_at, last_reply_way, last_role, thread_turns,
+};
 
 /// A record that changed the stack, and where it took it.
 #[derive(Debug, Clone)]
@@ -148,7 +150,11 @@ pub fn entries(db: &Db, name: &str) -> Vec<Entry> {
 /// was edited from it joins what it was edited from.
 fn draw_lanes(db: &Db, name: &str, entries: &mut [Entry]) {
     let head = db.head(name).map(|(r, _)| r);
-    let shown: HashSet<usize> = entries.iter().filter(|e| e.to == Some(e.rev)).map(|e| e.rev).collect();
+    let shown: HashSet<usize> = entries
+        .iter()
+        .filter(|e| e.to == Some(e.rev))
+        .map(|e| e.rev)
+        .collect();
     let joins = |mut at: Option<usize>| {
         while let Some(r) = at.filter(|r| !shown.contains(r)) {
             at = db.node(r).ok().and_then(|s| s.parent);
@@ -158,7 +164,9 @@ fn draw_lanes(db: &Db, name: &str, entries: &mut [Entry]) {
     let mut lanes = crate::tree::Lanes::default();
     for e in entries.iter_mut() {
         e.lanes = match db.rev(e.rev) {
-            Some(Record::Stack(s)) if e.to == Some(e.rev) => lanes.node(e.rev, joins(s.parent), Some(e.rev) == head),
+            Some(Record::Stack(s)) if e.to == Some(e.rev) => {
+                lanes.node(e.rev, joins(s.parent), Some(e.rev) == head)
+            }
             _ => lanes.passing(),
         };
         e.under = lanes.passing();
@@ -176,7 +184,11 @@ fn draw_lanes(db: &Db, name: &str, entries: &mut [Entry]) {
             cut.push_str("… ");
             cut
         } else {
-            format!("{}{}", chars.iter().collect::<String>(), " ".repeat(width - chars.len()))
+            format!(
+                "{}{}",
+                chars.iter().collect::<String>(),
+                " ".repeat(width - chars.len())
+            )
         }
     };
     for e in entries {
@@ -195,7 +207,11 @@ pub enum Diffed {
     /// Nothing changed.
     Same,
     /// Its base, or its repository (`what`), changed: from, to.
-    Base { what: &'static str, was: String, is: String },
+    Base {
+        what: &'static str,
+        was: String,
+        is: String,
+    },
     /// Patch `at` (from 1) of the stack after: added, a new version (its
     /// message alone changed, `reworded`), moved from `was`, or as it was.
     /// A new version told with what changed in it says whether its diff
@@ -287,9 +303,23 @@ pub fn stack_diff(db: &Db, from: Option<usize>, to: Option<usize>, code: bool) -
 
 /// As `stack_diff`, from stack `before` to `after`, either of them one that
 /// is not in the database: what accepting the agent's change would make.
-pub fn stacks_diff(db: &Db, before: Option<&Stack>, after: Option<&Stack>, code: bool) -> Vec<Diffed> {
-    let patches = |s: Option<&Stack>| -> Vec<&Patch> { s.map_or(vec![], |s| s.patches.iter().map(|id| db.patch(id)).collect()) };
-    patches_diff(whole_diff(before, after), &patches(before), &patches(after), code)
+pub fn stacks_diff(
+    db: &Db,
+    before: Option<&Stack>,
+    after: Option<&Stack>,
+    code: bool,
+) -> Vec<Diffed> {
+    let patches = |s: Option<&Stack>| -> Vec<&Patch> {
+        s.map_or(vec![], |s| {
+            s.patches.iter().map(|id| db.patch(id)).collect()
+        })
+    };
+    patches_diff(
+        whole_diff(before, after),
+        &patches(before),
+        &patches(after),
+        code,
+    )
 }
 
 /// What a stack diff from stack `before` to `after` says of the whole: made,
@@ -300,7 +330,10 @@ fn whole_diff(before: Option<&Stack>, after: Option<&Stack>) -> Vec<Diffed> {
         (None, Some(_)) => out.push(Diffed::Made),
         (Some(_), None) => out.push(Diffed::Deleted),
         (Some(b), Some(a)) => {
-            let say = |s: &Option<String>, n: usize| s.as_deref().map_or("none".to_string(), |s| s.chars().take(n).collect());
+            let say = |s: &Option<String>, n: usize| {
+                s.as_deref()
+                    .map_or("none".to_string(), |s| s.chars().take(n).collect())
+            };
             if b.base != a.base {
                 out.push(Diffed::Base {
                     what: "base",
@@ -362,12 +395,23 @@ pub fn patches_diff(whole: Vec<Diffed>, old: &[&Patch], new: &[&Patch], code: bo
 /// Patch `j` (from 0) of a stack diff's stack after, `p`, coming from
 /// `old` in the stack before (moved, from its patch `was`); with `code`,
 /// what changed in it.
-fn put(out: &mut Vec<Diffed>, j: usize, p: &Patch, old: Option<&Patch>, was: Option<usize>, code: bool) {
+fn put(
+    out: &mut Vec<Diffed>,
+    j: usize,
+    p: &Patch,
+    old: Option<&Patch>,
+    was: Option<usize>,
+    code: bool,
+) {
     let changed = old.is_some_and(|o| o.id != p.id);
     // Its message alone changed: reworded.
-    let reworded = changed && old.is_some_and(|o| o.message != p.message && crate::ops::same_effect(&o.diff, &p.diff));
+    let reworded = changed
+        && old.is_some_and(|o| o.message != p.message && crate::ops::same_effect(&o.diff, &p.diff));
     let lines: Vec<crate::ops::InterLine> = match (code, changed, old) {
-        (true, true, Some(o)) => crate::ops::interdiff_lines(o, p).into_iter().skip_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ ")).collect(),
+        (true, true, Some(o)) => crate::ops::interdiff_lines(o, p)
+            .into_iter()
+            .skip_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ "))
+            .collect(),
         _ => vec![],
     };
     out.push(Diffed::Patch {
@@ -376,7 +420,8 @@ fn put(out: &mut Vec<Diffed>, j: usize, p: &Patch, old: Option<&Patch>, was: Opt
         added: old.is_none(),
         changed,
         reworded,
-        rebased: old.is_some_and(|o| !lines.is_empty() && !crate::ops::one_base(&lines, &o.diff, &p.diff)),
+        rebased: old
+            .is_some_and(|o| !lines.is_empty() && !crate::ops::one_base(&lines, &o.diff, &p.diff)),
         was: was.map(|i| i + 1),
         mark: None,
     });
@@ -392,7 +437,8 @@ fn put(out: &mut Vec<Diffed>, j: usize, p: &Patch, old: Option<&Patch>, was: Opt
 /// was), whatever its place; a line of an interdiff by the file of its
 /// mail it is under, none in the mail's message and headers.
 pub fn line_keys(diff: &[Diffed]) -> Vec<(String, String, String)> {
-    let mut seen: std::collections::HashMap<(String, char, String), usize> = std::collections::HashMap::new();
+    let mut seen: std::collections::HashMap<(String, char, String), usize> =
+        std::collections::HashMap::new();
     let mut file = String::new();
     diff.iter()
         .map(|d| {
@@ -404,9 +450,23 @@ pub fn line_keys(diff: &[Diffed]) -> Vec<(String, String, String)> {
                     }
                     (l.text.chars().next().unwrap_or(' '), l.text.clone())
                 }
-                Diffed::Patch { title, added, changed, .. } => {
+                Diffed::Patch {
+                    title,
+                    added,
+                    changed,
+                    ..
+                } => {
                     file.clear();
-                    (if *added { '+' } else if *changed { '~' } else { ' ' }, title.clone())
+                    (
+                        if *added {
+                            '+'
+                        } else if *changed {
+                            '~'
+                        } else {
+                            ' '
+                        },
+                        title.clone(),
+                    )
                 }
                 Diffed::Dropped { title, .. } => {
                     file.clear();
@@ -452,7 +512,8 @@ pub fn summary(diff: &[Diffed]) -> String {
 /// What the edit that made stack `rev` changed: the stack diff from the
 /// stack it was edited from.
 pub fn what_changed(db: &Db, rev: usize) -> Vec<Diffed> {
-    db.node(rev).map_or(vec![], |s| stack_diff(db, s.parent, Some(rev), true))
+    db.node(rev)
+        .map_or(vec![], |s| stack_diff(db, s.parent, Some(rev), true))
 }
 
 /// What a comment's record was, next to the one before it. The agent's
@@ -463,7 +524,10 @@ pub fn note_change(before: Option<&Note>, n: &Note) -> String {
     let Some(b) = before else {
         return match n.by.as_deref() {
             None => "written".into(),
-            Some("agent" | "claude") => format!("opened by the agent{}", crate::thread::asked_at(&crate::thread::opened_at(&n.text))),
+            Some("agent" | "claude") => format!(
+                "opened by the agent{}",
+                crate::thread::asked_at(&crate::thread::opened_at(&n.text))
+            ),
             Some(who) => format!("pulled: {who}'s comment"),
         };
     };
@@ -477,11 +541,15 @@ pub fn note_change(before: Option<&Note>, n: &Note) -> String {
         return "moved".into();
     }
     match (&n.queued, &b.queued) {
-        (Some(q), was) if q.batched() && was.as_ref().is_none_or(|w| !w.batched()) => return format!("batched ({})", q.said()),
+        (Some(q), was) if q.batched() && was.as_ref().is_none_or(|w| !w.batched()) => {
+            return format!("batched ({})", q.said());
+        }
         (Some(q), was) if !q.batched() && was.as_ref().is_none_or(|w| w.batched()) => {
             return format!("sent to the agent ({})", q.said());
         }
-        (None, Some(was)) if was.batched() && n.text == b.text => return "taken out of the batch".into(),
+        (None, Some(was)) if was.batched() && n.text == b.text => {
+            return "taken out of the batch".into();
+        }
         (None, Some(_)) if n.text == b.text => return "taken by the agent".into(),
         _ => {}
     }
@@ -503,7 +571,9 @@ pub fn note_change(before: Option<&Note>, n: &Note) -> String {
         // One turn written again, where it is: which, and whose. Your last
         // written again is said below.
         if now.len() == then.len()
-            && let [i] = (0..now.len()).filter(|&i| now[i] != then[i]).collect::<Vec<_>>()[..]
+            && let [i] = (0..now.len())
+                .filter(|&i| now[i] != then[i])
+                .collect::<Vec<_>>()[..]
             && last_mine_at(&n.text) != Some(i)
         {
             return format!("you edited {}", now[i].name(i));
@@ -523,7 +593,9 @@ pub fn note_change(before: Option<&Note>, n: &Note) -> String {
         let edit = last.as_ref().is_some_and(|t| t.edit.is_some());
         return match last_role(&n.text) {
             Some(Role::Agent) => replied_said(&n.text),
-            Some(Role::Reviewer) if edit && last.as_ref().is_some_and(|t| t.anew) => "stacked read a reviewer's comment again, with its suggested edit".into(),
+            Some(Role::Reviewer) if edit && last.as_ref().is_some_and(|t| t.anew) => {
+                "stacked read a reviewer's comment again, with its suggested edit".into()
+            }
             Some(Role::Reviewer) if edit => "a reviewer edited a comment on Phabricator".into(),
             Some(Role::Reviewer) => "a reviewer replied".into(),
             _ => "you replied".into(),
@@ -539,7 +611,12 @@ pub fn about(db: &Db, name: &str, rev: usize) -> Vec<String> {
     let Some(e) = steps(db, name).into_iter().find(|e| e.rev == rev) else {
         return vec![format!("@{rev} is not in the history of {name}")];
     };
-    let mut out = vec![format!("@{rev} · {} · {}: {}", local_time(e.time), e.op, e.span())];
+    let mut out = vec![format!(
+        "@{rev} · {} · {}: {}",
+        local_time(e.time),
+        e.op,
+        e.span()
+    )];
     out.extend(stack_diff(db, e.from, e.to, true).iter().map(Diffed::text));
     out
 }
@@ -588,23 +665,43 @@ mod tests {
     }
 
     fn texts(diff: &[Diffed]) -> Vec<String> {
-        diff.iter().filter(|d| !matches!(d, Diffed::Code(_))).map(Diffed::text).collect()
+        diff.iter()
+            .filter(|d| !matches!(d, Diffed::Code(_)))
+            .map(Diffed::text)
+            .collect()
     }
 
     #[test]
     fn a_reviewer_s_comment_read_anew_with_its_suggested_edit_is_said_so_never_edited() {
         use crate::thread::fenced;
-        let note = |text: String| Note { change: "c".into(), id: "phab:s1".into(), text, ..Default::default() };
+        let note = |text: String| Note {
+            change: "c".into(),
+            id: "phab:s1".into(),
+            text,
+            ..Default::default()
+        };
         let filed = note(fenced("reviewer ann", "Shout less."));
         let redacted = fenced("reviewer ann redacted", "Shout less.");
         // Read again with the suggested edit Phabricator gives with it: no
         // one edited it.
         let now = "Shout less.\n\nann suggests this edit of line 2:\n```diff\n-A\n+a\n```";
-        let anew = note(format!("{redacted}\n{}", fenced("reviewer ann anew Shout less.", now)));
-        assert_eq!(note_change(Some(&filed), &anew), "stacked read a reviewer's comment again, with its suggested edit");
+        let anew = note(format!(
+            "{redacted}\n{}",
+            fenced("reviewer ann anew Shout less.", now)
+        ));
+        assert_eq!(
+            note_change(Some(&filed), &anew),
+            "stacked read a reviewer's comment again, with its suggested edit"
+        );
         // Edited on Phabricator: said as ever.
-        let edited = note(format!("{redacted}\n{}", fenced("reviewer ann edit Shout less.", "Shout less, please.")));
-        assert_eq!(note_change(Some(&filed), &edited), "a reviewer edited a comment on Phabricator");
+        let edited = note(format!(
+            "{redacted}\n{}",
+            fenced("reviewer ann edit Shout less.", "Shout less, please.")
+        ));
+        assert_eq!(
+            note_change(Some(&filed), &edited),
+            "a reviewer edited a comment on Phabricator"
+        );
     }
 
     #[test]
@@ -625,14 +722,38 @@ mod tests {
             time: 0,
         };
         let diff = stacks_diff(&d, Some(&s(&a1)), Some(&s(&a2)), false);
-        assert!(matches!(diff[..], [Diffed::Patch { changed: true, reworded: true, .. }]), "{diff:?}");
+        assert!(
+            matches!(
+                diff[..],
+                [Diffed::Patch {
+                    changed: true,
+                    reworded: true,
+                    ..
+                }]
+            ),
+            "{diff:?}"
+        );
     }
 
     #[test]
     fn a_new_version_that_only_wraps_its_message_otherwise_changes_no_line_of_it() {
         let wrapped = "A\n\nThe parser reads the whole file\nbefore it checks the header.";
-        let a1 = Patch::new("a".into(), None, None, wrapped.into(), patch("a", "A", "a1").diff);
-        let a2 = Patch::new("a".into(), None, None, wrapped.replace("whole file\n", "whole\nfile ").replace("checks the", "checks\nthe"), a1.diff.clone());
+        let a1 = Patch::new(
+            "a".into(),
+            None,
+            None,
+            wrapped.into(),
+            patch("a", "A", "a1").diff,
+        );
+        let a2 = Patch::new(
+            "a".into(),
+            None,
+            None,
+            wrapped
+                .replace("whole file\n", "whole\nfile ")
+                .replace("checks the", "checks\nthe"),
+            a1.diff.clone(),
+        );
         let d = db(vec![Record::Patch(a1.clone()), Record::Patch(a2.clone())]);
         let s = |p: &Patch| Stack {
             name: "s".into(),
@@ -644,19 +765,60 @@ mod tests {
             time: 0,
         };
         let diff = stacks_diff(&d, Some(&s(&a1)), Some(&s(&a2)), true);
-        assert!(matches!(diff[0], Diffed::Patch { changed: true, reworded: true, .. }), "{diff:?}");
+        assert!(
+            matches!(
+                diff[0],
+                Diffed::Patch {
+                    changed: true,
+                    reworded: true,
+                    ..
+                }
+            ),
+            "{diff:?}"
+        );
         // Under it, the paragraph as the new version wraps it, and no line
         // taken out or put in.
-        let code: Vec<&str> = diff.iter().filter_map(|l| if let Diffed::Code(l) = l { Some(l.text.as_str()) } else { None }).collect();
-        assert!(code.contains(&" The parser reads the whole") && code.contains(&" the header."), "{code:?}");
-        assert!(!code.iter().any(|l| l.starts_with('-') || l.starts_with('+')), "{code:?}");
+        let code: Vec<&str> = diff
+            .iter()
+            .filter_map(|l| {
+                if let Diffed::Code(l) = l {
+                    Some(l.text.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(
+            code.contains(&" The parser reads the whole") && code.contains(&" the header."),
+            "{code:?}"
+        );
+        assert!(
+            !code
+                .iter()
+                .any(|l| l.starts_with('-') || l.starts_with('+')),
+            "{code:?}"
+        );
         // A word changed in it: the paragraph's lines, each version's, taken
         // out and put in, the word alone marked.
-        let a3 = Patch::new("a".into(), None, None, a2.message.replace("whole", "entire"), a1.diff.clone());
+        let a3 = Patch::new(
+            "a".into(),
+            None,
+            None,
+            a2.message.replace("whole", "entire"),
+            a1.diff.clone(),
+        );
         let d = db(vec![Record::Patch(a2.clone()), Record::Patch(a3.clone())]);
         let diff = stacks_diff(&d, Some(&s(&a2)), Some(&s(&a3)), true);
-        let own: Vec<(&str, Vec<(usize, usize)>)> =
-            diff.iter().filter_map(|l| if let Diffed::Code(l) = l { Some((l.text.as_str(), l.own.clone()?.0)) } else { None }).collect();
+        let own: Vec<(&str, Vec<(usize, usize)>)> = diff
+            .iter()
+            .filter_map(|l| {
+                if let Diffed::Code(l) = l {
+                    Some((l.text.as_str(), l.own.clone()?.0))
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(
             own,
             [
@@ -669,7 +831,11 @@ mod tests {
             ]
         );
         // As the agent is told it, the lines as written.
-        assert!(diff.iter().map(Diffed::text).any(|t| t == "     -The parser reads the whole"));
+        assert!(
+            diff.iter()
+                .map(Diffed::text)
+                .any(|t| t == "     -The parser reads the whole")
+        );
     }
 
     #[test]
@@ -679,7 +845,11 @@ mod tests {
         let diff = a1.diff.replace("--- a/f", "index 1..2 100644\n--- a/f");
         let a2 = Patch::new("a".into(), None, None, "A, said otherwise".into(), diff);
         let a3 = patch("a", "A", "a3");
-        let d = db(vec![Record::Patch(a1.clone()), Record::Patch(a2.clone()), Record::Patch(a3.clone())]);
+        let d = db(vec![
+            Record::Patch(a1.clone()),
+            Record::Patch(a2.clone()),
+            Record::Patch(a3.clone()),
+        ]);
         let s = |p: &Patch| Stack {
             name: "s".into(),
             patches: vec![p.id.clone()],
@@ -690,40 +860,66 @@ mod tests {
             time: 0,
         };
         let diff = stacks_diff(&d, Some(&s(&a1)), Some(&s(&a2)), false);
-        assert!(matches!(diff[..], [Diffed::Patch { changed: true, reworded: true, .. }]), "{diff:?}");
+        assert!(
+            matches!(
+                diff[..],
+                [Diffed::Patch {
+                    changed: true,
+                    reworded: true,
+                    ..
+                }]
+            ),
+            "{diff:?}"
+        );
         let diff = stacks_diff(&d, Some(&s(&a1)), Some(&s(&a3)), false);
-        assert!(matches!(diff[..], [Diffed::Patch { changed: true, reworded: false, .. }]), "{diff:?}");
+        assert!(
+            matches!(
+                diff[..],
+                [Diffed::Patch {
+                    changed: true,
+                    reworded: false,
+                    ..
+                }]
+            ),
+            "{diff:?}"
+        );
     }
 
     #[test]
     fn the_history_is_what_changed_the_stack() {
-        let (a1, b1, a2) = (patch("a", "A", "a1"), patch("b", "B", "b1"), patch("a", "A", "a2"));
+        let (a1, b1, a2) = (
+            patch("a", "A", "a1"),
+            patch("b", "B", "b1"),
+            patch("a", "A", "a2"),
+        );
         let d = db(vec![
-            Record::Patch(a1.clone()),             // @2
-            Record::Patch(b1.clone()),             // @3
-            stack(&[&a1, &b1], None, "import"),    // @4
-            Record::Comment(Note {                 // @5
+            Record::Patch(a1.clone()),          // @2
+            Record::Patch(b1.clone()),          // @3
+            stack(&[&a1, &b1], None, "import"), // @4
+            Record::Comment(Note {
+                // @5
                 change: stack_change("s"),
                 id: "s1".into(),
                 text: "why?".into(),
                 ..Default::default()
             }),
-            stack(&[&b1], Some(4), "drop"),        // @6
-            Record::Patch(a2.clone()),             // @7
+            stack(&[&b1], Some(4), "drop"), // @6
+            Record::Patch(a2.clone()),      // @7
             // A landed ask made from @4, a branch: the stack put back.
             stack(&[&a2, &b1], Some(4), "agent: the stack"), // @8
-            head(Some(6), "the agent's edit @8 is a branch"),  // @9
-            Record::Run(Run {                      // @10
+            head(Some(6), "the agent's edit @8 is a branch"), // @9
+            Record::Run(Run {
+                // @10
                 id: "r".into(),
                 stack: "s".into(),
                 state: RunState::Done,
                 ..Default::default()
             }),
-            head(Some(4), "undo drop"),            // @11
-            head(Some(8), "select @8"),            // @12
-            head(Some(8), "select @8"),            // @13: where it is already
-            stack(&[&b1, &a2], Some(8), "move"),   // @14
-            head(None, "delete"),                  // @15
+            head(Some(4), "undo drop"),          // @11
+            head(Some(8), "select @8"),          // @12
+            head(Some(8), "select @8"),          // @13: where it is already
+            stack(&[&b1, &a2], Some(8), "move"), // @14
+            head(None, "delete"),                // @15
         ]);
         let all = entries(&d, "s");
         let revs: Vec<usize> = all.iter().map(|e| e.rev).collect();
@@ -750,15 +946,28 @@ mod tests {
         assert_eq!(lanes, ["    ", "○   ", "│   ", "│   ", "│ ○ ", "○ ┘ "]);
         // Told in full: the select, a new version, what changed in it.
         let told = about(&d, "s", 12);
-        assert!(told[0].ends_with("select @8: the stack @4 → @8"), "{told:?}");
-        assert!(told.contains(&" 1 ~ A".to_string()) && told.contains(&"     -+a1".to_string()), "{told:?}");
-        assert!(told.contains(&"     ++a2".to_string()) && told.contains(&" 2   B".to_string()), "{told:?}");
+        assert!(
+            told[0].ends_with("select @8: the stack @4 → @8"),
+            "{told:?}"
+        );
+        assert!(
+            told.contains(&" 1 ~ A".to_string()) && told.contains(&"     -+a1".to_string()),
+            "{told:?}"
+        );
+        assert!(
+            told.contains(&"     ++a2".to_string()) && told.contains(&" 2   B".to_string()),
+            "{told:?}"
+        );
         assert_eq!(about(&d, "s", 5), ["@5 is not in the history of s"]);
     }
 
     #[test]
     fn a_stack_diff_follows_each_patch_by_its_change() {
-        let (a1, b1, c1) = (patch("a", "A", "a1"), patch("b", "B", "b1"), patch("c", "C", "c1"));
+        let (a1, b1, c1) = (
+            patch("a", "A", "a1"),
+            patch("b", "B", "b1"),
+            patch("c", "C", "c1"),
+        );
         let (a2, d1) = (patch("a", "A", "a2"), patch("d", "D", "d1"));
         let all = [&a1, &b1, &c1, &a2, &d1];
         let mut records: Vec<Record> = all.iter().map(|p| Record::Patch((*p).clone())).collect();
@@ -777,11 +986,20 @@ mod tests {
         let d = db(records);
         // A new version, one dropped where it was, one kept, one added.
         let diff = stack_diff(&d, Some(7), Some(8), true);
-        assert_eq!(texts(&diff), [" 1 ~ A", "   − B, was 2", " 2   C", " 3 + D"]);
-        let code = |text: &str| diff.iter().any(|d| matches!(d, Diffed::Code(l) if l.text == text && l.part == crate::ops::Part::Line));
+        assert_eq!(
+            texts(&diff),
+            [" 1 ~ A", "   − B, was 2", " 2   C", " 3 + D"]
+        );
+        let code = |text: &str| {
+            diff.iter().any(|d| matches!(d, Diffed::Code(l) if l.text == text && l.part == crate::ops::Part::Line))
+        };
         assert!(code("-+a1") && code("++a2"), "{diff:?}");
         assert_eq!(summary(&diff), "+1 −1 ~1");
-        assert!(!stack_diff(&d, Some(7), Some(8), false).iter().any(|l| matches!(l, Diffed::Code(_))));
+        assert!(
+            !stack_diff(&d, Some(7), Some(8), false)
+                .iter()
+                .any(|l| matches!(l, Diffed::Code(_)))
+        );
         // Moved, the others keeping their order.
         let diff = stack_diff(&d, Some(7), Some(9), true);
         assert_eq!(texts(&diff), [" 1 ↕ C, was 3", " 2   A", " 3   B"]);
@@ -795,10 +1013,22 @@ mod tests {
         assert_eq!(texts(&diff)[0], "base base → another");
         assert_eq!(summary(&diff), "a new base");
         // Made, deleted; nothing changed.
-        assert_eq!(texts(&stack_diff(&d, None, Some(7), true))[..2], ["the stack made", " 1 + A"]);
-        assert_eq!(texts(&stack_diff(&d, Some(10), None, true)), ["the stack deleted", "   − B, was 1", "   − C, was 2"]);
-        assert_eq!(texts(&stack_diff(&d, Some(7), Some(7), true))[0], "nothing changed");
+        assert_eq!(
+            texts(&stack_diff(&d, None, Some(7), true))[..2],
+            ["the stack made", " 1 + A"]
+        );
+        assert_eq!(
+            texts(&stack_diff(&d, Some(10), None, true)),
+            ["the stack deleted", "   − B, was 1", "   − C, was 2"]
+        );
+        assert_eq!(
+            texts(&stack_diff(&d, Some(7), Some(7), true))[0],
+            "nothing changed"
+        );
         // The tree's: from the stack it was edited from.
-        assert_eq!(what_changed(&d, 10), stack_diff(&d, Some(7), Some(10), true));
+        assert_eq!(
+            what_changed(&d, 10),
+            stack_diff(&d, Some(7), Some(10), true)
+        );
     }
 }

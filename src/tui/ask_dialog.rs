@@ -91,13 +91,19 @@ impl Permission {
         match (self, listed) {
             (Permission::Answer, false) => "The agent answers, and changes nothing.",
             (Permission::Answer, true) => "The agent answers each comment, and changes nothing.",
-            (Permission::ChangePatch, false) => "The agent may change the code within the comment's place: its patch, and no other.",
-            (Permission::ChangePatch, true) => "The agent may change the code within each comment's place: its patch, and no other.",
+            (Permission::ChangePatch, false) => {
+                "The agent may change the code within the comment's place: its patch, and no other."
+            }
+            (Permission::ChangePatch, true) => {
+                "The agent may change the code within each comment's place: its patch, and no other."
+            }
             (Permission::ChangeStack, _) => {
                 "The agent works with the whole stack in its worktree: it may change any patch, add patches anywhere and reorder them."
             }
             (Permission::Experiment, _) => EXPERIMENT_SAID,
-            (Permission::Test, _) => "The agent builds and tests in the stack's build worktree, and changes nothing.",
+            (Permission::Test, _) => {
+                "The agent builds and tests in the stack's build worktree, and changes nothing."
+            }
             #[cfg(feature = "try-push")]
             (Permission::Try, _) => {
                 "The agent selects the CI tasks the comment asks for, for a try push, each with why: it pushes nothing and changes nothing, and the tasks wait for your review."
@@ -113,7 +119,10 @@ impl Permission {
     /// work, and asks a round of its own; with any other, a follow-up that
     /// only reads, the work staying waiting for your review.
     pub fn changes(self) -> bool {
-        matches!(self, Permission::ChangePatch | Permission::ChangeStack | Permission::Experiment)
+        matches!(
+            self,
+            Permission::ChangePatch | Permission::ChangeStack | Permission::Experiment
+        )
     }
 
     /// What sending work back with it does, as the line under the
@@ -144,7 +153,9 @@ impl Permission {
             }
             // Never offered to send work back (`sent_ways`).
             #[cfg(feature = "moz-phab")]
-            (Permission::Bug, _) => "This work stays waiting for your review: the agent drafts a bug for the patch, and files nothing.",
+            (Permission::Bug, _) => {
+                "This work stays waiting for your review: the agent drafts a bug for the patch, and files nothing."
+            }
         };
         match n {
             1 => format!("{what} 1 comment goes back to the agent."),
@@ -165,7 +176,9 @@ impl Permission {
                 "The pull's change is not applied, and the comments it pulled are filed: the agent works with the whole stack the pull makes in its worktree, and may change any patch; its new work lands for your review in place of this one."
             }
         };
-        format!("{what} A comment of yours goes back with it, saying which patches no longer apply on the pulled versions, and where their conflicts are marked.")
+        format!(
+            "{what} A comment of yours goes back with it, saying which patches no longer apply on the pulled versions, and where their conflicts are marked."
+        )
     }
 
     /// What a comment is asked for with it, as the dialog says that none of
@@ -285,7 +298,9 @@ pub struct AskDialog {
 impl AskDialog {
     /// The permission set, if one is.
     pub fn permission(&self) -> Option<Permission> {
-        self.permission.and_then(|k| self.permissions.get(k)).map(|(p, _)| *p)
+        self.permission
+            .and_then(|k| self.permissions.get(k))
+            .map(|(p, _)| *p)
     }
 
     /// The permissions that apply here, as drawn, in order.
@@ -301,8 +316,16 @@ impl AskDialog {
     /// What is not set yet, as the dialog says it, in the lines' order:
     /// `the permission`, `the model`, `the effort`.
     fn unset(&self) -> Vec<&'static str> {
-        let lines = [(self.permission.is_none(), "the permission"), (self.model.is_none(), "the model"), (self.effort.is_none(), "the effort")];
-        lines.into_iter().filter(|(unset, _)| *unset).map(|(_, said)| said).collect()
+        let lines = [
+            (self.permission.is_none(), "the permission"),
+            (self.model.is_none(), "the model"),
+            (self.effort.is_none(), "the effort"),
+        ];
+        lines
+            .into_iter()
+            .filter(|(unset, _)| *unset)
+            .map(|(_, said)| said)
+            .collect()
     }
 
     /// Whether it sends work back, from the review of that work.
@@ -313,7 +336,11 @@ impl AskDialog {
     /// Its buttons, from the left: Ask Now, Ask Later and Cancel; sending
     /// work back, Send Now and Cancel.
     pub fn buttons(&self) -> &'static [Button] {
-        if self.sends_back() { &SENDING } else { &Button::ALL }
+        if self.sends_back() {
+            &SENDING
+        } else {
+            &Button::ALL
+        }
     }
 
     /// Button `b` as this dialog names it: `Ask Now`, or `Send Now` sending
@@ -332,12 +359,16 @@ impl AskDialog {
 
     /// Whether `p` asks a patch's comment of the whole stack.
     fn whole(&self, p: Permission) -> bool {
-        p == Permission::ChangeStack && !self.on_stack && !matches!(self.about, AskOf::Listed { .. })
+        p == Permission::ChangeStack
+            && !self.on_stack
+            && !matches!(self.about, AskOf::Listed { .. })
     }
 
     /// Of the comments listed, how many the permission set asks about.
     fn count(&self) -> Option<usize> {
-        self.permission.and_then(|k| self.permissions.get(k)).and_then(|(_, n)| *n)
+        self.permission
+            .and_then(|k| self.permissions.get(k))
+            .and_then(|(_, n)| *n)
     }
 
     /// The options of line `line`, as drawn, in order: the permissions that
@@ -459,8 +490,13 @@ pub(super) fn one_of(labels: &[&str]) -> String {
 fn unset_keys(labels: &[&str]) -> String {
     match labels {
         [] => String::new(),
-        [one] => format!("← or → sets {one}, the only one here. Enter opens the list, which holds that one alone"),
-        [first, rest @ ..] => format!("← or → sets {first}, then steps to {}. Enter opens the list of them", and_list(rest)),
+        [one] => format!(
+            "← or → sets {one}, the only one here. Enter opens the list, which holds that one alone"
+        ),
+        [first, rest @ ..] => format!(
+            "← or → sets {first}, then steps to {}. Enter opens the list of them",
+            and_list(rest)
+        ),
     }
 }
 
@@ -487,7 +523,9 @@ impl App {
     pub(super) fn open_ask(&mut self, about: AskOf) {
         let Some((title, on_stack, permissions)) = self.asking_of(&about) else {
             self.status = match about {
-                AskOf::SendBack(_) => "none of what you wrote in this review is open to send back".into(),
+                AskOf::SendBack(_) => {
+                    "none of what you wrote in this review is open to send back".into()
+                }
                 _ => "there is nothing to ask the agent about here any more".into(),
             };
             return;
@@ -546,9 +584,16 @@ impl App {
             AskOf::Comment(change, id) => {
                 let n = self.db.note(change, id)?;
                 if let Some(rev) = n.about {
-                    return Some((format!("ask the agent about the question on @{rev}"), true, vec![(Permission::Answer, None)]));
+                    return Some((
+                        format!("ask the agent about the question on @{rev}"),
+                        true,
+                        vec![(Permission::Answer, None)],
+                    ));
                 }
-                let title = format!("ask the agent about the comment on {}", where_on(&self.db, &self.stack, n));
+                let title = format!(
+                    "ask the agent about the comment on {}",
+                    where_on(&self.db, &self.stack, n)
+                );
                 #[cfg_attr(not(feature = "moz-phab"), allow(unused_mut))]
                 let mut all = ways(!n.on_stack(), ask::can_test(&self.db, n));
                 #[cfg(feature = "moz-phab")]
@@ -558,16 +603,34 @@ impl App {
                 Some((title, n.on_stack(), all))
             }
             AskOf::Listed { test } => {
-                let place = if self.on_stack { "the stack".to_string() } else { format!("patch {}", self.sel + 1) };
-                let change = if self.on_stack { Permission::ChangeStack } else { Permission::ChangePatch };
+                let place = if self.on_stack {
+                    "the stack".to_string()
+                } else {
+                    format!("patch {}", self.sel + 1)
+                };
+                let change = if self.on_stack {
+                    Permission::ChangeStack
+                } else {
+                    Permission::ChangePatch
+                };
                 let mut all = vec![
-                    (Permission::Answer, Some(self.listed_sendable(Way::Answer).len())),
+                    (
+                        Permission::Answer,
+                        Some(self.listed_sendable(Way::Answer).len()),
+                    ),
                     (change, Some(self.listed_sendable(Way::Change).len())),
                 ];
                 if *test {
-                    all.push((Permission::Test, Some(self.listed_sendable(Way::Test).len())));
+                    all.push((
+                        Permission::Test,
+                        Some(self.listed_sendable(Way::Test).len()),
+                    ));
                 }
-                Some((format!("ask the agent about the comments listed on {place}"), self.on_stack, all))
+                Some((
+                    format!("ask the agent about the comments listed on {place}"),
+                    self.on_stack,
+                    all,
+                ))
             }
             AskOf::Written { changed } => {
                 let e = self.pending.as_ref()?;
@@ -592,7 +655,10 @@ impl App {
                 let (r, h) = self.work(run)?;
                 let (at, note) = crate::held::handed_over(&self.db, r, h)?;
                 let apply = if at.len() == 1 { "applies" } else { "apply" };
-                let title = format!("send back the pull from Phabricator: {} no longer {apply} on the pulled versions", crate::head::patches_said(&at));
+                let title = format!(
+                    "send back the pull from Phabricator: {} no longer {apply} on the pulled versions",
+                    crate::head::patches_said(&at)
+                );
                 let mut ways = Vec::new();
                 if !note.on_stack() {
                     ways.push((Permission::ChangePatch, None));
@@ -605,7 +671,11 @@ impl App {
                 if notes.is_empty() {
                     return None;
                 }
-                Some((self.send_back_title(run), notes.iter().all(|n| n.on_stack()), self.sent_ways(&notes)))
+                Some((
+                    self.send_back_title(run),
+                    notes.iter().all(|n| n.on_stack()),
+                    self.sent_ways(&notes),
+                ))
             }
         }
     }
@@ -614,9 +684,17 @@ impl App {
     /// `run`, as it is marked (`held::going_back`): not those a follow-up
     /// of it going is asked about.
     fn going_back(&self, run: &str) -> Vec<Note> {
-        let (Some(r), Some(rv)) = (self.db.run(run), self.reviewing.as_ref().filter(|rv| rv.run == run)) else { return vec![] };
+        let (Some(r), Some(rv)) = (
+            self.db.run(run),
+            self.reviewing.as_ref().filter(|rv| rv.run == run),
+        ) else {
+            return vec![];
+        };
         let busy = ask::following(&self.db, run);
-        crate::held::going_back(&self.db, r, &rv.marks, &busy).iter().filter_map(|(c, i)| self.db.note(c, i).cloned()).collect()
+        crate::held::going_back(&self.db, r, &rv.marks, &busy)
+            .iter()
+            .filter_map(|(c, i)| self.db.note(c, i).cloned())
+            .collect()
     }
 
     /// The permissions that apply to every one of `notes`, the comments
@@ -626,12 +704,16 @@ impl App {
     /// whole, to build and test, and for a try push.
     fn sent_ways(&self, notes: &[Note]) -> Vec<(Permission, Option<usize>)> {
         let mut out = vec![Permission::Answer];
-        let places: Vec<ask::Scope> = notes.iter().map(ask::scope_of).fold(Vec::new(), |mut all, s| {
-            if !all.contains(&s) {
-                all.push(s);
-            }
-            all
-        });
+        let places: Vec<ask::Scope> =
+            notes
+                .iter()
+                .map(ask::scope_of)
+                .fold(Vec::new(), |mut all, s| {
+                    if !all.contains(&s) {
+                        all.push(s);
+                    }
+                    all
+                });
         let one = places.len() == 1;
         if notes.iter().all(|n| n.about.is_none()) {
             if one && matches!(places.first(), Some(ask::Scope::Patch(_))) {
@@ -653,10 +735,19 @@ impl App {
     /// What the dialog sending back the work of run `run` says on its top:
     /// that it sends it back, whose work, what it holds, and what was asked.
     fn send_back_title(&self, run: &str) -> String {
-        let Some(r) = self.db.run(run) else { return "send back the agent's work".into() };
+        let Some(r) = self.db.run(run) else {
+            return "send back the agent's work".into();
+        };
         let whose = crate::thread::named_at("the agent's work", &ask::at_of(r));
-        let asked = if r.request.is_empty() { String::new() } else { format!(" · asked \"{}\"", short(&r.request, 40)) };
-        format!("send back {whose}: {}{asked}", crate::held::left(&self.db, r))
+        let asked = if r.request.is_empty() {
+            String::new()
+        } else {
+            format!(" · asked \"{}\"", short(&r.request, 40))
+        };
+        format!(
+            "send back {whose}: {}{asked}",
+            crate::held::left(&self.db, r)
+        )
     }
 
     /// Of a comment written for `t`: whether it is a patch's, which may be
@@ -669,16 +760,21 @@ impl App {
             Target::Patch(_) => true,
             // But one on HEAD's commit, the stack's.
             Target::Line { change, .. } => *change != stack_change(&self.stack),
-            Target::Reply { change, .. } | Target::Edit { change, .. } | Target::Turn { change, .. } | Target::Rewind { change, .. } => {
-                *change != stack_change(&self.stack)
-            }
+            Target::Reply { change, .. }
+            | Target::Edit { change, .. }
+            | Target::Turn { change, .. }
+            | Target::Rewind { change, .. } => *change != stack_change(&self.stack),
             _ => false,
         };
         let test = match t {
             Target::Stack | Target::Patch(_) => true,
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } => {
-                self.db.note(change, id).is_some_and(|n| ask::can_test(&self.db, n))
-            }
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. } => self
+                .db
+                .note(change, id)
+                .is_some_and(|n| ask::can_test(&self.db, n)),
             _ => false,
         };
         (patch, test)
@@ -690,7 +786,8 @@ impl App {
     /// is typed so far in it, says the word bug (`ask::bug_asked`).
     #[cfg(feature = "moz-phab")]
     fn written_bug(&self, e: &Edit) -> bool {
-        self.written_thread(e).is_some_and(|(change, text)| ask::bug_asked(&self.db, change, &text))
+        self.written_thread(e)
+            .is_some_and(|(change, text)| ask::bug_asked(&self.db, change, &text))
     }
 
     /// Of comment `e`, being written on a patch: the patch's change, and
@@ -709,26 +806,46 @@ impl App {
                 Some(text) => (change, append_turn(&text, Role::You, typed, None)),
                 None => (change, crate::thread::yours(typed)),
             },
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. }
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. }
                 if typed.is_empty() =>
             {
                 (change, note(change, id)?)
             }
-            Target::Reply { change, id } => (change, append_turn(&note(change, id)?, Role::You, typed, None)),
+            Target::Reply { change, id } => (
+                change,
+                append_turn(&note(change, id)?, Role::You, typed, None),
+            ),
             Target::Edit { change, id } => {
                 let text = note(change, id)?;
                 let body = crate::refs::kept(&last_mine(&text).unwrap_or_default(), typed);
-                (change, replace_last_turn(&text, &body).unwrap_or_else(|| append_turn(&text, Role::You, typed, None)))
+                (
+                    change,
+                    replace_last_turn(&text, &body)
+                        .unwrap_or_else(|| append_turn(&text, Role::You, typed, None)),
+                )
             }
             Target::Turn { change, id, turn } => {
                 let text = note(change, id)?;
-                let was = all_turns(&text).into_iter().nth(*turn).map(|t| t.body).unwrap_or_default();
-                (change, edit_turn(&text, *turn, &crate::refs::kept(&was, typed)).unwrap_or(text))
+                let was = all_turns(&text)
+                    .into_iter()
+                    .nth(*turn)
+                    .map(|t| t.body)
+                    .unwrap_or_default();
+                (
+                    change,
+                    edit_turn(&text, *turn, &crate::refs::kept(&was, typed)).unwrap_or(text),
+                )
             }
             Target::Rewind { change, id, from } => {
                 let text = note(change, id)?;
                 let body = without_written(typed, &rewind_written(&text, *from));
-                (change, crate::thread::rewind(&text, *from, &body).unwrap_or(text))
+                (
+                    change,
+                    crate::thread::rewind(&text, *from, &body).unwrap_or(text),
+                )
             }
             _ => return None,
         };
@@ -744,7 +861,10 @@ impl App {
             AskOf::Comment(change, _) => change.clone(),
             AskOf::Written { .. } => match &self.pending.as_ref()?.target {
                 Target::Patch(change) | Target::Line { change, .. } => change.clone(),
-                Target::Reply { change, .. } | Target::Edit { change, .. } | Target::Turn { change, .. } | Target::Rewind { change, .. } => change.clone(),
+                Target::Reply { change, .. }
+                | Target::Edit { change, .. }
+                | Target::Turn { change, .. }
+                | Target::Rewind { change, .. } => change.clone(),
                 _ => return None,
             },
             _ => return None,
@@ -757,17 +877,41 @@ impl App {
     fn written_title(&self, t: &Target, changed: bool) -> String {
         let patch = |change: &str| {
             self.current()
-                .and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == change))
+                .and_then(|s| {
+                    s.patches
+                        .iter()
+                        .position(|p| self.db.patch(p).change == change)
+                })
                 .map_or("a patch".to_string(), |i| format!("patch {}", i + 1))
         };
-        let note = |change: &str, id: &str| self.db.note(change, id).map_or("its place".to_string(), |n| where_on(&self.db, &self.stack, n));
+        let note = |change: &str, id: &str| {
+            self.db
+                .note(change, id)
+                .map_or("its place".to_string(), |n| {
+                    where_on(&self.db, &self.stack, n)
+                })
+        };
         let (what, place) = match t {
             Target::Stack => ("comment", "the stack".to_string()),
             Target::Patch(change) => ("comment", format!("{}, as a whole", patch(change))),
-            Target::Line { change, key, file, .. } if crate::diff::is_file_key(key) => ("comment", format!("{} · {file}, as a whole", patch(change))),
-            Target::Line { change, file, preview, .. } => ("comment", format!("{} · {file}: {}", patch(change), short(preview, 30))),
+            Target::Line {
+                change, key, file, ..
+            } if crate::diff::is_file_key(key) => {
+                ("comment", format!("{} · {file}, as a whole", patch(change)))
+            }
+            Target::Line {
+                change,
+                file,
+                preview,
+                ..
+            } => (
+                "comment",
+                format!("{} · {file}: {}", patch(change), short(preview, 30)),
+            ),
             Target::Reply { change, id } => ("reply", note(change, id)),
-            Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } => ("comment", note(change, id)),
+            Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. } => ("comment", note(change, id)),
             Target::About(rev) => ("question", format!("@{rev}")),
             _ => ("comment", "its place".to_string()),
         };
@@ -782,7 +926,10 @@ impl App {
     /// (`$STACKED_CLAUDE`, `agent.command`, else `claude`), looked for as
     /// the asks run it.
     fn agent_missing(&self) -> Option<String> {
-        let program = ask::claude_stand_in().map_or_else(|| self.cfg.agent_command(), |p| p.to_string_lossy().into_owned());
+        let program = ask::claude_stand_in().map_or_else(
+            || self.cfg.agent_command(),
+            |p| p.to_string_lossy().into_owned(),
+        );
         reach::missing(&program, std::env::var_os("PATH").as_deref())
     }
 
@@ -803,10 +950,16 @@ impl App {
         if self.bg.reaching.is_some() {
             return;
         }
-        if self.reached.as_ref().is_some_and(|(at, _, when)| at == t && when.elapsed() < reach::KEPT) {
+        if self
+            .reached
+            .as_ref()
+            .is_some_and(|(at, _, when)| at == t && when.elapsed() < reach::KEPT)
+        {
             return;
         }
-        let Some(check) = reach::checker(&self.path) else { return };
+        let Some(check) = reach::checker(&self.path) else {
+            return;
+        };
         self.bg.reaching = Some(t.clone());
         let t = t.clone();
         self.spawn(move || {
@@ -827,7 +980,9 @@ impl App {
         if let Some(why) = &d.missing {
             return Reach::Missing(why.clone());
         }
-        let Some(t) = &d.target else { return Reach::Yes };
+        let Some(t) = &d.target else {
+            return Reach::Yes;
+        };
         if self.bg.reaching.as_ref() == Some(t) {
             return Reach::Checking(t.said.clone());
         }
@@ -845,7 +1000,11 @@ impl App {
     /// as Ask Now; it has no Ask Later.
     pub fn ask_buttons(&self, d: &AskDialog) -> [bool; 3] {
         let ready = d.set() && d.count() != Some(0);
-        [ready && matches!(self.reach_of(d), Reach::Yes), ready && !d.sends_back(), true]
+        [
+            ready && matches!(self.reach_of(d), Reach::Yes),
+            ready && !d.sends_back(),
+            true,
+        ]
     }
 
     /// What dialog `d` says under its buttons: what keeps Ask Now and Ask
@@ -862,7 +1021,10 @@ impl App {
         let unset = d.unset();
         match (unset.len(), d.permission()) {
             (0, Some(p)) if d.count() == Some(0) => {
-                out.push(format!("{both} grayed: no comment listed can be asked {}.", p.asked()));
+                out.push(format!(
+                    "{both} grayed: no comment listed can be asked {}.",
+                    p.asked()
+                ));
             }
             (0, _) => {}
             (1, _) => out.push(format!("{both} grayed until {} is set.", unset[0])),
@@ -870,10 +1032,14 @@ impl App {
         }
         match self.reach_of(d) {
             Reach::Yes => {}
-            Reach::Checking(said) => out.push(format!("{now} is grayed while stacked checks that the network reaches {said}.")),
+            Reach::Checking(said) => out.push(format!(
+                "{now} is grayed while stacked checks that the network reaches {said}."
+            )),
             Reach::Missing(why) => out.push(format!("{now} is grayed: {why}.")),
             Reach::Unreached(said) => {
-                out.push(format!("{now} is grayed: the network does not reach {said}."));
+                out.push(format!(
+                    "{now} is grayed: the network does not reach {said}."
+                ));
                 out.push("If claude reaches it all the same, `stacked config agent.reach_check false` turns this check off.".to_string());
             }
         }
@@ -902,7 +1068,9 @@ impl App {
             // Sending work back: what that does with the work, and how many
             // comments go back.
             (Some(p), _) if d.sends_back() => {
-                let AskOf::SendBack(run) = &d.about else { return String::new() };
+                let AskOf::SendBack(run) = &d.about else {
+                    return String::new();
+                };
                 if self.db.run(run).is_some_and(crate::held::pulled) {
                     return p.pull_sent_said();
                 }
@@ -910,7 +1078,9 @@ impl App {
             }
             (Some(p), Some(0)) => format!("{} No comment listed can be asked so.", p.said(listed)),
             (Some(p), Some(1)) => format!("{} 1 comment listed is asked about.", p.said(listed)),
-            (Some(p), Some(n)) => format!("{} {n} comments listed are asked about.", p.said(listed)),
+            (Some(p), Some(n)) => {
+                format!("{} {n} comments listed are asked about.", p.said(listed))
+            }
             (Some(p), None) => p.said(listed).to_string(),
         }
     }
@@ -937,7 +1107,10 @@ impl App {
     pub fn ask_lines(&self, d: &AskDialog) -> [String; 6] {
         let value = |v: Option<&str>| v.map_or("[ — ]".to_string(), |v| format!("[{v}]"));
         [
-            format!("Permission: {}", value(d.permission().map(Permission::label))),
+            format!(
+                "Permission: {}",
+                value(d.permission().map(Permission::label))
+            ),
             self.permission_said(d),
             format!("Model: {}", value(d.model.map(Model::id))),
             App::model_said(d),
@@ -994,7 +1167,11 @@ impl App {
     fn press_ask(&mut self, d: AskDialog) -> Effect {
         if !self.ask_buttons(&d)[d.button.at()] {
             let label = d.label(d.button);
-            self.status = self.ask_note(&d).into_iter().find(|l| l.contains(label)).unwrap_or_else(|| format!("{label} is grayed."));
+            self.status = self
+                .ask_note(&d)
+                .into_iter()
+                .find(|l| l.contains(label))
+                .unwrap_or_else(|| format!("{label} is grayed."));
             self.mode = Mode::Ask(Box::new(d));
             return Effect::None;
         }
@@ -1022,11 +1199,15 @@ impl App {
     /// What dialog `d` asks, asked as its lines set it: now, or `later`, in
     /// the stack's batch.
     fn ask_from(&mut self, d: AskDialog, later: bool) {
-        let (Some(p), Some(model), Some(effort)) = (d.permission(), d.model, d.effort) else { return };
+        let (Some(p), Some(model), Some(effort)) = (d.permission(), d.model, d.effort) else {
+            return;
+        };
         let (way, whole) = (p.way(), d.whole(p));
         self.mode = Mode::Normal;
         match d.about {
-            AskOf::Comment(change, id) => self.now_or_later(vec![(change, id)], way, whole, model, effort, later),
+            AskOf::Comment(change, id) => {
+                self.now_or_later(vec![(change, id)], way, whole, model, effort, later)
+            }
             AskOf::Listed { .. } => {
                 let notes = self.listed_sendable(way);
                 self.now_or_later(notes, way, false, model, effort, later);
@@ -1041,7 +1222,15 @@ impl App {
 
     /// `notes` asked about now, on the agent's queue, or `later`, in the
     /// stack's batch.
-    fn now_or_later(&mut self, notes: Vec<(String, String)>, way: Way, whole: bool, model: Model, effort: Effort, later: bool) {
+    fn now_or_later(
+        &mut self,
+        notes: Vec<(String, String)>,
+        way: Way,
+        whole: bool,
+        model: Model,
+        effort: Effort,
+        later: bool,
+    ) {
         match later {
             true => self.batch(notes, way, whole, Some(model), effort),
             false => self.send(notes, way, whole, Some(model), effort),
@@ -1078,14 +1267,34 @@ impl App {
         .to_string();
         if let Some(at) = d.list {
             let (what, said) = match d.line {
-                PERMISSION_LINE => ("permission", self.permission_said(&AskDialog { permission: Some(at), ..d.clone() })),
-                MODEL_LINE => ("model", App::model_said(&AskDialog { model: Model::ALL.get(at).copied(), ..d.clone() })),
-                _ => ("effort", App::effort_said(&AskDialog { effort: Effort::ALL.get(at).copied(), ..d.clone() })),
+                PERMISSION_LINE => (
+                    "permission",
+                    self.permission_said(&AskDialog {
+                        permission: Some(at),
+                        ..d.clone()
+                    }),
+                ),
+                MODEL_LINE => (
+                    "model",
+                    App::model_said(&AskDialog {
+                        model: Model::ALL.get(at).copied(),
+                        ..d.clone()
+                    }),
+                ),
+                _ => (
+                    "effort",
+                    App::effort_said(&AskDialog {
+                        effort: Effort::ALL.get(at).copied(),
+                        ..d.clone()
+                    }),
+                ),
             };
             let option = d.options(d.line).get(at).copied().unwrap_or_default();
             return vec![
                 format!("Press Enter to set the {what} to {option} and close the list. {said}"),
-                format!("Press ↑↓ for another option, Esc to close the list and leave the {what} as it was."),
+                format!(
+                    "Press ↑↓ for another option, Esc to close the list and leave the {what} as it was."
+                ),
                 kept,
             ];
         }
@@ -1166,14 +1375,28 @@ impl App {
         let d = (**d).clone();
         let on = self.ask_buttons(&d);
         let note = self.ask_note(&d);
-        let [permission, permission_said, model, model_said, effort, effort_said] = self.ask_lines(&d);
+        let [
+            permission,
+            permission_said,
+            model,
+            model_said,
+            effort,
+            effort_said,
+        ] = self.ask_lines(&d);
         let screen = buf.area;
         let area = match d.at {
-            Some(_) => Rect::new(screen.x, screen.y + 1, screen.width, screen.height.saturating_sub(2)),
+            Some(_) => Rect::new(
+                screen.x,
+                screen.y + 1,
+                screen.width,
+                screen.height.saturating_sub(2),
+            ),
             None => body,
         };
         let (w, h) = (area.width as usize, area.height as usize);
-        let bw = (d.title.chars().count() + 6).clamp(64, 78).min(w.saturating_sub(2));
+        let bw = (d.title.chars().count() + 6)
+            .clamp(64, 78)
+            .min(w.saturating_sub(2));
         // The lines under the three, indented, as many as the longest of
         // what they may say takes, so that the box keeps its size as they
         // are set.
@@ -1182,34 +1405,76 @@ impl App {
             .permissions
             .iter()
             .enumerate()
-            .map(|(k, _)| AskDialog { permission: Some(k), ..d.clone() })
-            .chain([AskDialog { permission: None, ..d.clone() }])
+            .map(|(k, _)| AskDialog {
+                permission: Some(k),
+                ..d.clone()
+            })
+            .chain([AskDialog {
+                permission: None,
+                ..d.clone()
+            }])
             .map(|one| wrap(&self.permission_said(&one), said_w).len())
             .max()
             .unwrap_or(1);
         let mut under_permission = wrap(&permission_said, said_w);
         under_permission.resize(tallest, String::new());
-        let unset = wrap(&App::model_said(&AskDialog { model: None, ..d.clone() }), said_w).len();
+        let unset = wrap(
+            &App::model_said(&AskDialog {
+                model: None,
+                ..d.clone()
+            }),
+            said_w,
+        )
+        .len();
         let mut under_model = wrap(&model_said, said_w);
         under_model.resize(unset.max(under_model.len()), String::new());
-        let unset = wrap(&App::effort_said(&AskDialog { effort: None, ..d.clone() }), said_w).len();
+        let unset = wrap(
+            &App::effort_said(&AskDialog {
+                effort: None,
+                ..d.clone()
+            }),
+            said_w,
+        )
+        .len();
         let mut under_effort = wrap(&effort_said, said_w);
         under_effort.resize(unset.max(under_effort.len()), String::new());
-        let note: Vec<String> = note.iter().flat_map(|l| wrap(l, bw.saturating_sub(4))).collect();
+        let note: Vec<String> = note
+            .iter()
+            .flat_map(|l| wrap(l, bw.saturating_sub(4)))
+            .collect();
         // Where each line's value starts, `[ — ]`: the list of its options
         // opens under it.
         let value_at = |line: &str| line.chars().take_while(|c| *c != '[').count();
-        let (permission_col, model_col, effort_col) = (value_at(&permission), value_at(&model), value_at(&effort));
+        let (permission_col, model_col, effort_col) =
+            (value_at(&permission), value_at(&model), value_at(&effort));
         // Each line from the top: what it says, in its style, and what a
         // click there is on; none for the buttons' line.
-        let line_st = |k: usize| if d.line == k { on_cursor(Style::new()) } else { Style::new() };
+        let line_st = |k: usize| {
+            if d.line == k {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            }
+        };
         type Drawn = Option<(String, Style, Option<Spot>)>;
         let plain = |text: String| -> Drawn { Some((text, Style::new(), None)) };
-        let mut rows: Vec<Drawn> = vec![Some((permission, line_st(PERMISSION_LINE), Some(Spot::AskLine(PERMISSION_LINE))))];
+        let mut rows: Vec<Drawn> = vec![Some((
+            permission,
+            line_st(PERMISSION_LINE),
+            Some(Spot::AskLine(PERMISSION_LINE)),
+        ))];
         rows.extend(under_permission.iter().map(|l| plain(format!("  {l}"))));
-        rows.push(Some((model, line_st(MODEL_LINE), Some(Spot::AskLine(MODEL_LINE)))));
+        rows.push(Some((
+            model,
+            line_st(MODEL_LINE),
+            Some(Spot::AskLine(MODEL_LINE)),
+        )));
         rows.extend(under_model.iter().map(|l| plain(format!("  {l}"))));
-        rows.push(Some((effort, line_st(EFFORT_LINE), Some(Spot::AskLine(EFFORT_LINE)))));
+        rows.push(Some((
+            effort,
+            line_st(EFFORT_LINE),
+            Some(Spot::AskLine(EFFORT_LINE)),
+        )));
         rows.extend(under_effort.iter().map(|l| plain(format!("  {l}"))));
         rows.push(plain(String::new()));
         rows.push(None);
@@ -1225,7 +1490,15 @@ impl App {
             let r = y + 1 + k;
             match row {
                 Some((text, st, spot)) => {
-                    put(buf, area, x + 1, r, bw - 2, &fit(&format!(" {text}"), bw - 2), *st);
+                    put(
+                        buf,
+                        area,
+                        x + 1,
+                        r,
+                        bw - 2,
+                        &fit(&format!(" {text}"), bw - 2),
+                        *st,
+                    );
                     if let Some(s) = spot {
                         spot_in(&self.spots, area, (x + 1, r, bw - 2, 1), *s);
                     }
@@ -1234,8 +1507,19 @@ impl App {
                 // the cursor is on, on the buttons' line, under the cursor.
                 None => {
                     let list = d.buttons();
-                    let buttons: Vec<(String, bool, bool)> = list.iter().map(|&b| (d.drawn(b), on[b.at()], d.line == BUTTONS_LINE && d.button == b)).collect();
-                    self.draw_buttons(buf, area, (x, r, bw), &buttons, |k| Spot::AskButton(list[k]));
+                    let buttons: Vec<(String, bool, bool)> = list
+                        .iter()
+                        .map(|&b| {
+                            (
+                                d.drawn(b),
+                                on[b.at()],
+                                d.line == BUTTONS_LINE && d.button == b,
+                            )
+                        })
+                        .collect();
+                    self.draw_buttons(buf, area, (x, r, bw), &buttons, |k| {
+                        Spot::AskButton(list[k])
+                    });
                 }
             }
         }
@@ -1257,7 +1541,14 @@ impl App {
             return;
         }
         let options: Vec<(&str, bool)> = d.options(d.line).into_iter().map(|o| (o, true)).collect();
-        self.draw_options(buf, area, (x + 2 + col, area.y + (y + 1 + k) as u16), &options, at, Spot::AskOption);
+        self.draw_options(
+            buf,
+            area,
+            (x + 2 + col, area.y + (y + 1 + k) as u16),
+            &options,
+            at,
+            Spot::AskOption,
+        );
     }
 
     /// A dialog's buttons, on row `r` of `area` in its box at `x`, `bw`
@@ -1305,7 +1596,12 @@ impl App {
         spot: impl Fn(usize) -> Spot,
     ) {
         let (w, h) = (area.width as usize, area.height as usize);
-        let lw = options.iter().map(|(o, _)| o.chars().count()).max().unwrap_or(0) + 4;
+        let lw = options
+            .iter()
+            .map(|(o, _)| o.chars().count())
+            .max()
+            .unwrap_or(0)
+            + 4;
         let lh = options.len() + 2;
         let lx = col.min(w.saturating_sub(lw));
         let ly = next_to(line, area.y, lh, h);
@@ -1315,7 +1611,15 @@ impl App {
             if j == at {
                 st = on_cursor(st);
             }
-            put(buf, area, lx + 1, ly + 1 + j, lw - 2, &fit(&format!(" {option}"), lw - 2), st);
+            put(
+                buf,
+                area,
+                lx + 1,
+                ly + 1 + j,
+                lw - 2,
+                &fit(&format!(" {option}"), lw - 2),
+                st,
+            );
             spot_in(&self.spots, area, (lx + 1, ly + 1 + j, lw - 2, 1), spot(j));
         }
     }
@@ -1327,16 +1631,28 @@ mod tests {
 
     #[test]
     fn the_options_are_said_in_the_order_the_arrows_step_through_them() {
-        assert_eq!(unset_keys(&["answer only"]), "← or → sets answer only, the only one here. Enter opens the list, which holds that one alone");
-        assert_eq!(unset_keys(&["answer only", "change stack"]), "← or → sets answer only, then steps to change stack. Enter opens the list of them");
+        assert_eq!(
+            unset_keys(&["answer only"]),
+            "← or → sets answer only, the only one here. Enter opens the list, which holds that one alone"
+        );
+        assert_eq!(
+            unset_keys(&["answer only", "change stack"]),
+            "← or → sets answer only, then steps to change stack. Enter opens the list of them"
+        );
         assert_eq!(
             unset_keys(&["answer only", "change patch", "change stack"]),
             "← or → sets answer only, then steps to change patch and change stack. Enter opens the list of them"
         );
-        assert_eq!(unset_keys(&Effort::NAMES), "← or → sets low, then steps to medium, high, xhigh and max. Enter opens the list of them");
+        assert_eq!(
+            unset_keys(&Effort::NAMES),
+            "← or → sets low, then steps to medium, high, xhigh and max. Enter opens the list of them"
+        );
         // As `?` says what the list holds, to pick one.
         assert_eq!(one_of(&["answer only"]), "answer only, the only one here");
-        assert_eq!(one_of(&["answer only", "change stack"]), "answer only or change stack");
+        assert_eq!(
+            one_of(&["answer only", "change stack"]),
+            "answer only or change stack"
+        );
         assert_eq!(one_of(&Effort::NAMES), Effort::listed());
         // The models by their full ids, in the list's order.
         assert_eq!(
@@ -1360,7 +1676,10 @@ mod tests {
         assert_eq!((said(&d), d.set()), (vec!["the model"], false));
         d.model = Some(Model::Haiku55);
         assert!(said(&d).is_empty() && d.set());
-        assert_eq!(and_list(&["the permission", "the model", "the effort"]), "the permission, the model and the effort");
+        assert_eq!(
+            and_list(&["the permission", "the model", "the effort"]),
+            "the permission, the model and the effort"
+        );
     }
 
     /// A dialog of the comments listed, nothing set, the cursor on its
@@ -1370,7 +1689,11 @@ mod tests {
             title: String::new(),
             about: AskOf::Listed { test: false },
             on_stack: false,
-            permissions: vec![(Permission::Answer, None), (Permission::ChangePatch, None), (Permission::ChangeStack, None)],
+            permissions: vec![
+                (Permission::Answer, None),
+                (Permission::ChangePatch, None),
+                (Permission::ChangeStack, None),
+            ],
             permission: None,
             model: None,
             effort: None,
@@ -1391,8 +1714,16 @@ mod tests {
             d.step(PERMISSION_LINE, forward);
             d.step(MODEL_LINE, forward);
             d.step(EFFORT_LINE, forward);
-            let set = (d.permission().map(Permission::label), d.model.map(Model::id), d.effort.map(Effort::name));
-            assert_eq!(set, (Some("answer only"), Some("claude-haiku-5-5"), Some("low")), "{forward}");
+            let set = (
+                d.permission().map(Permission::label),
+                d.model.map(Model::id),
+                d.effort.map(Effort::name),
+            );
+            assert_eq!(
+                set,
+                (Some("answer only"), Some("claude-haiku-5-5"), Some("low")),
+                "{forward}"
+            );
         }
         // Then → steps on, and stops on the last; ← back, and stops on the
         // first.
@@ -1402,20 +1733,47 @@ mod tests {
             d.step(PERMISSION_LINE, forward);
             seen.push(d.permission().map(Permission::label).unwrap_or_default());
         }
-        assert_eq!(seen, ["answer only", "change patch", "change stack", "change stack", "change patch", "answer only", "answer only"]);
+        assert_eq!(
+            seen,
+            [
+                "answer only",
+                "change patch",
+                "change stack",
+                "change stack",
+                "change patch",
+                "answer only",
+                "answer only"
+            ]
+        );
         let mut seen = Vec::new();
         for forward in [true; 6].into_iter().chain([false; 6]) {
             d.step(EFFORT_LINE, forward);
             seen.push(d.effort.map(Effort::name).unwrap_or_default());
         }
-        assert_eq!(seen, ["low", "medium", "high", "xhigh", "max", "max", "xhigh", "high", "medium", "low", "low", "low"]);
+        assert_eq!(
+            seen,
+            [
+                "low", "medium", "high", "xhigh", "max", "max", "xhigh", "high", "medium", "low",
+                "low", "low"
+            ]
+        );
         let mut seen = Vec::new();
         for forward in [true; 5].into_iter().chain([false; 5]) {
             d.step(MODEL_LINE, forward);
             seen.push(d.model.map(Model::id).unwrap_or_default());
         }
-        let (haiku, sonnet, opus, fable) = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1");
-        assert_eq!(seen, [haiku, sonnet, opus, fable, fable, opus, sonnet, haiku, haiku, haiku]);
+        let (haiku, sonnet, opus, fable) = (
+            "claude-haiku-5-5",
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+            "claude-fable-5-1",
+        );
+        assert_eq!(
+            seen,
+            [
+                haiku, sonnet, opus, fable, fable, opus, sonnet, haiku, haiku, haiku
+            ]
+        );
         // The buttons' line has no options: nothing set there.
         let before = d.clone();
         d.step(BUTTONS_LINE, true);
@@ -1438,13 +1796,24 @@ mod tests {
         d.open_list();
         assert_eq!(d.list, Some(0));
         let mut seen = Vec::new();
-        for code in [KeyCode::Up, KeyCode::Down, KeyCode::Down, KeyCode::End, KeyCode::Home] {
+        for code in [
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Down,
+            KeyCode::End,
+            KeyCode::Home,
+        ] {
             d.list_key(code);
             seen.push(d.list.unwrap_or(9));
         }
         assert_eq!(seen, [2, 0, 1, 2, 0]);
         // ← →, and the keys the list does not take, do nothing in it.
-        for code in [KeyCode::Left, KeyCode::Right, KeyCode::Tab, KeyCode::Char(' ')] {
+        for code in [
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Tab,
+            KeyCode::Char(' '),
+        ] {
             d.list_key(code);
         }
         assert_eq!((d.list, d.permission), (Some(0), None));
@@ -1452,17 +1821,26 @@ mod tests {
         // cursor still on that line.
         d.list_key(KeyCode::End);
         d.list_key(KeyCode::Enter);
-        assert_eq!((d.list, d.permission().map(Permission::label), d.line), (None, Some("change stack"), PERMISSION_LINE));
+        assert_eq!(
+            (d.list, d.permission().map(Permission::label), d.line),
+            (None, Some("change stack"), PERMISSION_LINE)
+        );
         // Opened again, it is on the one set; Esc leaves the line as it was.
         d.open_list();
         assert_eq!(d.list, Some(2));
         d.list_key(KeyCode::Up);
         d.list_key(KeyCode::Esc);
-        assert_eq!((d.list, d.permission().map(Permission::label)), (None, Some("change stack")));
+        assert_eq!(
+            (d.list, d.permission().map(Permission::label)),
+            (None, Some("change stack"))
+        );
         // The model's: the full ids, in the list's order, on the one set.
         d.line = MODEL_LINE;
         d.open_list();
-        assert_eq!((d.list, d.options(MODEL_LINE)), (Some(0), Model::IDS.to_vec()));
+        assert_eq!(
+            (d.list, d.options(MODEL_LINE)),
+            (Some(0), Model::IDS.to_vec())
+        );
         d.list_key(KeyCode::Down);
         d.list_key(KeyCode::Enter);
         assert_eq!(d.model, Some(Model::Sonnet55));

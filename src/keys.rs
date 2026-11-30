@@ -91,8 +91,14 @@ pub enum Key {
 /// settings, each with why: a settings' file that still names one is told
 /// so, and the key is passed over.
 pub const GONE: [(&str, &str); 2] = [
-    ("keep_stack", "the sync of the commit messages it picked in is gone"),
-    ("keep_workspace", "the sync of the commit messages it picked in is gone"),
+    (
+        "keep_stack",
+        "the sync of the commit messages it picked in is gone",
+    ),
+    (
+        "keep_workspace",
+        "the sync of the commit messages it picked in is gone",
+    ),
 ];
 
 impl Key {
@@ -228,10 +234,16 @@ impl Chord {
         let (mut ctrl, mut alt) = (false, false);
         loop {
             let lower = rest.to_ascii_lowercase();
-            if let Some(r) = ["ctrl-", "c-", "control-"].iter().find_map(|p| lower.strip_prefix(p).map(|_| p.len())) {
+            if let Some(r) = ["ctrl-", "c-", "control-"]
+                .iter()
+                .find_map(|p| lower.strip_prefix(p).map(|_| p.len()))
+            {
                 ctrl = true;
                 rest = &rest[r..];
-            } else if let Some(r) = ["alt-", "a-", "m-", "meta-"].iter().find_map(|p| lower.strip_prefix(p).map(|_| p.len())) {
+            } else if let Some(r) = ["alt-", "a-", "m-", "meta-"]
+                .iter()
+                .find_map(|p| lower.strip_prefix(p).map(|_| p.len()))
+            {
                 alt = true;
                 rest = &rest[r..];
             } else {
@@ -255,7 +267,10 @@ impl Chord {
             "backspace" | "bs" => KeyCode::Backspace,
             "delete" | "del" => KeyCode::Delete,
             "insert" | "ins" => KeyCode::Insert,
-            f if f.len() > 1 && f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => {
+            f if f.len() > 1
+                && f.starts_with('f')
+                && f[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) =>
+            {
                 KeyCode::F(f[1..].parse().unwrap())
             }
             _ => {
@@ -292,7 +307,12 @@ impl Chord {
                 (false, true) => "bf".contains(c.to_ascii_lowercase()),
             },
             KeyCode::Esc | KeyCode::Enter | KeyCode::Up | KeyCode::Down => true,
-            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End | KeyCode::Backspace | KeyCode::Delete => true,
+            KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::Backspace
+            | KeyCode::Delete => true,
             _ => false,
         }
     }
@@ -348,7 +368,15 @@ impl Default for Keymap {
         Keymap {
             keys: Key::ALL
                 .iter()
-                .map(|&k| (k, k.default_keys().iter().map(|n| Chord::parse(n).unwrap()).collect()))
+                .map(|&k| {
+                    (
+                        k,
+                        k.default_keys()
+                            .iter()
+                            .map(|n| Chord::parse(n).unwrap())
+                            .collect(),
+                    )
+                })
                 .collect(),
         }
     }
@@ -370,7 +398,9 @@ impl Keymap {
         for (action, names) in named {
             let Some(key) = Key::ALL.iter().find(|k| k.name() == action) else {
                 match GONE.iter().find(|(name, _)| name == action) {
-                    Some((_, why)) => wrong.push(format!("{}; it is passed over", gone(action, why))),
+                    Some((_, why)) => {
+                        wrong.push(format!("{}; it is passed over", gone(action, why)))
+                    }
                     None => wrong.push(format!("keys: there is no {action:?}")),
                 }
                 continue;
@@ -379,14 +409,19 @@ impl Keymap {
             for n in names {
                 match Chord::parse(n) {
                     Ok(c) if key.context() == Context::Search && c.kept_by_search() => {
-                        wrong.push(format!("keys.{action}: the search of the middle keeps {} for itself", c.label()))
+                        wrong.push(format!(
+                            "keys.{action}: the search of the middle keeps {} for itself",
+                            c.label()
+                        ))
                     }
                     Ok(c) => chords.push(c),
                     Err(e) => wrong.push(format!("keys.{action}: {e}")),
                 }
             }
             if chords.is_empty() {
-                wrong.push(format!("keys.{action}: no key left for it; it keeps its own"));
+                wrong.push(format!(
+                    "keys.{action}: no key left for it; it keeps its own"
+                ));
                 continue;
             }
             if let Some(slot) = map.keys.iter_mut().find(|(k, _)| k == key) {
@@ -399,9 +434,17 @@ impl Keymap {
         let mut seen: Vec<(Chord, Key)> = Vec::new();
         for (key, chords) in &map.keys {
             for c in chords {
-                if let Some((_, other)) = seen.iter().find(|(s, other)| s == c && other.context() == key.context()) {
+                if let Some((_, other)) = seen
+                    .iter()
+                    .find(|(s, other)| s == c && other.context() == key.context())
+                {
                     if named_here(key) || named_here(other) {
-                        wrong.push(format!("keys: {} is {} and {}; it does the first", c.label(), other.name(), key.name()));
+                        wrong.push(format!(
+                            "keys: {} is {} and {}; it does the first",
+                            c.label(),
+                            other.name(),
+                            key.name()
+                        ));
                     }
                 } else {
                     seen.push((*c, *key));
@@ -475,7 +518,11 @@ fn chord_name(c: &Chord) -> String {
         KeyCode::Char(ch) => ch.to_string(),
         _ => "?".into(),
     };
-    format!("{}{}{key}", if c.ctrl { "ctrl-" } else { "" }, if c.alt { "alt-" } else { "" })
+    format!(
+        "{}{}{key}",
+        if c.ctrl { "ctrl-" } else { "" },
+        if c.alt { "alt-" } else { "" }
+    )
 }
 
 #[cfg(test)]
@@ -488,7 +535,14 @@ mod tests {
 
     #[test]
     fn names_are_read_and_said() {
-        assert_eq!(Chord::parse("ctrl-c").unwrap(), Chord { code: KeyCode::Char('c'), ctrl: true, alt: false });
+        assert_eq!(
+            Chord::parse("ctrl-c").unwrap(),
+            Chord {
+                code: KeyCode::Char('c'),
+                ctrl: true,
+                alt: false
+            }
+        );
         assert_eq!(Chord::parse("C-x").unwrap().code, KeyCode::Char('x'));
         assert_eq!(Chord::parse("PgDn").unwrap().code, KeyCode::PageDown);
         assert_eq!(Chord::parse("f5").unwrap().code, KeyCode::F(5));
@@ -503,7 +557,10 @@ mod tests {
         let named = vec![
             ("up".to_string(), vec!["up".to_string(), "k".to_string()]),
             ("menu".to_string(), vec!["m".to_string()]),
-            ("quit".to_string(), vec!["q".to_string(), "ctrl-c".to_string()]),
+            (
+                "quit".to_string(),
+                vec!["q".to_string(), "ctrl-c".to_string()],
+            ),
             ("whole".to_string(), vec!["w".to_string()]),
             ("fly".to_string(), vec!["x".to_string()]),
         ];
@@ -517,9 +574,17 @@ mod tests {
         assert_eq!((k('w'), k('3')), (Some(Key::Whole.event()), None));
         assert_eq!(Keymap::default().label(Key::Whole), "3");
         assert_eq!(k('q'), Some(Key::Quit.event()));
-        assert_eq!(map.translate(&ev(KeyCode::Up, KeyModifiers::NONE)).map(|e| e.code), Some(KeyCode::Up));
+        assert_eq!(
+            map.translate(&ev(KeyCode::Up, KeyModifiers::NONE))
+                .map(|e| e.code),
+            Some(KeyCode::Up)
+        );
         // Shift is in the character.
-        assert_eq!(map.translate(&ev(KeyCode::Char('?'), KeyModifiers::SHIFT)).map(|e| e.code), Some(KeyCode::Char('?')));
+        assert_eq!(
+            map.translate(&ev(KeyCode::Char('?'), KeyModifiers::SHIFT))
+                .map(|e| e.code),
+            Some(KeyCode::Char('?'))
+        );
         assert_eq!(map.label(Key::Menu), "m");
         // The same key twice: the first does it, and it is said.
         let (_, wrong) = Keymap::from_names(&[("down".into(), vec!["up".into()])]);
@@ -532,15 +597,31 @@ mod tests {
         // is the editor's Delete.
         let map = Keymap::default();
         for code in [KeyCode::Delete, KeyCode::Backspace] {
-            assert_eq!(map.translate(&ev(code, KeyModifiers::NONE)), Some(Key::Delete.event()), "{code:?}");
+            assert_eq!(
+                map.translate(&ev(code, KeyModifiers::NONE)),
+                Some(Key::Delete.event()),
+                "{code:?}"
+            );
         }
-        assert_eq!((map.label(Key::Delete), map.names(Key::Delete)), ("Delete".to_string(), vec!["delete".to_string(), "backspace".to_string()]));
+        assert_eq!(
+            (map.label(Key::Delete), map.names(Key::Delete)),
+            (
+                "Delete".to_string(),
+                vec!["delete".to_string(), "backspace".to_string()]
+            )
+        );
         assert_eq!(Key::Delete.context(), Context::Screens);
         // Another key, and neither of those any more.
         let (map, wrong) = Keymap::from_names(&[("delete".into(), vec!["x".into()])]);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!(map.translate(&ev(KeyCode::Char('x'), KeyModifiers::NONE)), Some(Key::Delete.event()));
-        assert_eq!(map.translate(&ev(KeyCode::Backspace, KeyModifiers::NONE)), None);
+        assert_eq!(
+            map.translate(&ev(KeyCode::Char('x'), KeyModifiers::NONE)),
+            Some(Key::Delete.event())
+        );
+        assert_eq!(
+            map.translate(&ev(KeyCode::Backspace, KeyModifiers::NONE)),
+            None
+        );
         assert_eq!(map.label(Key::Delete), "x");
     }
 
@@ -549,17 +630,32 @@ mod tests {
         // o, read on the screens.
         let map = Keymap::default();
         let o = ev(KeyCode::Char('o'), KeyModifiers::NONE);
-        assert_eq!((map.translate(&o), Key::OpenLink.context()), (Some(Key::OpenLink.event()), Context::Screens));
-        assert_eq!((map.label(Key::OpenLink), map.names(Key::OpenLink)), ("o".to_string(), vec!["o".to_string()]));
+        assert_eq!(
+            (map.translate(&o), Key::OpenLink.context()),
+            (Some(Key::OpenLink.event()), Context::Screens)
+        );
+        assert_eq!(
+            (map.label(Key::OpenLink), map.names(Key::OpenLink)),
+            ("o".to_string(), vec!["o".to_string()])
+        );
         // Another key, and o no longer.
         let (map, wrong) = Keymap::from_names(&[("open_link".into(), vec!["b".into()])]);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!(map.translate(&ev(KeyCode::Char('b'), KeyModifiers::NONE)), Some(Key::OpenLink.event()));
+        assert_eq!(
+            map.translate(&ev(KeyCode::Char('b'), KeyModifiers::NONE)),
+            Some(Key::OpenLink.event())
+        );
         assert_eq!(map.translate(&o), None);
         // A key of the screens already: said, and the first does it.
         let (map, wrong) = Keymap::from_names(&[("open_link".into(), vec!["space".into()])]);
-        assert_eq!(wrong, ["keys: Space is menu and open_link; it does the first"]);
-        assert_eq!(map.translate(&ev(KeyCode::Char(' '), KeyModifiers::NONE)), Some(Key::Menu.event()));
+        assert_eq!(
+            wrong,
+            ["keys: Space is menu and open_link; it does the first"]
+        );
+        assert_eq!(
+            map.translate(&ev(KeyCode::Char(' '), KeyModifiers::NONE)),
+            Some(Key::Menu.event())
+        );
     }
 
     #[test]
@@ -571,42 +667,88 @@ mod tests {
             let mut seen: Vec<Chord> = Vec::new();
             for (_, chords) in map.keys.iter().filter(|(k, _)| k.context() == context) {
                 for c in chords {
-                    assert!(!seen.contains(c), "{} twice in {}", c.label(), context.name());
+                    assert!(
+                        !seen.contains(c),
+                        "{} twice in {}",
+                        c.label(),
+                        context.name()
+                    );
                     seen.push(*c);
                 }
             }
         }
         // The search's own: Tab and shift-Tab, read there, and nothing on
         // the screens.
-        assert_eq!((map.label(Key::FindNext), map.label(Key::FindPrevious)), ("Tab".to_string(), "shift-Tab".to_string()));
+        assert_eq!(
+            (map.label(Key::FindNext), map.label(Key::FindPrevious)),
+            ("Tab".to_string(), "shift-Tab".to_string())
+        );
         assert_eq!(map.names(Key::FindPrevious), ["shift-tab"]);
-        assert_eq!(Chord::parse("backtab").unwrap(), Chord::parse("Shift-Tab").unwrap());
+        assert_eq!(
+            Chord::parse("backtab").unwrap(),
+            Chord::parse("Shift-Tab").unwrap()
+        );
         let tab = ev(KeyCode::Tab, KeyModifiers::NONE);
         let back = ev(KeyCode::BackTab, KeyModifiers::SHIFT);
-        assert_eq!((map.action_in(Context::Search, &tab), map.action_in(Context::Search, &back)), (Some(Key::FindNext), Some(Key::FindPrevious)));
+        assert_eq!(
+            (
+                map.action_in(Context::Search, &tab),
+                map.action_in(Context::Search, &back)
+            ),
+            (Some(Key::FindNext), Some(Key::FindPrevious))
+        );
         assert_eq!(map.translate(&tab), None, "Tab is nothing on the screens");
         // One key in two contexts: each does its own there, and no clash is
         // said.
         let (map, wrong) = Keymap::from_names(&[("menu".into(), vec!["tab".into()])]);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!(map.translate(&tab).map(|e| e.code), Some(KeyCode::Char(' ')));
+        assert_eq!(
+            map.translate(&tab).map(|e| e.code),
+            Some(KeyCode::Char(' '))
+        );
         assert_eq!(map.action_in(Context::Search, &tab), Some(Key::FindNext));
         let (map, wrong) = Keymap::from_names(&[("find_next".into(), vec!["pagedown".into()])]);
         assert!(wrong.is_empty(), "{wrong:?}");
         let page = ev(KeyCode::PageDown, KeyModifiers::NONE);
-        assert_eq!((map.action(&page), map.action_in(Context::Search, &page)), (Some(Key::PageDown), Some(Key::FindNext)));
+        assert_eq!(
+            (map.action(&page), map.action_in(Context::Search, &page)),
+            (Some(Key::PageDown), Some(Key::FindNext))
+        );
         // Two things of one context on one key: said, and the first does it.
-        let (map, wrong) = Keymap::from_names(&[("find_next".into(), vec!["ctrl-n".into()]), ("find_previous".into(), vec!["ctrl-n".into()])]);
-        assert_eq!(wrong, ["keys: ctrl-n is find_next and find_previous; it does the first"]);
-        assert_eq!(map.action_in(Context::Search, &ev(KeyCode::Char('n'), KeyModifiers::CONTROL)), Some(Key::FindNext));
+        let (map, wrong) = Keymap::from_names(&[
+            ("find_next".into(), vec!["ctrl-n".into()]),
+            ("find_previous".into(), vec!["ctrl-n".into()]),
+        ]);
+        assert_eq!(
+            wrong,
+            ["keys: ctrl-n is find_next and find_previous; it does the first"]
+        );
+        assert_eq!(
+            map.action_in(
+                Context::Search,
+                &ev(KeyCode::Char('n'), KeyModifiers::CONTROL)
+            ),
+            Some(Key::FindNext)
+        );
         // What the search keeps for itself is neither of them: a key that
         // types or edits what is typed, Esc, ↑, ctrl-c.
-        let all = ["n", "space", "esc", "up", "ctrl-c", "ctrl-k", "left"].map(String::from).to_vec();
+        let all = ["n", "space", "esc", "up", "ctrl-c", "ctrl-k", "left"]
+            .map(String::from)
+            .to_vec();
         let (map, wrong) = Keymap::from_names(&[("find_next".into(), all)]);
         assert_eq!(wrong.len(), 8, "{wrong:?}");
-        assert_eq!(wrong[0], "keys.find_next: the search of the middle keeps n for itself");
-        assert_eq!(wrong[1], "keys.find_next: the search of the middle keeps Space for itself");
-        assert_eq!(wrong[7], "keys.find_next: no key left for it; it keeps its own");
+        assert_eq!(
+            wrong[0],
+            "keys.find_next: the search of the middle keeps n for itself"
+        );
+        assert_eq!(
+            wrong[1],
+            "keys.find_next: the search of the middle keeps Space for itself"
+        );
+        assert_eq!(
+            wrong[7],
+            "keys.find_next: no key left for it; it keeps its own"
+        );
         assert_eq!(map.label(Key::FindNext), "Tab");
     }
 
@@ -614,7 +756,11 @@ mod tests {
     fn a_key_that_is_gone_is_said_so_and_passed_over() {
         // The sync's keys, gone with it: said, with why, and passed over;
         // the other keys named as they say.
-        let named = vec![("keep_stack".to_string(), vec!["s".to_string()]), ("keep_workspace".to_string(), vec!["w".to_string()]), ("menu".to_string(), vec!["m".to_string()])];
+        let named = vec![
+            ("keep_stack".to_string(), vec!["s".to_string()]),
+            ("keep_workspace".to_string(), vec!["w".to_string()]),
+            ("menu".to_string(), vec!["m".to_string()]),
+        ];
         let (map, wrong) = Keymap::from_names(&named);
         assert_eq!(
             wrong,
@@ -625,8 +771,16 @@ mod tests {
         );
         assert_eq!(map.label(Key::Menu), "m");
         for c in ['s', 'w'] {
-            assert_eq!(map.translate(&ev(KeyCode::Char(c), KeyModifiers::NONE)), None, "{c}");
+            assert_eq!(
+                map.translate(&ev(KeyCode::Char(c), KeyModifiers::NONE)),
+                None,
+                "{c}"
+            );
         }
-        assert!(Key::ALL.iter().all(|k| GONE.iter().all(|(name, _)| k.name() != *name)));
+        assert!(
+            Key::ALL
+                .iter()
+                .all(|k| GONE.iter().all(|(name, _)| k.name() != *name))
+        );
     }
 }

@@ -66,7 +66,9 @@ pub fn changed_lines(p: &Patch) -> Vec<(String, bool)> {
         .filter(|l| matches!(l.origin, '+' | '-'))
         .map(|l| (l.key.clone(), crate::diff::white_space(&l.text)))
         .collect::<Vec<_>>();
-    let message = crate::view::message_keys(p).into_iter().zip(blank_lines(&p.message));
+    let message = crate::view::message_keys(p)
+        .into_iter()
+        .zip(blank_lines(&p.message));
     diff.into_iter().chain(message).collect()
 }
 
@@ -79,7 +81,11 @@ pub fn changed_lines(p: &Patch) -> Vec<(String, bool)> {
 /// mode's marks and the rows all ask here.
 pub fn blank_lines(message: &str) -> Vec<bool> {
     let trailers = revision_trailers(message);
-    message.split('\n').enumerate().map(|(i, l)| l.trim().is_empty() || trailers.contains(&i)).collect()
+    message
+        .split('\n')
+        .enumerate()
+        .map(|(i, l)| l.trim().is_empty() || trailers.contains(&i))
+        .collect()
 }
 
 /// The lines of `message`, a patch's, from 0, that are the trailer moz-phab
@@ -95,8 +101,13 @@ pub fn revision_trailers(message: &str) -> Vec<usize> {
     // The first line of the last paragraph, past the end when that
     // paragraph is the title's.
     let last = lines.iter().rposition(|l| !empty(l)).unwrap_or(0);
-    let start = lines[..last].iter().rposition(empty).map_or(lines.len(), |e| e + 1);
-    (start..lines.len()).filter(|&i| revision_trailer(lines[i])).collect()
+    let start = lines[..last]
+        .iter()
+        .rposition(empty)
+        .map_or(lines.len(), |e| e + 1);
+    (start..lines.len())
+        .filter(|&i| revision_trailer(lines[i]))
+        .collect()
 }
 
 /// Without the moz-phab feature, no line of a message is moz-phab's
@@ -116,7 +127,10 @@ pub fn revision_trailers(_: &str) -> Vec<usize> {
 #[cfg(feature = "moz-phab")]
 fn revision_trailer(line: &str) -> bool {
     let link = line.trim().strip_prefix("Differential Revision: ");
-    let Some(rest) = link.and_then(|l| l.strip_prefix("https://").or_else(|| l.strip_prefix("http://"))) else {
+    let Some(rest) = link.and_then(|l| {
+        l.strip_prefix("https://")
+            .or_else(|| l.strip_prefix("http://"))
+    }) else {
         return false;
     };
     // The host, and the revision after the last slash.
@@ -125,11 +139,16 @@ fn revision_trailer(line: &str) -> bool {
     };
     let host = before.split('/').next().unwrap_or_default();
     let number = last.strip_prefix('D').unwrap_or_default();
-    !host.is_empty() && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && !rest.contains(char::is_whitespace)
+    !host.is_empty()
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && !rest.contains(char::is_whitespace)
 }
 
 fn keys_of(db: &Db, memo: &mut Memo, id: &str) -> Arc<Vec<(String, bool)>> {
-    memo.entry(id.to_string()).or_insert_with(|| Arc::new(changed_lines(db.patch(id)))).clone()
+    memo.entry(id.to_string())
+        .or_insert_with(|| Arc::new(changed_lines(db.patch(id))))
+        .clone()
 }
 
 /// The sections of patch `p`'s message, each its key
@@ -157,8 +176,16 @@ pub fn read_keys(db: &Db, p: &Patch) -> HashSet<String> {
 /// review, until it closes (`held::Read`).
 pub fn read_keys_with(db: &Db, p: &Patch, held: &[crate::held::Read]) -> HashSet<String> {
     let mut read = db.read_keys(&p.change);
-    read.extend(held.iter().filter(|m| m.patch == p.id).flat_map(|m| m.keys.iter().cloned()));
-    let more: Vec<String> = sections_of(p).into_iter().filter(|(k, _)| read.contains(k)).flat_map(|(_, lines)| lines).collect();
+    read.extend(
+        held.iter()
+            .filter(|m| m.patch == p.id)
+            .flat_map(|m| m.keys.iter().cloned()),
+    );
+    let more: Vec<String> = sections_of(p)
+        .into_iter()
+        .filter(|(k, _)| read.contains(k))
+        .flat_map(|(_, lines)| lines)
+        .collect();
     read.extend(more);
     read
 }
@@ -168,7 +195,18 @@ pub fn read_keys_with(db: &Db, p: &Patch, held: &[crate::held::Read]) -> HashSet
 /// each line of that section of `p`'s message.
 pub fn marks(db: &Db, p: &Patch) -> Vec<(usize, Mark)> {
     let sections = sections_of(p);
-    db.marks(&p.change).into_iter().map(|(rev, m)| (rev, Mark { keys: lines_of(&sections, &m.keys), ..m.clone() })).collect()
+    db.marks(&p.change)
+        .into_iter()
+        .map(|(rev, m)| {
+            (
+                rev,
+                Mark {
+                    keys: lines_of(&sections, &m.keys),
+                    ..m.clone()
+                },
+            )
+        })
+        .collect()
 }
 
 /// The marks `held` makes on `p`'s version in a review (`held::Read`), as
@@ -193,8 +231,17 @@ pub fn held_marks(p: &Patch, held: &[crate::held::Read]) -> Vec<(usize, Mark)> {
 /// The lines a mark holding `keys` reads: a section's key as each line of
 /// that section (`sections`, of the patch's message).
 fn lines_of(sections: &[(String, Vec<String>)], keys: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = keys.iter().filter(|k| !crate::view::is_section_key(k)).cloned().collect();
-    out.extend(sections.iter().filter(|(k, _)| keys.contains(k)).flat_map(|(_, lines)| lines.iter().cloned()));
+    let mut out: Vec<String> = keys
+        .iter()
+        .filter(|k| !crate::view::is_section_key(k))
+        .cloned()
+        .collect();
+    out.extend(
+        sections
+            .iter()
+            .filter(|(k, _)| keys.contains(k))
+            .flat_map(|(_, lines)| lines.iter().cloned()),
+    );
     out
 }
 
@@ -223,7 +270,10 @@ pub fn progress(db: &Db, name: &str, memo: &mut Memo, whitespace: bool) -> Progr
     let (mut lines, mut total) = (0, 0);
     for id in &stack.patches {
         let read = read_keys(db, db.patch(id));
-        for (k, _) in keys_of(db, memo, id).iter().filter(|(_, blank)| whitespace || !blank) {
+        for (k, _) in keys_of(db, memo, id)
+            .iter()
+            .filter(|(_, blank)| whitespace || !blank)
+        {
             total += 1;
             if !read.contains(k) {
                 lines += 1;
@@ -258,7 +308,10 @@ mod tests {
     /// A patch of change `change` adding `lines` to its own file.
     fn patch(change: &str, lines: &[&str]) -> Patch {
         let added: String = lines.iter().map(|l| format!("+{l}\n")).collect();
-        let diff = format!("diff --git a/{change}.txt b/{change}.txt\n--- a/{change}.txt\n+++ b/{change}.txt\n@@ -0,0 +1,{} @@\n{added}", lines.len());
+        let diff = format!(
+            "diff --git a/{change}.txt b/{change}.txt\n--- a/{change}.txt\n+++ b/{change}.txt\n@@ -0,0 +1,{} @@\n{added}",
+            lines.len()
+        );
         Patch::new(change.into(), None, None, format!("Bug - {change}"), diff)
     }
 
@@ -314,18 +367,47 @@ mod tests {
 
     #[test]
     fn the_bar_says_what_is_left_of_all_then_less() {
-        let p = Progress { lines: 1, total: 4, comments: 2 };
-        assert_eq!(p.said(), ["1/4 lines to review · 2 comments to close", "1/4 lines · 2 comments"]);
-        let p = Progress { lines: 3, total: 3, comments: 0 };
+        let p = Progress {
+            lines: 1,
+            total: 4,
+            comments: 2,
+        };
+        assert_eq!(
+            p.said(),
+            [
+                "1/4 lines to review · 2 comments to close",
+                "1/4 lines · 2 comments"
+            ]
+        );
+        let p = Progress {
+            lines: 3,
+            total: 3,
+            comments: 0,
+        };
         assert_eq!(p.said(), ["3/3 lines to review", "3/3 lines"]);
-        let p = Progress { lines: 1, total: 1, comments: 0 };
+        let p = Progress {
+            lines: 1,
+            total: 1,
+            comments: 0,
+        };
         assert_eq!(p.said(), ["1/1 line to review", "1/1 line"]);
         // All read: no lines to count, however many there are.
-        let p = Progress { lines: 0, total: 5, comments: 1 };
+        let p = Progress {
+            lines: 0,
+            total: 5,
+            comments: 1,
+        };
         assert_eq!(p.said(), ["1 comment to close", "1 comment"]);
-        let p = Progress { lines: 0, total: 5, comments: 0 };
+        let p = Progress {
+            lines: 0,
+            total: 5,
+            comments: 0,
+        };
         assert_eq!(p.said(), ["nothing left to review", "all reviewed"]);
-        assert_eq!(Progress::default().said(), ["nothing left to review", "all reviewed"]);
+        assert_eq!(
+            Progress::default().said(),
+            ["nothing left to review", "all reviewed"]
+        );
     }
 
     #[test]
@@ -333,19 +415,71 @@ mod tests {
         let a = patch("a", &["one", "two", "three", "four"]);
         let start = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
         // Its 4 lines, and its message's title.
-        assert_eq!(of(&start), Progress { lines: 5, total: 5, comments: 0 });
+        assert_eq!(
+            of(&start),
+            Progress {
+                lines: 5,
+                total: 5,
+                comments: 0
+            }
+        );
         // 2 lines read; a comment open on the patch, one on the stack.
-        let recs = [&start[..], &[read(&a, 2, 1600), note("a", "n", "why?", 1700), note(&stack_change("s"), "m", "and?", 1800)]].concat();
-        assert_eq!(of(&recs), Progress { lines: 3, total: 5, comments: 2 });
+        let recs = [
+            &start[..],
+            &[
+                read(&a, 2, 1600),
+                note("a", "n", "why?", 1700),
+                note(&stack_change("s"), "m", "and?", 1800),
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            of(&recs),
+            Progress {
+                lines: 3,
+                total: 5,
+                comments: 2
+            }
+        );
         // A new version keeps the mark on the line it did not change; a
         // comment closed.
         let a2 = patch("a", &["one", "TWO", "three", "four"]);
-        let recs = [&recs[..], &[Record::Patch(a2.clone()), stack("s", &[&a2], 1900), note("a", "n", "", 2000)]].concat();
-        assert_eq!(of(&recs), Progress { lines: 4, total: 5, comments: 1 });
+        let recs = [
+            &recs[..],
+            &[
+                Record::Patch(a2.clone()),
+                stack("s", &[&a2], 1900),
+                note("a", "n", "", 2000),
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            of(&recs),
+            Progress {
+                lines: 4,
+                total: 5,
+                comments: 1
+            }
+        );
         // A patch more: its lines to review, of the stack's.
         let b = patch("b", &["five", "six"]);
-        let recs = [&recs[..], &[Record::Patch(b.clone()), stack("s", &[&a2, &b], 2100), read(&b, 1, 2200)]].concat();
-        assert_eq!(of(&recs), Progress { lines: 6, total: 8, comments: 1 });
+        let recs = [
+            &recs[..],
+            &[
+                Record::Patch(b.clone()),
+                stack("s", &[&a2, &b], 2100),
+                read(&b, 1, 2200),
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            of(&recs),
+            Progress {
+                lines: 6,
+                total: 8,
+                comments: 1
+            }
+        );
     }
 
     #[test]
@@ -354,14 +488,21 @@ mod tests {
         let recs = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
         let db = db_of(&recs);
         let p = progress(&db, "s", &mut Memo::new(), false);
-        assert_eq!((p.lines, p.total), (3, 3), "the empty line and the blank one need no review, nor count among the lines");
+        assert_eq!(
+            (p.lines, p.total),
+            (3, 3),
+            "the empty line and the blank one need no review, nor count among the lines"
+        );
         let p = progress(&db, "s", &mut Memo::new(), true);
         assert_eq!((p.lines, p.total), (5, 5));
         // The same memo serves either setting.
         let mut memo = Memo::new();
         assert_eq!(progress(&db, "s", &mut memo, false).lines, 3);
         assert_eq!(progress(&db, "s", &mut memo, true).lines, 5);
-        assert_eq!(changed_lines(&a).iter().filter(|(_, blank)| *blank).count(), 2);
+        assert_eq!(
+            changed_lines(&a).iter().filter(|(_, blank)| *blank).count(),
+            2
+        );
     }
 
     #[test]
@@ -370,13 +511,29 @@ mod tests {
         // it: under each side's, git writes `\ No newline at end of file`.
         let diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n\\ No newline at end of file\n+TWO\n\\ No newline at end of file\n";
         let a = Patch::new("a".into(), None, None, "Bug - a".into(), diff.into());
-        let lines = crate::diff::parse_diff(&a.diff, &crate::view::mode(&a.change)).remove(0).hunks.remove(0).lines;
+        let lines = crate::diff::parse_diff(&a.diff, &crate::view::mode(&a.change))
+            .remove(0)
+            .hunks
+            .remove(0)
+            .lines;
         assert_eq!(lines.iter().filter(|l| l.origin == '\\').count(), 2);
         // What Space marks: the line removed, the line added, and the title.
-        let marked: Vec<String> = lines.iter().filter(|l| matches!(l.origin, '+' | '-')).map(|l| l.key.clone()).chain(crate::view::message_keys(&a)).collect();
+        let marked: Vec<String> = lines
+            .iter()
+            .filter(|l| matches!(l.origin, '+' | '-'))
+            .map(|l| l.key.clone())
+            .chain(crate::view::message_keys(&a))
+            .collect();
         assert_eq!(changed_keys(&a), marked);
         let start = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
-        assert_eq!(of(&start), Progress { lines: 3, total: 3, comments: 0 });
+        assert_eq!(
+            of(&start),
+            Progress {
+                lines: 3,
+                total: 3,
+                comments: 0
+            }
+        );
         // All of them read: nothing is left to review.
         let all = Record::Read(Mark {
             change: a.change.clone(),
@@ -385,7 +542,14 @@ mod tests {
             time: 1600,
         });
         let p = of(&[&start[..], &[all]].concat());
-        assert_eq!(p, Progress { lines: 0, total: 3, comments: 0 });
+        assert_eq!(
+            p,
+            Progress {
+                lines: 0,
+                total: 3,
+                comments: 0
+            }
+        );
         assert_eq!(p.said(), ["nothing left to review", "all reviewed"]);
     }
 
@@ -396,7 +560,14 @@ mod tests {
         assert_eq!(blank_lines(&trailed()), [false, true, false, true, true]);
         let start = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
         // Its 2 lines, and of its message the title and the line of prose.
-        assert_eq!(of(&start), Progress { lines: 4, total: 4, comments: 0 });
+        assert_eq!(
+            of(&start),
+            Progress {
+                lines: 4,
+                total: 4,
+                comments: 0
+            }
+        );
         // Those read, the empty lines and the trailer not: nothing is left.
         let message = crate::view::message_keys(&a);
         let mut keys: Vec<String> = changed_keys(&a).into_iter().take(2).collect();
@@ -409,7 +580,14 @@ mod tests {
         });
         let recs = [&start[..], &[all]].concat();
         let p = of(&recs);
-        assert_eq!(p, Progress { lines: 0, total: 4, comments: 0 });
+        assert_eq!(
+            p,
+            Progress {
+                lines: 0,
+                total: 4,
+                comments: 0
+            }
+        );
         assert_eq!(p.said(), ["nothing left to review", "all reviewed"]);
         // When the settings say white space needs review, the trailer is
         // left to review, as the two empty lines are.
@@ -427,13 +605,24 @@ mod tests {
             "http://localhost:8080/D1",
             "https://example.org/phab/D42",
         ] {
-            assert!(last(&format!("Bug 1 - a\n\nWhy.\n\nDifferential Revision: {link}")), "{link}");
+            assert!(
+                last(&format!(
+                    "Bug 1 - a\n\nWhy.\n\nDifferential Revision: {link}"
+                )),
+                "{link}"
+            );
         }
         // White space around it; after another trailer of its paragraph;
         // the message ending with empty lines.
         assert!(last(&format!("Bug 1 - a\n\n  {TRAILER}\t")));
-        assert_eq!(blank_lines(&format!("Bug 1 - a\n\nReviewed-by: ann\n{TRAILER}")), [false, true, false, true]);
-        assert_eq!(blank_lines(&format!("Bug 1 - a\n\n{TRAILER}\n\n")), [false, true, true, true, true]);
+        assert_eq!(
+            blank_lines(&format!("Bug 1 - a\n\nReviewed-by: ann\n{TRAILER}")),
+            [false, true, false, true]
+        );
+        assert_eq!(
+            blank_lines(&format!("Bug 1 - a\n\n{TRAILER}\n\n")),
+            [false, true, true, true, true]
+        );
     }
 
     #[cfg(feature = "moz-phab")]
@@ -463,8 +652,14 @@ mod tests {
         }
         // The trailer in the middle of the message, in the title's paragraph,
         // and as the title.
-        assert_eq!(blank_lines(&format!("Bug 1 - a\n\n{TRAILER}\n\nWhy.")), [false, true, false, true, false]);
-        assert_eq!(blank_lines(&format!("Bug 1 - a\n{TRAILER}")), [false, false]);
+        assert_eq!(
+            blank_lines(&format!("Bug 1 - a\n\n{TRAILER}\n\nWhy.")),
+            [false, true, false, true, false]
+        );
+        assert_eq!(
+            blank_lines(&format!("Bug 1 - a\n{TRAILER}")),
+            [false, false]
+        );
         assert_eq!(blank_lines(TRAILER), [false]);
     }
 
@@ -474,7 +669,14 @@ mod tests {
         assert_eq!(blank_lines(&trailed()), [false, true, false, true, false]);
         let a = patch_saying("a", &["one", "two"], &trailed());
         let start = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
-        assert_eq!(of(&start), Progress { lines: 5, total: 5, comments: 0 });
+        assert_eq!(
+            of(&start),
+            Progress {
+                lines: 5,
+                total: 5,
+                comments: 0
+            }
+        );
     }
 
     #[test]
@@ -483,45 +685,104 @@ mod tests {
         let a = patch_saying("a", &["one"], wrapped);
         let start = [Record::Patch(a.clone()), stack("s", &[&a], 1000)];
         // Its line, the title and three lines of prose.
-        assert_eq!(of(&start), Progress { lines: 5, total: 5, comments: 0 });
+        assert_eq!(
+            of(&start),
+            Progress {
+                lines: 5,
+                total: 5,
+                comments: 0
+            }
+        );
         // Read whole: the mark holds the key of each section of the
         // message, as it holds its lines.
         let keys = with_sections(&a, changed_keys(&a));
-        let sections: Vec<String> = crate::view::section_keys(&a).into_iter().map(|(_, k)| k).collect();
+        let sections: Vec<String> = crate::view::section_keys(&a)
+            .into_iter()
+            .map(|(_, k)| k)
+            .collect();
         assert_eq!(sections.len(), 3);
-        assert!(sections.iter().all(|k| keys.contains(k) && crate::view::is_section_key(k)), "{keys:?}");
-        let mark = |p: &Patch, keys: Vec<String>, time: i64| Record::Read(Mark {
-            change: p.change.clone(),
-            keys,
-            undo: None,
-            time,
-        });
+        assert!(
+            sections
+                .iter()
+                .all(|k| keys.contains(k) && crate::view::is_section_key(k)),
+            "{keys:?}"
+        );
+        let mark = |p: &Patch, keys: Vec<String>, time: i64| {
+            Record::Read(Mark {
+                change: p.change.clone(),
+                keys,
+                undo: None,
+                time,
+            })
+        };
         let read = [&start[..], &[mark(&a, keys, 1100)]].concat();
         assert_eq!(of(&read).lines, 0);
         // A new version that only wraps the paragraph otherwise: nothing
         // left to read, as its interdiff shows nothing of it changed.
-        let rewrapped = wrapped.replace("whole file\nbefore", "whole\nfile before").replace("header.", "header.  ");
+        let rewrapped = wrapped
+            .replace("whole file\nbefore", "whole\nfile before")
+            .replace("header.", "header.  ");
         let b = patch_saying("a", &["one"], &rewrapped);
-        let recs = [&read[..], &[Record::Patch(b.clone()), stack("s", &[&b], 1200)]].concat();
-        assert_eq!(of(&recs), Progress { lines: 0, total: 5, comments: 0 });
+        let recs = [
+            &read[..],
+            &[Record::Patch(b.clone()), stack("s", &[&b], 1200)],
+        ]
+        .concat();
+        assert_eq!(
+            of(&recs),
+            Progress {
+                lines: 0,
+                total: 5,
+                comments: 0
+            }
+        );
         let db = db_of(&recs);
         let lines = crate::view::message_keys(&b);
-        assert!(lines.iter().all(|k| read_keys(&db, &b).contains(k)), "each line of it read");
+        assert!(
+            lines.iter().all(|k| read_keys(&db, &b).contains(k)),
+            "each line of it read"
+        );
         // The mark, as it reads the new version: its lines, no section's key.
         let marks = marks(&db, &b);
-        assert!(lines.iter().all(|k| marks[0].1.keys.contains(k)) && !marks[0].1.keys.iter().any(|k| crate::view::is_section_key(k)));
+        assert!(
+            lines.iter().all(|k| marks[0].1.keys.contains(k))
+                && !marks[0]
+                    .1
+                    .keys
+                    .iter()
+                    .any(|k| crate::view::is_section_key(k))
+        );
         // A word of it changed: its two lines to read again, as its
         // interdiff shows them both changed; the rest read.
         let reworded = rewrapped.replace("whole", "entire");
         let c = patch_saying("a", &["one"], &reworded);
-        let recs = [&recs[..], &[Record::Patch(c.clone()), stack("s", &[&c], 1300)]].concat();
-        assert_eq!(of(&recs), Progress { lines: 2, total: 5, comments: 0 });
+        let recs = [
+            &recs[..],
+            &[Record::Patch(c.clone()), stack("s", &[&c], 1300)],
+        ]
+        .concat();
+        assert_eq!(
+            of(&recs),
+            Progress {
+                lines: 2,
+                total: 5,
+                comments: 0
+            }
+        );
         // A mark of a paragraph alone holds its section, no other.
         let held = with_sections(&c, vec![crate::view::message_keys(&c)[0].clone()]);
         assert_eq!(held.len(), 2);
         // A mark holding no section's key, as those made before marks
         // held them: only the lines it holds, the paragraph's two to read.
-        let old = [&start[..], &[mark(&a, changed_keys(&a), 1100), Record::Patch(b.clone()), stack("s", &[&b], 1200)]].concat();
+        let old = [
+            &start[..],
+            &[
+                mark(&a, changed_keys(&a), 1100),
+                Record::Patch(b.clone()),
+                stack("s", &[&b], 1200),
+            ],
+        ]
+        .concat();
         assert_eq!(of(&old).lines, 2);
     }
 

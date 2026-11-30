@@ -47,7 +47,10 @@ fn is_separator(line: &str) -> bool {
 pub fn parse_mbox(text: &str) -> Result<Vec<Draft>> {
     let mut mails: Vec<(Option<String>, Vec<&str>)> = Vec::new();
     let mut lines = text.split_inclusive('\n').peekable();
-    if lines.peek().is_some_and(|l| !is_separator(l.trim_end_matches('\n'))) {
+    if lines
+        .peek()
+        .is_some_and(|l| !is_separator(l.trim_end_matches('\n')))
+    {
         mails.push((None, Vec::new()));
     }
     for line in lines {
@@ -332,7 +335,14 @@ mod tests {
     fn a_line_of_the_message_starting_with_diff_is_the_messages() {
         let mail = "From: A <a@x>\nSubject: [PATCH] Bug 1 - add b\n\nThe old code made a mess of it.\ndiff between the two: none now.\nAnd this line is the message's too.\n---\n a.txt | 1 +\n\ndiff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
         let d = parse_mail(mail).unwrap();
-        assert_eq!(d.message, "Bug 1 - add b\n\nThe old code made a mess of it.\ndiff between the two: none now.\nAnd this line is the message's too.");
-        assert!(d.diff.starts_with("diff --git a/a.txt b/a.txt\n"), "{}", d.diff);
+        assert_eq!(
+            d.message,
+            "Bug 1 - add b\n\nThe old code made a mess of it.\ndiff between the two: none now.\nAnd this line is the message's too."
+        );
+        assert!(
+            d.diff.starts_with("diff --git a/a.txt b/a.txt\n"),
+            "{}",
+            d.diff
+        );
     }
 }

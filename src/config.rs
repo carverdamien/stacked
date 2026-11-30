@@ -107,17 +107,24 @@ impl InterLayout {
     /// Whether it draws the change as a patch of its own, rather than the
     /// interdiff.
     pub fn change(self) -> bool {
-        matches!(self, InterLayout::ChangeUnified | InterLayout::ChangeSides | InterLayout::ChangeCompact)
+        matches!(
+            self,
+            InterLayout::ChangeUnified | InterLayout::ChangeSides | InterLayout::ChangeCompact
+        )
     }
 
     /// Whether it needs two sides, and the room for them (`split_width`).
     pub fn sides(self) -> bool {
-        matches!(self, InterLayout::Sides | InterLayout::ChangeSides | InterLayout::ChangeCompact)
+        matches!(
+            self,
+            InterLayout::Sides | InterLayout::ChangeSides | InterLayout::ChangeCompact
+        )
     }
 }
 
 /// What `view.interdiff` is told it is not, when it names no view.
-const NOT_AN_INTERDIFF_VIEW: &str = "interdiff, columns, side-by-side, change-unified, change-side-by-side or change-compact";
+const NOT_AN_INTERDIFF_VIEW: &str =
+    "interdiff, columns, side-by-side, change-unified, change-side-by-side or change-compact";
 
 /// Which lines the interdiffs are drawn with at the start, on every screen
 /// that shows one, in every view of them: every line, as the two versions'
@@ -519,8 +526,14 @@ pub struct Colors {
 
 impl Default for Colors {
     fn default() -> Colors {
-        let specs: Vec<String> = Paint::ALL.iter().map(|p| p.default_spec().to_string()).collect();
-        let styles = specs.iter().map(|s| parse_color(s).unwrap_or_default()).collect();
+        let specs: Vec<String> = Paint::ALL
+            .iter()
+            .map(|p| p.default_spec().to_string())
+            .collect();
+        let styles = specs
+            .iter()
+            .map(|s| parse_color(s).unwrap_or_default())
+            .collect();
         Colors { specs, styles }
     }
 }
@@ -872,7 +885,9 @@ enum OneOrMore {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 
 /// `~/x`, as a setting names a path, as a path in $HOME.
@@ -889,7 +904,14 @@ pub fn expand(p: &str) -> PathBuf {
 /// at (`Config::editing`), and what StackED's window and `stacked web`'s
 /// page name while it runs.
 pub fn program(editor: &str) -> String {
-    editor.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("").to_string()
+    editor
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 /// Whether `editor` opens a window of its own, rather than running in a
@@ -898,9 +920,29 @@ pub fn program(editor: &str) -> String {
 pub fn own_window(editor: &str) -> bool {
     matches!(
         program(editor).as_str(),
-        "code" | "code-insiders" | "codium" | "cursor" | "zed" | "zeditor" | "subl" | "sublime_text" | "mate" | "bbedit"
-            | "gvim" | "mvim" | "nova" | "idea" | "open" | "gedit" | "gnome-text-editor" | "kate" | "kwrite" | "mousepad"
-            | "pluma" | "xed" | "geany"
+        "code"
+            | "code-insiders"
+            | "codium"
+            | "cursor"
+            | "zed"
+            | "zeditor"
+            | "subl"
+            | "sublime_text"
+            | "mate"
+            | "bbedit"
+            | "gvim"
+            | "mvim"
+            | "nova"
+            | "idea"
+            | "open"
+            | "gedit"
+            | "gnome-text-editor"
+            | "kate"
+            | "kwrite"
+            | "mousepad"
+            | "pluma"
+            | "xed"
+            | "geany"
     )
 }
 
@@ -974,18 +1016,28 @@ impl Config {
         if let Some(m) = a.ask_model {
             match crate::db::Model::parse(&m) {
                 Some(m) => c.agent.ask_model = Some(m),
-                None => wrong.push(format!("agent.ask_model: {m:?} is not {}", crate::db::Model::listed())),
+                None => wrong.push(format!(
+                    "agent.ask_model: {m:?} is not {}",
+                    crate::db::Model::listed()
+                )),
             }
         }
         if let Some(e) = a.ask_effort {
             match crate::db::Effort::parse(&e) {
                 Some(e) => c.agent.ask_effort = Some(e),
-                None => wrong.push(format!("agent.ask_effort: {e:?} is not {}", crate::db::Effort::listed())),
+                None => wrong.push(format!(
+                    "agent.ask_effort: {e:?} is not {}",
+                    crate::db::Effort::listed()
+                )),
             }
         }
         for (key, written, at) in [
             ("agent.worktree", &a.worktree, &mut c.agent.worktree),
-            ("agent.answer_only_worktree", &a.answer_only_worktree, &mut c.agent.answer_only_worktree),
+            (
+                "agent.answer_only_worktree",
+                &a.answer_only_worktree,
+                &mut c.agent.answer_only_worktree,
+            ),
         ] {
             if let Some(s) = written {
                 match Workspace::parse(s) {
@@ -1005,7 +1057,9 @@ impl Config {
             match s.as_str() {
                 "phabricator" => c.reviews.source = Source::Phabricator,
                 "none" => c.reviews.source = Source::None,
-                _ => wrong.push(format!("reviews.source: {s:?} is neither \"phabricator\" nor \"none\"")),
+                _ => wrong.push(format!(
+                    "reviews.source: {s:?} is neither \"phabricator\" nor \"none\""
+                )),
             }
         }
         if let Some(u) = w.reviews.url {
@@ -1028,14 +1082,18 @@ impl Config {
             let b = b.trim().trim_end_matches('/').to_string();
             match crate::refs::link(&b) {
                 Ok(_) => c.reviews.bugzilla = b,
-                Err(_) => wrong.push(format!("reviews.bugzilla: {b:?} is not a web link to a site, https://… or http://…")),
+                Err(_) => wrong.push(format!(
+                    "reviews.bugzilla: {b:?} is not a web link to a site, https://… or http://…"
+                )),
             }
         }
         if let Some(t) = w.reviews.conduit {
             match t.as_str() {
                 "curl" => c.reviews.conduit = Transport::Curl,
                 "moz-phab" => c.reviews.conduit = Transport::MozPhab,
-                _ => wrong.push(format!("reviews.conduit: {t:?} is neither \"curl\" nor \"moz-phab\"")),
+                _ => wrong.push(format!(
+                    "reviews.conduit: {t:?} is neither \"curl\" nor \"moz-phab\""
+                )),
             }
         }
         if let Some(m) = w.reviews.moz_phab {
@@ -1045,36 +1103,56 @@ impl Config {
         if let Some(l) = v.layout {
             match Layout::parse(&l) {
                 Some(l) => c.view.layout = l,
-                None => wrong.push(format!("view.layout: {l:?} is not unified, side-by-side, compact or unified-split")),
+                None => wrong.push(format!(
+                    "view.layout: {l:?} is not unified, side-by-side, compact or unified-split"
+                )),
             }
         }
         if let Some(i) = v.interdiff {
             match InterLayout::parse(&i) {
                 Some(i) => c.view.interdiff = i,
-                None => wrong.push(format!("view.interdiff: {i:?} is not {NOT_AN_INTERDIFF_VIEW}")),
+                None => wrong.push(format!(
+                    "view.interdiff: {i:?} is not {NOT_AN_INTERDIFF_VIEW}"
+                )),
             }
         }
         if let Some(l) = v.interdiff_lines {
             match InterLines::parse(&l) {
                 Some(l) => c.view.interdiff_lines = l,
-                None => wrong.push(format!("view.interdiff_lines: {l:?} is not every or changed")),
+                None => wrong.push(format!(
+                    "view.interdiff_lines: {l:?} is not every or changed"
+                )),
             }
         }
         c.view.reading = v.reading.unwrap_or(c.view.reading);
-        c.view.whitespace_needs_review = v.whitespace_needs_review.unwrap_or(c.view.whitespace_needs_review);
+        c.view.whitespace_needs_review = v
+            .whitespace_needs_review
+            .unwrap_or(c.view.whitespace_needs_review);
         match v.patches {
-            Some(WrittenPane::Flag(shown)) => c.view.patches = if shown { PatchesPane::Expanded } else { PatchesPane::Hidden },
+            Some(WrittenPane::Flag(shown)) => {
+                c.view.patches = if shown {
+                    PatchesPane::Expanded
+                } else {
+                    PatchesPane::Hidden
+                }
+            }
             Some(WrittenPane::Mode(m)) => match PatchesPane::parse(&m) {
                 Some(p) => c.view.patches = p,
-                None => wrong.push(format!("view.patches: {m:?} is not expanded, files or hidden")),
+                None => wrong.push(format!(
+                    "view.patches: {m:?} is not expanded, files or hidden"
+                )),
             },
             None => {}
         }
         match v.comments {
-            Some(WrittenPane::Flag(shown)) => c.view.comments = if shown { Pane::Expanded } else { Pane::Hidden },
+            Some(WrittenPane::Flag(shown)) => {
+                c.view.comments = if shown { Pane::Expanded } else { Pane::Hidden }
+            }
             Some(WrittenPane::Mode(m)) => match Pane::parse(&m) {
                 Some(p) => c.view.comments = p,
-                None => wrong.push(format!("view.comments: {m:?} is not expanded, compact or hidden")),
+                None => wrong.push(format!(
+                    "view.comments: {m:?} is not expanded, compact or hidden"
+                )),
             },
             None => {}
         }
@@ -1088,7 +1166,9 @@ impl Config {
         }
         if let Some(n) = v.message_width {
             if n < 20 {
-                wrong.push(format!("view.message_width: {n} is too narrow for the lines of a message"));
+                wrong.push(format!(
+                    "view.message_width: {n} is too narrow for the lines of a message"
+                ));
             } else {
                 c.view.message_width = n;
             }
@@ -1098,7 +1178,10 @@ impl Config {
             // is not used.
             let Some(p) = Paint::named(name) else {
                 let all: Vec<&str> = Paint::ALL.iter().map(|p| p.name()).collect();
-                return Err(format!("unknown colour `{name}` in [colors]: the colours are {}", all.join(", ")));
+                return Err(format!(
+                    "unknown colour `{name}` in [colors]: the colours are {}",
+                    all.join(", ")
+                ));
             };
             let was = c.colors.spec(p).to_string();
             if let Err(e) = c.colors.set(p, spec) {
@@ -1171,8 +1254,17 @@ impl Config {
             Err(e) => return (self.clone(), vec![format!("{}: {e}", path.display())]),
         };
         match self.over(&text) {
-            Ok((c, wrong)) => (c, wrong.into_iter().map(|w| format!("{}: {w}", path.display())).collect()),
-            Err(e) => (self.clone(), vec![format!("{}: {e}; none of it is used", path.display())]),
+            Ok((c, wrong)) => (
+                c,
+                wrong
+                    .into_iter()
+                    .map(|w| format!("{}: {w}", path.display()))
+                    .collect(),
+            ),
+            Err(e) => (
+                self.clone(),
+                vec![format!("{}: {e}; none of it is used", path.display())],
+            ),
         }
     }
 
@@ -1180,8 +1272,16 @@ impl Config {
     pub fn editor(&self) -> String {
         self.editor
             .clone()
-            .or_else(|| std::env::var("VISUAL").ok().filter(|e| !e.trim().is_empty()))
-            .or_else(|| std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()))
+            .or_else(|| {
+                std::env::var("VISUAL")
+                    .ok()
+                    .filter(|e| !e.trim().is_empty())
+            })
+            .or_else(|| {
+                std::env::var("EDITOR")
+                    .ok()
+                    .filter(|e| !e.trim().is_empty())
+            })
             .unwrap_or_else(|| "vi".into())
     }
 
@@ -1204,10 +1304,16 @@ impl Config {
             return format!("{editor} \"$1\"");
         };
         match program(&editor).as_str() {
-            "vi" | "vim" | "nvim" | "view" | "gvim" | "mvim" | "nano" | "pico" | "emacs" | "emacsclient" | "kak"
-            | "joe" | "jed" | "mg" | "ne" => format!("{editor} +{line} \"$1\""),
-            "hx" | "helix" | "subl" | "sublime_text" | "zed" | "zeditor" => format!("{editor} \"$1\":{line}"),
-            "code" | "code-insiders" | "codium" | "cursor" | "windsurf" => format!("{editor} --goto \"$1\":{line}"),
+            "vi" | "vim" | "nvim" | "view" | "gvim" | "mvim" | "nano" | "pico" | "emacs"
+            | "emacsclient" | "kak" | "joe" | "jed" | "mg" | "ne" => {
+                format!("{editor} +{line} \"$1\"")
+            }
+            "hx" | "helix" | "subl" | "sublime_text" | "zed" | "zeditor" => {
+                format!("{editor} \"$1\":{line}")
+            }
+            "code" | "code-insiders" | "codium" | "cursor" | "windsurf" => {
+                format!("{editor} --goto \"$1\":{line}")
+            }
             _ => format!("{editor} \"$1\""),
         }
     }
@@ -1240,9 +1346,16 @@ impl Config {
             None => format!("# {name} = ...   ({unset})\n"),
         };
         let path = |p: &Path| q(&p.to_string_lossy());
-        let list = |v: &[String]| format!("[{}]", v.iter().map(|s| q(s)).collect::<Vec<_>>().join(", "));
+        let list = |v: &[String]| {
+            format!(
+                "[{}]",
+                v.iter().map(|s| q(s)).collect::<Vec<_>>().join(", ")
+            )
+        };
         let mut out = String::new();
-        out.push_str("# stacked's settings. Each one is optional: what is not set is as below.\n\n");
+        out.push_str(
+            "# stacked's settings. Each one is optional: what is not set is as below.\n\n",
+        );
         out.push_str("# The database opened when none is named, nor $STACKED_FILE.\n");
         out.push_str(&match &self.file {
             Some(f) => format!("file = {}\n", path(f)),
@@ -1254,9 +1367,19 @@ impl Config {
              # editor takes it: +LINE for vi, vim, nvim, nano, emacs, kak; FILE:LINE for hx,\n\
              # zed, subl; --goto FILE:LINE for code.\n",
         );
-        out.push_str(&opt("editor", &self.editor, "$VISUAL, else $EDITOR, else vi"));
-        out.push_str("\n[agent]\n# The program asks run as claude: it is given claude's arguments.\n");
-        out.push_str(&opt("command", &self.agent.command, "$STACKED_CLAUDE, else claude"));
+        out.push_str(&opt(
+            "editor",
+            &self.editor,
+            "$VISUAL, else $EDITOR, else vi",
+        ));
+        out.push_str(
+            "\n[agent]\n# The program asks run as claude: it is given claude's arguments.\n",
+        );
+        out.push_str(&opt(
+            "command",
+            &self.agent.command,
+            "$STACKED_CLAUDE, else claude",
+        ));
         out.push_str("# Arguments added to every run.\n");
         out.push_str(&format!("args = {}\n", list(&self.agent.args)));
         out.push_str(&opt("model", &self.agent.model, "claude's own"));
@@ -1272,12 +1395,18 @@ impl Config {
              # commands that read, which stacked gives them. Nothing they are given reaches the\n\
              # network, so that a change cannot touch a remote: only what is added here could.\n",
         );
-        out.push_str(&format!("change_tools = {}\n", list(&self.agent.change_tools)));
+        out.push_str(&format!(
+            "change_tools = {}\n",
+            list(&self.agent.change_tools)
+        ));
         out.push_str(
             "# Tools answer-only asks may use, besides what reads the code and the stack, which\n\
              # stacked gives them: unless this is set, curl and jq, to read the web.\n",
         );
-        out.push_str(&format!("answer_tools = {}\n", list(&self.agent.answer_tools)));
+        out.push_str(&format!(
+            "answer_tools = {}\n",
+            list(&self.agent.answer_tools)
+        ));
         #[cfg(feature = "try-push")]
         {
             out.push_str(
@@ -1293,11 +1422,23 @@ impl Config {
              # review writes them in its checkout's own .stacked/local.toml, never here, and\n\
              # `stacked setup agent` lists them, to take out those you no longer allow.\n",
         );
-        out.push_str(&format!("change_accepted = {}\n", list(&self.agent.change_accepted)));
-        out.push_str(&format!("answer_accepted = {}\n", list(&self.agent.answer_accepted)));
-        out.push_str(&format!("test_accepted = {}\n", list(&self.agent.test_accepted)));
+        out.push_str(&format!(
+            "change_accepted = {}\n",
+            list(&self.agent.change_accepted)
+        ));
+        out.push_str(&format!(
+            "answer_accepted = {}\n",
+            list(&self.agent.answer_accepted)
+        ));
+        out.push_str(&format!(
+            "test_accepted = {}\n",
+            list(&self.agent.test_accepted)
+        ));
         #[cfg(feature = "try-push")]
-        out.push_str(&format!("try_accepted = {}\n", list(&self.agent.try_accepted)));
+        out.push_str(&format!(
+            "try_accepted = {}\n",
+            list(&self.agent.try_accepted)
+        ));
         out.push_str(
             "# Every ask runs in a worktree of its own, never in your checkout. A change works in\n\
              # a worktree of the stack's own, .stacked/NAME/agent: \"ondemand\", made the first time\n\
@@ -1309,7 +1450,10 @@ impl Config {
             "# An answer works in a worktree of the stack's own too, .stacked/NAME/answer-only-agent:\n\
              # \"ondemand\" or \"precreate\", as for a change.\n",
         );
-        out.push_str(&format!("answer_only_worktree = {}\n", q(self.agent.answer_only_worktree.name())));
+        out.push_str(&format!(
+            "answer_only_worktree = {}\n",
+            q(self.agent.answer_only_worktree.name())
+        ));
         out.push_str("# Where the agents' worktrees go.\n");
         out.push_str(&match &self.agent.worktrees {
             Some(w) => format!("worktrees = {}\n", path(w)),
@@ -1341,14 +1485,22 @@ impl Config {
              # Unless this is set, the dialog opens with none, and the model is picked there.\n",
             crate::db::Model::listed()
         ));
-        out.push_str(&opt("ask_model", &self.agent.ask_model.map(|m| m.id().to_string()), "none: picked in the dialog"));
+        out.push_str(&opt(
+            "ask_model",
+            &self.agent.ask_model.map(|m| m.id().to_string()),
+            "none: picked in the dialog",
+        ));
         out.push_str(&format!(
             "# The effort that dialog opens with, already picked, as claude's --effort takes it:\n\
              # {}. Unless this is set, the dialog opens with none,\n\
              # and the effort is picked there.\n",
             crate::db::Effort::listed()
         ));
-        out.push_str(&opt("ask_effort", &self.agent.ask_effort.map(|e| e.name().to_string()), "none: picked in the dialog"));
+        out.push_str(&opt(
+            "ask_effort",
+            &self.agent.ask_effort.map(|e| e.name().to_string()),
+            "none: picked in the dialog",
+        ));
         // Phabricator's, built with it (the moz-phab feature).
         if cfg!(feature = "moz-phab") {
             out.push_str("\n[reviews]\n# Where `moz-phab pull` reads reviews from, and `moz-phab import` revisions: \"phabricator\", or \"none\".\n");
@@ -1359,8 +1511,14 @@ impl Config {
                     Source::None => "none",
                 })
             ));
-            out.push_str("# The Phabricator a trailer's bare D123 is on, and whose token is used.\n");
-            out.push_str(&opt("url", &self.reviews.url, "the host each trailer's link names"));
+            out.push_str(
+                "# The Phabricator a trailer's bare D123 is on, and whose token is used.\n",
+            );
+            out.push_str(&opt(
+                "url",
+                &self.reviews.url,
+                "the host each trailer's link names",
+            ));
             out.push_str("# Where the tokens are, as moz-phab and arc keep them.\n");
             out.push_str(&format!("arcrc = {}\n", path(&self.reviews.arcrc)));
             out.push_str("# A token for url, rather than the file's.\n");
@@ -1401,21 +1559,31 @@ impl Config {
              # no index line, a hunk's header once though a change of base moved its numbers, and\n\
              # in the change, no line the change of base made (1 picks one there).\n",
         );
-        out.push_str(&format!("interdiff_lines = {}\n", q(v.interdiff_lines.name())));
+        out.push_str(&format!(
+            "interdiff_lines = {}\n",
+            q(v.interdiff_lines.name())
+        ));
         out.push_str("# Reading rather than commenting, at the start (2 switches).\n");
         out.push_str(&format!("reading = {}\n", v.reading));
         out.push_str(
             "# Whether changed lines that are empty or white space alone need review, in the\n\
              # reading mode: when not, they need no mark, and no count of lines to read holds them.\n",
         );
-        out.push_str(&format!("whitespace_needs_review = {}\n", v.whitespace_needs_review));
+        out.push_str(&format!(
+            "whitespace_needs_review = {}\n",
+            v.whitespace_needs_review
+        ));
         out.push_str(
             "# The patches on the left, at the start: \"expanded\" (their titles whole), \"files\" (the\n\
              # files of the patch picked listed under it, to jump to) or \"hidden\". The comments on\n\
              # the right: \"expanded\", \"compact\" (a line for each) or \"hidden\". The arrow toward a\n\
              # pane's edge cycles them.\n",
         );
-        out.push_str(&format!("patches = {}\ncomments = {}\n", q(v.patches.name()), q(v.comments.name())));
+        out.push_str(&format!(
+            "patches = {}\ncomments = {}\n",
+            q(v.patches.name()),
+            q(v.comments.name())
+        ));
         out.push_str("# The lines of claude's stream under a comment it works on.\n");
         out.push_str(&format!("stream_lines = {}\n", v.stream_lines));
         out.push_str("# The columns the middle needs for two sides, or for two halves; and a pane, for its\n# interdiffs side by side, or the change from one version to another.\n");
@@ -1432,7 +1600,12 @@ impl Config {
              # 255 or #rrggbb; and any of bold, dim, italic, ul, blink, reverse, strike.\n",
         );
         for p in Paint::ALL {
-            out.push_str(&format!("# {}\n{} = {}\n", p.what(), p.name(), q(self.colors.spec(p))));
+            out.push_str(&format!(
+                "# {}\n{} = {}\n",
+                p.what(),
+                p.name(),
+                q(self.colors.spec(p))
+            ));
         }
         out.push_str(
             "\n[keys]\n# The keys for each thing a key does, outside the comment editor (which reads\n\
@@ -1490,7 +1663,10 @@ impl Config {
                  # \"terminal\", in the terminal stacked web was started from, the page saying so meanwhile.\n\
                  # An editor with a window of its own, such as code or zed, opens that window either way.\n",
             );
-            out.push_str(&format!("editor = {}\n", toml::Value::String(self.web.editor.name().into())));
+            out.push_str(&format!(
+                "editor = {}\n",
+                toml::Value::String(self.web.editor.name().into())
+            ));
         }
         // A checkout's own setting alone: said, never written as one, so
         // that this, kept as the settings' file, sets no linter there.
@@ -1614,7 +1790,9 @@ fn kind_of(key: &str) -> Result<Kind, String> {
     }
     match key.strip_prefix("keys.") {
         Some(k) if Key::ALL.iter().any(|key| key.name() == k) => Ok(Kind::List),
-        _ => Err(format!("{key} is not a setting: `stacked config` prints them all")),
+        _ => Err(format!(
+            "{key} is not a setting: `stacked config` prints them all"
+        )),
     }
 }
 
@@ -1629,12 +1807,16 @@ fn gone_key(key: &str) -> Option<String> {
         return Some(DEMO_GONE.into());
     }
     let name = key.strip_prefix("keys.")?;
-    crate::keys::GONE.iter().find(|(n, _)| *n == name).map(|(n, why)| crate::keys::gone(n, why))
+    crate::keys::GONE
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(n, why)| crate::keys::gone(n, why))
 }
 
 /// Why `agent.setup` is no longer a setting: a file that still sets it is
 /// read all the same, the setting passed over, as it says nothing now.
-const SETUP_GONE: &str = "agent.setup is no longer a setting: no ask waits for the setup of the agent's tools any more";
+const SETUP_GONE: &str =
+    "agent.setup is no longer a setting: no ask waits for the setup of the agent's tools any more";
 
 /// Why `demo.seen` is no longer a setting: it was the tour's, `stacked
 /// demo`, which is gone; a file that still sets it is read all the same.
@@ -1656,12 +1838,20 @@ fn literal(key: &str, kind: Kind, values: &[String]) -> Result<String, String> {
             Ok(n) => n.to_string(),
             Err(_) => return Err(format!("{key} is a number, not {:?}", values[0])),
         },
-        Kind::List => toml::Value::Array(values.iter().map(|v| toml::Value::String(v.clone())).collect()).to_string(),
+        Kind::List => toml::Value::Array(
+            values
+                .iter()
+                .map(|v| toml::Value::String(v.clone()))
+                .collect(),
+        )
+        .to_string(),
         // `compact`, read as the files from a file written before them, is
         // not written.
         Kind::Patches => match one()? {
             v @ ("true" | "false") => v.to_string(),
-            v if PatchesPane::parse(v).is_some_and(|p| p.name() == v) => toml::Value::String(v.to_string()).to_string(),
+            v if PatchesPane::parse(v).is_some_and(|p| p.name() == v) => {
+                toml::Value::String(v.to_string()).to_string()
+            }
             v => return Err(format!("{key} is expanded, files or hidden, not {v:?}")),
         },
         Kind::Pane => match one()? {
@@ -1682,7 +1872,12 @@ fn literal(key: &str, kind: Kind, values: &[String]) -> Result<String, String> {
         },
         Kind::PortNumber => match port_number(one()?) {
             Some(p) => p.to_string(),
-            None => return Err(format!("{key} is a port from 1 to 65535, not {:?}", values[0])),
+            None => {
+                return Err(format!(
+                    "{key} is a port from 1 to 65535, not {:?}",
+                    values[0]
+                ));
+            }
         },
         Kind::WebEditor => match WebEditor::parse(one()?) {
             Some(e) => toml::Value::String(e.name().into()).to_string(),
@@ -1690,11 +1885,23 @@ fn literal(key: &str, kind: Kind, values: &[String]) -> Result<String, String> {
         },
         Kind::Model => match crate::db::Model::parse(one()?) {
             Some(m) => toml::Value::String(m.id().into()).to_string(),
-            None => return Err(format!("{key} is {}, not {:?}", crate::db::Model::listed(), values[0])),
+            None => {
+                return Err(format!(
+                    "{key} is {}, not {:?}",
+                    crate::db::Model::listed(),
+                    values[0]
+                ));
+            }
         },
         Kind::Effort => match crate::db::Effort::parse(one()?) {
             Some(e) => toml::Value::String(e.name().into()).to_string(),
-            None => return Err(format!("{key} is {}, not {:?}", crate::db::Effort::listed(), values[0])),
+            None => {
+                return Err(format!(
+                    "{key} is {}, not {:?}",
+                    crate::db::Effort::listed(),
+                    values[0]
+                ));
+            }
         },
         Kind::Color => {
             let v = one()?;
@@ -1741,8 +1948,18 @@ pub fn value_of(c: &Config, key: &str) -> Result<Vec<String>, String> {
         "agent.chain" => vec![c.agent.chain.to_string()],
         "agent.schema" => vec![c.agent.schema.to_string()],
         "agent.reach_check" => vec![c.agent.reach_check.to_string()],
-        "agent.ask_model" => c.agent.ask_model.iter().map(|m| m.id().to_string()).collect(),
-        "agent.ask_effort" => c.agent.ask_effort.iter().map(|e| e.name().to_string()).collect(),
+        "agent.ask_model" => c
+            .agent
+            .ask_model
+            .iter()
+            .map(|m| m.id().to_string())
+            .collect(),
+        "agent.ask_effort" => c
+            .agent
+            .ask_effort
+            .iter()
+            .map(|e| e.name().to_string())
+            .collect(),
         "reviews.source" => vec![match c.reviews.source {
             Source::Phabricator => "phabricator".into(),
             Source::None => "none".into(),
@@ -1776,7 +1993,11 @@ pub fn value_of(c: &Config, key: &str) -> Result<Vec<String>, String> {
         },
         _ => {
             let name = key.trim_start_matches("keys.");
-            let k = Key::ALL.iter().find(|k| k.name() == name).copied().unwrap_or(Key::Quit);
+            let k = Key::ALL
+                .iter()
+                .find(|k| k.name() == name)
+                .copied()
+                .unwrap_or(Key::Quit);
             c.keys.names(k)
         }
     })
@@ -1809,7 +2030,9 @@ pub fn local_only(key: &str) -> bool {
 /// Why the settings' file does not take `key`, a checkout's own setting
 /// alone.
 fn only_local(key: &str) -> String {
-    format!("{key} is a checkout's own setting, read only from its .stacked/local.toml: `stacked setup lint` writes it there; nothing written")
+    format!(
+        "{key} is a checkout's own setting, read only from its .stacked/local.toml: `stacked setup lint` writes it there; nothing written"
+    )
 }
 
 /// Whether `key` is a setting of the settings' file alone, never read from
@@ -1822,7 +2045,9 @@ pub fn global_only(key: &str) -> bool {
 /// Why a checkout's own settings do not take `key`, a setting of the
 /// settings' file alone.
 fn only_global(key: &str) -> String {
-    format!("{key} is read only from the settings' file, never from a checkout's own .stacked/local.toml")
+    format!(
+        "{key} is read only from the settings' file, never from a checkout's own .stacked/local.toml"
+    )
 }
 
 /// The settings' file's settings, and what is wrong with it: a checkout's
@@ -1858,7 +2083,9 @@ fn literals<'a>(settings: &[(&'a str, Vec<String>)]) -> Result<Vec<(&'a str, Str
 /// `text`, a settings' file, with each of `lits` (a key, and its value in
 /// the file's form) written as `with_setting` writes one.
 fn with_settings(text: &str, lits: &[(&str, String)]) -> String {
-    lits.iter().fold(text.to_string(), |text, (key, lit)| with_setting(&text, key, Some(lit)))
+    lits.iter().fold(text.to_string(), |text, (key, lit)| {
+        with_setting(&text, key, Some(lit))
+    })
 }
 
 /// Takes `key` out of the settings' file at `path`: it is then as it would
@@ -1887,7 +2114,12 @@ fn edit_settings(path: &Path, edit: impl FnOnce(&str) -> String) -> Result<(), S
     let (_, wrong) = Config::parse(&new).map_err(|e| at(&format!("{e}; nothing written")))?;
     let more: Vec<&String> = wrong.iter().filter(|w| !was.contains(w)).collect();
     if !more.is_empty() {
-        return Err(more.iter().map(|w| w.to_string()).collect::<Vec<_>>().join("; ") + "; nothing written");
+        return Err(more
+            .iter()
+            .map(|w| w.to_string())
+            .collect::<Vec<_>>()
+            .join("; ")
+            + "; nothing written");
     }
     write_settings(path, &new)
 }
@@ -1912,11 +2144,22 @@ fn with_setting(text: &str, key: &str, value: Option<&str>) -> String {
     let (start, end, there) = match table {
         None => (0, first_header, true),
         Some(t) => match lines.iter().position(|l| is(l, t)) {
-            Some(at) => (at + 1, lines[at + 1..].iter().position(|l| header(l)).map_or(lines.len(), |e| at + 1 + e), true),
+            Some(at) => (
+                at + 1,
+                lines[at + 1..]
+                    .iter()
+                    .position(|l| header(l))
+                    .map_or(lines.len(), |e| at + 1 + e),
+                true,
+            ),
             None => (lines.len(), lines.len(), false),
         },
     };
-    let assigns = |l: &str| l.trim_start().strip_prefix(name).is_some_and(|rest| rest.trim_start().starts_with('='));
+    let assigns = |l: &str| {
+        l.trim_start()
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    };
     let found = (start..end).find(|&i| assigns(lines[i]));
     let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     let line = value.map(|v| format!("{name} = {v}"));
@@ -1930,7 +2173,10 @@ fn with_setting(text: &str, key: &str, value: Option<&str>) -> String {
         // setting there, before any comment heading the first table.
         (None, Some(line)) if there => {
             let at = match table {
-                Some(_) => (start..end).rev().find(|&i| !lines[i].trim().is_empty()).map_or(start, |i| i + 1),
+                Some(_) => (start..end)
+                    .rev()
+                    .find(|&i| !lines[i].trim().is_empty())
+                    .map_or(start, |i| i + 1),
                 None => (0..end)
                     .rev()
                     .find(|&i| {
@@ -1978,7 +2224,8 @@ fn value_lines(lines: &[&str]) -> usize {
                 } else if c == q {
                     quote = None;
                 }
-            } else if line[line.char_indices().nth(i).map_or(0, |(b, _)| b)..].starts_with("\"\"\"") {
+            } else if line[line.char_indices().nth(i).map_or(0, |(b, _)| b)..].starts_with("\"\"\"")
+            {
                 triple = true;
                 i += 3;
                 continue;
@@ -2026,7 +2273,11 @@ fn loaded() -> &'static Loaded {
         let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let (config, more) = with_local(&global, &here);
         wrong.extend(more);
-        Loaded { config, wrong, given: false }
+        Loaded {
+            config,
+            wrong,
+            given: false,
+        }
     })
 }
 
@@ -2045,7 +2296,11 @@ pub fn warnings() -> &'static [String] {
 /// for the tests, which share one process. A stack's checkout's own local
 /// file is still read over it, by `of`.
 pub fn init(c: Config) {
-    let _ = LOADED.set(Loaded { config: c, wrong: vec![], given: true });
+    let _ = LOADED.set(Loaded {
+        config: c,
+        wrong: vec![],
+        given: true,
+    });
 }
 
 /// The settings of the checkout `dir` is in, as the files say them now:
@@ -2055,7 +2310,11 @@ pub fn init(c: Config) {
 /// a change to either file counts from the next ask.
 pub fn of(dir: &Path) -> (Config, Vec<String>) {
     let l = loaded();
-    let (global, mut wrong) = if l.given { (l.config.clone(), vec![]) } else { global() };
+    let (global, mut wrong) = if l.given {
+        (l.config.clone(), vec![])
+    } else {
+        global()
+    };
     let (config, more) = with_local(&global, dir);
     wrong.extend(more);
     (config, wrong)
@@ -2095,7 +2354,11 @@ fn not_yours(path: &Path) -> Option<String> {
             "{}: git tracks it, and a checkout's own settings are yours, not the repository's",
             path.display()
         )),
-        Err(e) => Some(format!("{}: git cannot tell whether it tracks it ({})", path.display(), e.0.trim())),
+        Err(e) => Some(format!(
+            "{}: git cannot tell whether it tracks it ({})",
+            path.display(),
+            e.0.trim()
+        )),
     }
 }
 
@@ -2110,14 +2373,23 @@ fn with_local(base: &Config, dir: &Path) -> (Config, Vec<String>) {
             None => {
                 let (mut c, mut wrong) = base.load_over(&p);
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
-                let passed: Vec<String> = keys_in(&text).into_iter().filter(|k| global_only(k) && kind_of(k).is_ok()).collect();
+                let passed: Vec<String> = keys_in(&text)
+                    .into_iter()
+                    .filter(|k| global_only(k) && kind_of(k).is_ok())
+                    .collect();
                 if !passed.is_empty() {
                     // As the settings' file has them; what is wrong with them
                     // here is not said, as they are not read.
                     c.web = base.web.clone();
                     let at = format!("{}: web.", p.display());
                     wrong.retain(|w| !w.starts_with(&at));
-                    wrong.extend(passed.iter().map(|k| format!("{}: {}: here it is passed over", p.display(), only_global(k))));
+                    wrong.extend(passed.iter().map(|k| {
+                        format!(
+                            "{}: {}: here it is passed over",
+                            p.display(),
+                            only_global(k)
+                        )
+                    }));
                 }
                 (c, wrong)
             }
@@ -2135,7 +2407,9 @@ pub fn read_local(path: &Path) -> bool {
 /// is one, it is yours, and stacked can read it.
 fn local_text(dir: &Path) -> Option<(PathBuf, String)> {
     let p = local_path(dir).filter(|p| p.exists() && not_yours(p).is_none())?;
-    let text = std::fs::read_to_string(&p).ok().filter(|t| Config::parse(t).is_ok())?;
+    let text = std::fs::read_to_string(&p)
+        .ok()
+        .filter(|t| Config::parse(t).is_ok())?;
     Some((p, text))
 }
 
@@ -2145,7 +2419,10 @@ fn sets(text: &str, key: &str) -> bool {
         return false;
     };
     match key.split_once('.') {
-        Some((table, name)) => t.get(table).and_then(|v| v.as_table()).is_some_and(|t| t.contains_key(name)),
+        Some((table, name)) => t
+            .get(table)
+            .and_then(|v| v.as_table())
+            .is_some_and(|t| t.contains_key(name)),
         None => t.contains_key(key),
     }
 }
@@ -2173,7 +2450,10 @@ pub fn local_keys(dir: &Path) -> Vec<String> {
     let Some((_, text)) = local_text(dir) else {
         return vec![];
     };
-    keys_in(&text).into_iter().filter(|k| !global_only(k)).collect()
+    keys_in(&text)
+        .into_iter()
+        .filter(|k| !global_only(k))
+        .collect()
 }
 
 /// The file whose `key` is the one in use in the checkout `dir` is in: its
@@ -2202,7 +2482,10 @@ pub fn file_sets(path: &Path, key: &str) -> bool {
 pub fn local_value(dir: &Path, key: &str) -> Result<Option<Vec<String>>, String> {
     kind_of(key)?;
     if global_only(key) {
-        return Err(format!("{}: `stacked config {key}` reads it", only_global(key)));
+        return Err(format!(
+            "{}: `stacked config {key}` reads it",
+            only_global(key)
+        ));
     }
     let p = local_file(dir)?;
     let text = match std::fs::read_to_string(&p) {
@@ -2239,7 +2522,10 @@ pub fn set_local(dir: &Path, key: &str, values: &[String]) -> Result<PathBuf, St
 /// `stacked web`'s, the settings' file's alone. Where it wrote.
 pub fn set_local_all(dir: &Path, settings: &[(&str, Vec<String>)]) -> Result<PathBuf, String> {
     if let Some((key, _)) = settings.iter().find(|(key, _)| global_only(key)) {
-        return Err(format!("{}: `stacked config {key} …` writes it there; nothing written", only_global(key)));
+        return Err(format!(
+            "{}: `stacked config {key} …` writes it there; nothing written",
+            only_global(key)
+        ));
     }
     let lits = literals(settings)?;
     let p = local_to_write(dir)?;
@@ -2278,7 +2564,11 @@ pub fn mark_local(text: &str, local: &[String]) -> String {
             && !t.starts_with('#')
         {
             let name = name.trim();
-            let key = if table.is_empty() { name.to_string() } else { format!("{table}.{name}") };
+            let key = if table.is_empty() {
+                name.to_string()
+            } else {
+                format!("{table}.{name}")
+            };
             if local.contains(&key) {
                 out.push_str("   # .stacked/local.toml");
             }
@@ -2321,10 +2611,17 @@ pub fn given(key: &str) -> Result<Given, String> {
         (Kind::Effort, _) => Given::OneOf(&crate::db::Effort::NAMES),
         (Kind::Text, "reviews.source") => Given::OneOf(&["phabricator", "none"]),
         (Kind::Text, "reviews.conduit") => Given::OneOf(&["curl", "moz-phab"]),
-        (Kind::Text, "view.layout") => Given::OneOf(&["unified", "side-by-side", "compact", "unified-split"]),
-        (Kind::Text, "view.interdiff") => {
-            Given::OneOf(&["interdiff", "columns", "side-by-side", "change-unified", "change-side-by-side", "change-compact"])
+        (Kind::Text, "view.layout") => {
+            Given::OneOf(&["unified", "side-by-side", "compact", "unified-split"])
         }
+        (Kind::Text, "view.interdiff") => Given::OneOf(&[
+            "interdiff",
+            "columns",
+            "side-by-side",
+            "change-unified",
+            "change-side-by-side",
+            "change-compact",
+        ]),
         (Kind::Text, "view.interdiff_lines") => Given::OneOf(&["every", "changed"]),
         (Kind::List, _) => Given::List,
         (Kind::Text, _) => Given::Typed("any text"),
@@ -2345,10 +2642,17 @@ pub fn typed(key: &str, text: &str) -> Result<Vec<String>, String> {
     if given(key)? != Given::List {
         return Ok(vec![text.to_string()]);
     }
-    let wrong = || format!("{key} is a list, written as the file writes one: [\"one\", \"two\"], or [] for none");
+    let wrong = || {
+        format!(
+            "{key} is a list, written as the file writes one: [\"one\", \"two\"], or [] for none"
+        )
+    };
     let t: toml::Table = toml::from_str(&format!("v = {text}")).map_err(|_| wrong())?;
     match t.get("v") {
-        Some(toml::Value::Array(all)) => all.iter().map(|v| v.as_str().map(String::from).ok_or_else(wrong)).collect(),
+        Some(toml::Value::Array(all)) => all
+            .iter()
+            .map(|v| v.as_str().map(String::from).ok_or_else(wrong))
+            .collect(),
         _ => Err(wrong()),
     }
 }
@@ -2375,7 +2679,9 @@ pub fn written(text: &str, key: &str) -> Option<toml::Value> {
 /// Whether `key` holds a secret, as a token is: never shown, only whether
 /// it is set.
 pub fn secret(key: &str) -> bool {
-    key.rsplit('.').next().is_some_and(|name| name.contains("token"))
+    key.rsplit('.')
+        .next()
+        .is_some_and(|name| name.contains("token"))
 }
 
 /// The settings in effect in the checkout `dir` is in, the settings' file
@@ -2418,8 +2724,15 @@ mod tests {
         assert_eq!(c.agent_args(), ["--model", "opus"]);
         assert_eq!(c.agent.tools, ["mcp__bugzilla__*"]);
         assert_eq!(c.reviews.url.as_deref(), Some("https://phab.example.com"));
-        assert_eq!(c.reviews.source, Source::Phabricator, "what is wrong keeps its default");
-        assert_eq!(wrong, ["reviews.source: \"nowhere\" is neither \"phabricator\" nor \"none\""]);
+        assert_eq!(
+            c.reviews.source,
+            Source::Phabricator,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            ["reviews.source: \"nowhere\" is neither \"phabricator\" nor \"none\""]
+        );
         assert_eq!((c.view.layout, c.view.reading), (Layout::Compact, true));
         assert_eq!(c.keys.label(Key::Menu), "m");
         assert_eq!(c.editing(Some(12)), "hx \"$1\":12");
@@ -2435,10 +2748,20 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(with("vim").editing(Some(7)), "vim +7 \"$1\"");
-        assert_eq!(with("/usr/bin/nvim -u NONE").editing(Some(7)), "/usr/bin/nvim -u NONE +7 \"$1\"");
+        assert_eq!(
+            with("/usr/bin/nvim -u NONE").editing(Some(7)),
+            "/usr/bin/nvim -u NONE +7 \"$1\""
+        );
         assert_eq!(with("hx").editing(Some(7)), "hx \"$1\":7");
-        assert_eq!(with("code --wait").editing(Some(7)), "code --wait --goto \"$1\":7");
-        assert_eq!(with("ed").editing(Some(7)), "ed \"$1\"", "one not known is given the file alone");
+        assert_eq!(
+            with("code --wait").editing(Some(7)),
+            "code --wait --goto \"$1\":7"
+        );
+        assert_eq!(
+            with("ed").editing(Some(7)),
+            "ed \"$1\"",
+            "one not known is given the file alone"
+        );
         assert_eq!(with("vim").editing(None), "vim \"$1\"");
         assert_eq!(with("kak +{line}").editing(Some(3)), "kak +3 \"$1\"");
         // The program each runs, as StackED and `stacked web` name it while
@@ -2449,7 +2772,11 @@ mod tests {
         assert_eq!(program(""), "");
         // Those with a window of their own, by that program: run as they
         // are, never in a terminal, nor in `stacked web`'s page.
-        assert!(own_window("code --wait") && own_window("/opt/homebrew/bin/zed --wait") && own_window("open -W -n -a TextEdit"));
+        assert!(
+            own_window("code --wait")
+                && own_window("/opt/homebrew/bin/zed --wait")
+                && own_window("open -W -n -a TextEdit")
+        );
         assert!(own_window("gedit --wait") && own_window("/usr/bin/kate -b"));
         assert!(!own_window("hx") && !own_window("/usr/bin/vim -p") && !own_window(""));
     }
@@ -2466,10 +2793,16 @@ mod tests {
         assert_eq!(c.editor.as_deref(), Some("hx"));
         assert!(!c.render().contains("[demo]"), "{}", c.render());
         let gone = "demo.seen is no longer a setting: there is no tour any more";
-        assert_eq!(set(&path, "demo.seen", &[String::from("true")]), Err(format!("{gone}; nothing written")));
+        assert_eq!(
+            set(&path, "demo.seen", &[String::from("true")]),
+            Err(format!("{gone}; nothing written"))
+        );
         assert_eq!(value_of(&c, "demo.seen"), Err(gone.to_string()));
         unset(&path, "demo.seen").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "editor = \"hx\"\n\n[demo]\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "editor = \"hx\"\n\n[demo]\n"
+        );
     }
 
     #[test]
@@ -2485,105 +2818,248 @@ mod tests {
         assert_eq!(value_of(&c, "editor"), Ok(vec![]), "not set");
         // At the top, after the last setting there.
         set(&path, "editor", &vals(&["hx {file}:{line}"])).unwrap();
-        assert_eq!(read(), mine.replace("file = \"stacks.jsonl\"\n", "file = \"stacks.jsonl\"\neditor = \"hx {file}:{line}\"\n"));
+        assert_eq!(
+            read(),
+            mine.replace(
+                "file = \"stacks.jsonl\"\n",
+                "file = \"stacks.jsonl\"\neditor = \"hx {file}:{line}\"\n"
+            )
+        );
         // A setting there, replaced: a list over several lines whole.
         set(&path, "agent.args", &vals(&["--model", "opus"])).unwrap();
-        assert!(read().ends_with("[agent]\nargs = [\"--model\", \"opus\"]\n"), "{}", read());
+        assert!(
+            read().ends_with("[agent]\nargs = [\"--model\", \"opus\"]\n"),
+            "{}",
+            read()
+        );
         set(&path, "view.layout", &vals(&["side-by-side"])).unwrap();
-        assert!(read().contains("[view]\nlayout = \"side-by-side\"\n\n[agent]"), "{}", read());
+        assert!(
+            read().contains("[view]\nlayout = \"side-by-side\"\n\n[agent]"),
+            "{}",
+            read()
+        );
         // A table not there, made at the end.
         set(&path, "keys.down", &vals(&["down", "j"])).unwrap();
-        assert!(read().ends_with("\n\n[keys]\ndown = [\"down\", \"j\"]\n"), "{}", read());
+        assert!(
+            read().ends_with("\n\n[keys]\ndown = [\"down\", \"j\"]\n"),
+            "{}",
+            read()
+        );
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!(value_of(&c, "keys.down"), Ok(vec!["down".to_string(), "j".to_string()]));
+        assert_eq!(
+            value_of(&c, "keys.down"),
+            Ok(vec!["down".to_string(), "j".to_string()])
+        );
         assert_eq!(c.editor.as_deref(), Some("hx {file}:{line}"));
         // Taken out: as without it.
         unset(&path, "view.layout").unwrap();
         assert!(read().contains("[view]\n\n[agent]"), "{}", read());
-        assert_eq!(value_of(&Config::load(&path).0, "view.layout"), Ok(vec!["unified".to_string()]));
+        assert_eq!(
+            value_of(&Config::load(&path).0, "view.layout"),
+            Ok(vec!["unified".to_string()])
+        );
         // Refused, the file as it was: no such setting, a value of the
         // wrong kind, one stacked would not take.
         let before = read();
-        assert!(set(&path, "colour", &vals(&["red"])).unwrap_err().contains("not a setting"));
-        assert!(set(&path, "view.reading", &vals(&["maybe"])).unwrap_err().contains("true or false"));
-        assert!(set(&path, "view.split_width", &vals(&["wide"])).unwrap_err().contains("a number"));
-        assert!(set(&path, "editor", &vals(&["a", "b"])).unwrap_err().contains("one value"));
+        assert!(
+            set(&path, "colour", &vals(&["red"]))
+                .unwrap_err()
+                .contains("not a setting")
+        );
+        assert!(
+            set(&path, "view.reading", &vals(&["maybe"]))
+                .unwrap_err()
+                .contains("true or false")
+        );
+        assert!(
+            set(&path, "view.split_width", &vals(&["wide"]))
+                .unwrap_err()
+                .contains("a number")
+        );
+        assert!(
+            set(&path, "editor", &vals(&["a", "b"]))
+                .unwrap_err()
+                .contains("one value")
+        );
         let e = set(&path, "view.layout", &vals(&["sideways"])).unwrap_err();
-        assert!(e.contains("view.layout") && e.contains("nothing written"), "{e}");
-        assert!(set(&path, "keys.menu", &vals(&["ctrl-nothing-at-all"])).unwrap_err().contains("keys.menu"));
+        assert!(
+            e.contains("view.layout") && e.contains("nothing written"),
+            "{e}"
+        );
+        assert!(
+            set(&path, "keys.menu", &vals(&["ctrl-nothing-at-all"]))
+                .unwrap_err()
+                .contains("keys.menu")
+        );
         assert_eq!(read(), before);
     }
 
     #[test]
     fn the_calls_of_conduit_are_made_by_curl_unless_moz_phab_is_set() {
         let c = Config::default();
-        assert_eq!((c.reviews.conduit, c.reviews.moz_phab.as_path()), (Transport::Curl, Path::new("moz-phab")));
-        let (c, wrong) = Config::parse("[reviews]\nconduit = \"moz-phab\"\nmoz_phab = \"~/bin/moz-phab\"\n").unwrap();
+        assert_eq!(
+            (c.reviews.conduit, c.reviews.moz_phab.as_path()),
+            (Transport::Curl, Path::new("moz-phab"))
+        );
+        let (c, wrong) =
+            Config::parse("[reviews]\nconduit = \"moz-phab\"\nmoz_phab = \"~/bin/moz-phab\"\n")
+                .unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.reviews.conduit, c.reviews.moz_phab.clone()), (Transport::MozPhab, home().join("bin/moz-phab")));
-        assert_eq!(value_of(&c, "reviews.conduit"), Ok(vec!["moz-phab".to_string()]));
+        assert_eq!(
+            (c.reviews.conduit, c.reviews.moz_phab.clone()),
+            (Transport::MozPhab, home().join("bin/moz-phab"))
+        );
+        assert_eq!(
+            value_of(&c, "reviews.conduit"),
+            Ok(vec!["moz-phab".to_string()])
+        );
         let (c, wrong) = Config::parse("[reviews]\nconduit = \"wget\"\n").unwrap();
-        assert_eq!(c.reviews.conduit, Transport::Curl, "what is wrong keeps its default");
-        assert_eq!(wrong, ["reviews.conduit: \"wget\" is neither \"curl\" nor \"moz-phab\""]);
-        assert_eq!(Config::default().render().contains("\nconduit = \"curl\"\n"), cfg!(feature = "moz-phab"));
+        assert_eq!(
+            c.reviews.conduit,
+            Transport::Curl,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            ["reviews.conduit: \"wget\" is neither \"curl\" nor \"moz-phab\""]
+        );
+        assert_eq!(
+            Config::default()
+                .render()
+                .contains("\nconduit = \"curl\"\n"),
+            cfg!(feature = "moz-phab")
+        );
     }
 
     #[test]
     fn the_bugzilla_a_bug_opens_on_is_a_web_link_to_a_site() {
-        assert_eq!(Config::default().reviews.bugzilla, "https://bugzilla.mozilla.org");
-        let (c, wrong) = Config::parse("[reviews]\nbugzilla = \"https://bugzilla.example.com/\"\n").unwrap();
+        assert_eq!(
+            Config::default().reviews.bugzilla,
+            "https://bugzilla.mozilla.org"
+        );
+        let (c, wrong) =
+            Config::parse("[reviews]\nbugzilla = \"https://bugzilla.example.com/\"\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!(c.reviews.bugzilla, "https://bugzilla.example.com", "its last slash taken off");
-        assert_eq!(value_of(&c, "reviews.bugzilla"), Ok(vec!["https://bugzilla.example.com".to_string()]));
+        assert_eq!(
+            c.reviews.bugzilla, "https://bugzilla.example.com",
+            "its last slash taken off"
+        );
+        assert_eq!(
+            value_of(&c, "reviews.bugzilla"),
+            Ok(vec!["https://bugzilla.example.com".to_string()])
+        );
         // What is not one keeps the default, and is said.
         let (c, wrong) = Config::parse("[reviews]\nbugzilla = \"bugzilla.example.com\"\n").unwrap();
         assert_eq!(c.reviews.bugzilla, BUGZILLA);
-        assert_eq!(wrong, ["reviews.bugzilla: \"bugzilla.example.com\" is not a web link to a site, https://… or http://…"]);
+        assert_eq!(
+            wrong,
+            [
+                "reviews.bugzilla: \"bugzilla.example.com\" is not a web link to a site, https://… or http://…"
+            ]
+        );
         // Printed with Phabricator's settings, when stacked is built with them.
-        assert_eq!(Config::default().render().contains("\nbugzilla = \"https://bugzilla.mozilla.org\"\n"), cfg!(feature = "moz-phab"));
+        assert_eq!(
+            Config::default()
+                .render()
+                .contains("\nbugzilla = \"https://bugzilla.mozilla.org\"\n"),
+            cfg!(feature = "moz-phab")
+        );
         // Written, or refused with the file as it was.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
-        set(&path, "reviews.bugzilla", &["https://bz.example.com".to_string()]).unwrap();
-        assert_eq!(Config::load(&path).0.reviews.bugzilla, "https://bz.example.com");
+        set(
+            &path,
+            "reviews.bugzilla",
+            &["https://bz.example.com".to_string()],
+        )
+        .unwrap();
+        assert_eq!(
+            Config::load(&path).0.reviews.bugzilla,
+            "https://bz.example.com"
+        );
         let before = std::fs::read_to_string(&path).unwrap();
         let e = set(&path, "reviews.bugzilla", &["nowhere".to_string()]).unwrap_err();
-        assert!(e.contains("\"nowhere\" is not a web link") && e.ends_with("nothing written"), "{e}");
+        assert!(
+            e.contains("\"nowhere\" is not a web link") && e.ends_with("nothing written"),
+            "{e}"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
     }
 
     #[test]
     fn colours_are_set_as_git_writes_them() {
         use ratatui::style::{Color, Modifier};
-        let (c, wrong) = Config::parse("[colors]\nyou = \"208 bold\"\nagent = \"purpleish\"\n").unwrap();
-        assert_eq!(c.colors.style(Paint::You), Style::new().fg(Color::Indexed(208)).add_modifier(Modifier::BOLD));
-        assert_eq!(c.colors.spec(Paint::Agent), "134", "what is wrong keeps its default");
+        let (c, wrong) =
+            Config::parse("[colors]\nyou = \"208 bold\"\nagent = \"purpleish\"\n").unwrap();
+        assert_eq!(
+            c.colors.style(Paint::You),
+            Style::new()
+                .fg(Color::Indexed(208))
+                .add_modifier(Modifier::BOLD)
+        );
+        assert_eq!(
+            c.colors.spec(Paint::Agent),
+            "134",
+            "what is wrong keeps its default"
+        );
         assert_eq!(c.colors.spec(Paint::Added), "green", "what is not set too");
         // A pane's pick while the cursor is elsewhere: on a grey background,
         // its text as it is.
         assert_eq!(c.colors.spec(Paint::Picked), "normal 238");
-        assert_eq!(c.colors.style(Paint::Picked), Style::new().bg(Color::Indexed(238)));
+        assert_eq!(
+            c.colors.style(Paint::Picked),
+            Style::new().bg(Color::Indexed(238))
+        );
         // Code in a comment's markdown: light grey on a dark grey.
-        assert_eq!(c.colors.style(Paint::Code), Style::new().fg(Color::Indexed(252)).bg(Color::Indexed(236)));
+        assert_eq!(
+            c.colors.style(Paint::Code),
+            Style::new().fg(Color::Indexed(252)).bg(Color::Indexed(236))
+        );
         assert_eq!(wrong.len(), 1, "{wrong:?}");
-        assert!(wrong[0].starts_with("colors.agent: \"purpleish\" is not a colour") && wrong[0].ends_with("; it stays \"134\""), "{wrong:?}");
+        assert!(
+            wrong[0].starts_with("colors.agent: \"purpleish\" is not a colour")
+                && wrong[0].ends_with("; it stays \"134\""),
+            "{wrong:?}"
+        );
         // A colour there is not, as any setting there is not: the file is
         // not used.
         let e = Config::parse("[colors]\ncomment = \"red\"\n").unwrap_err();
-        assert!(e.contains("unknown colour `comment`") && e.contains("you, agent, reviewer"), "{e}");
+        assert!(
+            e.contains("unknown colour `comment`") && e.contains("you, agent, reviewer"),
+            "{e}"
+        );
         // Written, read and refused as any setting is.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         let vals = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         set(&path, "colors.added", &vals(&["brightgreen"])).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\nadded = \"brightgreen\"\n");
-        assert_eq!(value_of(&Config::load(&path).0, "colors.added"), Ok(vec!["brightgreen".to_string()]));
-        assert_eq!(value_of(&Config::default(), "colors.you"), Ok(vec!["172".to_string()]));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[colors]\nadded = \"brightgreen\"\n"
+        );
+        assert_eq!(
+            value_of(&Config::load(&path).0, "colors.added"),
+            Ok(vec!["brightgreen".to_string()])
+        );
+        assert_eq!(
+            value_of(&Config::default(), "colors.you"),
+            Ok(vec!["172".to_string()])
+        );
         let e = set(&path, "colors.added", &vals(&["greenish"])).unwrap_err();
-        assert!(e.contains("colors.added: \"greenish\" is not a colour"), "{e}");
-        assert!(set(&path, "colors.comment", &vals(&["red"])).unwrap_err().contains("not a setting"));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[colors]\nadded = \"brightgreen\"\n");
+        assert!(
+            e.contains("colors.added: \"greenish\" is not a colour"),
+            "{e}"
+        );
+        assert!(
+            set(&path, "colors.comment", &vals(&["red"]))
+                .unwrap_err()
+                .contains("not a setting")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[colors]\nadded = \"brightgreen\"\n"
+        );
     }
 
     #[test]
@@ -2602,12 +3078,22 @@ mod tests {
         assert_eq!(c.colors.spec(Paint::Agent), "99");
         assert_eq!(c.keys.names(Key::Down), ["down", "j"]);
         // What it does not set, or sets wrong, is as it was.
-        assert_eq!((c.editor.as_deref(), c.agent.args.as_slice()), (Some("vim"), &["--verbose".to_string()][..]));
+        assert_eq!(
+            (c.editor.as_deref(), c.agent.args.as_slice()),
+            (Some("vim"), &["--verbose".to_string()][..])
+        );
         assert_eq!(c.view.layout, Layout::Compact);
         assert_eq!(c.colors.spec(Paint::You), "208");
-        assert_eq!((c.keys.label(Key::Menu), c.keys.names(Key::Up)), ("m".to_string(), vec!["up".to_string(), "k".to_string()]));
+        assert_eq!(
+            (c.keys.label(Key::Menu), c.keys.names(Key::Up)),
+            ("m".to_string(), vec!["up".to_string(), "k".to_string()])
+        );
         assert_eq!(wrong.len(), 2, "{wrong:?}");
-        assert!(wrong[0].starts_with("view.layout: \"sideways\"") && wrong[1].ends_with("; it stays \"208\""), "{wrong:?}");
+        assert!(
+            wrong[0].starts_with("view.layout: \"sideways\"")
+                && wrong[1].ends_with("; it stays \"208\""),
+            "{wrong:?}"
+        );
         // An empty list is none; an empty editor, the one of $VISUAL.
         let (c, _) = global.over("editor = \"\"\n[agent]\ntools = []\n").unwrap();
         assert!(c.agent.tools.is_empty() && c.editor.is_none());
@@ -2615,7 +3101,10 @@ mod tests {
         let (_, wrong) = global.over("[keys]\ndown = [\"k\"]\n").unwrap();
         assert_eq!(wrong, ["keys: k is up and down; it does the first"]);
         let (twice, _) = Config::parse("[keys]\nup = [\"k\"]\ndown = [\"k\"]\n").unwrap();
-        assert_eq!(twice.over("[keys]\nmenu = \"m\"\n").unwrap().1, Vec::<String>::new());
+        assert_eq!(
+            twice.over("[keys]\nmenu = \"m\"\n").unwrap().1,
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -2626,7 +3115,8 @@ mod tests {
         let git = |args: &[&str]| crate::git::git(&top, args).unwrap();
         git(&["init", "-q"]);
         let vals = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let (base, _) = Config::parse("editor = \"vim\"\n[agent]\ntools = [\"mcp__bugzilla__*\"]\n").unwrap();
+        let (base, _) =
+            Config::parse("editor = \"vim\"\n[agent]\ntools = [\"mcp__bugzilla__*\"]\n").unwrap();
         // None yet: the settings as they are.
         assert_eq!(with_local(&base, &top.join("sub")), (base.clone(), vec![]));
         // Written from anywhere in the checkout, at its top, out of git's
@@ -2636,14 +3126,23 @@ mod tests {
         assert_eq!(git(&["status", "--porcelain", "--untracked-files=all"]), "");
         let (c, wrong) = with_local(&base, &top.join("sub"));
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.agent.tools.clone(), c.editor.as_deref()), (vals(&["mcp__moz__*"]), Some("vim")));
-        assert_eq!(local_value(&top, "agent.tools"), Ok(Some(vals(&["mcp__moz__*"]))));
+        assert_eq!(
+            (c.agent.tools.clone(), c.editor.as_deref()),
+            (vals(&["mcp__moz__*"]), Some("vim"))
+        );
+        assert_eq!(
+            local_value(&top, "agent.tools"),
+            Ok(Some(vals(&["mcp__moz__*"])))
+        );
         assert_eq!(local_value(&top, "editor"), Ok(None));
         assert_eq!(local_keys(&top), ["agent.tools"]);
         assert!(file_sets(&local, "agent.tools") && !file_sets(&local, "editor"));
         // As `stacked config` prints them, the checkout's said so.
         let shown = mark_local(&c.render(), &local_keys(&top));
-        assert!(shown.contains("\ntools = [\"mcp__moz__*\"]   # .stacked/local.toml\n"), "{shown}");
+        assert!(
+            shown.contains("\ntools = [\"mcp__moz__*\"]   # .stacked/local.toml\n"),
+            "{shown}"
+        );
         assert!(shown.contains("\neditor = \"vim\"\n"), "{shown}");
         // Taken out: the settings' own again.
         unset_local(&top, "agent.tools").unwrap();
@@ -2664,7 +3163,11 @@ mod tests {
         // Outside a checkout, there is none.
         let out = tmp.path().canonicalize().unwrap();
         assert_eq!(local_path(&out), None);
-        assert!(set_local(&out, "editor", &vals(&["hx"])).unwrap_err().contains("is not in a git checkout"));
+        assert!(
+            set_local(&out, "editor", &vals(&["hx"]))
+                .unwrap_err()
+                .contains("is not in a git checkout")
+        );
     }
 
     #[test]
@@ -2677,25 +3180,64 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(c.view.patches, PatchesPane::Files);
         let (c, _) = Config::parse("[view]\npatches = false\n").unwrap();
-        assert_eq!(c.view.patches, PatchesPane::Hidden, "hidden, as before there were modes");
+        assert_eq!(
+            c.view.patches,
+            PatchesPane::Hidden,
+            "hidden, as before there were modes"
+        );
         let (c, wrong) = Config::parse("[view]\npatches = \"wide\"\n").unwrap();
-        assert_eq!(c.view.patches, PatchesPane::Expanded, "what is wrong keeps its default");
-        assert_eq!(wrong, ["view.patches: \"wide\" is not expanded, files or hidden"]);
+        assert_eq!(
+            c.view.patches,
+            PatchesPane::Expanded,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            ["view.patches: \"wide\" is not expanded, files or hidden"]
+        );
         // Written, read and refused as any setting is; compact is read, and
         // not written.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         let vals = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         set(&path, "view.patches", &vals(&["files"])).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\npatches = \"files\"\n");
-        assert_eq!(value_of(&Config::load(&path).0, "view.patches"), Ok(vals(&["files"])));
-        assert!(set(&path, "view.patches", &vals(&["compact"])).unwrap_err().contains("expanded, files or hidden, not \"compact\""));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\npatches = \"files\"\n"
+        );
+        assert_eq!(
+            value_of(&Config::load(&path).0, "view.patches"),
+            Ok(vals(&["files"]))
+        );
+        assert!(
+            set(&path, "view.patches", &vals(&["compact"]))
+                .unwrap_err()
+                .contains("expanded, files or hidden, not \"compact\"")
+        );
         std::fs::write(&path, "[view]\npatches = \"compact\"\n").unwrap();
-        assert_eq!(value_of(&Config::load(&path).0, "view.patches"), Ok(vals(&["files"])));
-        assert!(Config::default().render().contains("\npatches = \"expanded\"\n"));
+        assert_eq!(
+            value_of(&Config::load(&path).0, "view.patches"),
+            Ok(vals(&["files"]))
+        );
+        assert!(
+            Config::default()
+                .render()
+                .contains("\npatches = \"expanded\"\n")
+        );
         // ← on the patches cycles them.
-        let all = [PatchesPane::Expanded, PatchesPane::Files, PatchesPane::Hidden];
-        assert_eq!(all.map(PatchesPane::next), [PatchesPane::Files, PatchesPane::Hidden, PatchesPane::Expanded]);
+        let all = [
+            PatchesPane::Expanded,
+            PatchesPane::Files,
+            PatchesPane::Hidden,
+        ];
+        assert_eq!(
+            all.map(PatchesPane::next),
+            [
+                PatchesPane::Files,
+                PatchesPane::Hidden,
+                PatchesPane::Expanded
+            ]
+        );
     }
 
     #[test]
@@ -2704,19 +3246,47 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(c.view.comments, Pane::Compact);
         let (c, _) = Config::parse("[view]\ncomments = false\n").unwrap();
-        assert_eq!(c.view.comments, Pane::Hidden, "hidden, as before there were modes");
+        assert_eq!(
+            c.view.comments,
+            Pane::Hidden,
+            "hidden, as before there were modes"
+        );
         let (c, wrong) = Config::parse("[view]\ncomments = \"files\"\n").unwrap();
-        assert_eq!(c.view.comments, Pane::Expanded, "the files are the patches'");
-        assert_eq!(wrong, ["view.comments: \"files\" is not expanded, compact or hidden"]);
+        assert_eq!(
+            c.view.comments,
+            Pane::Expanded,
+            "the files are the patches'"
+        );
+        assert_eq!(
+            wrong,
+            ["view.comments: \"files\" is not expanded, compact or hidden"]
+        );
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         let vals = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         set(&path, "view.comments", &vals(&["compact"])).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\ncomments = \"compact\"\n");
-        assert_eq!(value_of(&Config::load(&path).0, "view.comments"), Ok(vals(&["compact"])));
-        assert!(set(&path, "view.comments", &vals(&["files"])).unwrap_err().contains("expanded, compact or hidden"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\ncomments = \"compact\"\n"
+        );
+        assert_eq!(
+            value_of(&Config::load(&path).0, "view.comments"),
+            Ok(vals(&["compact"]))
+        );
+        assert!(
+            set(&path, "view.comments", &vals(&["files"]))
+                .unwrap_err()
+                .contains("expanded, compact or hidden")
+        );
         // → on the comments cycles them.
-        assert_eq!([Pane::Expanded.next(), Pane::Compact.next(), Pane::Hidden.next()], [Pane::Compact, Pane::Hidden, Pane::Expanded]);
+        assert_eq!(
+            [
+                Pane::Expanded.next(),
+                Pane::Compact.next(),
+                Pane::Hidden.next()
+            ],
+            [Pane::Compact, Pane::Hidden, Pane::Expanded]
+        );
     }
 
     #[test]
@@ -2724,108 +3294,230 @@ mod tests {
         let (c, wrong) = Config::parse("[view]\nlayout = \"unified-split\"\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(c.view.layout, Layout::Halves);
-        assert!(c.render().contains("\nlayout = \"unified-split\"\n"), "{}", c.render());
+        assert!(
+            c.render().contains("\nlayout = \"unified-split\"\n"),
+            "{}",
+            c.render()
+        );
         // Side by side, as it was named before.
         let (c, wrong) = Config::parse("[view]\nlayout = \"split\"\n").unwrap();
-        assert!(wrong.is_empty() && c.view.layout == Layout::Split, "{wrong:?}");
+        assert!(
+            wrong.is_empty() && c.view.layout == Layout::Split,
+            "{wrong:?}"
+        );
         let (c, wrong) = Config::parse("[view]\nlayout = \"halves\"\n").unwrap();
-        assert_eq!(c.view.layout, Layout::Unified, "what is wrong keeps its default");
-        assert_eq!(wrong, ["view.layout: \"halves\" is not unified, side-by-side, compact or unified-split"]);
+        assert_eq!(
+            c.view.layout,
+            Layout::Unified,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            ["view.layout: \"halves\" is not unified, side-by-side, compact or unified-split"]
+        );
         // Written and read as any setting is.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         set(&path, "view.layout", &["unified-split".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\nlayout = \"unified-split\"\n");
-        assert_eq!(value_of(&Config::load(&path).0, "view.layout"), Ok(vec!["unified-split".to_string()]));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\nlayout = \"unified-split\"\n"
+        );
+        assert_eq!(
+            value_of(&Config::load(&path).0, "view.layout"),
+            Ok(vec!["unified-split".to_string()])
+        );
     }
 
     #[test]
-    fn the_interdiffs_start_as_interdiffs_in_columns_side_by_side_or_as_the_change_in_the_views_of_the_code() {
+    fn the_interdiffs_start_as_interdiffs_in_columns_side_by_side_or_as_the_change_in_the_views_of_the_code()
+     {
         // As stacked always drew them, unless set.
         assert_eq!(Config::default().view.interdiff, InterLayout::Interdiff);
-        assert!(Config::default().render().contains("\ninterdiff = \"interdiff\"\n"), "{}", Config::default().render());
+        assert!(
+            Config::default()
+                .render()
+                .contains("\ninterdiff = \"interdiff\"\n"),
+            "{}",
+            Config::default().render()
+        );
         let (c, wrong) = Config::parse("[view]\ninterdiff = \"side-by-side\"\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(c.view.interdiff, InterLayout::Sides);
-        assert_eq!(value_of(&c, "view.interdiff"), Ok(vec!["side-by-side".to_string()]));
+        assert_eq!(
+            value_of(&c, "view.interdiff"),
+            Ok(vec!["side-by-side".to_string()])
+        );
         let (c, wrong) = Config::parse("[view]\ninterdiff = \"columns\"\n").unwrap();
-        assert!(wrong.is_empty() && c.view.interdiff == InterLayout::Columns, "{wrong:?}");
+        assert!(
+            wrong.is_empty() && c.view.interdiff == InterLayout::Columns,
+            "{wrong:?}"
+        );
         let (c, wrong) = Config::parse("[view]\ninterdiff = \"split\"\n").unwrap();
-        assert_eq!(c.view.interdiff, InterLayout::Interdiff, "what is wrong keeps its default");
-        assert_eq!(wrong, ["view.interdiff: \"split\" is not interdiff, columns, side-by-side, change-unified, change-side-by-side or change-compact"]);
+        assert_eq!(
+            c.view.interdiff,
+            InterLayout::Interdiff,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            [
+                "view.interdiff: \"split\" is not interdiff, columns, side-by-side, change-unified, change-side-by-side or change-compact"
+            ]
+        );
         // The change as a patch of its own, in each of the views of the
         // code.
-        for (name, v) in [("change-unified", InterLayout::ChangeUnified), ("change-side-by-side", InterLayout::ChangeSides), ("change-compact", InterLayout::ChangeCompact)] {
+        for (name, v) in [
+            ("change-unified", InterLayout::ChangeUnified),
+            ("change-side-by-side", InterLayout::ChangeSides),
+            ("change-compact", InterLayout::ChangeCompact),
+        ] {
             let (c, wrong) = Config::parse(&format!("[view]\ninterdiff = \"{name}\"\n")).unwrap();
-            assert!(wrong.is_empty() && c.view.interdiff == v && v.change(), "{name}: {wrong:?}");
-            assert_eq!((value_of(&c, "view.interdiff"), v.name()), (Ok(vec![name.to_string()]), name));
+            assert!(
+                wrong.is_empty() && c.view.interdiff == v && v.change(),
+                "{name}: {wrong:?}"
+            );
+            assert_eq!(
+                (value_of(&c, "view.interdiff"), v.name()),
+                (Ok(vec![name.to_string()]), name)
+            );
         }
-        assert!(Config::default().render().contains("\"change-unified\", \"change-side-by-side\" or \"change-compact\""), "{}", Config::default().render());
+        assert!(
+            Config::default()
+                .render()
+                .contains("\"change-unified\", \"change-side-by-side\" or \"change-compact\""),
+            "{}",
+            Config::default().render()
+        );
         // Written and read as any setting is; a view there is not, refused.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         set(&path, "view.interdiff", &["side-by-side".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\ninterdiff = \"side-by-side\"\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\ninterdiff = \"side-by-side\"\n"
+        );
         assert_eq!(Config::load(&path).0.view.interdiff, InterLayout::Sides);
         let e = set(&path, "view.interdiff", &["compact".to_string()]).unwrap_err();
         assert!(e.contains("view.interdiff: \"compact\" is not interdiff, columns, side-by-side, change-unified, change-side-by-side or change-compact") && e.contains("nothing written"), "{e}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\ninterdiff = \"side-by-side\"\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\ninterdiff = \"side-by-side\"\n"
+        );
     }
 
     #[test]
     fn the_interdiffs_start_with_every_line_unless_set_to_only_what_the_patches_changed() {
         // Every line, as stacked always drew them, unless set.
         assert_eq!(Config::default().view.interdiff_lines, InterLines::Every);
-        assert!(Config::default().render().contains("\ninterdiff_lines = \"every\"\n"), "{}", Config::default().render());
+        assert!(
+            Config::default()
+                .render()
+                .contains("\ninterdiff_lines = \"every\"\n"),
+            "{}",
+            Config::default().render()
+        );
         let (c, wrong) = Config::parse("[view]\ninterdiff_lines = \"changed\"\n").unwrap();
-        assert!(wrong.is_empty() && c.view.interdiff_lines == InterLines::Changed, "{wrong:?}");
-        assert_eq!(value_of(&c, "view.interdiff_lines"), Ok(vec!["changed".to_string()]));
+        assert!(
+            wrong.is_empty() && c.view.interdiff_lines == InterLines::Changed,
+            "{wrong:?}"
+        );
+        assert_eq!(
+            value_of(&c, "view.interdiff_lines"),
+            Ok(vec!["changed".to_string()])
+        );
         let (c, wrong) = Config::parse("[view]\ninterdiff_lines = \"some\"\n").unwrap();
-        assert_eq!(c.view.interdiff_lines, InterLines::Every, "what is wrong keeps its default");
-        assert_eq!(wrong, ["view.interdiff_lines: \"some\" is not every or changed"]);
+        assert_eq!(
+            c.view.interdiff_lines,
+            InterLines::Every,
+            "what is wrong keeps its default"
+        );
+        assert_eq!(
+            wrong,
+            ["view.interdiff_lines: \"some\" is not every or changed"]
+        );
         // Written and read as any setting is; lines there are not, refused.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         set(&path, "view.interdiff_lines", &["changed".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\ninterdiff_lines = \"changed\"\n");
-        assert_eq!(Config::load(&path).0.view.interdiff_lines, InterLines::Changed);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\ninterdiff_lines = \"changed\"\n"
+        );
+        assert_eq!(
+            Config::load(&path).0.view.interdiff_lines,
+            InterLines::Changed
+        );
         let e = set(&path, "view.interdiff_lines", &["all".to_string()]).unwrap_err();
-        assert!(e.contains("view.interdiff_lines: \"all\" is not every or changed") && e.contains("nothing written"), "{e}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\ninterdiff_lines = \"changed\"\n");
+        assert!(
+            e.contains("view.interdiff_lines: \"all\" is not every or changed")
+                && e.contains("nothing written"),
+            "{e}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\ninterdiff_lines = \"changed\"\n"
+        );
     }
 
     #[test]
     fn lines_of_white_space_alone_need_review_only_when_set_so() {
         assert!(!Config::default().view.whitespace_needs_review);
-        assert!(Config::default().render().contains("\nwhitespace_needs_review = false\n"));
+        assert!(
+            Config::default()
+                .render()
+                .contains("\nwhitespace_needs_review = false\n")
+        );
         let (c, wrong) = Config::parse("[view]\nwhitespace_needs_review = true\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         assert!(c.view.whitespace_needs_review);
-        assert_eq!(value_of(&c, "view.whitespace_needs_review"), Ok(vec!["true".to_string()]));
+        assert_eq!(
+            value_of(&c, "view.whitespace_needs_review"),
+            Ok(vec!["true".to_string()])
+        );
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         std::fs::write(&path, "").unwrap();
         set(&path, "view.whitespace_needs_review", &["true".to_string()]).unwrap();
         assert!(Config::load(&path).0.view.whitespace_needs_review);
-        assert!(set(&path, "view.whitespace_needs_review", &["yes".to_string()]).unwrap_err().contains("true or false"));
+        assert!(
+            set(&path, "view.whitespace_needs_review", &["yes".to_string()])
+                .unwrap_err()
+                .contains("true or false")
+        );
     }
 
     #[test]
     fn the_ask_dialog_checks_the_network_unless_set_not_to() {
         assert!(Config::default().agent.reach_check);
         let text = Config::default().render();
-        assert!(text.contains("\n# Whether the dialog that asks the agent checks, as it opens, that the network\n"), "{text}");
+        assert!(
+            text.contains(
+                "\n# Whether the dialog that asks the agent checks, as it opens, that the network\n"
+            ),
+            "{text}"
+        );
         assert!(text.contains("\n# not: false turns the check off, where it is wrong though claude works.\nreach_check = true\n"), "{text}");
         let (c, wrong) = Config::parse("[agent]\nreach_check = false\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         assert!(!c.agent.reach_check);
-        assert_eq!(value_of(&c, "agent.reach_check"), Ok(vec!["false".to_string()]));
+        assert_eq!(
+            value_of(&c, "agent.reach_check"),
+            Ok(vec!["false".to_string()])
+        );
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         set(&path, "agent.reach_check", &["false".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[agent]\nreach_check = false\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[agent]\nreach_check = false\n"
+        );
         assert!(!Config::load(&path).0.agent.reach_check);
-        assert!(set(&path, "agent.reach_check", &["no".to_string()]).unwrap_err().contains("true or false"));
+        assert!(
+            set(&path, "agent.reach_check", &["no".to_string()])
+                .unwrap_err()
+                .contains("true or false")
+        );
     }
 
     #[test]
@@ -2835,18 +3527,47 @@ mod tests {
         let c = Config::default();
         assert_eq!((c.agent.ask_model, c.agent.ask_effort), (None, None));
         let text = c.render();
-        assert!(text.contains("\n# ask_model = ...   (none: picked in the dialog)\n"), "{text}");
-        assert!(text.contains("\n# ask_effort = ...   (none: picked in the dialog)\n"), "{text}");
-        assert!(text.contains("# claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 or claude-fable-5-1.\n"), "{text}");
+        assert!(
+            text.contains("\n# ask_model = ...   (none: picked in the dialog)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n# ask_effort = ...   (none: picked in the dialog)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "# claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 or claude-fable-5-1.\n"
+            ),
+            "{text}"
+        );
         // Set to one of the dialog's own: that one.
-        let (c, wrong) = Config::parse("[agent]\nask_model = \"claude-opus-5-5\"\nask_effort = \"max\"\n").unwrap();
+        let (c, wrong) =
+            Config::parse("[agent]\nask_model = \"claude-opus-5-5\"\nask_effort = \"max\"\n")
+                .unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.agent.ask_model, c.agent.ask_effort), (Some(Model::Opus55), Some(Effort::Max)));
-        assert_eq!((value_of(&c, "agent.ask_model"), value_of(&c, "agent.ask_effort")), (Ok(vec!["claude-opus-5-5".to_string()]), Ok(vec!["max".to_string()])));
-        assert!(c.render().contains("\nask_model = \"claude-opus-5-5\"\n") && c.render().contains("\nask_effort = \"max\"\n"));
+        assert_eq!(
+            (c.agent.ask_model, c.agent.ask_effort),
+            (Some(Model::Opus55), Some(Effort::Max))
+        );
+        assert_eq!(
+            (
+                value_of(&c, "agent.ask_model"),
+                value_of(&c, "agent.ask_effort")
+            ),
+            (
+                Ok(vec!["claude-opus-5-5".to_string()]),
+                Ok(vec!["max".to_string()])
+            )
+        );
+        assert!(
+            c.render().contains("\nask_model = \"claude-opus-5-5\"\n")
+                && c.render().contains("\nask_effort = \"max\"\n")
+        );
         // Anything else, a short name too, refused, saying the setting and
         // the values it takes; it stays unset.
-        let (c, wrong) = Config::parse("[agent]\nask_model = \"opus\"\nask_effort = \"huge\"\n").unwrap();
+        let (c, wrong) =
+            Config::parse("[agent]\nask_model = \"opus\"\nask_effort = \"huge\"\n").unwrap();
         assert_eq!((c.agent.ask_model, c.agent.ask_effort), (None, None));
         assert_eq!(
             wrong,
@@ -2860,34 +3581,67 @@ mod tests {
         let path = tmp.path().join("settings.toml");
         set(&path, "agent.ask_model", &["claude-haiku-5-5".to_string()]).unwrap();
         set(&path, "agent.ask_effort", &["low".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[agent]\nask_model = \"claude-haiku-5-5\"\nask_effort = \"low\"\n");
-        assert_eq!((Config::load(&path).0.agent.ask_model, Config::load(&path).0.agent.ask_effort), (Some(Model::Haiku55), Some(Effort::Low)));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[agent]\nask_model = \"claude-haiku-5-5\"\nask_effort = \"low\"\n"
+        );
+        assert_eq!(
+            (
+                Config::load(&path).0.agent.ask_model,
+                Config::load(&path).0.agent.ask_effort
+            ),
+            (Some(Model::Haiku55), Some(Effort::Low))
+        );
         let e = set(&path, "agent.ask_model", &["claude-opus-4".to_string()]).unwrap_err();
         assert!(e.contains("agent.ask_model is claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 or claude-fable-5-1, not \"claude-opus-4\""), "{e}");
-        assert!(set(&path, "agent.ask_effort", &["huge".to_string()]).unwrap_err().contains("low, medium, high, xhigh or max"));
+        assert!(
+            set(&path, "agent.ask_effort", &["huge".to_string()])
+                .unwrap_err()
+                .contains("low, medium, high, xhigh or max")
+        );
     }
 
     #[test]
     fn messages_are_wrapped_at_72_columns_unless_set_otherwise() {
         assert_eq!(Config::default().view.message_width, 72);
-        assert!(Config::default().render().contains("\nmessage_width = 72\n"));
+        assert!(
+            Config::default()
+                .render()
+                .contains("\nmessage_width = 72\n")
+        );
         let (c, wrong) = Config::parse("[view]\nmessage_width = 80\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         assert_eq!(c.view.message_width, 80);
-        assert_eq!(value_of(&c, "view.message_width"), Ok(vec!["80".to_string()]));
+        assert_eq!(
+            value_of(&c, "view.message_width"),
+            Ok(vec!["80".to_string()])
+        );
         // Too narrow to wrap at: said, and the default kept.
         let (c, wrong) = Config::parse("[view]\nmessage_width = 10\n").unwrap();
         assert_eq!(c.view.message_width, 72, "what is wrong keeps its default");
-        assert_eq!(wrong, ["view.message_width: 10 is too narrow for the lines of a message"]);
+        assert_eq!(
+            wrong,
+            ["view.message_width: 10 is too narrow for the lines of a message"]
+        );
         // Written, read and refused as any setting is.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
         set(&path, "view.message_width", &["100".to_string()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[view]\nmessage_width = 100\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[view]\nmessage_width = 100\n"
+        );
         assert_eq!(Config::load(&path).0.view.message_width, 100);
-        assert!(set(&path, "view.message_width", &["wide".to_string()]).unwrap_err().contains("a number"));
+        assert!(
+            set(&path, "view.message_width", &["wide".to_string()])
+                .unwrap_err()
+                .contains("a number")
+        );
         let e = set(&path, "view.message_width", &["5".to_string()]).unwrap_err();
-        assert!(e.contains("too narrow") && e.ends_with("nothing written"), "{e}");
+        assert!(
+            e.contains("too narrow") && e.ends_with("nothing written"),
+            "{e}"
+        );
         assert_eq!(Config::load(&path).0.view.message_width, 100);
     }
 
@@ -2901,9 +3655,17 @@ mod tests {
         // there were lists; nothing the reviews allowed.
         let d = Config::default();
         assert_eq!(value_of(&d, "agent.change_tools"), Ok(vec![]));
-        assert_eq!(value_of(&d, "agent.answer_tools"), Ok(vals(&["Bash(curl *)", "Bash(jq *)"])));
+        assert_eq!(
+            value_of(&d, "agent.answer_tools"),
+            Ok(vals(&["Bash(curl *)", "Bash(jq *)"]))
+        );
         assert_eq!(value_of(&d, "agent.answer_accepted"), Ok(vec![]));
-        for line in ["\nchange_tools = []\n", "\nanswer_tools = [\"Bash(curl *)\", \"Bash(jq *)\"]\n", "\nanswer_accepted = []\n", "\ntest_accepted = []\n"] {
+        for line in [
+            "\nchange_tools = []\n",
+            "\nanswer_tools = [\"Bash(curl *)\", \"Bash(jq *)\"]\n",
+            "\nanswer_accepted = []\n",
+            "\ntest_accepted = []\n",
+        ] {
             assert!(d.render().contains(line), "{line:?} in {}", d.render());
         }
         assert!(!d.render().contains("setup ="), "{}", d.render());
@@ -2916,39 +3678,78 @@ mod tests {
             ..Default::default()
         };
         set_all(&path, &saved.settings()).unwrap();
-        let tried = if cfg!(feature = "try-push") { "try_tools = [\"Bash(jq *)\"]\n" } else { "" };
-        assert_eq!(read(), format!("# mine\n[agent]\ntools = [\"mcp__moz__*\"]\nchange_tools = []\nanswer_tools = [\"Bash(curl *)\"]\n{tried}"));
+        let tried = if cfg!(feature = "try-push") {
+            "try_tools = [\"Bash(jq *)\"]\n"
+        } else {
+            ""
+        };
+        assert_eq!(
+            read(),
+            format!(
+                "# mine\n[agent]\ntools = [\"mcp__moz__*\"]\nchange_tools = []\nanswer_tools = [\"Bash(curl *)\"]\n{tried}"
+            )
+        );
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.agent.change_tools.clone(), c.agent.answer_tools.clone()), (vec![], vals(&["Bash(curl *)"])));
+        assert_eq!(
+            (c.agent.change_tools.clone(), c.agent.answer_tools.clone()),
+            (vec![], vals(&["Bash(curl *)"]))
+        );
         #[cfg(feature = "try-push")]
         assert_eq!(value_of(&c, "agent.try_tools"), Ok(vals(&["Bash(jq *)"])));
         // A file a stacked built with the try push wrote reads in any.
-        let (_, wrong) = Config::parse("[agent]\ntry_tools = [\"Bash(curl *)\"]\ntry_accepted = [\"WebFetch\"]\n").unwrap();
+        let (_, wrong) = Config::parse(
+            "[agent]\ntry_tools = [\"Bash(curl *)\"]\ntry_accepted = [\"WebFetch\"]\n",
+        )
+        .unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
         // What a review allowed from now on: a list of its own for each
         // kind of ask, added to its tools.
         let (c, _) = Config::parse("[agent]\nanswer_tools = [\"Bash(jq *)\"]\nanswer_accepted = [\"Bash(searchfox-cli *)\"]\ntest_accepted = [\"WebFetch\"]\n").unwrap();
-        assert_eq!(c.agent.accepted(crate::db::Way::Answer), ["Bash(searchfox-cli *)"]);
+        assert_eq!(
+            c.agent.accepted(crate::db::Way::Answer),
+            ["Bash(searchfox-cli *)"]
+        );
         assert_eq!(c.agent.accepted(crate::db::Way::Test), ["WebFetch"]);
         assert!(c.agent.accepted(crate::db::Way::Change).is_empty());
-        assert_eq!(value_of(&c, "agent.answer_tools"), Ok(vals(&["Bash(jq *)"])), "its own list as it was");
+        assert_eq!(
+            value_of(&c, "agent.answer_tools"),
+            Ok(vals(&["Bash(jq *)"])),
+            "its own list as it was"
+        );
         // The setup's old mark, as a stacked of before wrote it: read, and
         // passed over, nothing said; not written again; taken out.
         std::fs::write(&path, "[agent]\nsetup = 2\nchange_tools = []\n").unwrap();
         let (_, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
         let gone = "agent.setup is no longer a setting: no ask waits for the setup of the agent's tools any more";
-        assert_eq!(set(&path, "agent.setup", &vals(&["2"])), Err(format!("{gone}; nothing written")));
+        assert_eq!(
+            set(&path, "agent.setup", &vals(&["2"])),
+            Err(format!("{gone}; nothing written"))
+        );
         assert_eq!(value_of(&c, "agent.setup"), Err(gone.to_string()));
         unset(&path, "agent.setup").unwrap();
         assert_eq!(read(), "[agent]\nchange_tools = []\n");
         // One of them wrong: none written.
         let before = read();
-        let e = set_all(&path, &[("agent.change_tools", vals(&["WebFetch"])), ("agent.answer_accepted", vals(&[]))]).map(|_| ());
+        let e = set_all(
+            &path,
+            &[
+                ("agent.change_tools", vals(&["WebFetch"])),
+                ("agent.answer_accepted", vals(&[])),
+            ],
+        )
+        .map(|_| ());
         assert!(e.is_ok(), "{e:?}");
         let before_wrong = read();
-        let e = set_all(&path, &[("agent.answer_tools", vals(&["Read"])), ("view.stream_lines", vals(&["many"]))]).unwrap_err();
+        let e = set_all(
+            &path,
+            &[
+                ("agent.answer_tools", vals(&["Read"])),
+                ("view.stream_lines", vals(&["many"])),
+            ],
+        )
+        .unwrap_err();
         assert!(e.contains("view.stream_lines is a number"), "{e}");
         assert_eq!(read(), before_wrong);
         assert_ne!(before, before_wrong);
@@ -2973,17 +3774,28 @@ mod tests {
         // Unless set, an answer's worktree is made when an ask needs it, as
         // a change's is; the settings say every ask has its own.
         let d = Config::default();
-        assert_eq!((d.agent.worktree, d.agent.answer_only_worktree), (Workspace::OnDemand, Workspace::OnDemand));
+        assert_eq!(
+            (d.agent.worktree, d.agent.answer_only_worktree),
+            (Workspace::OnDemand, Workspace::OnDemand)
+        );
         let text = d.render();
         assert!(text.contains("\n# Every ask runs in a worktree of its own, never in your checkout. A change works in\n"), "{text}");
-        assert!(text.contains("\nworktree = \"ondemand\"\n") && text.contains("\nanswer_only_worktree = \"ondemand\"\n"), "{text}");
+        assert!(
+            text.contains("\nworktree = \"ondemand\"\n")
+                && text.contains("\nanswer_only_worktree = \"ondemand\"\n"),
+            "{text}"
+        );
         let agent = &text[text.find("\n[agent]\n").unwrap()..];
         let agent = &agent[..agent[1..].find("\n[").map_or(agent.len(), |e| e + 1)];
         assert!(!agent.contains("pwd"), "{agent}");
         // "pwd", your checkout, as a stacked of before took it: read as
         // "ondemand", and said.
-        let (c, wrong) = Config::parse("[agent]\nworktree = \"pwd\"\nanswer_only_worktree = \"pwd\"\n").unwrap();
-        assert_eq!((c.agent.worktree, c.agent.answer_only_worktree), (Workspace::OnDemand, Workspace::OnDemand));
+        let (c, wrong) =
+            Config::parse("[agent]\nworktree = \"pwd\"\nanswer_only_worktree = \"pwd\"\n").unwrap();
+        assert_eq!(
+            (c.agent.worktree, c.agent.answer_only_worktree),
+            (Workspace::OnDemand, Workspace::OnDemand)
+        );
         assert_eq!(
             wrong,
             [
@@ -2991,15 +3803,27 @@ mod tests {
                 "agent.answer_only_worktree = \"pwd\" is no longer supported: asks run in a worktree of their own; read as \"ondemand\"",
             ]
         );
-        assert_eq!(value_of(&c, "agent.answer_only_worktree"), Ok(vec!["ondemand".to_string()]));
+        assert_eq!(
+            value_of(&c, "agent.answer_only_worktree"),
+            Ok(vec!["ondemand".to_string()])
+        );
         // Over a file that says "precreate", too: "ondemand".
         let (base, _) = Config::parse("[agent]\nanswer_only_worktree = \"precreate\"\n").unwrap();
-        let (c, wrong) = base.over("[agent]\nanswer_only_worktree = \"pwd\"\n").unwrap();
-        assert_eq!((c.agent.answer_only_worktree, wrong.len()), (Workspace::OnDemand, 1), "{wrong:?}");
+        let (c, wrong) = base
+            .over("[agent]\nanswer_only_worktree = \"pwd\"\n")
+            .unwrap();
+        assert_eq!(
+            (c.agent.answer_only_worktree, wrong.len()),
+            (Workspace::OnDemand, 1),
+            "{wrong:?}"
+        );
         // Neither: said, and the default kept.
         let (c, wrong) = Config::parse("[agent]\nworktree = \"sometimes\"\n").unwrap();
         assert_eq!(c.agent.worktree, Workspace::OnDemand);
-        assert_eq!(wrong, ["agent.worktree: \"sometimes\" is not ondemand or precreate"]);
+        assert_eq!(
+            wrong,
+            ["agent.worktree: \"sometimes\" is not ondemand or precreate"]
+        );
         // Written, or refused with why, the file as it was.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("settings.toml");
@@ -3009,38 +3833,77 @@ mod tests {
         assert_eq!(read(), "[agent]\nanswer_only_worktree = \"precreate\"\n");
         for key in ["agent.worktree", "agent.answer_only_worktree"] {
             let e = set(&path, key, &vals(&["pwd"])).unwrap_err();
-            assert_eq!(e, format!("{key} = \"pwd\" is no longer supported: asks run in a worktree of their own; nothing written"));
+            assert_eq!(
+                e,
+                format!(
+                    "{key} = \"pwd\" is no longer supported: asks run in a worktree of their own; nothing written"
+                )
+            );
         }
         let e = set(&path, "agent.worktree", &vals(&["sometimes"])).unwrap_err();
-        assert_eq!(e, "agent.worktree is ondemand or precreate, not \"sometimes\"");
+        assert_eq!(
+            e,
+            "agent.worktree is ondemand or precreate, not \"sometimes\""
+        );
         assert_eq!(read(), "[agent]\nanswer_only_worktree = \"precreate\"\n");
         // A file that still says "pwd" takes the other settings written in
         // it, and loses what it says once "ondemand" is written over it.
         std::fs::write(&path, "[agent]\nworktree = \"pwd\"\n").unwrap();
         set(&path, "agent.chain", &vals(&["false"])).unwrap();
         assert_eq!(read(), "[agent]\nworktree = \"pwd\"\nchain = false\n");
-        assert!(set(&path, "agent.worktree", &vals(&["pwd"])).is_err(), "refused, even as the file says it");
+        assert!(
+            set(&path, "agent.worktree", &vals(&["pwd"])).is_err(),
+            "refused, even as the file says it"
+        );
         set(&path, "agent.worktree", &vals(&["ondemand"])).unwrap();
         let (c, wrong) = Config::load(&path);
-        assert!(wrong.is_empty() && c.agent.worktree == Workspace::OnDemand && !c.agent.chain, "{wrong:?}");
+        assert!(
+            wrong.is_empty() && c.agent.worktree == Workspace::OnDemand && !c.agent.chain,
+            "{wrong:?}"
+        );
     }
 
     #[test]
     fn the_keys_are_listed_by_the_context_they_are_read_in() {
         let text = Config::default().render();
         let keys = &text[text.find("\n[keys]\n").unwrap()..];
-        let at = |line: &str| keys.find(line).unwrap_or_else(|| panic!("no {line:?} in {keys}"));
-        let (screens, search) = (at("\n# screens: on the screens"), at("\n# search: in the search of the middle"));
-        assert!(screens < at("\nup = [\"up\"]\n") && at("\nquit = [\"ctrl-c\"]\n") < search, "{keys}");
-        assert!(search < at("\nfind_next = [\"tab\"]\n") && search < at("\nfind_previous = [\"shift-tab\"]\n"), "{keys}");
+        let at = |line: &str| {
+            keys.find(line)
+                .unwrap_or_else(|| panic!("no {line:?} in {keys}"))
+        };
+        let (screens, search) = (
+            at("\n# screens: on the screens"),
+            at("\n# search: in the search of the middle"),
+        );
+        assert!(
+            screens < at("\nup = [\"up\"]\n") && at("\nquit = [\"ctrl-c\"]\n") < search,
+            "{keys}"
+        );
+        assert!(
+            search < at("\nfind_next = [\"tab\"]\n")
+                && search < at("\nfind_previous = [\"shift-tab\"]\n"),
+            "{keys}"
+        );
         // The sync's keys, gone with it, are not listed.
-        assert!(!keys.contains("sync") && !keys.contains("keep_stack") && !keys.contains("keep_workspace"), "{keys}");
+        assert!(
+            !keys.contains("sync")
+                && !keys.contains("keep_stack")
+                && !keys.contains("keep_workspace"),
+            "{keys}"
+        );
         // One key in two contexts is no clash; two things of one are.
         let (c, wrong) = Config::parse("[keys]\nmenu = \"tab\"\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.keys.label(Key::Menu), c.keys.label(Key::FindNext)), ("Tab".to_string(), "Tab".to_string()));
-        let (_, wrong) = Config::parse("[keys]\nfind_next = \"f5\"\nfind_previous = [\"f5\"]\n").unwrap();
-        assert_eq!(wrong, ["keys: F5 is find_next and find_previous; it does the first"]);
+        assert_eq!(
+            (c.keys.label(Key::Menu), c.keys.label(Key::FindNext)),
+            ("Tab".to_string(), "Tab".to_string())
+        );
+        let (_, wrong) =
+            Config::parse("[keys]\nfind_next = \"f5\"\nfind_previous = [\"f5\"]\n").unwrap();
+        assert_eq!(
+            wrong,
+            ["keys: F5 is find_next and find_previous; it does the first"]
+        );
     }
 
     #[test]
@@ -3050,24 +3913,43 @@ mod tests {
         let gone = "the sync of the commit messages it picked in is gone";
         let vals = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // Read: said, with why, the rest of the file used.
-        std::fs::write(&path, "[keys]\nmenu = \"m\"\nkeep_stack = \"s\"\nkeep_workspace = [\"w\"]\n").unwrap();
+        std::fs::write(
+            &path,
+            "[keys]\nmenu = \"m\"\nkeep_stack = \"s\"\nkeep_workspace = [\"w\"]\n",
+        )
+        .unwrap();
         let (c, wrong) = Config::load(&path);
         let at = path.display();
         assert_eq!(
             wrong,
             [
                 format!("{at}: keys.keep_stack is no longer supported: {gone}; it is passed over"),
-                format!("{at}: keys.keep_workspace is no longer supported: {gone}; it is passed over"),
+                format!(
+                    "{at}: keys.keep_workspace is no longer supported: {gone}; it is passed over"
+                ),
             ]
         );
         assert_eq!(c.keys.label(Key::Menu), "m");
         // Written, or read alone: refused, with why.
-        assert_eq!(set(&path, "keys.keep_stack", &vals(&["s"])), Err(format!("keys.keep_stack is no longer supported: {gone}; nothing written")));
-        assert_eq!(value_of(&c, "keys.keep_workspace"), Err(format!("keys.keep_workspace is no longer supported: {gone}")));
+        assert_eq!(
+            set(&path, "keys.keep_stack", &vals(&["s"])),
+            Err(format!(
+                "keys.keep_stack is no longer supported: {gone}; nothing written"
+            ))
+        );
+        assert_eq!(
+            value_of(&c, "keys.keep_workspace"),
+            Err(format!(
+                "keys.keep_workspace is no longer supported: {gone}"
+            ))
+        );
         // Taken out: gone from the file, and nothing more is said.
         unset(&path, "keys.keep_stack").unwrap();
         unset(&path, "keys.keep_workspace").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[keys]\nmenu = \"m\"\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[keys]\nmenu = \"m\"\n"
+        );
         assert!(Config::load(&path).1.is_empty());
     }
 
@@ -3093,15 +3975,37 @@ mod tests {
         }
         // Any other value, of any kind: said, and random kept, the rest of
         // the file read.
-        for written in ["\"sometimes\"", "0", "65536", "-1", "true", "80.5", "[8080]"] {
-            let (c, wrong) = Config::parse(&format!("editor = \"hx\"\n[web]\nport = {written}\n")).unwrap();
-            assert_eq!((c.web.port, c.editor.as_deref()), (Port::Random, Some("hx")), "{written}");
-            assert_eq!(wrong, [format!("web.port: {written} is not \"random\", \"fixed-random\" or a port from 1 to 65535")]);
+        for written in [
+            "\"sometimes\"",
+            "0",
+            "65536",
+            "-1",
+            "true",
+            "80.5",
+            "[8080]",
+        ] {
+            let (c, wrong) =
+                Config::parse(&format!("editor = \"hx\"\n[web]\nport = {written}\n")).unwrap();
+            assert_eq!(
+                (c.web.port, c.editor.as_deref()),
+                (Port::Random, Some("hx")),
+                "{written}"
+            );
+            assert_eq!(
+                wrong,
+                [format!(
+                    "web.port: {written} is not \"random\", \"fixed-random\" or a port from 1 to 65535"
+                )]
+            );
         }
         // The port fixed-random kept, beside it; one that is no port, said.
-        let (c, wrong) = Config::parse("[web]\nport = \"fixed-random\"\nkept_port = 51234\n").unwrap();
+        let (c, wrong) =
+            Config::parse("[web]\nport = \"fixed-random\"\nkept_port = 51234\n").unwrap();
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.web.port, c.web.kept_port), (Port::FixedRandom, Some(51234)));
+        assert_eq!(
+            (c.web.port, c.web.kept_port),
+            (Port::FixedRandom, Some(51234))
+        );
         let (c, wrong) = Config::parse("[web]\nkept_port = 0\n").unwrap();
         assert_eq!(c.web.kept_port, None);
         assert_eq!(wrong, ["web.kept_port: 0 is not a port from 1 to 65535"]);
@@ -3113,28 +4017,53 @@ mod tests {
         std::fs::write(&path, "# mine\n[web]\n").unwrap();
         set(&path, "web.port", &["fixed-random".to_string()]).unwrap();
         set(&path, "web.kept_port", &["51234".to_string()]).unwrap();
-        assert_eq!(read(), "# mine\n[web]\nport = \"fixed-random\"\nkept_port = 51234\n");
+        assert_eq!(
+            read(),
+            "# mine\n[web]\nport = \"fixed-random\"\nkept_port = 51234\n"
+        );
         // Another value: the kept port passed over, and kept.
         set(&path, "web.port", &["8080".to_string()]).unwrap();
         assert_eq!(read(), "# mine\n[web]\nport = 8080\nkept_port = 51234\n");
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.web.port, c.web.kept_port), (Port::Fixed(8080), Some(51234)));
-        assert_eq!((value_of(&c, "web.port"), value_of(&c, "web.kept_port")), (Ok(vec!["8080".to_string()]), Ok(vec!["51234".to_string()])));
+        assert_eq!(
+            (c.web.port, c.web.kept_port),
+            (Port::Fixed(8080), Some(51234))
+        );
+        assert_eq!(
+            (value_of(&c, "web.port"), value_of(&c, "web.kept_port")),
+            (Ok(vec!["8080".to_string()]), Ok(vec!["51234".to_string()]))
+        );
         // Refused, the file as it was.
         for v in ["sometimes", "0", "65536", "-80"] {
-            assert_eq!(set(&path, "web.port", &[v.to_string()]), Err(format!("web.port is \"random\", \"fixed-random\" or a port from 1 to 65535, not {v:?}")));
+            assert_eq!(
+                set(&path, "web.port", &[v.to_string()]),
+                Err(format!(
+                    "web.port is \"random\", \"fixed-random\" or a port from 1 to 65535, not {v:?}"
+                ))
+            );
         }
-        assert_eq!(set(&path, "web.kept_port", &["random".to_string()]), Err("web.kept_port is a port from 1 to 65535, not \"random\"".to_string()));
+        assert_eq!(
+            set(&path, "web.kept_port", &["random".to_string()]),
+            Err("web.kept_port is a port from 1 to 65535, not \"random\"".to_string())
+        );
         assert_eq!(read(), "# mine\n[web]\nport = 8080\nkept_port = 51234\n");
         // Printed, built with stacked web, and read back the same.
         let text = c.render();
         assert_eq!(text.contains("\n[web]\n"), cfg!(feature = "web"), "{text}");
         if cfg!(feature = "web") {
-            assert!(text.contains("\nport = 8080\n# The port \"fixed-random\" took the first time") && text.contains("\nkept_port = 51234\n"), "{text}");
+            assert!(
+                text.contains("\nport = 8080\n# The port \"fixed-random\" took the first time")
+                    && text.contains("\nkept_port = 51234\n"),
+                "{text}"
+            );
             assert_eq!(Config::parse(&text), Ok((c, vec![])));
             let d = Config::default().render();
-            assert!(d.contains("\nport = \"random\"\n") && d.contains("\n# kept_port = ...   (none taken yet)\n"), "{d}");
+            assert!(
+                d.contains("\nport = \"random\"\n")
+                    && d.contains("\n# kept_port = ...   (none taken yet)\n"),
+                "{d}"
+            );
         }
     }
 
@@ -3143,7 +4072,10 @@ mod tests {
         // Sent unless set.
         let d = Config::default();
         assert!(d.web.notifications);
-        assert_eq!(value_of(&d, "web.notifications"), Ok(vec!["true".to_string()]));
+        assert_eq!(
+            value_of(&d, "web.notifications"),
+            Ok(vec!["true".to_string()])
+        );
         for (written, on) in [("true", true), ("false", false)] {
             let (c, wrong) = Config::parse(&format!("[web]\nnotifications = {written}\n")).unwrap();
             assert!(wrong.is_empty(), "{written}: {wrong:?}");
@@ -3152,9 +4084,19 @@ mod tests {
         // Any other value, of any kind: said, and sent all the same, the
         // rest of the file read.
         for written in ["\"false\"", "\"off\"", "0", "[false]"] {
-            let (c, wrong) = Config::parse(&format!("editor = \"hx\"\n[web]\nnotifications = {written}\n")).unwrap();
-            assert_eq!((c.web.notifications, c.editor.as_deref()), (true, Some("hx")), "{written}");
-            assert_eq!(wrong, [format!("web.notifications: {written} is not true or false")]);
+            let (c, wrong) = Config::parse(&format!(
+                "editor = \"hx\"\n[web]\nnotifications = {written}\n"
+            ))
+            .unwrap();
+            assert_eq!(
+                (c.web.notifications, c.editor.as_deref()),
+                (true, Some("hx")),
+                "{written}"
+            );
+            assert_eq!(
+                wrong,
+                [format!("web.notifications: {written} is not true or false")]
+            );
         }
         // Written as any setting is, beside the port, the rest of the file
         // as it was; any other value refused, the file as it was.
@@ -3163,43 +4105,86 @@ mod tests {
         let read = || std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, "# mine\n[web]\nport = 8080\n").unwrap();
         set(&path, "web.notifications", &["false".to_string()]).unwrap();
-        assert_eq!(read(), "# mine\n[web]\nport = 8080\nnotifications = false\n");
-        assert_eq!(set(&path, "web.notifications", &["no".to_string()]), Err("web.notifications is true or false, not \"no\"".to_string()));
-        assert_eq!(read(), "# mine\n[web]\nport = 8080\nnotifications = false\n");
+        assert_eq!(
+            read(),
+            "# mine\n[web]\nport = 8080\nnotifications = false\n"
+        );
+        assert_eq!(
+            set(&path, "web.notifications", &["no".to_string()]),
+            Err("web.notifications is true or false, not \"no\"".to_string())
+        );
+        assert_eq!(
+            read(),
+            "# mine\n[web]\nport = 8080\nnotifications = false\n"
+        );
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
         assert!(!c.web.notifications);
-        assert_eq!(value_of(&c, "web.notifications"), Ok(vec!["false".to_string()]));
+        assert_eq!(
+            value_of(&c, "web.notifications"),
+            Ok(vec!["false".to_string()])
+        );
         // Printed with its comment, built with stacked web, and read back the
         // same.
         let text = c.render();
         if cfg!(feature = "web") {
             let said = "# what you look at: work that lands and waits for your review, a run that fails, a try\n";
-            assert!(text.contains(said) && text.contains("it asks at each launch.\nnotifications = false\n"), "{text}");
+            assert!(
+                text.contains(said)
+                    && text.contains("it asks at each launch.\nnotifications = false\n"),
+                "{text}"
+            );
             assert_eq!(Config::parse(&text), Ok((c, vec![])));
-            assert!(Config::default().render().contains("\nnotifications = true\n"));
+            assert!(
+                Config::default()
+                    .render()
+                    .contains("\nnotifications = true\n")
+            );
         }
     }
 
     #[test]
-    fn stacked_web_s_bell_is_a_level_from_0_to_100_silent_unless_set_true_and_false_read_as_100_and_0() {
+    fn stacked_web_s_bell_is_a_level_from_0_to_100_silent_unless_set_true_and_false_read_as_100_and_0()
+     {
         // Silent unless set, the notifications as they are.
         let d = Config::default();
         assert_eq!(d.web.bell, 0);
         assert_eq!(value_of(&d, "web.bell"), Ok(vec!["0".to_string()]));
         // A level from 0 to 100; true and false, as a file of before says
         // them, 100 and 0, with no complaint.
-        for (written, level) in [("0", 0), ("50", 50), ("100", 100), ("true", 100), ("false", 0)] {
-            let (c, wrong) = Config::parse(&format!("[web]\nnotifications = false\nbell = {written}\n")).unwrap();
+        for (written, level) in [
+            ("0", 0),
+            ("50", 50),
+            ("100", 100),
+            ("true", 100),
+            ("false", 0),
+        ] {
+            let (c, wrong) =
+                Config::parse(&format!("[web]\nnotifications = false\nbell = {written}\n"))
+                    .unwrap();
             assert!(wrong.is_empty(), "{written}: {wrong:?}");
-            assert_eq!((c.web.bell, c.web.notifications), (level, false), "{written}");
+            assert_eq!(
+                (c.web.bell, c.web.notifications),
+                (level, false),
+                "{written}"
+            );
         }
         // Any other value, of any kind: said with the values there are, and
         // silent all the same, the rest of the file read.
         for written in ["101", "-1", "\"loud\"", "\"50\"", "50.5", "[false]"] {
-            let (c, wrong) = Config::parse(&format!("editor = \"hx\"\n[web]\nbell = {written}\n")).unwrap();
-            assert_eq!((c.web.bell, c.editor.as_deref()), (0, Some("hx")), "{written}");
-            assert_eq!(wrong, [format!("web.bell: {written} is not a number from 0 to 100, the bell's loudness in percent")]);
+            let (c, wrong) =
+                Config::parse(&format!("editor = \"hx\"\n[web]\nbell = {written}\n")).unwrap();
+            assert_eq!(
+                (c.web.bell, c.editor.as_deref()),
+                (0, Some("hx")),
+                "{written}"
+            );
+            assert_eq!(
+                wrong,
+                [format!(
+                    "web.bell: {written} is not a number from 0 to 100, the bell's loudness in percent"
+                )]
+            );
         }
         // Written as any setting is, beside the notifications, the rest of
         // the file as it was, as a number; true and false written as their
@@ -3213,7 +4198,9 @@ mod tests {
         set(&path, "web.bell", &["true".to_string()]).unwrap();
         assert_eq!(read(), "# mine\n[web]\nnotifications = false\nbell = 100\n");
         for wrong in ["101", "loud", "-3", ""] {
-            let refused = format!("web.bell is a number from 0 to 100, the bell's loudness in percent, not {wrong:?}");
+            let refused = format!(
+                "web.bell is a number from 0 to 100, the bell's loudness in percent, not {wrong:?}"
+            );
             assert_eq!(set(&path, "web.bell", &[wrong.to_string()]), Err(refused));
         }
         assert_eq!(read(), "# mine\n[web]\nnotifications = false\nbell = 100\n");
@@ -3227,8 +4214,14 @@ mod tests {
         let text = c.render();
         if cfg!(feature = "web") {
             let said = "# How loud the bell is that the page rings for what those notices tell while it is not\n";
-            assert!(text.contains(said) && text.contains("make sound only then.\nbell = 35\n"), "{text}");
-            assert!(text.find("\nnotifications = false\n").unwrap() < text.find(said).unwrap(), "{text}");
+            assert!(
+                text.contains(said) && text.contains("make sound only then.\nbell = 35\n"),
+                "{text}"
+            );
+            assert!(
+                text.find("\nnotifications = false\n").unwrap() < text.find(said).unwrap(),
+                "{text}"
+            );
             assert_eq!(Config::parse(&text), Ok((c, vec![])));
             assert!(Config::default().render().contains("\nbell = 0\n"));
         }
@@ -3238,10 +4231,17 @@ mod tests {
     fn the_configure_screen_gives_each_setting_as_its_kind_is_and_checks_it_as_set_does() {
         let all = every_key();
         assert_eq!(all[0], "file");
-        assert!(all.contains(&"web.bell".to_string()) && all.contains(&"colors.added".to_string()) && all.last().unwrap().starts_with("keys."));
+        assert!(
+            all.contains(&"web.bell".to_string())
+                && all.contains(&"colors.added".to_string())
+                && all.last().unwrap().starts_with("keys.")
+        );
         assert!(all.iter().all(|k| given(k).is_ok()), "{all:?}");
         assert_eq!(given("view.reading"), Ok(Given::OneOf(&["true", "false"])));
-        assert_eq!(given("view.interdiff_lines"), Ok(Given::OneOf(&["every", "changed"])));
+        assert_eq!(
+            given("view.interdiff_lines"),
+            Ok(Given::OneOf(&["every", "changed"]))
+        );
         assert_eq!(given("web.bell"), Ok(Given::Typed(NOT_A_LEVEL)));
         assert_eq!(given("agent.args"), Ok(Given::List));
         // Every value offered as a choice, taken by `set`.
@@ -3255,39 +4255,76 @@ mod tests {
             }
         }
         // A list typed as the file writes one; anything else is its value.
-        assert_eq!(typed("agent.args", "[\"-v\", \"x y\"]"), Ok(vec!["-v".to_string(), "x y".to_string()]));
+        assert_eq!(
+            typed("agent.args", "[\"-v\", \"x y\"]"),
+            Ok(vec!["-v".to_string(), "x y".to_string()])
+        );
         assert_eq!(typed("agent.args", "[]"), Ok(vec![]));
         let not_a_list = "agent.args is a list, written as the file writes one: [\"one\", \"two\"], or [] for none";
         assert_eq!(typed("agent.args", "-v"), Err(not_a_list.to_string()));
         assert_eq!(typed("agent.args", "[1]"), Err(not_a_list.to_string()));
-        assert_eq!(typed("editor", "hx {file}"), Ok(vec!["hx {file}".to_string()]));
+        assert_eq!(
+            typed("editor", "hx {file}"),
+            Ok(vec!["hx {file}".to_string()])
+        );
         // Checked in `set`'s words.
         assert_eq!(check("web.bell", &["50".into()]), Ok("50".into()));
-        assert_eq!(check("web.bell", &["loud".into()]), Err("web.bell is a number from 0 to 100, the bell's loudness in percent, not \"loud\"".into()));
-        assert_eq!(check("view.stream_lines", &["x".into()]), Err("view.stream_lines is a number, not \"x\"".into()));
+        assert_eq!(
+            check("web.bell", &["loud".into()]),
+            Err(
+                "web.bell is a number from 0 to 100, the bell's loudness in percent, not \"loud\""
+                    .into()
+            )
+        );
+        assert_eq!(
+            check("view.stream_lines", &["x".into()]),
+            Err("view.stream_lines is a number, not \"x\"".into())
+        );
         // What a file writes, as it writes it; the secrets.
-        assert_eq!(written("[web]\nbell = 7\n", "web.bell"), Some(toml::Value::Integer(7)));
+        assert_eq!(
+            written("[web]\nbell = 7\n", "web.bell"),
+            Some(toml::Value::Integer(7))
+        );
         assert_eq!(written("[web]\nbell = 7\n", "web.port"), None);
         assert!(secret("reviews.token") && !secret("reviews.url") && !secret("web.kept_port"));
     }
 
     #[test]
-    fn stacked_web_s_editor_runs_in_the_page_unless_set_to_the_terminal_and_any_other_value_is_said() {
+    fn stacked_web_s_editor_runs_in_the_page_unless_set_to_the_terminal_and_any_other_value_is_said()
+     {
         // In the page unless set.
         let d = Config::default();
         assert_eq!(d.web.editor, WebEditor::Page);
         assert_eq!(value_of(&d, "web.editor"), Ok(vec!["page".to_string()]));
-        for (written, e) in [("\"page\"", WebEditor::Page), ("\"terminal\"", WebEditor::Terminal)] {
-            let (c, wrong) = Config::parse(&format!("editor = \"vim\"\n[web]\neditor = {written}\n")).unwrap();
+        for (written, e) in [
+            ("\"page\"", WebEditor::Page),
+            ("\"terminal\"", WebEditor::Terminal),
+        ] {
+            let (c, wrong) =
+                Config::parse(&format!("editor = \"vim\"\n[web]\neditor = {written}\n")).unwrap();
             assert!(wrong.is_empty(), "{written}: {wrong:?}");
-            assert_eq!((c.web.editor, c.editor.as_deref()), (e, Some("vim")), "{written}");
+            assert_eq!(
+                (c.web.editor, c.editor.as_deref()),
+                (e, Some("vim")),
+                "{written}"
+            );
         }
         // Any other value, of any kind: said, and in the page all the same,
         // the rest of the file read.
         for written in ["\"window\"", "\"Terminal\"", "true", "[\"page\"]"] {
-            let (c, wrong) = Config::parse(&format!("editor = \"hx\"\n[web]\neditor = {written}\n")).unwrap();
-            assert_eq!((c.web.editor, c.editor.as_deref()), (WebEditor::Page, Some("hx")), "{written}");
-            assert_eq!(wrong, [format!("web.editor: {written} is not \"page\" or \"terminal\"")]);
+            let (c, wrong) =
+                Config::parse(&format!("editor = \"hx\"\n[web]\neditor = {written}\n")).unwrap();
+            assert_eq!(
+                (c.web.editor, c.editor.as_deref()),
+                (WebEditor::Page, Some("hx")),
+                "{written}"
+            );
+            assert_eq!(
+                wrong,
+                [format!(
+                    "web.editor: {written} is not \"page\" or \"terminal\""
+                )]
+            );
         }
         // Written as any setting is, beside the bell, the rest of the file as
         // it was; any other value refused, the file as it was.
@@ -3296,22 +4333,46 @@ mod tests {
         let read = || std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, "# mine\neditor = \"vim\"\n[web]\nbell = 20\n").unwrap();
         set(&path, "web.editor", &["terminal".to_string()]).unwrap();
-        assert_eq!(read(), "# mine\neditor = \"vim\"\n[web]\nbell = 20\neditor = \"terminal\"\n");
-        assert_eq!(set(&path, "web.editor", &["window".to_string()]), Err("web.editor is \"page\" or \"terminal\", not \"window\"".to_string()));
-        assert_eq!(read(), "# mine\neditor = \"vim\"\n[web]\nbell = 20\neditor = \"terminal\"\n");
+        assert_eq!(
+            read(),
+            "# mine\neditor = \"vim\"\n[web]\nbell = 20\neditor = \"terminal\"\n"
+        );
+        assert_eq!(
+            set(&path, "web.editor", &["window".to_string()]),
+            Err("web.editor is \"page\" or \"terminal\", not \"window\"".to_string())
+        );
+        assert_eq!(
+            read(),
+            "# mine\neditor = \"vim\"\n[web]\nbell = 20\neditor = \"terminal\"\n"
+        );
         let (c, wrong) = Config::load(&path);
         assert!(wrong.is_empty(), "{wrong:?}");
-        assert_eq!((c.web.editor, c.editor.as_deref()), (WebEditor::Terminal, Some("vim")));
+        assert_eq!(
+            (c.web.editor, c.editor.as_deref()),
+            (WebEditor::Terminal, Some("vim"))
+        );
         assert_eq!(value_of(&c, "web.editor"), Ok(vec!["terminal".to_string()]));
         // Printed with its comment, after the bell's, built with stacked web,
         // and read back the same.
         let text = c.render();
         if cfg!(feature = "web") {
             let said = "# Where a terminal editor runs, the one named at the top of this file, else $VISUAL,\n";
-            assert!(text.contains(said) && text.contains("opens that window either way.\neditor = \"terminal\"\n"), "{text}");
-            assert!(text.find("\nbell = 20\n").unwrap() < text.find(said).unwrap(), "{text}");
+            assert!(
+                text.contains(said)
+                    && text.contains("opens that window either way.\neditor = \"terminal\"\n"),
+                "{text}"
+            );
+            assert!(
+                text.find("\nbell = 20\n").unwrap() < text.find(said).unwrap(),
+                "{text}"
+            );
             assert_eq!(Config::parse(&text), Ok((c, vec![])));
-            assert!(Config::default().render().contains("\n[web]\n") && Config::default().render().contains("either way.\neditor = \"page\"\n"));
+            assert!(
+                Config::default().render().contains("\n[web]\n")
+                    && Config::default()
+                        .render()
+                        .contains("either way.\neditor = \"page\"\n")
+            );
         }
     }
 
@@ -3321,7 +4382,8 @@ mod tests {
         let top = tmp.path().canonicalize().unwrap().join("repo");
         std::fs::create_dir_all(top.join(".stacked")).unwrap();
         crate::git::git(&top, &["init", "-q"]).unwrap();
-        let (base, _) = Config::parse("[web]\nport = \"fixed-random\"\nkept_port = 51234\n").unwrap();
+        let (base, _) =
+            Config::parse("[web]\nport = \"fixed-random\"\nkept_port = 51234\n").unwrap();
         // A checkout's own that sets them, even wrong: as the settings' file
         // has them, each said to be passed over, the rest of it read.
         let local = top.join(".stacked/local.toml");
@@ -3354,29 +4416,55 @@ mod tests {
         assert_eq!(set_in(&top, "web.editor"), None);
         // Neither written there, nor read from there; taken out all the same.
         let only = "web.port is read only from the settings' file, never from a checkout's own .stacked/local.toml";
-        assert_eq!(set_local(&top, "web.port", &["8080".to_string()]), Err(format!("{only}: `stacked config web.port …` writes it there; nothing written")));
-        assert_eq!(local_value(&top, "web.port"), Err(format!("{only}: `stacked config web.port` reads it")));
+        assert_eq!(
+            set_local(&top, "web.port", &["8080".to_string()]),
+            Err(format!(
+                "{only}: `stacked config web.port …` writes it there; nothing written"
+            ))
+        );
+        assert_eq!(
+            local_value(&top, "web.port"),
+            Err(format!("{only}: `stacked config web.port` reads it"))
+        );
         let only = "web.notifications is read only from the settings' file, never from a checkout's own .stacked/local.toml";
         assert_eq!(
             set_local(&top, "web.notifications", &["true".to_string()]),
-            Err(format!("{only}: `stacked config web.notifications …` writes it there; nothing written"))
+            Err(format!(
+                "{only}: `stacked config web.notifications …` writes it there; nothing written"
+            ))
         );
         let only = "web.bell is read only from the settings' file, never from a checkout's own .stacked/local.toml";
-        assert_eq!(set_local(&top, "web.bell", &["true".to_string()]), Err(format!("{only}: `stacked config web.bell …` writes it there; nothing written")));
-        assert_eq!(local_value(&top, "web.bell"), Err(format!("{only}: `stacked config web.bell` reads it")));
+        assert_eq!(
+            set_local(&top, "web.bell", &["true".to_string()]),
+            Err(format!(
+                "{only}: `stacked config web.bell …` writes it there; nothing written"
+            ))
+        );
+        assert_eq!(
+            local_value(&top, "web.bell"),
+            Err(format!("{only}: `stacked config web.bell` reads it"))
+        );
         let only = "web.editor is read only from the settings' file, never from a checkout's own .stacked/local.toml";
         assert_eq!(
             set_local(&top, "web.editor", &["page".to_string()]),
-            Err(format!("{only}: `stacked config web.editor …` writes it there; nothing written"))
+            Err(format!(
+                "{only}: `stacked config web.editor …` writes it there; nothing written"
+            ))
         );
-        assert_eq!(local_value(&top, "web.editor"), Err(format!("{only}: `stacked config web.editor` reads it")));
+        assert_eq!(
+            local_value(&top, "web.editor"),
+            Err(format!("{only}: `stacked config web.editor` reads it"))
+        );
         unset_local(&top, "web.port").unwrap();
         unset_local(&top, "web.kept_port").unwrap();
         unset_local(&top, "web.notifications").unwrap();
         unset_local(&top, "web.bell").unwrap();
         unset_local(&top, "web.editor").unwrap();
         // The editor of the top level, not `[web]`'s, kept.
-        assert_eq!(std::fs::read_to_string(&local).unwrap(), "editor = \"hx\"\n[web]\n");
+        assert_eq!(
+            std::fs::read_to_string(&local).unwrap(),
+            "editor = \"hx\"\n[web]\n"
+        );
         assert_eq!(with_local(&base, &top).1, Vec::<String>::new());
     }
 }

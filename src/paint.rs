@@ -84,22 +84,38 @@ impl Paint {
         match self {
             Paint::Added => "The lines a patch adds.",
             Paint::Removed => "The lines a patch removes.",
-            Paint::AddedWord => "In a line added in place of one removed, the two almost the same: what it changes.",
-            Paint::RemovedWord => "In a line removed, another added in its place, the two almost the same: what changes.",
+            Paint::AddedWord => {
+                "In a line added in place of one removed, the two almost the same: what it changes."
+            }
+            Paint::RemovedWord => {
+                "In a line removed, another added in its place, the two almost the same: what changes."
+            }
             Paint::Hunk => "A hunk's @@ line.",
-            Paint::File => "A file's name in a patch, the titles of boxes, and the records of the history.",
-            Paint::Meta => "A patch's index lines, the borders of the panes and the menus, their scroll bars, and the editor's keys.",
+            Paint::File => {
+                "A file's name in a patch, the titles of boxes, and the records of the history."
+            }
+            Paint::Meta => {
+                "A patch's index lines, the borders of the panes and the menus, their scroll bars, and the editor's keys."
+            }
             Paint::Header => "The first row of each pane.",
             Paint::You => "Your comments and turns: the bar left of what you said, and your name.",
             Paint::Agent => "The agent's comments and turns, the same way.",
             Paint::Reviewer => "A reviewer's comments and turns, the same way.",
-            Paint::Note => "What a menu says under its items, the comment editor's frame, and a run going in Runs….",
+            Paint::Note => {
+                "What a menu says under its items, the comment editor's frame, and a run going in Runs…."
+            }
             Paint::Bar => "The top bar.",
             Paint::Warn => "The top bar when the stack cannot change.",
             Paint::Status => "The bottom line: what was just done, or the keys to press.",
-            Paint::Cursor => "The cursor, the same on every line whatever the line's own colours: on a line of the middle, a pane's pick, a menu's item. What changed in a line almost the same as its pair keeps its own colours under it.",
-            Paint::Picked => "What a pane has picked while the cursor is in another: its patch, its comment, the review's part; in the cursor's own pane, the pick is drawn as the cursor.",
-            Paint::Code => "Code in what a comment says, as its markdown has it: `code` in a line, and code blocks.",
+            Paint::Cursor => {
+                "The cursor, the same on every line whatever the line's own colours: on a line of the middle, a pane's pick, a menu's item. What changed in a line almost the same as its pair keeps its own colours under it."
+            }
+            Paint::Picked => {
+                "What a pane has picked while the cursor is in another: its patch, its comment, the review's part; in the cursor's own pane, the pick is drawn as the cursor."
+            }
+            Paint::Code => {
+                "Code in what a comment says, as its markdown has it: `code` in a line, and code blocks."
+            }
         }
     }
 
@@ -152,7 +168,11 @@ pub fn parse_color(spec: &str) -> Result<Style, String> {
             (0, Some(c)) => st = st.fg(c),
             (1, Some(c)) => st = st.bg(c),
             (0 | 1, None) => {}
-            _ => return Err(format!("{spec:?} has more than two colours: a foreground, then a background")),
+            _ => {
+                return Err(format!(
+                    "{spec:?} has more than two colours: a foreground, then a background"
+                ));
+            }
         }
         colours += 1;
     }
@@ -174,7 +194,9 @@ fn attribute(w: &str) -> Option<Modifier> {
 
 /// The colour `w` names: Some(None) for `normal`, which changes none.
 fn colour(w: &str) -> Option<Option<Color>> {
-    const BASIC: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+    const BASIC: [&str; 8] = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
     const ANSI: [Color; 16] = [
         Color::Black,
         Color::Red,
@@ -339,11 +361,22 @@ pub fn put(buf: &mut Buffer, area: Rect, x: usize, y: usize, w: usize, text: &st
 
 /// `parts` written one after another from `(x, y)` of `area`, each in its
 /// style, cut at `w`; padded to it in the last one's.
-pub fn put_parts(buf: &mut Buffer, area: Rect, x: usize, y: usize, w: usize, parts: &[(String, Style)]) {
+pub fn put_parts(
+    buf: &mut Buffer,
+    area: Rect,
+    x: usize,
+    y: usize,
+    w: usize,
+    parts: &[(String, Style)],
+) {
     let mut at = 0;
     for (k, (text, st)) in parts.iter().enumerate() {
         let room = w.saturating_sub(at);
-        let text = if k + 1 == parts.len() { fit(text, room) } else { text.chars().take(room).collect() };
+        let text = if k + 1 == parts.len() {
+            fit(text, room)
+        } else {
+            text.chars().take(room).collect()
+        };
         put(buf, area, x + at, y, room, &text, *st);
         at += text.chars().count();
     }
@@ -379,7 +412,16 @@ pub fn wrap(text: &str, w: usize) -> Vec<String> {
 /// A cleared, bordered box of `w` by `h` at `(x, y)` of `area`, `title` on
 /// its top edge.
 #[allow(clippy::too_many_arguments)]
-pub fn window(buf: &mut Buffer, area: Rect, x: usize, y: usize, w: usize, h: usize, title: &str, st: Style) {
+pub fn window(
+    buf: &mut Buffer,
+    area: Rect,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    title: &str,
+    st: Style,
+) {
     let w = w.min((area.width as usize).saturating_sub(x));
     let h = h.min((area.height as usize).saturating_sub(y));
     if w < 6 || h < 2 {
@@ -440,10 +482,28 @@ mod tests {
         // colours for words become, they must look otherwise than their
         // line's, and than the cursor's.
         let cursor = parse_color(Paint::Cursor.default_spec()).unwrap();
-        for (word, line) in [(Paint::AddedWord, Paint::Added), (Paint::RemovedWord, Paint::Removed)] {
-            let (w, l) = (parse_color(word.default_spec()).unwrap(), parse_color(line.default_spec()).unwrap());
-            assert_ne!(looks(w), looks(l), "{}: as {} looks", word.name(), line.name());
-            assert_ne!(looks(w), looks(under(cursor, l)), "{}: as the cursor looks on {}", word.name(), line.name());
+        for (word, line) in [
+            (Paint::AddedWord, Paint::Added),
+            (Paint::RemovedWord, Paint::Removed),
+        ] {
+            let (w, l) = (
+                parse_color(word.default_spec()).unwrap(),
+                parse_color(line.default_spec()).unwrap(),
+            );
+            assert_ne!(
+                looks(w),
+                looks(l),
+                "{}: as {} looks",
+                word.name(),
+                line.name()
+            );
+            assert_ne!(
+                looks(w),
+                looks(under(cursor, l)),
+                "{}: as the cursor looks on {}",
+                word.name(),
+                line.name()
+            );
         }
     }
 
@@ -454,42 +514,82 @@ mod tests {
         let cursor = parse_color(Paint::Cursor.default_spec()).unwrap();
         for p in Paint::ALL {
             let st = parse_color(p.default_spec()).unwrap();
-            for st in [st, st.add_modifier(Modifier::DIM), st.add_modifier(Modifier::REVERSED)] {
+            for st in [
+                st,
+                st.add_modifier(Modifier::DIM),
+                st.add_modifier(Modifier::REVERSED),
+            ] {
                 let (fg, bg, m) = looks(under(cursor, st));
                 assert_eq!((fg, bg), (Shown::Bg, Shown::Fg), "{}: {st:?}", p.name());
                 assert!(!m.contains(Modifier::DIM), "{}: {st:?}", p.name());
             }
         }
         // Bold, italic, underlined as the line is.
-        let line = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD | Modifier::UNDERLINED | Modifier::DIM);
-        assert_eq!(looks(under(cursor, line)), (Shown::Bg, Shown::Fg, Modifier::BOLD | Modifier::UNDERLINED));
+        let line = Style::new()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED | Modifier::DIM);
+        assert_eq!(
+            looks(under(cursor, line)),
+            (Shown::Bg, Shown::Fg, Modifier::BOLD | Modifier::UNDERLINED)
+        );
         // A cursor of colours of its own: in them, on any line.
         let yellow = parse_color("black yellow").unwrap();
-        let line = Style::new().fg(Color::Green).bg(Color::Indexed(22)).add_modifier(Modifier::REVERSED);
-        assert_eq!(looks(under(yellow, line)), (Shown::Is(Color::Black), Shown::Is(Color::Yellow), Modifier::empty()));
+        let line = Style::new()
+            .fg(Color::Green)
+            .bg(Color::Indexed(22))
+            .add_modifier(Modifier::REVERSED);
+        assert_eq!(
+            looks(under(yellow, line)),
+            (
+                Shown::Is(Color::Black),
+                Shown::Is(Color::Yellow),
+                Modifier::empty()
+            )
+        );
     }
 
     #[test]
     fn a_colour_is_read_as_git_writes_one() {
         let fg = |c: Color| Style::new().fg(c);
         assert_eq!(parse_color("green"), Ok(fg(Color::Green)));
-        assert_eq!(parse_color("white"), Ok(fg(Color::Gray)), "git's white is ANSI's 7");
+        assert_eq!(
+            parse_color("white"),
+            Ok(fg(Color::Gray)),
+            "git's white is ANSI's 7"
+        );
         assert_eq!(parse_color("brightwhite"), Ok(fg(Color::White)));
         assert_eq!(parse_color("brightblue"), Ok(fg(Color::LightBlue)));
         assert_eq!(parse_color("172"), Ok(fg(Color::Indexed(172))));
         assert_eq!(parse_color("#d78700"), Ok(fg(Color::Rgb(0xd7, 0x87, 0))));
         assert_eq!(parse_color("#f1b"), Ok(fg(Color::Rgb(0xff, 0x11, 0xbb))));
         // A foreground, then a background; attributes anywhere.
-        assert_eq!(parse_color("bold cyan"), Ok(fg(Color::Cyan).add_modifier(Modifier::BOLD)));
+        assert_eq!(
+            parse_color("bold cyan"),
+            Ok(fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        );
         assert_eq!(
             parse_color("black yellow ul"),
-            Ok(fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::UNDERLINED))
+            Ok(fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(Modifier::UNDERLINED))
         );
-        assert_eq!(parse_color("normal blue"), Ok(Style::new().bg(Color::Blue)), "normal changes nothing");
+        assert_eq!(
+            parse_color("normal blue"),
+            Ok(Style::new().bg(Color::Blue)),
+            "normal changes nothing"
+        );
         assert_eq!(parse_color("default"), Ok(fg(Color::Reset)));
         assert_eq!(parse_color(""), Ok(Style::new()));
-        assert!(parse_color("purpleish").unwrap_err().contains("\"purpleish\" is not a colour"));
-        assert!(parse_color("red green blue").unwrap_err().contains("more than two colours"));
+        assert!(
+            parse_color("purpleish")
+                .unwrap_err()
+                .contains("\"purpleish\" is not a colour")
+        );
+        assert!(
+            parse_color("red green blue")
+                .unwrap_err()
+                .contains("more than two colours")
+        );
         assert!(parse_color("256").is_err() && parse_color("#12345").is_err());
         // Every default is one, and each colour is found by its name.
         for p in Paint::ALL {

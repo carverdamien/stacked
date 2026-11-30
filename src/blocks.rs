@@ -307,7 +307,11 @@ fn inner_runs(spans: &[(usize, usize)], lines: &[String]) -> Vec<(usize, usize)>
             children[p].push(i);
         }
     }
-    let empty = |no: usize| lines.get(no.wrapping_sub(1)).is_none_or(|l| l.trim().is_empty());
+    let empty = |no: usize| {
+        lines
+            .get(no.wrapping_sub(1))
+            .is_none_or(|l| l.trim().is_empty())
+    };
     let mut out = Vec::new();
     for (p, b) in blocks.iter().enumerate() {
         if b.end <= b.start + 1 {
@@ -334,7 +338,10 @@ fn inner_runs(spans: &[(usize, usize)], lines: &[String]) -> Vec<(usize, usize)>
             }
         }
         if runs.len() > 1 {
-            let inner: HashSet<(usize, usize)> = children[p].iter().map(|&c| (blocks[c].start, blocks[c].end)).collect();
+            let inner: HashSet<(usize, usize)> = children[p]
+                .iter()
+                .map(|&c| (blocks[c].start, blocks[c].end))
+                .collect();
             out.extend(runs.into_iter().filter(|r| !inner.contains(r)));
         }
     }
@@ -411,7 +418,11 @@ pub fn file_blocks(
         while let Some(i) = b {
             let blk = &blocks[i];
             let top_run = blk.run && blk.parent.is_none();
-            let holds = if blk.run { blk.start <= pos } else { blk.start < pos } && pos <= blk.end;
+            let holds = if blk.run {
+                blk.start <= pos
+            } else {
+                blk.start < pos
+            } && pos <= blk.end;
             if top_run || !holds {
                 b = blk.parent;
             } else {
@@ -541,14 +552,29 @@ mod tests {
     #[test]
     fn a_line_is_its_innermost_block_s_and_empty_lines_split_a_block() {
         let old = "fn a() {\n    let x = 1;\n    let y = 3;\n\n    if x {\n        uno();\n    } else {\n        dos();\n    }\n\n    v();\n}\n";
-        let new = old.replace("y = 3", "y = 2").replace("uno", "one").replace("dos", "two").replace("v()", "w()");
-        let d = similar::TextDiff::from_lines(old, &new).unified_diff().context_radius(20).header("a/f.rs", "b/f.rs").to_string();
+        let new = old
+            .replace("y = 3", "y = 2")
+            .replace("uno", "one")
+            .replace("dos", "two")
+            .replace("v()", "w()");
+        let d = similar::TextDiff::from_lines(old, &new)
+            .unified_diff()
+            .context_radius(20)
+            .header("a/f.rs", "b/f.rs")
+            .to_string();
         let diff = format!("diff --git a/f.rs b/f.rs\n{d}");
         let fd = &parse_diff(&diff, "m")[0];
         let fb = file_blocks(fd, Some(&lines(&new)), None).unwrap();
         let spans = |text: &str| -> Vec<(usize, usize)> {
-            let l = fd.hunks[0].lines.iter().find(|l| l.text == text).unwrap_or_else(|| panic!("no {text:?}"));
-            fb.chain(&l.key).iter().map(|&i| (fb.blocks[i].start, fb.blocks[i].end)).collect()
+            let l = fd.hunks[0]
+                .lines
+                .iter()
+                .find(|l| l.text == text)
+                .unwrap_or_else(|| panic!("no {text:?}"));
+            fb.chain(&l.key)
+                .iter()
+                .map(|&i| (fb.blocks[i].start, fb.blocks[i].end))
+                .collect()
         };
         // Its header and its footer are the function's.
         assert_eq!(spans(" fn a() {"), [(1, 12)]);
@@ -565,8 +591,16 @@ mod tests {
         assert_eq!(spans("     }"), [(7, 9), (5, 9), (1, 12)]);
         // The two blocks of the if are siblings, the else not inside the
         // first.
-        let first = fb.blocks.iter().position(|b| (b.start, b.end) == (5, 7)).unwrap();
-        let second = fb.blocks.iter().position(|b| (b.start, b.end) == (7, 9)).unwrap();
+        let first = fb
+            .blocks
+            .iter()
+            .position(|b| (b.start, b.end) == (5, 7))
+            .unwrap();
+        let second = fb
+            .blocks
+            .iter()
+            .position(|b| (b.start, b.end) == (7, 9))
+            .unwrap();
         assert_eq!(fb.blocks[first].parent, fb.blocks[second].parent);
     }
 
@@ -602,8 +636,17 @@ mod tests {
         let diff = "diff --git a/f.rs b/f.rs\n--- a/f.rs\n+++ b/f.rs\n@@ -1,2 +1,5 @@\n fn a() {\n-}\n\\ No newline at end of file\n+}\n+fn b() {\n+    x();\n+}\n";
         let fd = &parse_diff(diff, "m")[0];
         let fb = file_blocks(fd, Some(&new), None).unwrap();
-        let spans = |l: &crate::diff::Line| -> Vec<(usize, usize)> { fb.chain(&l.key).iter().map(|&i| (fb.blocks[i].start, fb.blocks[i].end)).collect() };
-        let added: Vec<&crate::diff::Line> = fd.hunks[0].lines.iter().filter(|l| l.origin == '+').collect();
+        let spans = |l: &crate::diff::Line| -> Vec<(usize, usize)> {
+            fb.chain(&l.key)
+                .iter()
+                .map(|&i| (fb.blocks[i].start, fb.blocks[i].end))
+                .collect()
+        };
+        let added: Vec<&crate::diff::Line> = fd.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.origin == '+')
+            .collect();
         // The `}` added, line 2, closes a; the lines after it, 3 to 5, are b.
         assert_eq!(spans(added[0]), [(1, 2)]);
         for l in &added[1..] {

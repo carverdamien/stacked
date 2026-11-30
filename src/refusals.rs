@@ -141,7 +141,9 @@ pub fn set_state(marks: &mut BTreeMap<String, bool>, k: usize, a: Allow) {
 
 /// Which of item `r`'s rules, at `k`, `marks` pick: its place among them.
 pub fn picked(marks: &BTreeMap<String, bool>, k: usize, r: &Refusal) -> usize {
-    (1..r.rules.len()).find(|&j| marks.get(&rule_key(k, j)) == Some(&true)).unwrap_or(0)
+    (1..r.rules.len())
+        .find(|&j| marks.get(&rule_key(k, j)) == Some(&true))
+        .unwrap_or(0)
 }
 
 /// Item `r`, at `k`, allowed with its rule `j` from now on, in `marks`.
@@ -156,7 +158,9 @@ pub fn set_picked(marks: &mut BTreeMap<String, bool>, k: usize, r: &Refusal, j: 
 
 /// The rule item `r`, at `k`, is allowed with, as `marks` pick it.
 pub fn rule_of<'a>(r: &'a Refusal, marks: &BTreeMap<String, bool>, k: usize) -> &'a str {
-    r.rules.get(picked(marks, k, r)).map_or(r.rule(), String::as_str)
+    r.rules
+        .get(picked(marks, k, r))
+        .map_or(r.rule(), String::as_str)
 }
 
 /// `rule` added to `rules`, unless a rule there means the same.
@@ -200,7 +204,11 @@ pub fn carried(db: &Db, id: &str) -> Vec<String> {
 
 /// `rules`, each in backquotes, said in a sentence: `` `a`, `b` ``.
 pub fn listed(rules: &[String]) -> String {
-    rules.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", ")
+    rules
+        .iter()
+        .map(|r| format!("`{r}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 // -- the commands of a call --------------------------------------------- //
@@ -230,7 +238,12 @@ pub fn commands(line: &str) -> Vec<String> {
         let c = chars[i];
         // A here-document: its word kept with the command, its lines passed
         // over at the end of this one. Not a here-string (`<<<`).
-        if quote.is_none() && depth == 0 && c == '<' && chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') {
+        if quote.is_none()
+            && depth == 0
+            && c == '<'
+            && chars.get(i + 1) == Some(&'<')
+            && chars.get(i + 2) != Some(&'<')
+        {
             let mut j = i + 2;
             let dash = chars.get(j) == Some(&'-');
             j += usize::from(dash);
@@ -250,7 +263,10 @@ pub fn commands(line: &str) -> Vec<String> {
                     }
                 }
                 _ => {
-                    while let Some(&c) = chars.get(j).filter(|c| !c.is_whitespace() && !";|&<>()".contains(**c)) {
+                    while let Some(&c) = chars
+                        .get(j)
+                        .filter(|c| !c.is_whitespace() && !";|&<>()".contains(**c))
+                    {
                         if c != '\\' {
                             word.push(c);
                         }
@@ -272,10 +288,16 @@ pub fn commands(line: &str) -> Vec<String> {
             let mut j = i + 1;
             for (word, dash) in docs.drain(..) {
                 while j < chars.len() {
-                    let end = (j..chars.len()).find(|&k| chars[k] == '\n').unwrap_or(chars.len());
+                    let end = (j..chars.len())
+                        .find(|&k| chars[k] == '\n')
+                        .unwrap_or(chars.len());
                     let text: String = chars[j..end].iter().collect();
                     j = end + 1;
-                    let text = if dash { text.trim_start_matches('\t') } else { text.as_str() };
+                    let text = if dash {
+                        text.trim_start_matches('\t')
+                    } else {
+                        text.as_str()
+                    };
                     if text.trim_end() == word {
                         break;
                     }
@@ -375,8 +397,10 @@ fn words(cmd: &str) -> Vec<String> {
 
 /// Whether `w` sets a variable for the command it starts (`A=b`).
 fn assigns(w: &str) -> bool {
-    w.split_once('=')
-        .is_some_and(|(k, _)| k.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    w.split_once('=').is_some_and(|(k, _)| {
+        k.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
 }
 
 /// `words` past what claude passes over before it matches a command:
@@ -394,20 +418,37 @@ fn unwrapped(words: &[String]) -> &[String] {
             Some("timeout") => {
                 let mut k = at + 1;
                 while option(k) {
-                    k += if matches!(w(k), Some("-k" | "-s" | "--kill-after" | "--signal")) { 2 } else { 1 };
+                    k += if matches!(w(k), Some("-k" | "-s" | "--kill-after" | "--signal")) {
+                        2
+                    } else {
+                        1
+                    };
                 }
                 // Its duration.
-                if w(k).is_some_and(|d| d.starts_with(|c: char| c.is_ascii_digit())) { k + 1 } else { k }
+                if w(k).is_some_and(|d| d.starts_with(|c: char| c.is_ascii_digit())) {
+                    k + 1
+                } else {
+                    k
+                }
             }
             Some("nice") => match w(at + 1) {
                 Some("-n") => at + 3,
-                Some(x) if x.starts_with("--adjustment") || (x.starts_with('-') && x[1..].chars().all(|c| c.is_ascii_digit())) => at + 2,
+                Some(x)
+                    if x.starts_with("--adjustment")
+                        || (x.starts_with('-') && x[1..].chars().all(|c| c.is_ascii_digit())) =>
+                {
+                    at + 2
+                }
                 _ => at + 1,
             },
             Some("stdbuf") => {
                 let mut k = at + 1;
                 while option(k) {
-                    k += if matches!(w(k), Some("-i" | "-o" | "-e")) { 2 } else { 1 };
+                    k += if matches!(w(k), Some("-i" | "-o" | "-e")) {
+                        2
+                    } else {
+                        1
+                    };
                 }
                 k
             }
@@ -423,21 +464,25 @@ fn unwrapped(words: &[String]) -> &[String] {
 /// What a shell does itself, or what no rule lets run as a program: no
 /// rule is offered for them.
 const BUILTIN: [&str; 37] = [
-    "cd", "echo", "export", "source", ".", "set", "unset", "alias", "pwd", "pushd", "popd", "true", "false", "test", "[", "[[", "printf",
-    "read", "type", "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "{", "}", "!", "local",
-    "eval", "exit",
+    "cd", "echo", "export", "source", ".", "set", "unset", "alias", "pwd", "pushd", "popd", "true",
+    "false", "test", "[", "[[", "printf", "read", "type", "if", "then", "else", "elif", "fi",
+    "for", "while", "until", "do", "done", "case", "esac", "{", "}", "!", "local", "eval", "exit",
 ];
 
 /// Whether `w` may be part of a rule as it is: no white space, quote,
 /// pattern or list's comma in it.
 fn plain(w: &str) -> bool {
-    !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "._/@:+=-~".contains(c))
+    !w.is_empty()
+        && w.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/@:+=-~".contains(c))
 }
 
 /// Whether `w` reads as a program's subcommand: a word of small letters,
 /// digits and dashes, starting with a letter (`try`, `file-info`).
 fn subcommand(w: &str) -> bool {
-    w.starts_with(|c: char| c.is_ascii_lowercase()) && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    w.starts_with(|c: char| c.is_ascii_lowercase())
+        && w.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// The options npx takes with no value before the package it runs, as npm
@@ -450,7 +495,16 @@ const NPX_FLAGS: [&str; 4] = ["-y", "--yes", "-q", "--quiet"];
 const NPX_VALUED: [&str; 2] = ["-p", "--package"];
 
 /// cargo's global options that take no value, given before its subcommand.
-const CARGO_FLAGS: [&str; 8] = ["-q", "--quiet", "-v", "-vv", "--verbose", "--locked", "--offline", "--frozen"];
+const CARGO_FLAGS: [&str; 8] = [
+    "-q",
+    "--quiet",
+    "-v",
+    "-vv",
+    "--verbose",
+    "--locked",
+    "--offline",
+    "--frozen",
+];
 
 /// cargo's global options that take a value.
 const CARGO_VALUED: [&str; 4] = ["--color", "--config", "-C", "-Z"];
@@ -466,14 +520,28 @@ const CARGO_VALUED: [&str; 4] = ["--color", "--config", "-C", "-Z"];
 /// ends them. Nothing for an option that is none of those, as its value
 /// could be the word taken for what runs; for no word `named` after the
 /// options; or for a word that no rule holds as it is written.
-fn runs(args: &[String], from: usize, flags: &[&str], valued: &[&str], named: fn(&str) -> bool) -> Vec<String> {
+fn runs(
+    args: &[String],
+    from: usize,
+    flags: &[&str],
+    valued: &[&str],
+    named: fn(&str) -> bool,
+) -> Vec<String> {
     let mut k = from;
-    while let Some(w) = args.get(k).map(String::as_str).filter(|w| w.starts_with('-')) {
+    while let Some(w) = args
+        .get(k)
+        .map(String::as_str)
+        .filter(|w| w.starts_with('-'))
+    {
         if w == "--" {
             k += 1;
             break;
         }
-        let joined = valued.iter().any(|v| v.starts_with("--") && w.strip_prefix(v).is_some_and(|value| value.starts_with('=')));
+        let joined = valued.iter().any(|v| {
+            v.starts_with("--")
+                && w.strip_prefix(v)
+                    .is_some_and(|value| value.starts_with('='))
+        });
         k += if flags.contains(&w) || joined {
             1
         } else if valued.contains(&w) {
@@ -527,7 +595,9 @@ fn rules_of(cmd: &str) -> (Vec<String>, bool) {
     let ws = unwrapped(&all);
     let at = ws.iter().position(|w| !assigns(w)).unwrap_or(ws.len());
     let (sets, rest) = ws.split_at(at);
-    let Some((program, args)) = rest.split_first() else { return (vec![], false) };
+    let Some((program, args)) = rest.split_first() else {
+        return (vec![], false);
+    };
     if BUILTIN.contains(&program.as_str()) || !plain(program) || sets.iter().any(|s| !plain(s)) {
         return (vec![], false);
     }
@@ -537,22 +607,53 @@ fn rules_of(cmd: &str) -> (Vec<String>, bool) {
     // fuzzy`. Words that go together are one step: `-m` with its module,
     // the options of npx or cargo with what they run.
     let more: Option<Vec<String>> = match base {
-        "mach" => Some(args.iter().take(2).take_while(|w| subcommand(w)).cloned().collect()),
-        "git" => Some(args.iter().take(1).take_while(|w| subcommand(w)).cloned().collect()),
-        "sh" | "bash" | "zsh" => Some(args.iter().take(1).take_while(|w| !w.starts_with('-') && plain(w)).cloned().collect()),
+        "mach" => Some(
+            args.iter()
+                .take(2)
+                .take_while(|w| subcommand(w))
+                .cloned()
+                .collect(),
+        ),
+        "git" => Some(
+            args.iter()
+                .take(1)
+                .take_while(|w| subcommand(w))
+                .cloned()
+                .collect(),
+        ),
+        "sh" | "bash" | "zsh" => Some(
+            args.iter()
+                .take(1)
+                .take_while(|w| !w.starts_with('-') && plain(w))
+                .cloned()
+                .collect(),
+        ),
         "python" | "python3" => Some(match args.first().map(String::as_str) {
-            Some("-m") => args.get(1).filter(|m| plain(m)).map_or(vec![], |m| vec![format!("-m {m}")]),
+            Some("-m") => args
+                .get(1)
+                .filter(|m| plain(m))
+                .map_or(vec![], |m| vec![format!("-m {m}")]),
             Some(w) if !w.starts_with('-') && plain(w) => vec![w.to_string()],
             _ => vec![],
         }),
         // The package npx runs, a scope or a version part of its word
         // (`@scope/pkg`, `eslint@9`); after `-p PKG`, the command it runs.
-        "npx" => Some(runs(args, 0, &NPX_FLAGS, &NPX_VALUED, |w| !w.starts_with('-'))),
+        "npx" => Some(runs(args, 0, &NPX_FLAGS, &NPX_VALUED, |w| {
+            !w.starts_with('-')
+        })),
         // cargo's subcommand, after the toolchain rustup reads first
         // (`+nightly`) and cargo's global options.
         "cargo" => {
-            let toolchain = args.first().is_some_and(|w| w.len() > 1 && w.starts_with('+'));
-            Some(runs(args, usize::from(toolchain), &CARGO_FLAGS, &CARGO_VALUED, subcommand))
+            let toolchain = args
+                .first()
+                .is_some_and(|w| w.len() > 1 && w.starts_with('+'));
+            Some(runs(
+                args,
+                usize::from(toolchain),
+                &CARGO_FLAGS,
+                &CARGO_VALUED,
+                subcommand,
+            ))
         }
         _ => None,
     };
@@ -561,7 +662,16 @@ fn rules_of(cmd: &str) -> (Vec<String>, bool) {
     let head: Vec<&str> = sets.iter().chain([program]).map(String::as_str).collect();
     let rules = (0..=more.len())
         .rev()
-        .map(|n| format!("Bash({} *)", head.iter().copied().chain(more[..n].iter().map(String::as_str)).collect::<Vec<_>>().join(" ")))
+        .map(|n| {
+            format!(
+                "Bash({} *)",
+                head.iter()
+                    .copied()
+                    .chain(more[..n].iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        })
         .filter(|r| crate::setup::rule(r).is_ok())
         .collect();
     (rules, broad)
@@ -597,13 +707,26 @@ fn command_allowed(inner: &str, cmd: &str) -> bool {
     {
         return true;
     }
-    glob(&inner.chars().collect::<Vec<_>>(), &cmd.chars().collect::<Vec<_>>())
+    glob(
+        &inner.chars().collect::<Vec<_>>(),
+        &cmd.chars().collect::<Vec<_>>(),
+    )
 }
 
 /// The host of web link `url`.
 fn host_of(url: &str) -> Option<&str> {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    rest.split(['/', '?', '#']).next().map(|h| h.rsplit('@').next().unwrap_or(h).split(':').next().unwrap_or(h)).filter(|h| !h.is_empty())
+    rest.split(['/', '?', '#'])
+        .next()
+        .map(|h| {
+            h.rsplit('@')
+                .next()
+                .unwrap_or(h)
+                .split(':')
+                .next()
+                .unwrap_or(h)
+        })
+        .filter(|h| !h.is_empty())
 }
 
 /// Whether rule `rule` lets tool `tool` run as it was called, given
@@ -619,11 +742,16 @@ pub fn lets(rule: &str, tool: &str, input: &Value, cmd: Option<&str>) -> bool {
         None => (rule, None),
     };
     if let Some(server) = name.strip_prefix("mcp__") {
-        let Some(of) = tool.strip_prefix("mcp__") else { return false };
+        let Some(of) = tool.strip_prefix("mcp__") else {
+            return false;
+        };
         return match server.split_once("__") {
             None => of.split_once("__").is_some_and(|(s, _)| s == server),
             Some((s, "*")) => of.split_once("__").is_some_and(|(o, _)| o == s),
-            Some(_) => glob(&name.chars().collect::<Vec<_>>(), &tool.chars().collect::<Vec<_>>()),
+            Some(_) => glob(
+                &name.chars().collect::<Vec<_>>(),
+                &tool.chars().collect::<Vec<_>>(),
+            ),
         };
     }
     if name != tool {
@@ -632,7 +760,10 @@ pub fn lets(rule: &str, tool: &str, input: &Value, cmd: Option<&str>) -> bool {
     match (inner, tool) {
         (None, _) => true,
         (Some(inner), "Bash") => cmd.is_some_and(|c| command_allowed(inner, &matched(c))),
-        (Some(inner), "WebFetch") => match (inner.strip_prefix("domain:"), input.get("url").and_then(Value::as_str).and_then(host_of)) {
+        (Some(inner), "WebFetch") => match (
+            inner.strip_prefix("domain:"),
+            input.get("url").and_then(Value::as_str).and_then(host_of),
+        ) {
             (Some(d), Some(h)) => h == d || h.ends_with(&format!(".{d}")),
             _ => false,
         },
@@ -643,13 +774,40 @@ pub fn lets(rule: &str, tool: &str, input: &Value, cmd: Option<&str>) -> bool {
 // -- what changes things ------------------------------------------------- //
 
 /// Programs that change files.
-const WRITERS: [&str; 18] =
-    ["rm", "rmdir", "mv", "cp", "mkdir", "touch", "chmod", "chown", "chgrp", "ln", "tee", "dd", "truncate", "install", "patch", "rsync", "unlink", "shred"];
+const WRITERS: [&str; 18] = [
+    "rm", "rmdir", "mv", "cp", "mkdir", "touch", "chmod", "chown", "chgrp", "ln", "tee", "dd",
+    "truncate", "install", "patch", "rsync", "unlink", "shred",
+];
 
 /// What git does that changes the checkout, its history or a remote.
 const GIT_WRITES: [&str; 27] = [
-    "add", "am", "apply", "branch", "checkout", "cherry-pick", "clean", "clone", "commit", "config", "fetch", "gc", "init", "merge",
-    "mv", "notes", "pull", "push", "rebase", "reset", "restore", "revert", "rm", "stash", "submodule", "switch", "worktree",
+    "add",
+    "am",
+    "apply",
+    "branch",
+    "checkout",
+    "cherry-pick",
+    "clean",
+    "clone",
+    "commit",
+    "config",
+    "fetch",
+    "gc",
+    "init",
+    "merge",
+    "mv",
+    "notes",
+    "pull",
+    "push",
+    "rebase",
+    "reset",
+    "restore",
+    "revert",
+    "rm",
+    "stash",
+    "submodule",
+    "switch",
+    "worktree",
 ];
 
 /// Whether command `cmd` writes a file with a redirection: `>` or `>>` to
@@ -658,8 +816,14 @@ fn redirects(cmd: &str) -> bool {
     let ws = words(cmd);
     ws.iter().enumerate().any(|(k, w)| {
         let t = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
-        let Some(rest) = t.strip_prefix(">>").or_else(|| t.strip_prefix('>')) else { return false };
-        let target = if rest.is_empty() { ws.get(k + 1).map_or("", String::as_str) } else { rest };
+        let Some(rest) = t.strip_prefix(">>").or_else(|| t.strip_prefix('>')) else {
+            return false;
+        };
+        let target = if rest.is_empty() {
+            ws.get(k + 1).map_or("", String::as_str)
+        } else {
+            rest
+        };
         !(target.starts_with('&') || target == "/dev/null")
     })
 }
@@ -669,14 +833,25 @@ fn redirects(cmd: &str) -> bool {
 /// files, git that changes the checkout or a remote, `sed -i`, or a
 /// redirection to a file.
 fn writes(tool: &str, cmd: Option<&str>) -> bool {
-    let Some(cmd) = cmd.filter(|_| tool == "Bash") else { return crate::ask::CHANGING.contains(&tool) };
+    let Some(cmd) = cmd.filter(|_| tool == "Bash") else {
+        return crate::ask::CHANGING.contains(&tool);
+    };
     let all = words(cmd);
     let ws: Vec<&String> = unwrapped(&all).iter().skip_while(|w| assigns(w)).collect();
-    let Some((program, args)) = ws.split_first() else { return false };
+    let Some((program, args)) = ws.split_first() else {
+        return false;
+    };
     let base = program.rsplit('/').next().unwrap_or(program);
     WRITERS.contains(&base)
-        || (base == "git" && args.iter().find(|a| !a.starts_with('-')).is_some_and(|s| GIT_WRITES.contains(&s.as_str())))
-        || (matches!(base, "sed" | "perl") && args.iter().any(|a| a.starts_with("-i") || a.starts_with("--in-place")))
+        || (base == "git"
+            && args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .is_some_and(|s| GIT_WRITES.contains(&s.as_str())))
+        || (matches!(base, "sed" | "perl")
+            && args
+                .iter()
+                .any(|a| a.starts_with("-i") || a.starts_with("--in-place")))
         || redirects(cmd)
 }
 
@@ -685,7 +860,8 @@ fn writes(tool: &str, cmd: Option<&str>) -> bool {
 /// language's), the command they run (`xargs`, `env`, `command`), a file to
 /// write (`uniq IN OUT`, `tree -o`), or as a shell.
 const RUNS: [&str; 18] = [
-    "sed", "awk", "gawk", "mawk", "nawk", "uniq", "tree", "xargs", "env", "command", "perl", "python", "python3", "ruby", "node", "sh", "bash", "zsh",
+    "sed", "awk", "gawk", "mawk", "nawk", "uniq", "tree", "xargs", "env", "command", "perl",
+    "python", "python3", "ruby", "node", "sh", "bash", "zsh",
 ];
 
 /// Whether the rule of command `cmd`, the narrowest, would let it write
@@ -697,11 +873,16 @@ const RUNS: [&str; 18] = [
 fn can_write(cmd: &str) -> bool {
     let all = words(cmd);
     let ws: Vec<&String> = unwrapped(&all).iter().skip_while(|w| assigns(w)).collect();
-    let Some((program, args)) = ws.split_first() else { return false };
+    let Some((program, args)) = ws.split_first() else {
+        return false;
+    };
     let base = program.rsplit('/').next().unwrap_or(program);
     WRITERS.contains(&base)
         || RUNS.contains(&base)
-        || (base == "git" && !args.first().is_some_and(|s| crate::claude::GIT_READS.contains(&s.as_str())))
+        || (base == "git"
+            && !args
+                .first()
+                .is_some_and(|s| crate::claude::GIT_READS.contains(&s.as_str())))
 }
 
 /// The programs, and git's command, whose short options can be bundled,
@@ -717,7 +898,9 @@ const BUNDLED: [&str; 3] = ["sort", "file", "git grep"];
 fn bundled(cmd: &str) -> bool {
     let all = words(cmd);
     let ws: Vec<&String> = unwrapped(&all).iter().skip_while(|w| assigns(w)).collect();
-    let Some((program, args)) = ws.split_first() else { return false };
+    let Some((program, args)) = ws.split_first() else {
+        return false;
+    };
     let base = program.rsplit('/').next().unwrap_or(program);
     BUNDLED.iter().any(|b| match b.split_once(' ') {
         Some((p, sub)) => base == p && args.first().is_some_and(|a| a.as_str() == sub),
@@ -747,8 +930,7 @@ fn denied_said(file: &str) -> String {
 }
 
 /// Why an item is not offered, when stacked refuses it.
-pub const STACKED_REFUSES: &str =
-    "stacked refuses it to every ask but builds and tests, as it could run another program or delete files, and a deny wins over any allow";
+pub const STACKED_REFUSES: &str = "stacked refuses it to every ask but builds and tests, as it could run another program or delete files, and a deny wins over any allow";
 
 /// Why an item is not offered, when stacked refuses it with `rule`, of
 /// those it refuses asks in `way`: to every ask but builds and tests
@@ -756,7 +938,10 @@ pub const STACKED_REFUSES: &str =
 /// what they are given, to the asks that only read (`claude::read_refused`).
 fn refused_said(rule: &str, way: Way) -> String {
     match crate::claude::read_refused().split(',').any(|r| r == rule) {
-        true => format!("stacked refuses it to {}, as it could write a file or run another program, and a deny wins over any allow", kind_said(way)),
+        true => format!(
+            "stacked refuses it to {}, as it could write a file or run another program, and a deny wins over any allow",
+            kind_said(way)
+        ),
         false => STACKED_REFUSES.to_string(),
     }
 }
@@ -770,13 +955,19 @@ fn writes_said(way: Way) -> String {
 /// Why an item is not offered, when its rule can write files or run
 /// programs, whatever the call (`can_write`), and asks in `way` only read.
 fn can_write_said(way: Way) -> String {
-    format!("it can write files or run programs, and {} only read", kind_said(way))
+    format!(
+        "it can write files or run programs, and {} only read",
+        kind_said(way)
+    )
 }
 
 /// Why an item is not offered, when its program's short options can be
 /// bundled (`bundled`), and asks in `way` only read.
 fn bundled_said(way: Way) -> String {
-    format!("its options can be bundled, so that no rule refuses the one that writes a file or runs a program, and {} only read", kind_said(way))
+    format!(
+        "its options can be bundled, so that no rule refuses the one that writes a file or runs a program, and {} only read",
+        kind_said(way)
+    )
 }
 
 /// Why an item is not offered, when what it needs was allowed already.
@@ -820,12 +1011,30 @@ const CALL_CHARS: usize = 300;
 /// agent's word on each, as it said it in its answer (`said`, its tool and
 /// why: `said_of`), is the item's comment: each goes to the items whose
 /// rule matches most of the tool it names.
-pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], denied: &[(String, String)], said: &[(String, String)]) -> Vec<Refusal> {
-    let result = events.iter().rev().find(|v| v.get("type").and_then(Value::as_str) == Some("result"));
-    let denials = result.and_then(|r| r.get("permission_denials")).and_then(Value::as_array).cloned().unwrap_or_default();
+pub fn items(
+    events: &[&Value],
+    way: Way,
+    given: &[String],
+    refused: &[String],
+    denied: &[(String, String)],
+    said: &[(String, String)],
+) -> Vec<Refusal> {
+    let result = events
+        .iter()
+        .rev()
+        .find(|v| v.get("type").and_then(Value::as_str) == Some("result"));
+    let denials = result
+        .and_then(|r| r.get("permission_denials"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut out: Vec<Refusal> = Vec::new();
     for d in &denials {
-        let tool = d.get("tool_name").and_then(Value::as_str).unwrap_or("").to_string();
+        let tool = d
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let input = d.get("tool_input").cloned().unwrap_or(Value::Null);
         if tool.is_empty() {
             continue;
@@ -858,7 +1067,11 @@ pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], 
             (None, false)
         };
         let mut found: Vec<(Vec<String>, String, Option<String>)> = Vec::new();
-        match input.get("command").and_then(Value::as_str).filter(|_| tool == "Bash") {
+        match input
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|_| tool == "Bash")
+        {
             Some(line) => {
                 let call: String = line.trim().chars().take(CALL_CHARS).collect();
                 let mut first_given = None;
@@ -869,7 +1082,11 @@ pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], 
                     let rules: Vec<String> = command_rules(&cmd)
                         .into_iter()
                         .enumerate()
-                        .filter(|(k, r)| *k == 0 || !crate::ask::reads(way) || prefix_of(r).is_none_or(|p| never_offered(p, way).is_none()))
+                        .filter(|(k, r)| {
+                            *k == 0
+                                || !crate::ask::reads(way)
+                                || prefix_of(r).is_none_or(|p| never_offered(p, way).is_none())
+                        })
                         .map(|(_, r)| r)
                         .collect();
                     if rules.is_empty() {
@@ -890,14 +1107,23 @@ pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], 
                     found.push((rules, call.clone(), why));
                 }
                 if found.is_empty()
-                    && let Some(word) = commands(line).first().and_then(|c| unwrapped(&words(c)).iter().find(|w| !assigns(w)).cloned()).filter(|w| plain(w))
+                    && let Some(word) = commands(line)
+                        .first()
+                        .and_then(|c| unwrapped(&words(c)).iter().find(|w| !assigns(w)).cloned())
+                        .filter(|w| plain(w))
                 {
-                    found.push((vec![format!("Bash({word} *)")], call, Some(SHELLS_OWN.to_string())));
+                    found.push((
+                        vec![format!("Bash({word} *)")],
+                        call,
+                        Some(SHELLS_OWN.to_string()),
+                    ));
                 }
             }
             None => {
                 let mut rules = vec![tool.clone()];
-                if let Some((server, _)) = tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) {
+                if let Some((server, _)) =
+                    tool.strip_prefix("mcp__").and_then(|t| t.split_once("__"))
+                {
                     rules.push(format!("mcp__{server}__*"));
                 }
                 let call = match crate::claude::tool_summary(Some(&input)) {
@@ -918,7 +1144,12 @@ pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], 
                         r.noted = None;
                     }
                 }
-                None => out.push(Refusal { rules, calls: vec![call], noted: why, ..Default::default() }),
+                None => out.push(Refusal {
+                    rules,
+                    calls: vec![call],
+                    noted: why,
+                    ..Default::default()
+                }),
             }
         }
     }
@@ -930,7 +1161,11 @@ pub fn items(events: &[&Value], way: Way, given: &[String], refused: &[String], 
         }
         for (r, s) in out.iter_mut().zip(scores) {
             if s == best && !r.why.split("\n\n").any(|w| w == why) {
-                r.why = if r.why.is_empty() { why.clone() } else { format!("{}\n\n{why}", r.why) };
+                r.why = if r.why.is_empty() {
+                    why.clone()
+                } else {
+                    format!("{}\n\n{why}", r.why)
+                };
             }
         }
     }
@@ -953,17 +1188,28 @@ fn score(r: &Refusal, said: &str) -> usize {
     let said = said.trim();
     let Some(prefix) = prefix_of(r.rule()) else {
         let tool = r.rule();
-        if said.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == tool) {
+        if said
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|w| w == tool)
+        {
             return 100;
         }
-        let server = tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")).map(|(s, _)| s);
+        let server = tool
+            .strip_prefix("mcp__")
+            .and_then(|t| t.split_once("__"))
+            .map(|(s, _)| s);
         return match server {
             Some(s) if said == format!("mcp__{s}__*") || said == format!("mcp__{s}") => 50,
             _ => 0,
         };
     };
-    let said = said.strip_prefix("Bash").map_or(said, |s| s.trim_start_matches([':', '(', ' ']));
-    let said = said.trim_end_matches([')', ' ']).trim_end_matches(":*").trim_end_matches(" *");
+    let said = said
+        .strip_prefix("Bash")
+        .map_or(said, |s| s.trim_start_matches([':', '(', ' ']));
+    let said = said
+        .trim_end_matches([')', ' '])
+        .trim_end_matches(":*")
+        .trim_end_matches(" *");
     let ours: Vec<&str> = prefix.split_whitespace().filter(|w| !assigns(w)).collect();
     let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_string();
     commands(said)
@@ -974,7 +1220,13 @@ fn score(r: &Refusal, said: &str) -> usize {
             ours.iter()
                 .zip(&theirs)
                 .enumerate()
-                .take_while(|(k, (o, t))| if *k == 0 { base(o) == base(t) } else { **o == t.as_str() })
+                .take_while(|(k, (o, t))| {
+                    if *k == 0 {
+                        base(o) == base(t)
+                    } else {
+                        **o == t.as_str()
+                    }
+                })
                 .count()
         })
         .max()
@@ -987,7 +1239,9 @@ fn score(r: &Refusal, said: &str) -> usize {
 /// wrote with references their `refs` block at its end. One with nothing
 /// said of it is left out.
 pub fn said_of(text: &str) -> Vec<(String, String)> {
-    let Some(o) = crate::claude::last_object(text) else { return vec![] };
+    let Some(o) = crate::claude::last_object(text) else {
+        return vec![];
+    };
     o.get("refused")
         .and_then(Value::as_array)
         .into_iter()
@@ -995,7 +1249,12 @@ pub fn said_of(text: &str) -> Vec<(String, String)> {
         .filter_map(|v| {
             let o = v.as_object()?;
             let tool = o.get("tool").and_then(Value::as_str)?.trim().to_string();
-            let why = o.get("why").map(crate::refs::written).unwrap_or_default().trim().to_string();
+            let why = o
+                .get("why")
+                .map(crate::refs::written)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             (!tool.is_empty() && !why.is_empty()).then_some((tool, why))
         })
         .collect()
@@ -1044,7 +1303,11 @@ fn why_not(e: &str) -> String {
 /// allows from now on: its stack's checkout's own settings; or why it
 /// cannot: outside a checkout, or git tracking that file.
 pub fn local_of(db: &Db, r: &Run) -> std::result::Result<PathBuf, String> {
-    let repo = db.stack(&r.stack).ok().and_then(|s| s.repo.clone()).ok_or_else(|| format!("{} has no checkout", r.stack))?;
+    let repo = db
+        .stack(&r.stack)
+        .ok()
+        .and_then(|s| s.repo.clone())
+        .ok_or_else(|| format!("{} has no checkout", r.stack))?;
     crate::config::local_to_write(Path::new(&repo)).map_err(|e| why_not(&e))
 }
 
@@ -1067,10 +1330,19 @@ impl Settled {
     pub fn said(&self, way: Way) -> String {
         let mut out = String::new();
         if let Some(at) = self.at.as_ref().filter(|_| !self.saved.is_empty()) {
-            out += &format!("; saved for good in {}, for {}: {}", at.display(), kind_said(way), listed(&self.saved));
+            out += &format!(
+                "; saved for good in {}, for {}: {}",
+                at.display(),
+                kind_said(way),
+                listed(&self.saved)
+            );
         }
         if let Some(why) = self.why.as_ref().filter(|_| !self.failed.is_empty()) {
-            let then = if self.instead { "; allowed for this work instead" } else { "" };
+            let then = if self.instead {
+                "; allowed for this work instead"
+            } else {
+                ""
+            };
             out += &format!("; {} could not be saved: {why}{then}", listed(&self.failed));
         }
         out
@@ -1083,23 +1355,41 @@ impl Settled {
 /// is marked allowed for this work in `marks` instead, so that the next
 /// round may use it all the same.
 pub fn settle(db: &Db, r: &Run, marks: &mut BTreeMap<String, bool>, instead: bool) -> Settled {
-    let Some(h) = &r.held else { return Settled::default() };
+    let Some(h) = &r.held else {
+        return Settled::default();
+    };
     let (_, always) = allowed(&h.tools, marks);
-    let Some(way) = crate::ask::info(r).map(|i| i.way).filter(|_| !always.is_empty()) else { return Settled::default() };
+    let Some(way) = crate::ask::info(r)
+        .map(|i| i.way)
+        .filter(|_| !always.is_empty())
+    else {
+        return Settled::default();
+    };
     let to = match db.stack(&r.stack).ok().and_then(|s| s.repo.clone()) {
         Some(repo) => save(Path::new(&repo), way, &always),
         None => Err(format!("{} has no checkout", r.stack)),
     };
     match to {
-        Ok(at) => Settled { saved: always, at: Some(at), ..Default::default() },
+        Ok(at) => Settled {
+            saved: always,
+            at: Some(at),
+            ..Default::default()
+        },
         Err(why) => {
             if instead {
-                let these: Vec<usize> = (0..h.tools.len()).filter(|&k| state(marks, k) == Allow::Always).collect();
+                let these: Vec<usize> = (0..h.tools.len())
+                    .filter(|&k| state(marks, k) == Allow::Always)
+                    .collect();
                 for k in these {
                     set_state(marks, k, Allow::Work);
                 }
             }
-            Settled { failed: always, why: Some(why), instead, ..Default::default() }
+            Settled {
+                failed: always,
+                why: Some(why),
+                instead,
+                ..Default::default()
+            }
         }
     }
 }
@@ -1111,14 +1401,21 @@ pub fn settle(db: &Db, r: &Run, marks: &mut BTreeMap<String, bool>, instead: boo
 pub fn turn(items: &[Refusal], marks: &BTreeMap<String, bool>) -> Option<String> {
     let mut lines = Vec::new();
     for (k, r) in items.iter().enumerate() {
-        let state = if r.offered() { state(marks, k) } else { Allow::Refused };
+        let state = if r.offered() {
+            state(marks, k)
+        } else {
+            Allow::Refused
+        };
         let now = match state {
             Allow::Refused if r.answer.is_none() => continue,
             Allow::Refused => "still refused.",
             Allow::Work => "you may use it now, for this work.",
             Allow::Always => "you may use it now, and from now on.",
         };
-        let answer = r.answer.as_deref().map_or(String::new(), |a| format!(" {}", a.trim()));
+        let answer = r
+            .answer
+            .as_deref()
+            .map_or(String::new(), |a| format!(" {}", a.trim()));
         lines.push(format!("- `{}`: {now}{answer}", rule_of(r, marks, k)));
     }
     (!lines.is_empty()).then(|| format!("On the tools you could not use:\n{}", lines.join("\n")))
@@ -1134,35 +1431,90 @@ mod tests {
 
     #[test]
     fn a_command_line_is_cut_into_the_commands_claude_matches_apart() {
-        assert_eq!(commands("curl -s 'https://a/b?x=1&y=2' | jq '.a | .b'"), ["curl -s 'https://a/b?x=1&y=2'", "jq '.a | .b'"]);
-        assert_eq!(commands("cd dom && ./mach build; echo done || true"), ["cd dom", "./mach build", "echo done", "true"]);
-        assert_eq!(commands("make 2>&1 | tee log &> /dev/null"), ["make 2>&1", "tee log &> /dev/null"]);
-        assert_eq!(commands("echo \"$(git log -1 | head)\" |& wc"), ["echo \"$(git log -1 | head)\"", "wc"]);
+        assert_eq!(
+            commands("curl -s 'https://a/b?x=1&y=2' | jq '.a | .b'"),
+            ["curl -s 'https://a/b?x=1&y=2'", "jq '.a | .b'"]
+        );
+        assert_eq!(
+            commands("cd dom && ./mach build; echo done || true"),
+            ["cd dom", "./mach build", "echo done", "true"]
+        );
+        assert_eq!(
+            commands("make 2>&1 | tee log &> /dev/null"),
+            ["make 2>&1", "tee log &> /dev/null"]
+        );
+        assert_eq!(
+            commands("echo \"$(git log -1 | head)\" |& wc"),
+            ["echo \"$(git log -1 | head)\"", "wc"]
+        );
         assert_eq!(commands("(cd a && ls)\nrg x"), ["cd a", "ls", "rg x"]);
         assert!(commands("  ;; ").is_empty());
         // A here-document's lines are what it reads, no command.
-        assert_eq!(commands("python3 - <<'EOF'\nimport json\nprint(1) | x\nEOF\nrg x"), ["python3 - <<'EOF'", "rg x"]);
-        assert_eq!(commands("cat <<-END > f && wc f\n\tbody; more\n\tEND"), ["cat <<-END > f", "wc f"]);
+        assert_eq!(
+            commands("python3 - <<'EOF'\nimport json\nprint(1) | x\nEOF\nrg x"),
+            ["python3 - <<'EOF'", "rg x"]
+        );
+        assert_eq!(
+            commands("cat <<-END > f && wc f\n\tbody; more\n\tEND"),
+            ["cat <<-END > f", "wc f"]
+        );
         assert_eq!(commands("grep x <<< \"$y\""), ["grep x <<< \"$y\""]);
     }
 
     #[test]
     fn a_command_s_rule_is_its_program_narrower_for_a_broad_one_with_wider_choices() {
-        assert_eq!(command_rules("searchfox-cli --define Foo"), ["Bash(searchfox-cli *)"]);
-        assert_eq!(command_rules("./mach try fuzzy --no-push -q 'test-linux'"), ["Bash(./mach try fuzzy *)", "Bash(./mach try *)", "Bash(./mach *)"]);
-        assert_eq!(command_rules("./mach test dom/a/test.html"), ["Bash(./mach test *)", "Bash(./mach *)"]);
-        assert_eq!(command_rules("git log --oneline main"), ["Bash(git log *)", "Bash(git *)"]);
+        assert_eq!(
+            command_rules("searchfox-cli --define Foo"),
+            ["Bash(searchfox-cli *)"]
+        );
+        assert_eq!(
+            command_rules("./mach try fuzzy --no-push -q 'test-linux'"),
+            [
+                "Bash(./mach try fuzzy *)",
+                "Bash(./mach try *)",
+                "Bash(./mach *)"
+            ]
+        );
+        assert_eq!(
+            command_rules("./mach test dom/a/test.html"),
+            ["Bash(./mach test *)", "Bash(./mach *)"]
+        );
+        assert_eq!(
+            command_rules("git log --oneline main"),
+            ["Bash(git log *)", "Bash(git *)"]
+        );
         assert_eq!(command_rules("git -C x status"), ["Bash(git *)"]);
-        assert_eq!(command_rules("bash ./tools/run.sh a"), ["Bash(bash ./tools/run.sh *)", "Bash(bash *)"]);
+        assert_eq!(
+            command_rules("bash ./tools/run.sh a"),
+            ["Bash(bash ./tools/run.sh *)", "Bash(bash *)"]
+        );
         assert_eq!(command_rules("sh -c 'ls'"), ["Bash(sh *)"]);
-        assert_eq!(command_rules("python3 -m json.tool"), ["Bash(python3 -m json.tool *)", "Bash(python3 *)"]);
-        assert_eq!(command_rules("python3 tools/x.py --all"), ["Bash(python3 tools/x.py *)", "Bash(python3 *)"]);
+        assert_eq!(
+            command_rules("python3 -m json.tool"),
+            ["Bash(python3 -m json.tool *)", "Bash(python3 *)"]
+        );
+        assert_eq!(
+            command_rules("python3 tools/x.py --all"),
+            ["Bash(python3 tools/x.py *)", "Bash(python3 *)"]
+        );
         // What claude passes over first, passed over; what sets a variable
         // first kept before the program.
-        assert_eq!(command_rules("timeout 30 nice -n 5 searchfox-cli x"), ["Bash(searchfox-cli *)"]);
-        assert_eq!(command_rules("MOZ_LOG=1 ./mach run"), ["Bash(MOZ_LOG=1 ./mach run *)", "Bash(MOZ_LOG=1 ./mach *)"]);
+        assert_eq!(
+            command_rules("timeout 30 nice -n 5 searchfox-cli x"),
+            ["Bash(searchfox-cli *)"]
+        );
+        assert_eq!(
+            command_rules("MOZ_LOG=1 ./mach run"),
+            ["Bash(MOZ_LOG=1 ./mach run *)", "Bash(MOZ_LOG=1 ./mach *)"]
+        );
         // A shell's own, or what no rule holds as written: none.
-        for none in ["cd ..", "echo hi", "'./mach' build", "a,b x", "X=$(pwd) make"] {
+        for none in [
+            "cd ..",
+            "echo hi",
+            "'./mach' build",
+            "a,b x",
+            "X=$(pwd) make",
+        ] {
             assert!(command_rules(none).is_empty(), "{none}");
         }
     }
@@ -1186,7 +1538,18 @@ mod tests {
         }
         // A broad program it asks nothing narrower of, which its rule would
         // let do anything; or what no rule holds: none.
-        for none in ["./mach --verbose lint", "./mach", "sh -c 'eslint --fix'", "git -C x status", "python3 -c 'x'", "npx", "cargo", "'./my lint' --fix", "cd x", ""] {
+        for none in [
+            "./mach --verbose lint",
+            "./mach",
+            "sh -c 'eslint --fix'",
+            "git -C x status",
+            "python3 -c 'x'",
+            "npx",
+            "cargo",
+            "'./my lint' --fix",
+            "cd x",
+            "",
+        ] {
             assert_eq!(narrowest(none), None, "{none}");
         }
     }
@@ -1199,30 +1562,87 @@ mod tests {
         for (cmd, rule, wide) in [
             ("npx eslint --fix", "Bash(npx eslint *)", "Bash(npx *)"),
             ("npx -y eslint .", "Bash(npx -y eslint *)", "Bash(npx *)"),
-            ("npx --yes -q eslint .", "Bash(npx --yes -q eslint *)", "Bash(npx *)"),
-            ("npx -- eslint --fix", "Bash(npx -- eslint *)", "Bash(npx *)"),
+            (
+                "npx --yes -q eslint .",
+                "Bash(npx --yes -q eslint *)",
+                "Bash(npx *)",
+            ),
+            (
+                "npx -- eslint --fix",
+                "Bash(npx -- eslint *)",
+                "Bash(npx *)",
+            ),
             // With -p, what npx installs, then the command it runs.
-            ("npx -p typescript tsc --noEmit", "Bash(npx -p typescript tsc *)", "Bash(npx *)"),
-            ("npx --package=typescript tsc", "Bash(npx --package=typescript tsc *)", "Bash(npx *)"),
+            (
+                "npx -p typescript tsc --noEmit",
+                "Bash(npx -p typescript tsc *)",
+                "Bash(npx *)",
+            ),
+            (
+                "npx --package=typescript tsc",
+                "Bash(npx --package=typescript tsc *)",
+                "Bash(npx *)",
+            ),
             // A scope or a version is part of the package's word.
-            ("npx @scope/pkg run", "Bash(npx @scope/pkg *)", "Bash(npx *)"),
+            (
+                "npx @scope/pkg run",
+                "Bash(npx @scope/pkg *)",
+                "Bash(npx *)",
+            ),
             ("npx eslint@9 .", "Bash(npx eslint@9 *)", "Bash(npx *)"),
-            ("npx @scope/pkg@1.2.3", "Bash(npx @scope/pkg@1.2.3 *)", "Bash(npx *)"),
+            (
+                "npx @scope/pkg@1.2.3",
+                "Bash(npx @scope/pkg@1.2.3 *)",
+                "Bash(npx *)",
+            ),
             // cargo's toolchain and global options, then its subcommand.
-            ("cargo clippy --fix", "Bash(cargo clippy *)", "Bash(cargo *)"),
-            ("cargo +nightly clippy", "Bash(cargo +nightly clippy *)", "Bash(cargo *)"),
-            ("cargo --locked test", "Bash(cargo --locked test *)", "Bash(cargo *)"),
-            ("cargo -q --color always build", "Bash(cargo -q --color always build *)", "Bash(cargo *)"),
-            ("cargo +1.80 -vv --config=build.jobs=2 nextest run", "Bash(cargo +1.80 -vv --config=build.jobs=2 nextest *)", "Bash(cargo *)"),
-            ("~/.cargo/bin/cargo fmt", "Bash(~/.cargo/bin/cargo fmt *)", "Bash(~/.cargo/bin/cargo *)"),
+            (
+                "cargo clippy --fix",
+                "Bash(cargo clippy *)",
+                "Bash(cargo *)",
+            ),
+            (
+                "cargo +nightly clippy",
+                "Bash(cargo +nightly clippy *)",
+                "Bash(cargo *)",
+            ),
+            (
+                "cargo --locked test",
+                "Bash(cargo --locked test *)",
+                "Bash(cargo *)",
+            ),
+            (
+                "cargo -q --color always build",
+                "Bash(cargo -q --color always build *)",
+                "Bash(cargo *)",
+            ),
+            (
+                "cargo +1.80 -vv --config=build.jobs=2 nextest run",
+                "Bash(cargo +1.80 -vv --config=build.jobs=2 nextest *)",
+                "Bash(cargo *)",
+            ),
+            (
+                "~/.cargo/bin/cargo fmt",
+                "Bash(~/.cargo/bin/cargo fmt *)",
+                "Bash(~/.cargo/bin/cargo *)",
+            ),
         ] {
             assert_eq!(command_rules(cmd), [rule, wide], "{cmd}");
             assert_eq!(narrowest(cmd).as_deref(), Some(rule), "{cmd}");
-            assert!(bash(rule, cmd) && bash(wide, cmd), "{rule} and {wide} let {cmd}");
+            assert!(
+                bash(rule, cmd) && bash(wide, cmd),
+                "{rule} and {wide} let {cmd}"
+            );
         }
         // Another package, or another of cargo's subcommands: not let.
-        assert!(!bash("Bash(npx eslint *)", "npx prettier --write .") && !bash("Bash(npx eslint *)", "npx eslint-x"));
-        assert!(!bash("Bash(cargo clippy *)", "cargo run") && !bash("Bash(cargo +nightly clippy *)", "cargo +nightly install x"));
+        assert!(
+            !bash("Bash(npx eslint *)", "npx prettier --write .")
+                && !bash("Bash(npx eslint *)", "npx eslint-x")
+        );
+        assert!(
+            !bash("Bash(cargo clippy *)", "cargo run")
+                && !bash("Bash(cargo +nightly clippy *)", "cargo +nightly install x")
+        );
         // Alone; its options with nothing after them; an option it is not
         // known to read alone or with a value, whose value could be the
         // word after it; or what no rule holds as written: the wide rule
@@ -1253,17 +1673,48 @@ mod tests {
         // with or without --fix: the rule given lets each run, and is the
         // one a refusal of it would be offered with first.
         for (linter, calls) in [
-            (Linter::Mach, vec!["./mach lint --fix dom/a.js dom/b.js", "./mach lint dom/a.js", "./mach lint -l eslint dom/a.js"]),
-            (Linter::Set("eslint --fix".into()), vec!["eslint --fix src/a.js", "eslint src/a.js"]),
-            (Linter::Set("npx eslint --fix".into()), vec!["npx eslint --fix src/a.js", "npx eslint src/a.js"]),
-            (Linter::Set("npx -y eslint --fix".into()), vec!["npx -y eslint --fix src/a.js", "npx -y eslint src/a.js"]),
-            (Linter::Set("cargo clippy --fix".into()), vec!["cargo clippy --fix --allow-dirty", "cargo clippy"]),
-            (Linter::Set("cargo +nightly clippy --fix".into()), vec!["cargo +nightly clippy --fix --allow-dirty", "cargo +nightly clippy"]),
-            (Linter::Set("ruff check --fix".into()), vec!["ruff check --fix a.py", "ruff check a.py"]),
+            (
+                Linter::Mach,
+                vec![
+                    "./mach lint --fix dom/a.js dom/b.js",
+                    "./mach lint dom/a.js",
+                    "./mach lint -l eslint dom/a.js",
+                ],
+            ),
+            (
+                Linter::Set("eslint --fix".into()),
+                vec!["eslint --fix src/a.js", "eslint src/a.js"],
+            ),
+            (
+                Linter::Set("npx eslint --fix".into()),
+                vec!["npx eslint --fix src/a.js", "npx eslint src/a.js"],
+            ),
+            (
+                Linter::Set("npx -y eslint --fix".into()),
+                vec!["npx -y eslint --fix src/a.js", "npx -y eslint src/a.js"],
+            ),
+            (
+                Linter::Set("cargo clippy --fix".into()),
+                vec!["cargo clippy --fix --allow-dirty", "cargo clippy"],
+            ),
+            (
+                Linter::Set("cargo +nightly clippy --fix".into()),
+                vec![
+                    "cargo +nightly clippy --fix --allow-dirty",
+                    "cargo +nightly clippy",
+                ],
+            ),
+            (
+                Linter::Set("ruff check --fix".into()),
+                vec!["ruff check --fix a.py", "ruff check a.py"],
+            ),
         ] {
             let rule = linter.rule().unwrap();
             for call in calls {
-                assert!(lets(&rule, "Bash", &Value::Null, Some(call)), "{rule} lets {call}");
+                assert!(
+                    lets(&rule, "Bash", &Value::Null, Some(call)),
+                    "{rule} lets {call}"
+                );
                 assert_eq!(command_rules(call)[0], rule, "{call}");
             }
         }
@@ -1271,10 +1722,23 @@ mod tests {
         // the rule given lets no other package run, nor `cargo run`, nor
         // `cargo install`.
         let rule = |command: &str| Linter::Set(command.into()).rule();
-        assert_eq!(rule("npx eslint --fix").as_deref(), Some("Bash(npx eslint *)"));
-        assert_eq!(rule("cargo clippy --fix").as_deref(), Some("Bash(cargo clippy *)"));
-        for (linter, other) in [("npx eslint --fix", "npx prettier --write src/a.js"), ("cargo clippy --fix", "cargo run"), ("cargo clippy --fix", "cargo install x")] {
-            assert!(!lets(&rule(linter).unwrap(), "Bash", &Value::Null, Some(other)), "{linter}: {other}");
+        assert_eq!(
+            rule("npx eslint --fix").as_deref(),
+            Some("Bash(npx eslint *)")
+        );
+        assert_eq!(
+            rule("cargo clippy --fix").as_deref(),
+            Some("Bash(cargo clippy *)")
+        );
+        for (linter, other) in [
+            ("npx eslint --fix", "npx prettier --write src/a.js"),
+            ("cargo clippy --fix", "cargo run"),
+            ("cargo clippy --fix", "cargo install x"),
+        ] {
+            assert!(
+                !lets(&rule(linter).unwrap(), "Bash", &Value::Null, Some(other)),
+                "{linter}: {other}"
+            );
         }
         // npx or cargo with nothing narrower to name, as another broad
         // program asked nothing narrower: none given.
@@ -1287,10 +1751,21 @@ mod tests {
         // same: noted, allowed already, as no rule would change it.
         let result = refusing(&[("Bash", command("./mach lint --fix dom/a.js"))]);
         let before = items(&[&result], Way::Change, &strings(&["Read"]), &[], &[], &[]);
-        assert_eq!(before.iter().map(|r| (r.rules.clone(), r.offered())).collect::<Vec<_>>(), [(strings(&["Bash(./mach lint *)", "Bash(./mach *)"]), true)]);
+        assert_eq!(
+            before
+                .iter()
+                .map(|r| (r.rules.clone(), r.offered()))
+                .collect::<Vec<_>>(),
+            [(strings(&["Bash(./mach lint *)", "Bash(./mach *)"]), true)]
+        );
         let given = strings(&["Read", Linter::Mach.rule().unwrap().as_str()]);
         let now = items(&[&result], Way::Change, &given, &[], &[], &[]);
-        assert_eq!(now.iter().map(|r| (r.rule(), r.noted.as_deref())).collect::<Vec<_>>(), [("Bash(./mach lint *)", Some(ALREADY))]);
+        assert_eq!(
+            now.iter()
+                .map(|r| (r.rule(), r.noted.as_deref()))
+                .collect::<Vec<_>>(),
+            [("Bash(./mach lint *)", Some(ALREADY))]
+        );
         // npx's and cargo's linters likewise, to widen to npx or cargo at
         // large; npx or cargo alone, offered with the wide rule, its only
         // choice.
@@ -1302,7 +1777,10 @@ mod tests {
         ]);
         let before = items(&[&result], Way::Change, &strings(&["Read"]), &[], &[], &[]);
         assert_eq!(
-            before.iter().map(|r| (r.rules.clone(), r.offered())).collect::<Vec<_>>(),
+            before
+                .iter()
+                .map(|r| (r.rules.clone(), r.offered()))
+                .collect::<Vec<_>>(),
             [
                 (strings(&["Bash(npx eslint *)", "Bash(npx *)"]), true),
                 (strings(&["Bash(cargo clippy *)", "Bash(cargo *)"]), true),
@@ -1310,32 +1788,76 @@ mod tests {
                 (strings(&["Bash(cargo *)"]), true),
             ]
         );
-        let given = strings(&["Read", &rule("npx eslint --fix").unwrap(), &rule("cargo clippy --fix").unwrap()]);
+        let given = strings(&[
+            "Read",
+            &rule("npx eslint --fix").unwrap(),
+            &rule("cargo clippy --fix").unwrap(),
+        ]);
         let now = items(&[&result], Way::Change, &given, &[], &[], &[]);
-        let noted: Vec<(&str, Option<&str>)> = now.iter().map(|r| (r.rule(), r.noted.as_deref())).collect();
-        assert_eq!(noted, [("Bash(npx eslint *)", Some(ALREADY)), ("Bash(cargo clippy *)", Some(ALREADY)), ("Bash(npx *)", None), ("Bash(cargo *)", None)]);
+        let noted: Vec<(&str, Option<&str>)> =
+            now.iter().map(|r| (r.rule(), r.noted.as_deref())).collect();
+        assert_eq!(
+            noted,
+            [
+                ("Bash(npx eslint *)", Some(ALREADY)),
+                ("Bash(cargo clippy *)", Some(ALREADY)),
+                ("Bash(npx *)", None),
+                ("Bash(cargo *)", None)
+            ]
+        );
     }
 
     #[test]
     fn a_rule_lets_a_call_as_claude_matches_it() {
         let none = Value::Null;
         let bash = |rule: &str, cmd: &str| lets(rule, "Bash", &none, Some(cmd));
-        assert!(bash("Bash(curl *)", "curl -s x") && bash("Bash(curl *)", "curl") && !bash("Bash(curl *)", "curly x"));
-        assert!(bash("Bash(rm:*)", "rm -rf x") && bash("Bash(rm:*)", "rm") && !bash("Bash(rm:*)", "rmdir x"));
-        assert!(bash("Bash(find *-exec*)", "find . -exec rm {} ;") && !bash("Bash(find *-exec*)", "find . -name x"));
-        assert!(bash("Bash", "anything at all") && bash("Bash(searchfox-cli *)", "timeout 5 searchfox-cli x"));
+        assert!(
+            bash("Bash(curl *)", "curl -s x")
+                && bash("Bash(curl *)", "curl")
+                && !bash("Bash(curl *)", "curly x")
+        );
+        assert!(
+            bash("Bash(rm:*)", "rm -rf x")
+                && bash("Bash(rm:*)", "rm")
+                && !bash("Bash(rm:*)", "rmdir x")
+        );
+        assert!(
+            bash("Bash(find *-exec*)", "find . -exec rm {} ;")
+                && !bash("Bash(find *-exec*)", "find . -name x")
+        );
+        assert!(
+            bash("Bash", "anything at all")
+                && bash("Bash(searchfox-cli *)", "timeout 5 searchfox-cli x")
+        );
         assert!(!lets("Bash(curl *)", "WebFetch", &none, None));
         let mcp = |rule: &str, tool: &str| lets(rule, tool, &none, None);
-        assert!(mcp("mcp__moz__*", "mcp__moz__get_bug") && mcp("mcp__moz", "mcp__moz__get_bug") && mcp("mcp__moz__get_bug", "mcp__moz__get_bug"));
-        assert!(!mcp("mcp__moz__*", "mcp__mozz__get_bug") && !mcp("mcp__moz__get_bug", "mcp__moz__put_bug") && mcp("mcp__moz__get_*", "mcp__moz__get_bug"));
+        assert!(
+            mcp("mcp__moz__*", "mcp__moz__get_bug")
+                && mcp("mcp__moz", "mcp__moz__get_bug")
+                && mcp("mcp__moz__get_bug", "mcp__moz__get_bug")
+        );
+        assert!(
+            !mcp("mcp__moz__*", "mcp__mozz__get_bug")
+                && !mcp("mcp__moz__get_bug", "mcp__moz__put_bug")
+                && mcp("mcp__moz__get_*", "mcp__moz__get_bug")
+        );
         let url = serde_json::json!({"url": "https://bugzilla.mozilla.org/rest/bug/1"});
-        assert!(lets("WebFetch(domain:mozilla.org)", "WebFetch", &url, None) && !lets("WebFetch(domain:example.com)", "WebFetch", &url, None));
-        assert!(lets("WebFetch", "WebFetch", &url, None) && !lets("Read(./secret)", "Read", &none, None));
+        assert!(
+            lets("WebFetch(domain:mozilla.org)", "WebFetch", &url, None)
+                && !lets("WebFetch(domain:example.com)", "WebFetch", &url, None)
+        );
+        assert!(
+            lets("WebFetch", "WebFetch", &url, None)
+                && !lets("Read(./secret)", "Read", &none, None)
+        );
     }
 
     /// A result refusing each of `calls`: a tool, and what it was given.
     fn refusing(calls: &[(&str, Value)]) -> Value {
-        let denials: Vec<Value> = calls.iter().map(|(t, i)| serde_json::json!({"tool_name": t, "tool_input": i})).collect();
+        let denials: Vec<Value> = calls
+            .iter()
+            .map(|(t, i)| serde_json::json!({"tool_name": t, "tool_input": i}))
+            .collect();
         serde_json::json!({"type": "result", "result": "{}", "permission_denials": denials})
     }
 
@@ -1356,22 +1878,53 @@ mod tests {
             ("Bash", serde_json::json!({})),
         ]);
         let said = vec![
-            ("Bash: searchfox-cli --define Foo".to_string(), "To find Foo; I used rg instead.".to_string()),
-            ("mcp__moz__get_bug".to_string(), "To read bug 1; I read the patch instead.".to_string()),
-            ("Bash(./mach try *)".to_string(), "To check the labels.".to_string()),
+            (
+                "Bash: searchfox-cli --define Foo".to_string(),
+                "To find Foo; I used rg instead.".to_string(),
+            ),
+            (
+                "mcp__moz__get_bug".to_string(),
+                "To read bug 1; I read the patch instead.".to_string(),
+            ),
+            (
+                "Bash(./mach try *)".to_string(),
+                "To check the labels.".to_string(),
+            ),
         ];
         let given = strings(&["Read", "Bash(curl *)"]);
         let items = items(&[&result], Way::Change, &given, &[], &[], &said);
         let rules: Vec<&str> = items.iter().map(Refusal::rule).collect();
-        assert_eq!(rules, ["Bash(searchfox-cli *)", "Bash(./mach try fuzzy *)", "Bash(jq *)", "mcp__moz__get_bug"]);
-        assert_eq!(items[0].calls, ["searchfox-cli --define Foo", "searchfox-cli --define Bar"]);
+        assert_eq!(
+            rules,
+            [
+                "Bash(searchfox-cli *)",
+                "Bash(./mach try fuzzy *)",
+                "Bash(jq *)",
+                "mcp__moz__get_bug"
+            ]
+        );
+        assert_eq!(
+            items[0].calls,
+            ["searchfox-cli --define Foo", "searchfox-cli --define Bar"]
+        );
         assert_eq!(items[0].why, "To find Foo; I used rg instead.");
-        assert_eq!(items[1].rules, ["Bash(./mach try fuzzy *)", "Bash(./mach try *)", "Bash(./mach *)"]);
+        assert_eq!(
+            items[1].rules,
+            [
+                "Bash(./mach try fuzzy *)",
+                "Bash(./mach try *)",
+                "Bash(./mach *)"
+            ]
+        );
         assert_eq!(items[1].why, "To check the labels.");
         // A pipe: what it was given already (curl) is no item; the call is
         // listed under the rest.
         assert_eq!(items[2].calls, ["curl -s https://b.example/1 | jq .id"]);
-        assert_eq!((items[2].why.as_str(), items[2].noted.as_deref()), ("", None), "not explained: an item all the same");
+        assert_eq!(
+            (items[2].why.as_str(), items[2].noted.as_deref()),
+            ("", None),
+            "not explained: an item all the same"
+        );
         assert_eq!(items[3].rules, ["mcp__moz__get_bug", "mcp__moz__*"]);
         assert_eq!(items[3].calls, ["mcp__moz__get_bug: {\"id\": 1}"]);
         assert_eq!(items[3].why, "To read bug 1; I read the patch instead.");
@@ -1390,16 +1943,30 @@ mod tests {
             ("Bash", command("ls -la")),
             ("Bash", command("cd /elsewhere && pwd")),
         ]);
-        let denied = vec![("Bash(rm:*)".to_string(), ".claude/settings.local.json".to_string())];
-        let refused: Vec<String> = crate::claude::refused_tools().split(',').map(String::from).collect();
+        let denied = vec![(
+            "Bash(rm:*)".to_string(),
+            ".claude/settings.local.json".to_string(),
+        )];
+        let refused: Vec<String> = crate::claude::refused_tools()
+            .split(',')
+            .map(String::from)
+            .collect();
         let given = strings(&["Bash(ls *)"]);
         let items = items(&[&result], Way::Answer, &given, &refused, &denied, &[]);
-        let noted: Vec<(&str, Option<&str>)> = items.iter().map(|r| (r.rule(), r.noted.as_deref())).collect();
+        let noted: Vec<(&str, Option<&str>)> = items
+            .iter()
+            .map(|r| (r.rule(), r.noted.as_deref()))
+            .collect();
         let writes = "it changes things, and answer-only asks only read";
         assert_eq!(
             noted,
             [
-                ("Bash(rm *)", Some("the checkout's .claude/settings.local.json denies it, and a deny wins over any allow")),
+                (
+                    "Bash(rm *)",
+                    Some(
+                        "the checkout's .claude/settings.local.json denies it, and a deny wins over any allow"
+                    )
+                ),
                 ("Bash(find *)", Some(STACKED_REFUSES)),
                 ("Edit", Some(writes)),
                 ("Bash(git commit *)", Some(writes)),
@@ -1413,11 +1980,17 @@ mod tests {
         assert_eq!(items[5].calls, ["rg x > out.txt", "rg y 2>/dev/null"]);
         // A change may write: offered.
         let change = super::items(&[&result], Way::Change, &given, &[], &[], &[]);
-        assert!(change.iter().find(|r| r.rule() == "Edit").is_some_and(Refusal::offered));
+        assert!(
+            change
+                .iter()
+                .find(|r| r.rule() == "Edit")
+                .is_some_and(Refusal::offered)
+        );
     }
 
     #[test]
-    fn a_rule_that_can_write_run_programs_or_bundle_its_options_is_never_offered_an_ask_that_only_reads() {
+    fn a_rule_that_can_write_run_programs_or_bundle_its_options_is_never_offered_an_ask_that_only_reads()
+     {
         // Calls that only read: of programs that can write files or run
         // programs whatever they are given; of those whose short options can
         // be bundled; git at large, and what git does that changes things,
@@ -1444,10 +2017,21 @@ mod tests {
         ]);
         // An answer, given and refused what stacked gives and refuses one.
         let agent = crate::config::Agent::default();
-        let given: Vec<String> = crate::ask::tools_for(Way::Answer, "stacked -f db", &agent, &crate::lint::Linter::None).split(',').map(String::from).collect();
+        let given: Vec<String> = crate::ask::tools_for(
+            Way::Answer,
+            "stacked -f db",
+            &agent,
+            &crate::lint::Linter::None,
+        )
+        .split(',')
+        .map(String::from)
+        .collect();
         let refused = crate::ask::refused_of(Way::Answer);
         let answer = items(&[&result], Way::Answer, &given, &refused, &[], &[]);
-        let noted: Vec<(&str, Option<&str>)> = answer.iter().map(|r| (r.rule(), r.noted.as_deref())).collect();
+        let noted: Vec<(&str, Option<&str>)> = answer
+            .iter()
+            .map(|r| (r.rule(), r.noted.as_deref()))
+            .collect();
         let can = "it can write files or run programs, and answer-only asks only read";
         let bundles = "its options can be bundled, so that no rule refuses the one that writes a file or runs a program, and answer-only asks only read";
         let writes = "it changes things, and answer-only asks only read";
@@ -1474,30 +2058,79 @@ mod tests {
         );
         // rg is given: no item of its where another command of the pipe
         // needs one. sort's calls, plain and writing, one item.
-        assert_eq!(answer[0].calls, ["sed -n 1,5p f", "rg -n Foo src | sed -n 1,5p"]);
+        assert_eq!(
+            answer[0].calls,
+            ["sed -n 1,5p f", "rg -n Foo src | sed -n 1,5p"]
+        );
         assert_eq!(answer[2].calls, ["sort f | uniq -c", "sort -o out f"]);
         assert_eq!(answer[13].calls, ["rg --hostname-bin=./x Foo"]);
         // No rule wider than one never offered.
         assert_eq!(
-            (answer[5].rules.clone(), answer[8].rules.clone(), answer[11].rules.clone()),
-            (strings(&["Bash(git grep *)"]), strings(&["Bash(git reflog *)"]), strings(&["Bash(python3 -m json.tool *)"]))
+            (
+                answer[5].rules.clone(),
+                answer[8].rules.clone(),
+                answer[11].rules.clone()
+            ),
+            (
+                strings(&["Bash(git grep *)"]),
+                strings(&["Bash(git reflog *)"]),
+                strings(&["Bash(python3 -m json.tool *)"])
+            )
         );
         // rg alone, given though refused: noted as allowed already.
-        let alone = items(&[&refusing(&[("Bash", command("rg -n Foo src"))])], Way::Answer, &given, &refused, &[], &[]);
-        assert_eq!(alone.iter().map(|r| (r.rule(), r.noted.as_deref())).collect::<Vec<_>>(), [("Bash(rg *)", Some(ALREADY))]);
+        let alone = items(
+            &[&refusing(&[("Bash", command("rg -n Foo src"))])],
+            Way::Answer,
+            &given,
+            &refused,
+            &[],
+            &[],
+        );
+        assert_eq!(
+            alone
+                .iter()
+                .map(|r| (r.rule(), r.noted.as_deref()))
+                .collect::<Vec<_>>(),
+            [("Bash(rg *)", Some(ALREADY))]
+        );
         // A run of before, given what an answer was then: git blame and rg
         // offered, as they only read, git blame's rule never widened to the
         // whole of git; git grep noted all the same.
-        let before = strings(&["Read", "Grep", "Glob", "LS", "Bash(git show *)", "Bash(git log *)", "Bash(git diff *)"]);
-        let calls = refusing(&[("Bash", command("git blame -L 1,5 f")), ("Bash", command("rg Foo")), ("Bash", command("git grep -n Foo"))]);
+        let before = strings(&[
+            "Read",
+            "Grep",
+            "Glob",
+            "LS",
+            "Bash(git show *)",
+            "Bash(git log *)",
+            "Bash(git diff *)",
+        ]);
+        let calls = refusing(&[
+            ("Bash", command("git blame -L 1,5 f")),
+            ("Bash", command("rg Foo")),
+            ("Bash", command("git grep -n Foo")),
+        ]);
         let then = items(&[&calls], Way::Answer, &before, &refused, &[], &[]);
         assert_eq!(
-            then.iter().map(|r| (r.rules.clone(), r.noted.as_deref())).collect::<Vec<_>>(),
-            [(strings(&["Bash(git blame *)"]), None), (strings(&["Bash(rg *)"]), None), (strings(&["Bash(git grep *)"]), Some(bundles))]
+            then.iter()
+                .map(|r| (r.rules.clone(), r.noted.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                (strings(&["Bash(git blame *)"]), None),
+                (strings(&["Bash(rg *)"]), None),
+                (strings(&["Bash(git grep *)"]), Some(bundles))
+            ]
         );
         // A change may write and run programs: each offered, as before,
         // with its wider rules.
-        let change = items(&[&result], Way::Change, &strings(&["Read"]), &crate::ask::refused_of(Way::Change), &[], &[]);
+        let change = items(
+            &[&result],
+            Way::Change,
+            &strings(&["Read"]),
+            &crate::ask::refused_of(Way::Change),
+            &[],
+            &[],
+        );
         assert!(change.iter().all(Refusal::offered), "{change:?}");
         assert_eq!(
             change.iter().map(Refusal::rule).collect::<Vec<_>>(),
@@ -1521,28 +2154,71 @@ mod tests {
         );
         assert_eq!(change[5].rules, ["Bash(git grep *)", "Bash(git *)"]);
         assert_eq!(change[8].rules, ["Bash(git reflog *)", "Bash(git *)"]);
-        assert_eq!(change[11].rules, ["Bash(python3 -m json.tool *)", "Bash(python3 *)"]);
+        assert_eq!(
+            change[11].rules,
+            ["Bash(python3 -m json.tool *)", "Bash(python3 *)"]
+        );
         // But what stacked now refuses every ask but builds and tests, as it
         // runs a program: rg's hostname program, sort's shortened one.
-        let calls = refusing(&[("Bash", command("rg --hostname-bin=./x Foo")), ("Bash", command("sort --co=sh f"))]);
-        let holes = items(&[&calls], Way::Change, &strings(&["Read"]), &crate::ask::refused_of(Way::Change), &[], &[]);
-        assert_eq!(holes.iter().map(|r| (r.rule(), r.noted.as_deref())).collect::<Vec<_>>(), [("Bash(rg *)", Some(STACKED_REFUSES)), ("Bash(sort *)", Some(STACKED_REFUSES))]);
+        let calls = refusing(&[
+            ("Bash", command("rg --hostname-bin=./x Foo")),
+            ("Bash", command("sort --co=sh f")),
+        ]);
+        let holes = items(
+            &[&calls],
+            Way::Change,
+            &strings(&["Read"]),
+            &crate::ask::refused_of(Way::Change),
+            &[],
+            &[],
+        );
+        assert_eq!(
+            holes
+                .iter()
+                .map(|r| (r.rule(), r.noted.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                ("Bash(rg *)", Some(STACKED_REFUSES)),
+                ("Bash(sort *)", Some(STACKED_REFUSES))
+            ]
+        );
     }
 
     #[test]
     fn the_three_states_and_the_rule_picked_are_kept_in_the_review_s_marks() {
-        let r = Refusal { rules: strings(&["Bash(./mach try fuzzy *)", "Bash(./mach try *)", "Bash(./mach *)"]), ..Default::default() };
-        let other = Refusal { rules: strings(&["WebFetch"]), ..Default::default() };
-        let noted = Refusal { rules: strings(&["Edit"]), noted: Some("no".into()), ..Default::default() };
+        let r = Refusal {
+            rules: strings(&[
+                "Bash(./mach try fuzzy *)",
+                "Bash(./mach try *)",
+                "Bash(./mach *)",
+            ]),
+            ..Default::default()
+        };
+        let other = Refusal {
+            rules: strings(&["WebFetch"]),
+            ..Default::default()
+        };
+        let noted = Refusal {
+            rules: strings(&["Edit"]),
+            noted: Some("no".into()),
+            ..Default::default()
+        };
         let mut marks = BTreeMap::new();
         assert_eq!(state(&marks, 0), Allow::Refused);
         set_state(&mut marks, 0, Allow::Work);
         set_picked(&mut marks, 0, &r, 1);
         set_state(&mut marks, 1, Allow::Always);
         set_state(&mut marks, 2, Allow::Always);
-        assert_eq!((state(&marks, 0), rule_of(&r, &marks, 0)), (Allow::Work, "Bash(./mach try *)"));
+        assert_eq!(
+            (state(&marks, 0), rule_of(&r, &marks, 0)),
+            (Allow::Work, "Bash(./mach try *)")
+        );
         let items = [r.clone(), other, noted];
-        assert_eq!(allowed(&items, &marks), (strings(&["Bash(./mach try *)"]), strings(&["WebFetch"])), "the noted one never");
+        assert_eq!(
+            allowed(&items, &marks),
+            (strings(&["Bash(./mach try *)"]), strings(&["WebFetch"])),
+            "the noted one never"
+        );
         set_picked(&mut marks, 0, &r, 0);
         set_state(&mut marks, 1, Allow::Refused);
         assert_eq!(marks.keys().collect::<Vec<_>>(), ["tool 0", "tool 2"]);
@@ -1552,7 +2228,9 @@ mod tests {
         items[1].answer = Some("Use the API.".into());
         assert_eq!(
             turn(&items, &marks).as_deref(),
-            Some("On the tools you could not use:\n- `Bash(./mach try fuzzy *)`: you may use it now, for this work.\n- `WebFetch`: still refused. Use the API.")
+            Some(
+                "On the tools you could not use:\n- `Bash(./mach try fuzzy *)`: you may use it now, for this work.\n- `WebFetch`: still refused. Use the API."
+            )
         );
         assert_eq!(turn(&items[2..], &marks), None);
     }
@@ -1560,22 +2238,43 @@ mod tests {
     #[cfg(feature = "try-push")]
     #[test]
     fn what_changes_things_is_noted_for_a_try_push_s_selection_too() {
-        let result = refusing(&[("Write", serde_json::json!({"file_path": "x"})), ("Bash", command("rm -f x")), ("Bash", command("jq -r .x graph.json"))]);
+        let result = refusing(&[
+            ("Write", serde_json::json!({"file_path": "x"})),
+            ("Bash", command("rm -f x")),
+            ("Bash", command("jq -r .x graph.json")),
+        ]);
         let items = items(&[&result], Way::Try, &[], &[], &[], &[]);
         let writes = "it changes things, and the asks that select a try push's tasks only read";
         let noted: Vec<Option<&str>> = items.iter().map(|r| r.noted.as_deref()).collect();
         assert_eq!(noted, [Some(writes), Some(writes), None]);
         // What can write files or run programs, what bundles its options,
         // and what stacked refuses it as an answer, likewise.
-        let result = refusing(&[("Bash", command("sed -n 1p graph.json")), ("Bash", command("git grep -n label")), ("Bash", command("sort -o out labels.txt"))]);
-        let items = super::items(&[&result], Way::Try, &[], &crate::ask::refused_of(Way::Try), &[], &[]);
+        let result = refusing(&[
+            ("Bash", command("sed -n 1p graph.json")),
+            ("Bash", command("git grep -n label")),
+            ("Bash", command("sort -o out labels.txt")),
+        ]);
+        let items = super::items(
+            &[&result],
+            Way::Try,
+            &[],
+            &crate::ask::refused_of(Way::Try),
+            &[],
+            &[],
+        );
         let noted: Vec<Option<&str>> = items.iter().map(|r| r.noted.as_deref()).collect();
         assert_eq!(
             noted,
             [
-                Some("it can write files or run programs, and the asks that select a try push's tasks only read"),
-                Some("its options can be bundled, so that no rule refuses the one that writes a file or runs a program, and the asks that select a try push's tasks only read"),
-                Some("stacked refuses it to the asks that select a try push's tasks, as it could write a file or run another program, and a deny wins over any allow"),
+                Some(
+                    "it can write files or run programs, and the asks that select a try push's tasks only read"
+                ),
+                Some(
+                    "its options can be bundled, so that no rule refuses the one that writes a file or runs a program, and the asks that select a try push's tasks only read"
+                ),
+                Some(
+                    "stacked refuses it to the asks that select a try push's tasks, as it could write a file or run another program, and a deny wins over any allow"
+                ),
             ]
         );
     }
@@ -1588,9 +2287,25 @@ mod tests {
         std::fs::create_dir(&plain).unwrap();
         let git = |args: &[&str]| crate::git::git(&plain, args).unwrap();
         git(&["init", "-q"]);
-        git(&["-c", "user.name=A", "-c", "user.email=a@x", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&[
+            "-c",
+            "user.name=A",
+            "-c",
+            "user.email=a@x",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "base",
+        ]);
         let base = git(&["rev-parse", "HEAD"]).trim().to_string();
-        let run = |stack: &str| Run { id: format!("r-{stack}"), stack: stack.into(), ..Default::default() };
+        let run = |stack: &str| Run {
+            id: format!("r-{stack}"),
+            stack: stack.into(),
+            ..Default::default()
+        };
         Db::edit(&db_path, |d| {
             d.new_stack("plain", &base, &plain.display().to_string())?;
             d.add_run(run("plain"))?;
@@ -1603,7 +2318,10 @@ mod tests {
         // why said, nothing saved.
         let e = local_of(&d, d.run("r-plain").unwrap()).unwrap_err();
         assert!(e.contains("is not in a git checkout"), "{e}");
-        assert_eq!(local_of(&d, d.run("r-gone").unwrap()), Err("gone has no checkout".to_string()));
+        assert_eq!(
+            local_of(&d, d.run("r-gone").unwrap()),
+            Err("gone has no checkout".to_string())
+        );
         let e = save(&plain, Way::Answer, &strings(&["WebFetch"])).unwrap_err();
         assert!(e.contains("is not in a git checkout"), "{e}");
         assert!(!plain.join(".stacked").exists());
@@ -1614,15 +2332,29 @@ mod tests {
         let at = save(&repo, Way::Test, &strings(&["Bash(make:*)", "WebFetch"])).unwrap();
         save(&repo, Way::Test, &strings(&["Bash(make *)", "mcp__moz__*"])).unwrap();
         assert_eq!(at, repo.canonicalize().unwrap().join(".stacked/local.toml"));
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), "[agent]\ntest_accepted = [\"Bash(make *)\", \"WebFetch\", \"mcp__moz__*\"]\n");
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            "[agent]\ntest_accepted = [\"Bash(make *)\", \"WebFetch\", \"mcp__moz__*\"]\n"
+        );
     }
 
     #[test]
     fn the_agent_s_word_on_each_tool_is_read_from_its_answer() {
         let text = r#"Done. {"replies": {"c1": "x"}, "refused": [{"tool": "Bash: searchfox-cli --define Foo", "why": "To find Foo."}, {"tool": "WebFetch", "why": {"text": "To read @r1.", "refs": [{"url": "https://example.com/a"}]}}, {"tool": "Edit", "why": ""}, "x"]}"#;
         let said = said_of(text);
-        assert_eq!(said[0], ("Bash: searchfox-cli --define Foo".to_string(), "To find Foo.".to_string()));
-        assert!(said[1].0 == "WebFetch" && said[1].1.starts_with("To read @r1.") && said[1].1.contains("https://example.com/a"), "{said:?}");
+        assert_eq!(
+            said[0],
+            (
+                "Bash: searchfox-cli --define Foo".to_string(),
+                "To find Foo.".to_string()
+            )
+        );
+        assert!(
+            said[1].0 == "WebFetch"
+                && said[1].1.starts_with("To read @r1.")
+                && said[1].1.contains("https://example.com/a"),
+            "{said:?}"
+        );
         assert_eq!(said.len(), 2);
         assert!(said_of("no answer").is_empty());
     }

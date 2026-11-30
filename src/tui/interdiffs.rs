@@ -51,7 +51,8 @@ pub(super) const LEFT_OUT: &str = "Only what the patches changed is drawn. The l
 
 /// What an interdiff says in place of its lines, drawn with only what the
 /// patches changed, when none of them is kept (`kept_lines`).
-pub(super) const NOTHING_LEFT: &str = "The two versions differ only in context, line numbers or index lines, which are left out.";
+pub(super) const NOTHING_LEFT: &str =
+    "The two versions differ only in context, line numbers or index lines, which are left out.";
 
 /// The two versions an interdiff compares, as the screen names them, the
 /// old one first; and whether both are on one base (`ops::other_bases`):
@@ -103,7 +104,11 @@ pub(super) struct Stop {
 impl Stop {
     /// Lines `lines`, showing `shows`.
     pub(super) fn new(lines: Vec<Parts>, shows: Vec<usize>) -> Stop {
-        Stop { lines, shows, ..Default::default() }
+        Stop {
+            lines,
+            shows,
+            ..Default::default()
+        }
     }
 }
 
@@ -117,7 +122,10 @@ pub(super) struct Seen {
 
 impl From<&Stop> for Seen {
     fn from(s: &Stop) -> Seen {
-        Seen { shows: s.shows.clone(), rows: s.rows.clone() }
+        Seen {
+            shows: s.shows.clone(),
+            rows: s.rows.clone(),
+        }
     }
 }
 
@@ -135,7 +143,10 @@ pub(super) struct At {
 /// it, `said`, folded `w` wide after `indent` columns: a stop that shows no
 /// line.
 pub(super) fn said_stop(said: &str, w: usize, indent: usize) -> Stop {
-    let lines = wrap(said, w.max(20)).into_iter().map(|l| vec![(" ".repeat(indent), Style::new()), (l, color::meta())]).collect();
+    let lines = wrap(said, w.max(20))
+        .into_iter()
+        .map(|l| vec![(" ".repeat(indent), Style::new()), (l, color::meta())])
+        .collect();
     Stop::new(lines, vec![])
 }
 
@@ -171,7 +182,9 @@ pub(super) fn cut(parts: &[(String, Style)], w: usize) -> (Parts, usize) {
 /// Ranges of a line's characters counted from its interdiff's sign, as
 /// `InterLine` gives them, counted from the version's line after it.
 fn unsigned(w: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    w.iter().map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1))).collect()
+    w.iter()
+        .map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1)))
+        .collect()
 }
 
 /// The two halves of a line side by side `w` wide, as the code view's
@@ -187,7 +200,10 @@ pub(super) fn half_of(w: usize) -> usize {
 /// the line's sign. As it is when it fits, or the half is too narrow to
 /// fold it.
 fn fold_code(parts: &[(String, Style)], w: usize) -> Vec<Parts> {
-    let chars: Vec<(char, Style)> = parts.iter().flat_map(|(text, st)| text.chars().map(move |c| (c, *st))).collect();
+    let chars: Vec<(char, Style)> = parts
+        .iter()
+        .flat_map(|(text, st)| text.chars().map(move |c| (c, *st)))
+        .collect();
     if chars.len() <= w || w < 10 {
         return vec![parts.to_vec()];
     }
@@ -224,8 +240,16 @@ fn cell(l: &InterLine, across: &[(usize, usize)]) -> Parts {
     };
     let parts = match &l.own {
         _ if l.code() => {
-            let word = if line.starts_with('+') { color::add_word() } else { color::del_word() };
-            let words = if sign == ' ' { vec![] } else { unsigned(&l.words) };
+            let word = if line.starts_with('+') {
+                color::add_word()
+            } else {
+                color::del_word()
+            };
+            let words = if sign == ' ' {
+                vec![]
+            } else {
+                unsigned(&l.words)
+            };
             split_words(line, &words, diff_style(line), word)
         }
         Some((own, broken)) => marked_parts(line, &unsigned(own), *broken, word),
@@ -233,7 +257,10 @@ fn cell(l: &InterLine, across: &[(usize, usize)]) -> Parts {
         None => split_words(line, &unsigned(across), side, word),
     };
     match sign {
-        ' ' => parts.into_iter().map(|(text, st)| (text, st.add_modifier(Modifier::DIM))).collect(),
+        ' ' => parts
+            .into_iter()
+            .map(|(text, st)| (text, st.add_modifier(Modifier::DIM)))
+            .collect(),
         _ => parts,
     }
 }
@@ -260,7 +287,12 @@ fn put_cell(parts: &mut Parts, cell: Option<&Parts>, w: usize) {
 /// and a piece after its line's first one `Row::cont`. Each line drawn,
 /// with the places of the cells it draws, and whether it starts a line of
 /// the diff, rather than going on with the pieces of the line before it.
-pub(super) fn paired(rows: &[Row], cells: &[Parts], w: usize, indent: usize) -> Vec<(Parts, Vec<usize>, bool)> {
+pub(super) fn paired(
+    rows: &[Row],
+    cells: &[Parts],
+    w: usize,
+    indent: usize,
+) -> Vec<(Parts, Vec<usize>, bool)> {
     let half = half_of(w);
     let lead = || vec![(" ".repeat(indent), Style::new())];
     split_lines(rows)
@@ -330,12 +362,26 @@ fn stops_of(drawn: Vec<(Parts, Vec<usize>, bool)>, of: &[usize]) -> Vec<Stop> {
 /// other between words, a bullet's pieces under what follows the bullet
 /// (`fold_parts`, `rows::hang`). A stop of the cursor for the heading,
 /// which shows no line, then for each pair of lines.
-pub(super) fn side_by_side(lines: &[&InterLine], heads: (&str, &str), w: usize, indent: usize) -> Vec<Stop> {
+pub(super) fn side_by_side(
+    lines: &[&InterLine],
+    heads: (&str, &str),
+    w: usize,
+    indent: usize,
+) -> Vec<Stop> {
     let fold = half_of(w).saturating_sub(1);
     // The lines of the mail around the diffs paired across, as
     // `inter_parts` pairs them; those of the diffs, and of the message,
     // with none.
-    let texts: Vec<&str> = lines.iter().map(|l| if l.own.is_some() || l.code() { " " } else { l.text.as_str() }).collect();
+    let texts: Vec<&str> = lines
+        .iter()
+        .map(|l| {
+            if l.own.is_some() || l.code() {
+                " "
+            } else {
+                l.text.as_str()
+            }
+        })
+        .collect();
     let across = crate::rows::word_spans(&texts);
     let (mut rows, mut cells, mut of) = (Vec::new(), Vec::new(), Vec::new());
     for (k, l) in lines.iter().enumerate() {
@@ -419,7 +465,11 @@ fn ranges(head: &str) -> Option<(&str, &str)> {
 /// Line `l`'s own sign, a line of a hunk of its version's diff: `+`, `-`
 /// or a space; none for git's `\` line, and any other line.
 fn own_sign(l: &InterLine) -> Option<char> {
-    l.text.get(1..)?.chars().next().filter(|c| l.part == Part::Line && matches!(c, ' ' | '-' | '+'))
+    l.text
+        .get(1..)?
+        .chars()
+        .next()
+        .filter(|c| l.part == Part::Line && matches!(c, ' ' | '-' | '+'))
 }
 
 /// What line `l` says after the interdiff's sign: its version's line.
@@ -473,14 +523,26 @@ fn key<'a>(lines: &[&'a InterLine], k: usize, one_base: bool) -> Key<'a> {
 /// interdiff's own hunks' headers across. A stop for each line, with the
 /// lines of the interdiff it shows, the old version's first.
 pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Vec<Stop> {
-    let texts: Vec<&str> = lines.iter().map(|l| if l.own.is_some() || l.code() { " " } else { l.text.as_str() }).collect();
+    let texts: Vec<&str> = lines
+        .iter()
+        .map(|l| {
+            if l.own.is_some() || l.code() {
+                " "
+            } else {
+                l.text.as_str()
+            }
+        })
+        .collect();
     let across = crate::rows::word_spans(&texts);
     let draw = |cols: [Col; 2], text: Parts, agree: bool| -> Parts {
         let mut out = vec![(" ".repeat(indent), Style::new())];
         out.extend(cols.map(Col::drawn));
         out.extend(text);
         match agree {
-            true => out.into_iter().map(|(t, st)| (t, st.add_modifier(Modifier::DIM))).collect(),
+            true => out
+                .into_iter()
+                .map(|(t, st)| (t, st.add_modifier(Modifier::DIM)))
+                .collect(),
             false => out,
         }
     };
@@ -499,7 +561,10 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
     let cols_of = |l: &InterLine| -> (Col, Col) {
         match own_sign(l) {
             Some('+') => (Col::Sign('+'), Col::Lacks),
-            Some(c) => (Col::Sign(c), if one_base { Col::Sign(' ') } else { Col::Lacks }),
+            Some(c) => (
+                Col::Sign(c),
+                if one_base { Col::Sign(' ') } else { Col::Lacks },
+            ),
             None => (Col::Has, Col::Lacks),
         }
     };
@@ -507,18 +572,41 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
     // version's first, what changed in a line the one adds and the one the
     // other adds there in the colours for words.
     let alone = |(olds, news): (Vec<usize>, Vec<usize>)| -> Vec<Stop> {
-        let adds: Vec<usize> = olds.iter().chain(&news).copied().filter(|&i| own_sign(lines[i]) == Some('+')).collect();
-        let paired: Vec<String> = adds.iter().map(|&i| format!("{}{}", &lines[i].text[..1], after_signs(lines[i]))).collect();
+        let adds: Vec<usize> = olds
+            .iter()
+            .chain(&news)
+            .copied()
+            .filter(|&i| own_sign(lines[i]) == Some('+'))
+            .collect();
+        let paired: Vec<String> = adds
+            .iter()
+            .map(|&i| format!("{}{}", &lines[i].text[..1], after_signs(lines[i])))
+            .collect();
         let spans = crate::rows::word_spans(&paired.iter().map(String::as_str).collect::<Vec<_>>());
         let mut out = Vec::new();
-        for (i, old) in olds.iter().map(|&i| (i, true)).chain(news.iter().map(|&j| (j, false))) {
+        for (i, old) in olds
+            .iter()
+            .map(|&i| (i, true))
+            .chain(news.iter().map(|&j| (j, false)))
+        {
             let l = lines[i];
-            let words = adds.iter().position(|&n| n == i).map_or(vec![], |at| unsigned(&spans[at]));
-            let word = if old { color::del_word() } else { color::add_word() };
+            let words = adds
+                .iter()
+                .position(|&n| n == i)
+                .map_or(vec![], |at| unsigned(&spans[at]));
+            let word = if old {
+                color::del_word()
+            } else {
+                color::add_word()
+            };
             let text = match (&l.own, l.part) {
-                (Some((own, broken)), _) => marked_parts(after_signs(l), &unsigned(own), *broken, word),
+                (Some((own, broken)), _) => {
+                    marked_parts(after_signs(l), &unsigned(own), *broken, word)
+                }
                 (None, Part::Hunk) => vec![(after_signs(l).to_string(), color::hunk())],
-                (None, Part::Mail) => split_words(after_signs(l), &unsigned(&across[i]), Style::new(), word),
+                (None, Part::Mail) => {
+                    split_words(after_signs(l), &unsigned(&across[i]), Style::new(), word)
+                }
                 _ => split_words(after_signs(l), &words, Style::new(), word),
             };
             let (mine, theirs) = cols_of(l);
@@ -536,7 +624,9 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
             _ => [Col::Has, Col::Has],
         };
         let two = match (a.part, ranges(&a.text[1..]), ranges(&b.text[1..])) {
-            (Part::Hunk, Some((x, rest)), Some((y, _))) if x != y => Some(format!("@@ {x} → {y} @@{rest}")),
+            (Part::Hunk, Some((x, rest)), Some((y, _))) if x != y => {
+                Some(format!("@@ {x} → {y} @@{rest}"))
+            }
             _ => None,
         };
         let (text, agree) = match two {
@@ -554,7 +644,10 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
             // Both have it, and do the same with it.
             Some(' ') => {
                 let col = own_sign(l).map_or(Col::Has, Col::Sign);
-                out.push(Stop::new(vec![draw([col, col], agreeing(l), true)], vec![k]));
+                out.push(Stop::new(
+                    vec![draw([col, col], agreeing(l), true)],
+                    vec![k],
+                ));
                 k += 1;
             }
             // A run of lines one version alone has: those of the two that
@@ -564,9 +657,16 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
                 while lines.get(k).is_some_and(|l| l.text.starts_with(['-', '+'])) {
                     k += 1;
                 }
-                let olds: Vec<usize> = (start..k).filter(|&i| lines[i].text.starts_with('-')).collect();
-                let news: Vec<usize> = (start..k).filter(|&i| lines[i].text.starts_with('+')).collect();
-                let (a, b): (Vec<Key>, Vec<Key>) = (olds.iter().map(|&i| key(lines, i, one_base)).collect(), news.iter().map(|&i| key(lines, i, one_base)).collect());
+                let olds: Vec<usize> = (start..k)
+                    .filter(|&i| lines[i].text.starts_with('-'))
+                    .collect();
+                let news: Vec<usize> = (start..k)
+                    .filter(|&i| lines[i].text.starts_with('+'))
+                    .collect();
+                let (a, b): (Vec<Key>, Vec<Key>) = (
+                    olds.iter().map(|&i| key(lines, i, one_base)).collect(),
+                    news.iter().map(|&i| key(lines, i, one_base)).collect(),
+                );
                 let mut apart: (Vec<usize>, Vec<usize>) = (vec![], vec![]);
                 for op in similar::capture_diff_slices(similar::Algorithm::Myers, &a, &b) {
                     let (tag, x, y) = op.as_tag_tuple();
@@ -583,7 +683,13 @@ pub(super) fn columns(lines: &[&InterLine], one_base: bool, indent: usize) -> Ve
             // The interdiff's own hunk's header, and git's `\` line: across,
             // as the interdiff draws them.
             _ => {
-                out.push(Stop::new(vec![vec![(" ".repeat(indent), Style::new()), (l.text.clone(), diff_style(&l.text))]], vec![k]));
+                out.push(Stop::new(
+                    vec![vec![
+                        (" ".repeat(indent), Style::new()),
+                        (l.text.clone(), diff_style(&l.text)),
+                    ]],
+                    vec![k],
+                ));
                 k += 1;
             }
         }
@@ -648,14 +754,25 @@ pub(super) fn kept_lines(lines: &[&InterLine], one_base: bool) -> Kept {
         while lines.get(k).is_some_and(|l| l.text.starts_with(['-', '+'])) {
             k += 1;
         }
-        let olds: Vec<usize> = (start..k).filter(|&i| lines[i].text.starts_with('-')).collect();
-        let news: Vec<usize> = (start..k).filter(|&i| lines[i].text.starts_with('+')).collect();
-        let (a, b): (Vec<Key>, Vec<Key>) = (olds.iter().map(|&i| key(lines, i, one_base)).collect(), news.iter().map(|&i| key(lines, i, one_base)).collect());
+        let olds: Vec<usize> = (start..k)
+            .filter(|&i| lines[i].text.starts_with('-'))
+            .collect();
+        let news: Vec<usize> = (start..k)
+            .filter(|&i| lines[i].text.starts_with('+'))
+            .collect();
+        let (a, b): (Vec<Key>, Vec<Key>) = (
+            olds.iter().map(|&i| key(lines, i, one_base)).collect(),
+            news.iter().map(|&i| key(lines, i, one_base)).collect(),
+        );
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for op in similar::capture_diff_slices(similar::Algorithm::Myers, &a, &b) {
             let (tag, x, y) = op.as_tag_tuple();
             if tag == similar::DiffTag::Equal {
-                pairs.extend(x.zip(y).filter(|&(i, _)| matches!(a[i], Key::Hunk(_))).map(|(i, j)| (olds[i], news[j])));
+                pairs.extend(
+                    x.zip(y)
+                        .filter(|&(i, _)| matches!(a[i], Key::Hunk(_)))
+                        .map(|(i, j)| (olds[i], news[j])),
+                );
             }
         }
         // The first line of each version not drawn yet.
@@ -675,7 +792,11 @@ pub(super) fn kept_lines(lines: &[&InterLine], one_base: bool) -> Kept {
     let drawn: Vec<InterLine> = order
         .iter()
         .map(|of| match of.as_slice() {
-            &[_, n] => InterLine { text: format!(" {}", &lines[n].text[1..]), part: Part::Hunk, ..Default::default() },
+            &[_, n] => InterLine {
+                text: format!(" {}", &lines[n].text[1..]),
+                part: Part::Hunk,
+                ..Default::default()
+            },
             _ => lines[of[0]].clone(),
         })
         .collect();
@@ -717,7 +838,9 @@ pub(super) fn kept_lines(lines: &[&InterLine], one_base: bool) -> Kept {
             }
             Part::Head => kept[e] = differs && !DERIVED.iter().any(|d| line.starts_with(d)),
             Part::Hunk => {}
-            Part::Mail if l.text.starts_with('\\') => about.push((e, e.checked_sub(1).into_iter().collect())),
+            Part::Mail if l.text.starts_with('\\') => {
+                about.push((e, e.checked_sub(1).into_iter().collect()))
+            }
             Part::Mail => kept[e] = differs,
         }
     }
@@ -731,7 +854,9 @@ pub(super) fn kept_lines(lines: &[&InterLine], one_base: bool) -> Kept {
     for (e, of) in order.iter().enumerate() {
         for &i in of {
             let l = lines[i];
-            if l.part == Part::Hunk || (l.part == Part::Head && after_sign(l).starts_with("diff --git ")) {
+            if l.part == Part::Hunk
+                || (l.part == Part::Head && after_sign(l).starts_with("diff --git "))
+            {
                 for (v, u) in l.under.iter().enumerate() {
                     if let Some(u) = u {
                         heads.insert((v, u.at), e);
@@ -765,7 +890,12 @@ pub(super) fn kept_lines(lines: &[&InterLine], one_base: bool) -> Kept {
         }
         runs.push(alone.then_some(n));
     }
-    Kept { lines: drawn, of: order, kept, runs }
+    Kept {
+        lines: drawn,
+        of: order,
+        kept,
+        runs,
+    }
 }
 
 /// Lines `n` left out of an interdiff, or of the change, drawn with only
@@ -781,7 +911,13 @@ pub(super) fn left_out_said(n: usize) -> String {
 /// a line saying so (`left_out_said`), dim, after `indent` columns; a stop
 /// that shows no line.
 pub(super) fn left_out(n: usize, indent: usize) -> Stop {
-    Stop::new(vec![vec![(" ".repeat(indent), Style::new()), (left_out_said(n), color::dim())]], vec![])
+    Stop::new(
+        vec![vec![
+            (" ".repeat(indent), Style::new()),
+            (left_out_said(n), color::dim()),
+        ]],
+        vec![],
+    )
 }
 
 /// Stops `stops` drawn of lines `k` (`kept_lines`), with only what the
@@ -796,7 +932,14 @@ pub(super) fn left_out(n: usize, indent: usize) -> Stop {
 fn kept_stops(stops: Vec<Stop>, k: &Kept, first: usize, indent: usize) -> Vec<Stop> {
     let keeps = |s: &Stop| s.shows.is_empty() || s.shows.iter().any(|&e| k.kept[e]);
     let run = |s: &Stop| s.shows.first().and_then(|&e| k.runs[e]);
-    let shown = |s: Stop| Stop { shows: s.shows.iter().flat_map(|&e| k.of[e].iter().map(|i| first + i)).collect(), ..s };
+    let shown = |s: Stop| Stop {
+        shows: s
+            .shows
+            .iter()
+            .flat_map(|&e| k.of[e].iter().map(|i| first + i))
+            .collect(),
+        ..s
+    };
     let mut out = Vec::new();
     let mut gone = 0;
     let mut stops = stops.into_iter().peekable();
@@ -840,13 +983,24 @@ fn said_left_out(v: InterLayout, two: &Two) -> String {
 /// side the heading standing for them; then the lines kept, each run of
 /// those left out one line saying how many (`kept_stops`). With none of
 /// its lines kept, what says so (`NOTHING_LEFT`) alone.
-fn only_changed_stops(lines: &[&InterLine], names: usize, v: InterLayout, two: &Two, w: usize, indent: usize) -> Vec<Stop> {
+fn only_changed_stops(
+    lines: &[&InterLine],
+    names: usize,
+    v: InterLayout,
+    two: &Two,
+    w: usize,
+    indent: usize,
+) -> Vec<Stop> {
     let k = kept_lines(&lines[names..], two.one_base);
     if !k.kept.contains(&true) {
         return vec![said_stop(NOTHING_LEFT, w, indent)];
     }
     let refs: Vec<&InterLine> = k.lines.iter().collect();
-    let lead = |parts: Parts| -> Parts { std::iter::once((" ".repeat(indent), Style::new())).chain(parts).collect() };
+    let lead = |parts: Parts| -> Parts {
+        std::iter::once((" ".repeat(indent), Style::new()))
+            .chain(parts)
+            .collect()
+    };
     let mut out = vec![said_stop(&said_left_out(v, two), w, indent)];
     let stops = match v {
         InterLayout::Columns => columns(&refs, two.one_base, indent),
@@ -854,7 +1008,10 @@ fn only_changed_stops(lines: &[&InterLine], names: usize, v: InterLayout, two: &
             let mut sides = side_by_side(&refs, (two.old, two.new), w, indent);
             // The heading stands for the two lines it names.
             if !sides.is_empty() {
-                out.push(Stop { shows: (0..names).collect(), ..sides.remove(0) });
+                out.push(Stop {
+                    shows: (0..names).collect(),
+                    ..sides.remove(0)
+                });
             }
             sides
         }
@@ -862,7 +1019,11 @@ fn only_changed_stops(lines: &[&InterLine], names: usize, v: InterLayout, two: &
             for (j, parts) in inter_parts(&lines[..names]).into_iter().enumerate() {
                 out.push(Stop::new(vec![lead(parts)], vec![j]));
             }
-            inter_parts(&refs).into_iter().enumerate().map(|(e, parts)| Stop::new(vec![lead(parts)], vec![e])).collect()
+            inter_parts(&refs)
+                .into_iter()
+                .enumerate()
+                .map(|(e, parts)| Stop::new(vec![lead(parts)], vec![e]))
+                .collect()
         }
     };
     out.extend(kept_stops(stops, &k, names, indent));
@@ -879,9 +1040,27 @@ fn only_changed_stops(lines: &[&InterLine], names: usize, v: InterLayout, two: &
 /// a view of the change, as an interdiff: `view_stops` draws the change.
 /// With `only`, only what the patches changed (`only_changed_stops`). Each
 /// stop with the lines of `lines` it shows.
-pub(super) fn interdiff_stops(lines: &[&InterLine], v: InterLayout, two: &Two, only: bool, w: usize, indent: usize) -> Vec<Stop> {
-    let names = lines.iter().take_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ ")).count();
-    let shifted = |stops: Vec<Stop>| -> Vec<Stop> { stops.into_iter().map(|s| Stop { shows: s.shows.iter().map(|k| k + names).collect(), ..s }).collect() };
+pub(super) fn interdiff_stops(
+    lines: &[&InterLine],
+    v: InterLayout,
+    two: &Two,
+    only: bool,
+    w: usize,
+    indent: usize,
+) -> Vec<Stop> {
+    let names = lines
+        .iter()
+        .take_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ "))
+        .count();
+    let shifted = |stops: Vec<Stop>| -> Vec<Stop> {
+        stops
+            .into_iter()
+            .map(|s| Stop {
+                shows: s.shows.iter().map(|k| k + names).collect(),
+                ..s
+            })
+            .collect()
+    };
     let block = w.saturating_sub(indent);
     if only {
         return only_changed_stops(lines, names, v, two, block, indent);
@@ -894,7 +1073,12 @@ pub(super) fn interdiff_stops(lines: &[&InterLine], v: InterLayout, two: &Two, o
         }
         // The heading stands for the two lines it names.
         InterLayout::Sides => {
-            let mut out = shifted(side_by_side(&lines[names..], (two.old, two.new), block, indent));
+            let mut out = shifted(side_by_side(
+                &lines[names..],
+                (two.old, two.new),
+                block,
+                indent,
+            ));
             if let Some(s) = out.first_mut() {
                 s.shows = (0..names).collect();
             }
@@ -917,9 +1101,19 @@ pub(super) fn interdiff_stops(lines: &[&InterLine], v: InterLayout, two: &Two, o
 /// the interdiff nearest each of its lines, each file whole with `whole`
 /// (`change::one_change_stops`), and without it, as an interdiff. With
 /// `only`, only what the patches changed, in either.
-pub(super) fn view_stops(lines: &[&InterLine], v: InterLayout, two: &Two, change: Option<&(Changed, Near)>, (whole, only): (bool, bool), w: usize, indent: usize) -> Vec<Stop> {
+pub(super) fn view_stops(
+    lines: &[&InterLine],
+    v: InterLayout,
+    two: &Two,
+    change: Option<&(Changed, Near)>,
+    (whole, only): (bool, bool),
+    w: usize,
+    indent: usize,
+) -> Vec<Stop> {
     match change {
-        Some((c, near)) if v.change() => super::change::one_change_stops(lines, v, two, (c, near), (whole, only), w, indent),
+        Some((c, near)) if v.change() => {
+            super::change::one_change_stops(lines, v, two, (c, near), (whole, only), w, indent)
+        }
         _ => interdiff_stops(lines, v, two, only, w, indent),
     }
 }
@@ -956,7 +1150,9 @@ pub(super) fn stack_stops(
         InterLayout::Columns | InterLayout::Sides => vec![],
         _ => diff_parts(diff),
     };
-    let rebased_change = changes.values().any(|(c, _)| matches!(c, Changed::Read(c) if c.rebased));
+    let rebased_change = changes
+        .values()
+        .any(|(c, _)| matches!(c, Changed::Read(c) if c.rebased));
     let mut out = Vec::new();
     let (mut said, mut rebased) = (false, false);
     let mut k = 0;
@@ -969,13 +1165,42 @@ pub(super) fn stack_stops(
             k += 1;
         }
         if k == start {
-            out.push(Stop::new(vec![plain.get(k).cloned().unwrap_or_else(|| vec![lines[k].clone()])], vec![k]));
+            out.push(Stop::new(
+                vec![
+                    plain
+                        .get(k)
+                        .cloned()
+                        .unwrap_or_else(|| vec![lines[k].clone()]),
+                ],
+                vec![k],
+            ));
             k += 1;
             continue;
         }
-        let two = Two { old, new, one_base: !rebased };
-        let code: Vec<&InterLine> = diff[start..k].iter().filter_map(|d| if let Diffed::Code(l) = d { Some(l) } else { None }).collect();
-        let at = |stops: Vec<Stop>| -> Vec<Stop> { stops.into_iter().map(|s| Stop { shows: s.shows.iter().map(|j| start + j).collect(), ..s }).collect() };
+        let two = Two {
+            old,
+            new,
+            one_base: !rebased,
+        };
+        let code: Vec<&InterLine> = diff[start..k]
+            .iter()
+            .filter_map(|d| {
+                if let Diffed::Code(l) = d {
+                    Some(l)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let at = |stops: Vec<Stop>| -> Vec<Stop> {
+            stops
+                .into_iter()
+                .map(|s| Stop {
+                    shows: s.shows.iter().map(|j| start + j).collect(),
+                    ..s
+                })
+                .collect()
+        };
         // The interdiff in `view`, as an interdiff, in a column per version or
         // side by side; with only what the patches changed, its lines drawn
         // so, as an interdiff after the indent `diff_parts` gives them.
@@ -989,14 +1214,20 @@ pub(super) fn stack_stops(
                 let stops = match view {
                     InterLayout::Columns => columns(&refs, two.one_base, indent),
                     InterLayout::Sides => side_by_side(&refs, (old, new), block, indent),
-                    _ => inter_parts(&refs).into_iter().enumerate().map(|(e, parts)| Stop::new(vec![indented(parts, indent)], vec![e])).collect(),
+                    _ => inter_parts(&refs)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(e, parts)| Stop::new(vec![indented(parts, indent)], vec![e]))
+                        .collect(),
                 };
                 return kept_stops(stops, &kept, start, indent);
             }
             match view {
                 InterLayout::Columns => at(columns(&code, two.one_base, indent)),
                 InterLayout::Sides => at(side_by_side(&code, (old, new), block, indent)),
-                _ => (start..k).map(|j| Stop::new(vec![plain[j].clone()], vec![j])).collect(),
+                _ => (start..k)
+                    .map(|j| Stop::new(vec![plain[j].clone()], vec![j]))
+                    .collect(),
             }
         };
         match v {
@@ -1020,15 +1251,29 @@ pub(super) fn stack_stops(
             _ => {
                 let how = code_view(v);
                 if !std::mem::replace(&mut said, true) {
-                    out.push(said_stop(&change_said(&two, how, rebased_change, only), block, indent));
+                    out.push(said_stop(
+                        &change_said(&two, how, rebased_change, only),
+                        block,
+                        indent,
+                    ));
                 }
                 // The change of the patch whose line is over its code.
-                match start.checked_sub(1).and_then(|p| changes.get(&p).map(|c| (p, c))) {
+                match start
+                    .checked_sub(1)
+                    .and_then(|p| changes.get(&p).map(|c| (p, c)))
+                {
                     Some((p, (c, near))) => {
                         if matches!(c, Changed::Read(_) | Changed::Reading) {
                             out.extend(message_stops(&code, start, indent));
                         }
-                        out.extend(code_stops(c, how, (near, p), (whole, only), (w, indent), || drawn(InterLayout::Interdiff)));
+                        out.extend(code_stops(
+                            c,
+                            how,
+                            (near, p),
+                            (whole, only),
+                            (w, indent),
+                            || drawn(InterLayout::Interdiff),
+                        ));
                     }
                     None => out.extend(drawn(InterLayout::Interdiff)),
                 }
@@ -1056,11 +1301,22 @@ fn indented(mut parts: Parts, indent: usize) -> Parts {
 pub(super) fn find(seen: &[Seen], at: At) -> usize {
     // How far from the line a line drawn is, one before it the farther of
     // two as far.
-    let far = |s: &Seen| s.shows.iter().map(|&l| (l.abs_diff(at.line), l < at.line)).min();
+    let far = |s: &Seen| {
+        s.shows
+            .iter()
+            .map(|&l| (l.abs_diff(at.line), l < at.line))
+            .min()
+    };
     at.row
         .and_then(|r| seen.iter().position(|s| s.rows.contains(&r)))
         .or_else(|| seen.iter().position(|s| s.shows.contains(&at.line)))
-        .or_else(|| seen.iter().enumerate().filter_map(|(i, s)| far(s).map(|d| (d, i))).min().map(|(_, i)| i))
+        .or_else(|| {
+            seen.iter()
+                .enumerate()
+                .filter_map(|(i, s)| far(s).map(|d| (d, i)))
+                .min()
+                .map(|(_, i)| i)
+        })
         .unwrap_or(seen.len().saturating_sub(1))
 }
 
@@ -1078,8 +1334,14 @@ pub(super) fn locate(seen: &[Seen], i: usize, kept: Option<(usize, At)>) -> Opti
     {
         return Some(at);
     }
-    let line = seen.get(i..)?.iter().find_map(|s| s.shows.first().copied())?;
-    Some(At { line, row: here.rows.first().copied() })
+    let line = seen
+        .get(i..)?
+        .iter()
+        .find_map(|s| s.shows.first().copied())?;
+    Some(At {
+        line,
+        row: here.rows.first().copied(),
+    })
 }
 
 impl App {
@@ -1090,7 +1352,11 @@ impl App {
     pub(super) fn inter_in(&self, w: usize) -> InterLayout {
         match self.inter {
             InterLayout::Sides if w < self.cfg.view.split_width => InterLayout::Interdiff,
-            InterLayout::ChangeSides | InterLayout::ChangeCompact if w < self.cfg.view.split_width => InterLayout::ChangeUnified,
+            InterLayout::ChangeSides | InterLayout::ChangeCompact
+                if w < self.cfg.view.split_width =>
+            {
+                InterLayout::ChangeUnified
+            }
             v => v,
         }
     }
@@ -1128,9 +1394,15 @@ impl App {
             Screen::Versions => {
                 let list = self.versions_list();
                 let (p, _) = list.get(self.pick)?;
-                let (before, _) = self.pick.checked_sub(1).and_then(|i| list.get(i)).filter(|_| !self.whole)?;
+                let (before, _) = self
+                    .pick
+                    .checked_sub(1)
+                    .and_then(|i| list.get(i))
+                    .filter(|_| !self.whole)?;
                 let (old, new) = (format!("v{}", self.pick), format!("v{}", self.pick + 1));
-                self.on_first(before, &old).and_then(|_| self.on_first(p, &new)).err()
+                self.on_first(before, &old)
+                    .and_then(|_| self.on_first(p, &new))
+                    .err()
             }
             Screen::History => {
                 let e = self.hist_entry()?;
@@ -1138,7 +1410,10 @@ impl App {
             }
             Screen::Review => {
                 let (now, next) = self.review_stacks()?;
-                self.stacks_why(&[(Some(&now), super::reviewing::AS_IT_IS.0), (Some(&next), super::reviewing::AS_IT_IS.1)])
+                self.stacks_why(&[
+                    (Some(&now), super::reviewing::AS_IT_IS.0),
+                    (Some(&next), super::reviewing::AS_IT_IS.1),
+                ])
             }
             Screen::Text => match &self.text.as_ref()?.inter.as_ref()?.of {
                 #[cfg(feature = "moz-phab")]
@@ -1149,7 +1424,10 @@ impl App {
                 }
                 Inter::Work(w) => {
                     let (before, after) = self.work_stacks(w)?;
-                    self.stacks_why(&[(Some(&before), super::reviewing::AS_IT_IS.0), (Some(&after), super::reviewing::AS_IT_IS.1)])
+                    self.stacks_why(&[
+                        (Some(&before), super::reviewing::AS_IT_IS.0),
+                        (Some(&after), super::reviewing::AS_IT_IS.1),
+                    ])
                 }
             },
             _ => None,
@@ -1280,7 +1558,9 @@ impl App {
         if self.change_drawn() {
             out.push(match self.change_whole {
                 true => "Press 3 to see each file of the change as its hunks again.".into(),
-                false => "Press 3 to see each file of the change whole rather than its hunks.".into(),
+                false => {
+                    "Press 3 to see each file of the change whole rather than its hunks.".into()
+                }
             });
         }
         out
@@ -1307,7 +1587,11 @@ impl App {
         if !self.inter_screen() {
             return String::new();
         }
-        let narrow = if self.inter_narrow() { ": too narrow" } else { "" };
+        let narrow = if self.inter_narrow() {
+            ": too narrow"
+        } else {
+            ""
+        };
         let view = match self.inter {
             InterLayout::Interdiff => String::new(),
             InterLayout::Columns => " · interdiffs in columns".into(),
@@ -1316,8 +1600,16 @@ impl App {
             InterLayout::ChangeSides => format!(" · change side-by-side{narrow}"),
             InterLayout::ChangeCompact => format!(" · change side-by-side, compact{narrow}"),
         };
-        let whole = if self.change_drawn() && self.change_whole { " · whole files" } else { "" };
-        let only = if self.only_changed() { " · only what changed" } else { "" };
+        let whole = if self.change_drawn() && self.change_whole {
+            " · whole files"
+        } else {
+            ""
+        };
+        let only = if self.only_changed() {
+            " · only what changed"
+        } else {
+            ""
+        };
         view + whole + only
     }
 }
@@ -1330,26 +1622,54 @@ mod tests {
     /// the line `---`: a hunk's header, a file's, or a line of a hunk, as
     /// `ops` marks them.
     fn lines(texts: &[&str]) -> Vec<InterLine> {
-        let past = texts.iter().position(|t| *t == " ---").unwrap_or(texts.len());
+        let past = texts
+            .iter()
+            .position(|t| *t == " ---")
+            .unwrap_or(texts.len());
         let part = |k: usize, t: &str| match &t[1..] {
             _ if k <= past || t.starts_with("@@") => Part::Mail,
             l if l.starts_with("@@") => Part::Hunk,
-            l if ["diff --git", "index ", "--- ", "+++ "].iter().any(|h| l.starts_with(h)) => Part::Head,
+            l if ["diff --git", "index ", "--- ", "+++ "]
+                .iter()
+                .any(|h| l.starts_with(h)) =>
+            {
+                Part::Head
+            }
             _ => Part::Line,
         };
-        texts.iter().enumerate().map(|(k, t)| InterLine { part: part(k, t), ..InterLine::from(*t) }).collect()
+        texts
+            .iter()
+            .enumerate()
+            .map(|(k, t)| InterLine {
+                part: part(k, t),
+                ..InterLine::from(*t)
+            })
+            .collect()
     }
 
     /// The text of each line drawn, the spaces at its end left out.
     fn said(stops: &[Stop]) -> Vec<String> {
-        stops.iter().flat_map(|s| s.lines.iter().map(|l| l.iter().map(|(t, _)| t.as_str()).collect::<String>().trim_end().to_string())).collect()
+        stops
+            .iter()
+            .flat_map(|s| {
+                s.lines.iter().map(|l| {
+                    l.iter()
+                        .map(|(t, _)| t.as_str())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string()
+                })
+            })
+            .collect()
     }
 
     /// A line side by side, as `said` reads it: `left` in its half, `half`
     /// wide, after `indent` columns, a column, the line between the
     /// halves, then `right`.
     fn beside(indent: usize, left: &str, half: usize, right: &str) -> String {
-        format!("{}{left:half$} │{right}", " ".repeat(indent)).trim_end().to_string()
+        format!("{}{left:half$} │{right}", " ".repeat(indent))
+            .trim_end()
+            .to_string()
     }
 
     /// The style the character `at` of line `parts` is drawn in.
@@ -1401,18 +1721,42 @@ mod tests {
         // Each stop with the lines it shows: none for the heading, both of a
         // pair.
         let shows: Vec<Vec<usize>> = stops.iter().map(|s| s.shows.clone()).collect();
-        assert_eq!(shows, [vec![], vec![0], vec![1], vec![2, 3], vec![4], vec![5], vec![6], vec![7, 9], vec![8, 10]]);
+        assert_eq!(
+            shows,
+            [
+                vec![],
+                vec![0],
+                vec![1],
+                vec![2, 3],
+                vec![4],
+                vec![5],
+                vec![6],
+                vec![7, 9],
+                vec![8, 10]
+            ]
+        );
         // A line only one version has: alone in its row, `~` dim on the
         // other side.
         let all = lines(&["@@ -1 +1,2 @@", " ---", "  a", "++b"]);
         let stops = side_by_side(&all.iter().collect::<Vec<_>>(), ("old", "new"), 53, 0);
         assert_eq!(said(&stops)[4..], [row("~", "+b")]);
-        assert!(stops[4].lines[0].contains(&(fit("~", 25), color::dim())), "{:?}", stops[4]);
+        assert!(
+            stops[4].lines[0].contains(&(fit("~", 25), color::dim())),
+            "{:?}",
+            stops[4]
+        );
     }
 
     #[test]
     fn side_by_side_each_cell_is_drawn_as_its_version_s_diff_draws_it_the_lines_both_have_dim() {
-        let mut all = lines(&["@@ -5,4 +5,4 @@", " ---", "  a", " - x = 1;", "-+ x = 2;", "++ x = 3;"]);
+        let mut all = lines(&[
+            "@@ -5,4 +5,4 @@",
+            " ---",
+            "  a",
+            " - x = 1;",
+            "-+ x = 2;",
+            "++ x = 3;",
+        ]);
         // What changed in each line put in or taken out, as its own
         // version's diff pairs it with the line removed before it: counted
         // from the interdiff's sign.
@@ -1424,23 +1768,49 @@ mod tests {
         let row = |k: usize| stops[k].lines[0].clone();
         // A line both have: in its own colour, dim, on both sides.
         let shared = row(4);
-        assert_eq!((style_at(&shared, 0), style_at(&shared, 22)), (color::del().add_modifier(Modifier::DIM), color::del().add_modifier(Modifier::DIM)));
+        assert_eq!(
+            (style_at(&shared, 0), style_at(&shared, 22)),
+            (
+                color::del().add_modifier(Modifier::DIM),
+                color::del().add_modifier(Modifier::DIM)
+            )
+        );
         // Lines that differ: each in its own sign's colour, with no sign of
         // the interdiff, what its own diff changed in the colour for words.
         let differs = row(5);
         let text: String = differs.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(text.trim_end(), beside(0, "+ x = 2;", 20, "+ x = 3;"));
-        assert_eq!((style_at(&differs, 0), style_at(&differs, 6)), (color::add(), color::add_word()));
-        assert_eq!((style_at(&differs, 22), style_at(&differs, 28)), (color::add(), color::add_word()));
+        assert_eq!(
+            (style_at(&differs, 0), style_at(&differs, 6)),
+            (color::add(), color::add_word())
+        );
+        assert_eq!(
+            (style_at(&differs, 22), style_at(&differs, 28)),
+            (color::add(), color::add_word())
+        );
         // The headings in the colour of a file's name; the line between the
         // halves in the borders'.
         let heading = row(0);
-        assert_eq!((style_at(&heading, 0), style_at(&heading, 21), style_at(&heading, 22)), (color::file(), color::meta(), color::file()));
+        assert_eq!(
+            (
+                style_at(&heading, 0),
+                style_at(&heading, 21),
+                style_at(&heading, 22)
+            ),
+            (color::file(), color::meta(), color::file())
+        );
     }
 
     #[test]
     fn side_by_side_a_line_of_the_message_is_compared_across_as_the_interdiff_compares_it() {
-        let mut all = lines(&["@@ -1,3 +1,3 @@", " Subject: Bug 1", " ", "-The parser reads the whole file", "+The parser reads the entire file", " ---"]);
+        let mut all = lines(&[
+            "@@ -1,3 +1,3 @@",
+            " Subject: Bug 1",
+            " ",
+            "-The parser reads the whole file",
+            "+The parser reads the entire file",
+            " ---",
+        ]);
         // What only each version has, as `messages` marks it.
         all[3].own = Some((vec![(22, 27)], false));
         all[4].own = Some((vec![(22, 28)], false));
@@ -1449,28 +1819,62 @@ mod tests {
         let plain = Style::new();
         // Each side its version's line, the words only it has in the colours
         // for words, the rest as any text.
-        assert!(parts.contains(&("whole".to_string(), color::del_word())) && parts.contains(&("entire".to_string(), color::add_word())), "{parts:?}");
-        assert!(parts.contains(&("The parser reads the ".to_string(), plain)), "{parts:?}");
-        assert_eq!(said(&stops)[4], beside(0, "The parser reads the whole file", 40, "The parser reads the entire file"));
+        assert!(
+            parts.contains(&("whole".to_string(), color::del_word()))
+                && parts.contains(&("entire".to_string(), color::add_word())),
+            "{parts:?}"
+        );
+        assert!(
+            parts.contains(&("The parser reads the ".to_string(), plain)),
+            "{parts:?}"
+        );
+        assert_eq!(
+            said(&stops)[4],
+            beside(
+                0,
+                "The parser reads the whole file",
+                40,
+                "The parser reads the entire file"
+            )
+        );
     }
 
     #[test]
     fn side_by_side_a_line_too_wide_folds_in_its_half() {
-        let all = lines(&["@@ -1 +1 @@", " ---", "-+let total = price * quantity * rate;", "++let total = price * quantity;"]);
+        let all = lines(&[
+            "@@ -1 +1 @@",
+            " ---",
+            "-+let total = price * quantity * rate;",
+            "++let total = price * quantity;",
+        ]);
         let refs: Vec<&InterLine> = all.iter().collect();
         // Halves of 20, each line folded at 19: code where the half ends,
         // `↪` before what comes next; the pieces of one beside the other's.
         let stops = side_by_side(&refs, ("old", "new"), 43, 2);
         assert_eq!(
             said(&stops)[3..],
-            [beside(2, "+let total = price ", 20, "+let total = price "), beside(2, "↪* quantity * rate;", 20, "↪* quantity;")]
+            [
+                beside(2, "+let total = price ", 20, "+let total = price "),
+                beside(2, "↪* quantity * rate;", 20, "↪* quantity;")
+            ]
         );
         assert_eq!(stops[3].shows, [2, 3], "one stop, both pieces");
         // A line of the message, between words, a bullet's pieces under
         // what follows the bullet.
-        let all = lines(&["@@ -1 +1 @@", "-- the parser skips blank lines", "+- the parser skips empty lines", " ---"]);
+        let all = lines(&[
+            "@@ -1 +1 @@",
+            "-- the parser skips blank lines",
+            "+- the parser skips empty lines",
+            " ---",
+        ]);
         let stops = side_by_side(&all.iter().collect::<Vec<_>>(), ("old", "new"), 43, 0);
-        assert_eq!(said(&stops)[2..4], [beside(0, "- the parser skips", 20, "- the parser skips"), beside(0, "  blank lines", 20, "  empty lines")]);
+        assert_eq!(
+            said(&stops)[2..4],
+            [
+                beside(0, "- the parser skips", 20, "- the parser skips"),
+                beside(0, "  blank lines", 20, "  empty lines")
+            ]
+        );
     }
 
     /// The interdiff the next tests draw in a column per version: the title
@@ -1527,7 +1931,23 @@ mod tests {
             ]
         );
         let shows: Vec<Vec<usize>> = stops.iter().map(|s| s.shows.clone()).collect();
-        assert_eq!(shows, [vec![0], vec![1], vec![2], vec![3], vec![4], vec![5, 6], vec![7], vec![8], vec![9], vec![12], vec![10, 13], vec![11]]);
+        assert_eq!(
+            shows,
+            [
+                vec![0],
+                vec![1],
+                vec![2],
+                vec![3],
+                vec![4],
+                vec![5, 6],
+                vec![7],
+                vec![8],
+                vec![9],
+                vec![12],
+                vec![10, 13],
+                vec![11]
+            ]
+        );
         // On two bases, a line the old version's diff alone shows is one the
         // new one is not known to have.
         assert_eq!(said(&columns(&refs, false, 0))[11], " ·  z();");
@@ -1546,14 +1966,25 @@ mod tests {
         assert_eq!(said(&stops), ["==---", "  a", "+ b", " +c", "  d"]);
         let shows: Vec<Vec<usize>> = stops.iter().map(|s| s.shows.clone()).collect();
         assert_eq!(shows, [vec![0], vec![1], vec![2, 4], vec![3, 5], vec![6]]);
-        assert_eq!((style_at(&stops[2].lines[0], 0), style_at(&stops[2].lines[0], 1), style_at(&stops[3].lines[0], 1)), (color::add(), Style::new(), color::add()));
+        assert_eq!(
+            (
+                style_at(&stops[2].lines[0], 0),
+                style_at(&stops[2].lines[0], 1),
+                style_at(&stops[3].lines[0], 1)
+            ),
+            (color::add(), Style::new(), color::add())
+        );
         // On one base, a line a patch adds is another than the line of the
         // base: each alone, a line of the base both leave as it is.
-        assert_eq!(said(&columns(&refs, true, 0)), ["==---", "  a", "+·b", "  c", "  b", "·+c", "  d"]);
+        assert_eq!(
+            said(&columns(&refs, true, 0)),
+            ["==---", "  a", "+·b", "  c", "  b", "·+c", "  d"]
+        );
     }
 
     #[test]
-    fn in_a_column_per_version_what_both_do_alike_is_dim_and_a_line_each_adds_in_place_of_the_other_s_in_the_colours_for_words() {
+    fn in_a_column_per_version_what_both_do_alike_is_dim_and_a_line_each_adds_in_place_of_the_other_s_in_the_colours_for_words()
+     {
         let all = drifted();
         let stops = columns(&all.iter().collect::<Vec<_>>(), true, 2);
         let row = |k: usize| stops[k].lines[0].clone();
@@ -1561,36 +1992,94 @@ mod tests {
         // After the indent, the two columns, then the line: a line both
         // remove, dim, in the colour of a line removed.
         let removed = row(7);
-        assert_eq!((style_at(&removed, 2), style_at(&removed, 3), style_at(&removed, 6)), (dim(color::del()), dim(color::del()), dim(color::del())));
+        assert_eq!(
+            (
+                style_at(&removed, 2),
+                style_at(&removed, 3),
+                style_at(&removed, 6)
+            ),
+            (dim(color::del()), dim(color::del()), dim(color::del()))
+        );
         // The line each adds alone: its column in the colour of a line
         // added, the other's `·` dim, the line as any text, what changed in
         // each in the colours for words.
         let (old, new) = (row(8), row(9));
-        assert_eq!((style_at(&old, 2), style_at(&old, 3), style_at(&old, 4)), (color::add(), color::dim(), Style::new()));
-        assert_eq!((style_at(&old, 16), style_at(&new, 16)), (color::del_word(), color::add_word()));
+        assert_eq!(
+            (style_at(&old, 2), style_at(&old, 3), style_at(&old, 4)),
+            (color::add(), color::dim(), Style::new())
+        );
+        assert_eq!(
+            (style_at(&old, 16), style_at(&new, 16)),
+            (color::del_word(), color::add_word())
+        );
         // A line the two do otherwise: each sign in its own colour.
         let otherwise = row(10);
-        assert_eq!((style_at(&otherwise, 2), style_at(&otherwise, 3), style_at(&otherwise, 6)), (Style::new(), color::del(), Style::new()));
+        assert_eq!(
+            (
+                style_at(&otherwise, 2),
+                style_at(&otherwise, 3),
+                style_at(&otherwise, 6)
+            ),
+            (Style::new(), color::del(), Style::new())
+        );
         // The headers' marks: `=` as any text, dim where both have the line.
-        assert_eq!((style_at(&row(1), 2), style_at(&row(2), 2), style_at(&row(2), 3)), (dim(Style::new()), Style::new(), color::dim()));
+        assert_eq!(
+            (
+                style_at(&row(1), 2),
+                style_at(&row(2), 2),
+                style_at(&row(2), 3)
+            ),
+            (dim(Style::new()), Style::new(), color::dim())
+        );
     }
 
     #[test]
     fn one_interdiff_says_how_to_read_it_once_at_the_top_of_its_code_naming_its_versions() {
-        let mut all = lines(&["--- 1234abcd", "+++ 5678ef01", "@@ -5,4 +5,4 @@", " ---", "  a", "-+b", "++B"]);
+        let mut all = lines(&[
+            "--- 1234abcd",
+            "+++ 5678ef01",
+            "@@ -5,4 +5,4 @@",
+            " ---",
+            "  a",
+            "-+b",
+            "++B",
+        ]);
         all[0].part = Part::Mail;
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base: true };
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: true,
+        };
         // As an interdiff: what the two signs say, then the lines as ever.
         let stops = interdiff_stops(&refs, InterLayout::Interdiff, &two, false, 400, 0);
         assert_eq!(said(&stops[..1]), [interdiff_said(&two)]);
-        assert!(interdiff_said(&two).contains("- for v2 alone, + for v3 alone"), "{}", interdiff_said(&two));
-        assert_eq!(said(&stops[1..]), ["--- 1234abcd", "+++ 5678ef01", "@@ -5,4 +5,4 @@", " ---", "  a", "-+b", "++B"]);
+        assert!(
+            interdiff_said(&two).contains("- for v2 alone, + for v3 alone"),
+            "{}",
+            interdiff_said(&two)
+        );
+        assert_eq!(
+            said(&stops[1..]),
+            [
+                "--- 1234abcd",
+                "+++ 5678ef01",
+                "@@ -5,4 +5,4 @@",
+                " ---",
+                "  a",
+                "-+b",
+                "++B"
+            ]
+        );
         // In a column per version: what each column is, the lines naming
         // the versions left out.
         let stops = interdiff_stops(&refs, InterLayout::Columns, &two, false, 400, 0);
         assert_eq!(said(&stops[..1]), [columns_said(&two)]);
-        assert!(columns_said(&two).starts_with("The first column is v2, the second v3."), "{}", columns_said(&two));
+        assert!(
+            columns_said(&two).starts_with("The first column is v2, the second v3."),
+            "{}",
+            columns_said(&two)
+        );
         assert_eq!(said(&stops[1..3]), ["@@ -5,4 +5,4 @@", "==---"]);
         assert_eq!(stops[1].shows, [2], "each line by its place among them all");
         // Side by side: a heading of the two instead.
@@ -1598,52 +2087,138 @@ mod tests {
         assert_eq!(said(&stops[..1]), [beside(0, "v2", 20, "v3")]);
         // A stack diff: said once, over its first interdiff, the patches'
         // lines as ever.
-        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: false, was: None, mark: None };
+        let patch = |at: usize| Diffed::Patch {
+            at,
+            title: format!("Bug {at}"),
+            added: false,
+            changed: true,
+            reworded: false,
+            rebased: false,
+            was: None,
+            mark: None,
+        };
         let mut diff = vec![patch(1)];
         diff.extend(all[2..].iter().cloned().map(Diffed::Code));
         diff.push(patch(2));
         diff.extend(all[2..].iter().cloned().map(Diffed::Code));
-        for (v, said_once) in [(InterLayout::Interdiff, interdiff_said(&two)), (InterLayout::Columns, columns_said(&two))] {
+        for (v, said_once) in [
+            (InterLayout::Interdiff, interdiff_said(&two)),
+            (InterLayout::Columns, columns_said(&two)),
+        ] {
             let stops = stack_stops(&diff, v, ("v2", "v3"), 400, &HashMap::new(), (false, false));
             let lines = said(&stops);
-            assert_eq!(lines.iter().filter(|l| l.trim() == said_once).count(), 1, "{lines:#?}");
+            assert_eq!(
+                lines.iter().filter(|l| l.trim() == said_once).count(),
+                1,
+                "{lines:#?}"
+            );
             assert_eq!(lines[1].trim(), said_once, "{lines:#?}");
             assert_eq!((lines[0].trim(), stops[1].shows.len()), ("1 ~ Bug 1", 0));
         }
-        let stops = stack_stops(&diff, InterLayout::Sides, ("v2", "v3"), 400, &HashMap::new(), (false, false));
-        assert_eq!(said(&stops).iter().filter(|l| l.trim().starts_with("v2 ")).count(), 2, "a heading over each");
+        let stops = stack_stops(
+            &diff,
+            InterLayout::Sides,
+            ("v2", "v3"),
+            400,
+            &HashMap::new(),
+            (false, false),
+        );
+        assert_eq!(
+            said(&stops)
+                .iter()
+                .filter(|l| l.trim().starts_with("v2 "))
+                .count(),
+            2,
+            "a heading over each"
+        );
     }
 
     #[test]
     fn of_the_lines_drawn_the_one_showing_a_line_is_found_again() {
         // A heading, a line, two side by side over two pieces, a line.
-        let seen = |all: &[&[usize]]| -> Vec<Seen> { all.iter().map(|s| Seen { shows: s.to_vec(), rows: vec![] }).collect() };
+        let seen = |all: &[&[usize]]| -> Vec<Seen> {
+            all.iter()
+                .map(|s| Seen {
+                    shows: s.to_vec(),
+                    rows: vec![],
+                })
+                .collect()
+        };
         let at = seen(&[&[], &[0], &[2, 4], &[2, 4], &[5]]);
         let line = |line: usize| At { line, row: None };
-        assert_eq!((find(&at, line(4)), find(&at, line(3)), find(&at, line(9))), (2, 2, 4));
+        assert_eq!(
+            (find(&at, line(4)), find(&at, line(3)), find(&at, line(9))),
+            (2, 2, 4)
+        );
         // The line of each: the old version's of two, a heading the next
         // one's; but the one a switch found there, kept.
-        assert_eq!((locate(&at, 0, None), locate(&at, 3, None)), (Some(line(0)), Some(line(2))));
-        assert_eq!((locate(&at, 3, Some((3, line(4)))), locate(&at, 2, Some((3, line(4))))), (Some(line(4)), Some(line(2))));
+        assert_eq!(
+            (locate(&at, 0, None), locate(&at, 3, None)),
+            (Some(line(0)), Some(line(2)))
+        );
+        assert_eq!(
+            (
+                locate(&at, 3, Some((3, line(4)))),
+                locate(&at, 2, Some((3, line(4))))
+            ),
+            (Some(line(4)), Some(line(2)))
+        );
         // Lines of the change: found by their line of it first, else by the
         // line of the interdiff nearest them; kept, a line of the change
         // the switch came from, though no line drawn here shows it.
         let mut change = seen(&[&[], &[1], &[1], &[3]]);
         change[1].rows = vec![(0, 7)];
         change[2].rows = vec![(0, 8)];
-        assert_eq!(find(&change, At { line: 1, row: Some((0, 8)) }), 2);
+        assert_eq!(
+            find(
+                &change,
+                At {
+                    line: 1,
+                    row: Some((0, 8))
+                }
+            ),
+            2
+        );
         assert_eq!(find(&change, At { line: 1, row: None }), 1);
-        assert_eq!(locate(&change, 2, None), Some(At { line: 1, row: Some((0, 8)) }));
+        assert_eq!(
+            locate(&change, 2, None),
+            Some(At {
+                line: 1,
+                row: Some((0, 8))
+            })
+        );
         let inter = seen(&[&[0], &[1], &[3]]);
-        assert_eq!(locate(&inter, 1, Some((1, At { line: 1, row: Some((0, 8)) }))), Some(At { line: 1, row: Some((0, 8)) }));
+        assert_eq!(
+            locate(
+                &inter,
+                1,
+                Some((
+                    1,
+                    At {
+                        line: 1,
+                        row: Some((0, 8))
+                    }
+                ))
+            ),
+            Some(At {
+                line: 1,
+                row: Some((0, 8))
+            })
+        );
     }
 
     /// The interdiff of two versions of a patch saying `message`, as `ops`
     /// makes it, each version's diff of f.txt its index line, then its
     /// hunks, each its header and its lines.
-    fn versions(message: &str, old: (&str, &[(&str, &[&str])]), new: (&str, &[(&str, &[&str])])) -> Vec<InterLine> {
+    fn versions(
+        message: &str,
+        old: (&str, &[(&str, &[&str])]),
+        new: (&str, &[(&str, &[&str])]),
+    ) -> Vec<InterLine> {
         let diff = |(index, hunks): (&str, &[(&str, &[&str])])| -> String {
-            let mut d = format!("diff --git a/f.txt b/f.txt\nindex {index} 100644\n--- a/f.txt\n+++ b/f.txt\n");
+            let mut d = format!(
+                "diff --git a/f.txt b/f.txt\nindex {index} 100644\n--- a/f.txt\n+++ b/f.txt\n"
+            );
             for (head, lines) in hunks {
                 d += &format!("{head}\n");
                 for l in *lines {
@@ -1652,7 +2227,9 @@ mod tests {
             }
             d
         };
-        let patch = |d: String| crate::db::Patch::new("a".into(), Some("A <a@b>".into()), None, message.into(), d);
+        let patch = |d: String| {
+            crate::db::Patch::new("a".into(), Some("A <a@b>".into()), None, message.into(), d)
+        };
         crate::ops::interdiff_lines(&patch(diff(old)), &patch(diff(new)))
     }
 
@@ -1660,13 +2237,39 @@ mod tests {
     /// base has two lines more over the patch's hunks, and its line 18
     /// otherwise; each version makes line 5 `FIVE`, and line 20 its own.
     fn rebased() -> Vec<InterLine> {
-        let five = [" line 2", " line 3", " line 4", "-line 5", "+FIVE", " line 6", " line 7", " line 8"];
-        let old = [" line 17", " line 18", " line 19", "-line 20", "+LINE 20", " line 21", " line 22", " line 23"];
-        let new = [" line 17", " line 18, moved", " line 19", "-line 20", "+LINE 20, again", " line 21", " line 22", " line 23"];
+        let five = [
+            " line 2", " line 3", " line 4", "-line 5", "+FIVE", " line 6", " line 7", " line 8",
+        ];
+        let old = [
+            " line 17", " line 18", " line 19", "-line 20", "+LINE 20", " line 21", " line 22",
+            " line 23",
+        ];
+        let new = [
+            " line 17",
+            " line 18, moved",
+            " line 19",
+            "-line 20",
+            "+LINE 20, again",
+            " line 21",
+            " line 22",
+            " line 23",
+        ];
         versions(
             "Bug 1 - five and twenty",
-            ("1111111..2222222", &[("@@ -2,7 +2,7 @@ fn top()", &five), ("@@ -17,7 +17,7 @@ fn bottom()", &old)]),
-            ("3333333..4444444", &[("@@ -4,7 +4,7 @@ fn top()", &five), ("@@ -19,7 +19,7 @@ fn bottom()", &new)]),
+            (
+                "1111111..2222222",
+                &[
+                    ("@@ -2,7 +2,7 @@ fn top()", &five),
+                    ("@@ -17,7 +17,7 @@ fn bottom()", &old),
+                ],
+            ),
+            (
+                "3333333..4444444",
+                &[
+                    ("@@ -4,7 +4,7 @@ fn top()", &five),
+                    ("@@ -19,7 +19,7 @@ fn bottom()", &new),
+                ],
+            ),
         )
     }
 
@@ -1675,17 +2278,27 @@ mod tests {
     /// read it left out.
     fn only(all: &[InterLine], v: InterLayout, one_base: bool) -> Vec<String> {
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base };
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base,
+        };
         said(&interdiff_stops(&refs, v, &two, true, 2000, 0)[1..])
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_a_rebase_onto_a_new_commit_is_its_one_line_that_changed() {
+    fn with_only_what_the_patches_changed_a_rebase_onto_a_new_commit_is_its_one_line_that_changed()
+    {
         let all = rebased();
         // As an interdiff: 29 lines under the two naming the versions, of
         // which an index line, two hunk headers whose numbers moved, and a
         // context line, each version's; a line each version makes its own.
-        assert_eq!(all.len(), 31, "{:#?}", all.iter().map(|l| &l.text).collect::<Vec<_>>());
+        assert_eq!(
+            all.len(),
+            31,
+            "{:#?}",
+            all.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
         let lines = only(&all, InterLayout::Interdiff, false);
         // The two lines naming the versions as ever; then the file's name,
         // the header of the hunk that changed, as the new version has it, as
@@ -1704,7 +2317,10 @@ mod tests {
                 "⋯ 3 lines are left out here.",
             ]
         );
-        assert!(lines[0].starts_with("--- ") && lines[1].starts_with("+++ "), "{lines:#?}");
+        assert!(
+            lines[0].starts_with("--- ") && lines[1].starts_with("+++ "),
+            "{lines:#?}"
+        );
         // In a column per version, as each column says the line is.
         assert_eq!(
             only(&all, InterLayout::Columns, false),
@@ -1729,7 +2345,10 @@ mod tests {
                 "⋯ 3 lines are left out here.".to_string(),
                 row("diff --git a/f.txt b/f.txt", "diff --git a/f.txt b/f.txt"),
                 "⋯ 11 lines are left out here.".to_string(),
-                row("@@ -19,7 +19,7 @@ fn bottom()", "@@ -19,7 +19,7 @@ fn bottom()"),
+                row(
+                    "@@ -19,7 +19,7 @@ fn bottom()",
+                    "@@ -19,7 +19,7 @@ fn bottom()"
+                ),
                 "⋯ 4 lines are left out here.".to_string(),
                 row("+LINE 20", "+LINE 20, again"),
                 "⋯ 3 lines are left out here.".to_string(),
@@ -1737,15 +2356,32 @@ mod tests {
         );
         // The marks dim; the header kept as a line both have.
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base: false };
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: false,
+        };
         let stops = interdiff_stops(&refs, InterLayout::Interdiff, &two, true, 2000, 0);
-        assert!(stops[3].lines[0].contains(&("⋯ 3 lines are left out here.".to_string(), color::dim())), "{:?}", stops[3]);
+        assert!(
+            stops[3].lines[0].contains(&("⋯ 3 lines are left out here.".to_string(), color::dim())),
+            "{:?}",
+            stops[3]
+        );
         assert_eq!(stops[3].shows, Vec::<usize>::new(), "a mark shows no line");
         // Each line kept shows the lines of the interdiff it stands for: the
         // header both of the two, the new version's last.
-        let at = |text: &str| stops.iter().find(|s| said(std::slice::from_ref(*s)) == [text]).map(|s| s.shows.clone()).unwrap_or_else(|| panic!("{text}"));
+        let at = |text: &str| {
+            stops
+                .iter()
+                .find(|s| said(std::slice::from_ref(*s)) == [text])
+                .map(|s| s.shows.clone())
+                .unwrap_or_else(|| panic!("{text}"))
+        };
         assert_eq!(at(" @@ -19,7 +19,7 @@ fn bottom()"), [19, 20]);
-        assert_eq!((at("-+LINE 20"), at("++LINE 20, again")), (vec![26], vec![27]));
+        assert_eq!(
+            (at("-+LINE 20"), at("++LINE 20, again")),
+            (vec![26], vec![27])
+        );
     }
 
     #[test]
@@ -1754,29 +2390,75 @@ mod tests {
         // each version. The interdiff has the first hunk's header, within
         // three lines of the index lines, and not the second's.
         let one = [" one", "-two", "+TWO", " three"];
-        let (old, new) = ([" line 19", " line 20", "-line 21", "+LINE 21", " line 22"], [" line 19", " line 20", "-line 21", "+LINE 21, again", " line 22"]);
+        let (old, new) = (
+            [" line 19", " line 20", "-line 21", "+LINE 21", " line 22"],
+            [
+                " line 19",
+                " line 20",
+                "-line 21",
+                "+LINE 21, again",
+                " line 22",
+            ],
+        );
         let all = versions(
             "Bug 6 - twenty-one",
-            ("1111111..2222222", &[("@@ -1,3 +1,3 @@", &one), ("@@ -20,4 +20,4 @@", &old)]),
-            ("1111111..3333333", &[("@@ -1,3 +1,3 @@", &one), ("@@ -20,4 +20,4 @@", &new)]),
+            (
+                "1111111..2222222",
+                &[("@@ -1,3 +1,3 @@", &one), ("@@ -20,4 +20,4 @@", &old)],
+            ),
+            (
+                "1111111..3333333",
+                &[("@@ -1,3 +1,3 @@", &one), ("@@ -20,4 +20,4 @@", &new)],
+            ),
         );
         let texts: Vec<&str> = all.iter().map(|l| l.text.as_str()).collect();
-        assert!(texts.contains(&" @@ -1,3 +1,3 @@") && !texts.contains(&" @@ -20,4 +20,4 @@"), "{texts:#?}");
+        assert!(
+            texts.contains(&" @@ -1,3 +1,3 @@") && !texts.contains(&" @@ -20,4 +20,4 @@"),
+            "{texts:#?}"
+        );
         // The file's name over its line, though lines between are left out
         // of the interdiff; no hunk's header, as the first is not its own.
         assert_eq!(
             only(&all, InterLayout::Interdiff, true)[2..],
-            ["⋯ 3 lines are left out here.", " diff --git a/f.txt b/f.txt", "⋯ 9 lines are left out here.", "-+LINE 21", "++LINE 21, again", "⋯ 1 line is left out here."]
+            [
+                "⋯ 3 lines are left out here.",
+                " diff --git a/f.txt b/f.txt",
+                "⋯ 9 lines are left out here.",
+                "-+LINE 21",
+                "++LINE 21, again",
+                "⋯ 1 line is left out here."
+            ]
         );
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_a_change_of_the_patches_below_leaves_out_the_context_it_changed() {
+    fn with_only_what_the_patches_changed_a_change_of_the_patches_below_leaves_out_the_context_it_changed()
+     {
         // Patch 1, below, made line 10 `TEN`, then `TEN, louder`, and put a
         // line in over it; patch 2 puts a line in under it, its own each time.
-        let old = [" line 8", " line 9", " TEN", "+eleven and a half", " line 11", " line 12", " line 13"];
-        let new = [" line 8", " line 9", " TEN, louder", "+ten and a half", " line 11", " line 12", " line 13"];
-        let all = versions("Bug 2 - and a half", ("aaaaaaa..bbbbbbb", &[("@@ -8,6 +8,7 @@", &old)]), ("ccccccc..ddddddd", &[("@@ -9,6 +9,7 @@", &new)]));
+        let old = [
+            " line 8",
+            " line 9",
+            " TEN",
+            "+eleven and a half",
+            " line 11",
+            " line 12",
+            " line 13",
+        ];
+        let new = [
+            " line 8",
+            " line 9",
+            " TEN, louder",
+            "+ten and a half",
+            " line 11",
+            " line 12",
+            " line 13",
+        ];
+        let all = versions(
+            "Bug 2 - and a half",
+            ("aaaaaaa..bbbbbbb", &[("@@ -8,6 +8,7 @@", &old)]),
+            ("ccccccc..ddddddd", &[("@@ -9,6 +9,7 @@", &new)]),
+        );
         // The context line patch 1 changed left out with the rest: the two
         // lines that differ of the run together, under the mark of the
         // others.
@@ -1793,18 +2475,41 @@ mod tests {
                 "⋯ 3 lines are left out here.",
             ]
         );
-        assert_eq!(only(&all, InterLayout::Columns, false)[4..7], ["⋯ 4 lines are left out here.", "+·eleven and a half", "·+ten and a half"]);
+        assert_eq!(
+            only(&all, InterLayout::Columns, false)[4..7],
+            [
+                "⋯ 4 lines are left out here.",
+                "+·eleven and a half",
+                "·+ten and a half"
+            ]
+        );
         let sides = only(&all, InterLayout::Sides, false);
-        assert_eq!(sides[5..7], ["⋯ 3 lines are left out here.".to_string(), beside(0, "+eleven and a half", 998, "+ten and a half")]);
+        assert_eq!(
+            sides[5..7],
+            [
+                "⋯ 3 lines are left out here.".to_string(),
+                beside(0, "+eleven and a half", 998, "+ten and a half")
+            ]
+        );
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_on_one_base_two_hunk_headers_that_differ_only_in_their_numbers_are_one() {
+    fn with_only_what_the_patches_changed_on_one_base_two_hunk_headers_that_differ_only_in_their_numbers_are_one()
+     {
         // The new version puts in a line more: its index line, and the length
         // of its hunk, otherwise.
-        let old = [" line 5", " line 6", " line 7", "+new one", " line 8", " line 9", " line 10"];
-        let new = [" line 5", " line 6", " line 7", "+new one", "+new two", " line 8", " line 9", " line 10"];
-        let all = versions("Bug 3 - new", ("1111111..2222222", &[("@@ -5,6 +5,7 @@", &old)]), ("1111111..3333333", &[("@@ -5,6 +5,8 @@", &new)]));
+        let old = [
+            " line 5", " line 6", " line 7", "+new one", " line 8", " line 9", " line 10",
+        ];
+        let new = [
+            " line 5", " line 6", " line 7", "+new one", "+new two", " line 8", " line 9",
+            " line 10",
+        ];
+        let all = versions(
+            "Bug 3 - new",
+            ("1111111..2222222", &[("@@ -5,6 +5,7 @@", &old)]),
+            ("1111111..3333333", &[("@@ -5,6 +5,8 @@", &new)]),
+        );
         assert_eq!(
             only(&all, InterLayout::Interdiff, true)[2..],
             [
@@ -1820,66 +2525,172 @@ mod tests {
         // In a column per version, the header once, as a header both have,
         // with the new version's numbers: not the line with both ranges.
         let columns = only(&all, InterLayout::Columns, true);
-        assert!(columns.contains(&"==@@ -5,6 +5,8 @@".to_string()) && !columns.iter().any(|l| l.contains('→')), "{columns:#?}");
+        assert!(
+            columns.contains(&"==@@ -5,6 +5,8 @@".to_string())
+                && !columns.iter().any(|l| l.contains('→')),
+            "{columns:#?}"
+        );
         // As every line is drawn: the two headers, and the line with both
         // ranges.
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base: true };
-        let every = said(&interdiff_stops(&refs, InterLayout::Columns, &two, false, 2000, 0));
-        assert!(every.contains(&"==@@ -5,6 +5,7 → -5,6 +5,8 @@".to_string()), "{every:#?}");
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: true,
+        };
+        let every = said(&interdiff_stops(
+            &refs,
+            InterLayout::Columns,
+            &two,
+            false,
+            2000,
+            0,
+        ));
+        assert!(
+            every.contains(&"==@@ -5,6 +5,7 → -5,6 +5,8 @@".to_string()),
+            "{every:#?}"
+        );
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_the_messages_compared_and_a_file_one_version_alone_touches_are_kept() {
+    fn with_only_what_the_patches_changed_the_messages_compared_and_a_file_one_version_alone_touches_are_kept()
+     {
         let diff = "diff --git a/f.txt b/f.txt\nindex 1111111..2222222 100644\n--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n";
         let head = "diff --git a/g.txt b/g.txt\nnew file mode 100644\nindex 0000000..5555555\n--- /dev/null\n+++ b/g.txt\n";
         let g = format!("{head}@@ -0,0 +1,2 @@\n+gee\n+whiz\n\\ No newline at end of file\n");
-        let old = crate::db::Patch::new("a".into(), Some("A <a@b>".into()), None, "Bug 4 - one\n\nBecause.".into(), diff.into());
-        let new = crate::db::Patch::new("a".into(), Some("A <a@b>".into()), None, "Bug 4 - one, reworded\n\nBecause.".into(), format!("{diff}{g}"));
+        let old = crate::db::Patch::new(
+            "a".into(),
+            Some("A <a@b>".into()),
+            None,
+            "Bug 4 - one\n\nBecause.".into(),
+            diff.into(),
+        );
+        let new = crate::db::Patch::new(
+            "a".into(),
+            Some("A <a@b>".into()),
+            None,
+            "Bug 4 - one, reworded\n\nBecause.".into(),
+            format!("{diff}{g}"),
+        );
         let all = crate::ops::interdiff_lines(&old, &new);
         let lines = only(&all, InterLayout::Interdiff, true);
         // The title as each version has it; the file the new version alone
         // makes, each line of it but what git derives, git's `\` line too,
         // the index line counted with what is left out over it.
-        let at = lines.iter().position(|l| l.starts_with("-Subject: ")).unwrap_or_else(|| panic!("{lines:#?}"));
-        assert_eq!(lines[at..at + 2], ["-Subject: Bug 4 - one", "+Subject: Bug 4 - one, reworded"]);
-        let at = lines.iter().position(|l| l.starts_with("+diff --git")).unwrap_or_else(|| panic!("{lines:#?}"));
-        assert!(lines[at - 1].starts_with("⋯ ") && lines[at - 1].ends_with(" lines are left out here."), "{lines:#?}");
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("-Subject: "))
+            .unwrap_or_else(|| panic!("{lines:#?}"));
+        assert_eq!(
+            lines[at..at + 2],
+            ["-Subject: Bug 4 - one", "+Subject: Bug 4 - one, reworded"]
+        );
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("+diff --git"))
+            .unwrap_or_else(|| panic!("{lines:#?}"));
+        assert!(
+            lines[at - 1].starts_with("⋯ ") && lines[at - 1].ends_with(" lines are left out here."),
+            "{lines:#?}"
+        );
         assert_eq!(
             lines[at..],
-            ["+diff --git a/g.txt b/g.txt", "+new file mode 100644", "+--- /dev/null", "++++ b/g.txt", "+@@ -0,0 +1,2 @@", "++gee", "++whiz", "+\\ No newline at end of file"]
+            [
+                "+diff --git a/g.txt b/g.txt",
+                "+new file mode 100644",
+                "+--- /dev/null",
+                "++++ b/g.txt",
+                "+@@ -0,0 +1,2 @@",
+                "++gee",
+                "++whiz",
+                "+\\ No newline at end of file"
+            ]
         );
         // Of f.txt, which both versions change alike, nothing.
-        assert!(!lines.iter().any(|l| l.contains("f.txt") || l.contains("-b") || l.contains("+B")), "{lines:#?}");
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.contains("f.txt") || l.contains("-b") || l.contains("+B")),
+            "{lines:#?}"
+        );
     }
 
     #[test]
     fn with_only_what_the_patches_changed_an_interdiff_with_nothing_left_says_so() {
         // The same patch on a new base: its index line and its hunk's numbers
         // otherwise, nothing it does.
-        let five = [" line 2", " line 3", " line 4", "-line 5", "+FIVE", " line 6", " line 7", " line 8"];
-        let all = versions("Bug 5 - five", ("1111111..2222222", &[("@@ -2,7 +2,7 @@", &five)]), ("3333333..4444444", &[("@@ -4,7 +4,7 @@", &five)]));
+        let five = [
+            " line 2", " line 3", " line 4", "-line 5", "+FIVE", " line 6", " line 7", " line 8",
+        ];
+        let all = versions(
+            "Bug 5 - five",
+            ("1111111..2222222", &[("@@ -2,7 +2,7 @@", &five)]),
+            ("3333333..4444444", &[("@@ -4,7 +4,7 @@", &five)]),
+        );
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base: false };
-        for v in [InterLayout::Interdiff, InterLayout::Columns, InterLayout::Sides] {
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: false,
+        };
+        for v in [
+            InterLayout::Interdiff,
+            InterLayout::Columns,
+            InterLayout::Sides,
+        ] {
             let stops = interdiff_stops(&refs, v, &two, true, 2000, 0);
             assert_eq!(said(&stops), [NOTHING_LEFT], "{v:?}");
-            assert_eq!(NOTHING_LEFT, "The two versions differ only in context, line numbers or index lines, which are left out.");
+            assert_eq!(
+                NOTHING_LEFT,
+                "The two versions differ only in context, line numbers or index lines, which are left out."
+            );
         }
         // In a stack diff, under its patch's line, whatever the view, what
         // is left out said once over the first interdiff.
-        let patch = |at: usize| Diffed::Patch { at, title: format!("Bug {at}"), added: false, changed: true, reworded: false, rebased: true, was: None, mark: None };
+        let patch = |at: usize| Diffed::Patch {
+            at,
+            title: format!("Bug {at}"),
+            added: false,
+            changed: true,
+            reworded: false,
+            rebased: true,
+            was: None,
+            mark: None,
+        };
         let mut diff = vec![patch(1)];
         diff.extend(all[2..].iter().cloned().map(Diffed::Code));
         diff.push(patch(2));
         diff.extend(rebased()[2..].iter().cloned().map(Diffed::Code));
-        for v in [InterLayout::Interdiff, InterLayout::Columns, InterLayout::Sides] {
-            let lines = said(&stack_stops(&diff, v, ("@4", "@12"), 2000, &HashMap::new(), (false, true)));
+        for v in [
+            InterLayout::Interdiff,
+            InterLayout::Columns,
+            InterLayout::Sides,
+        ] {
+            let lines = said(&stack_stops(
+                &diff,
+                v,
+                ("@4", "@12"),
+                2000,
+                &HashMap::new(),
+                (false, true),
+            ));
             let trimmed: Vec<&str> = lines.iter().map(|l| l.trim()).collect();
             assert_eq!(trimmed[0], "1 ~ Bug 1", "{v:?}");
-            assert!(trimmed[1].ends_with(LEFT_OUT) && trimmed[2] == NOTHING_LEFT && trimmed[3] == "2 ~ Bug 2", "{v:?}: {trimmed:#?}");
-            assert_eq!(trimmed.iter().filter(|l| l.ends_with(LEFT_OUT)).count(), 1, "{v:?}");
-            assert!(trimmed.contains(&"⋯ 3 lines are left out here."), "{v:?}: {trimmed:#?}");
+            assert!(
+                trimmed[1].ends_with(LEFT_OUT)
+                    && trimmed[2] == NOTHING_LEFT
+                    && trimmed[3] == "2 ~ Bug 2",
+                "{v:?}: {trimmed:#?}"
+            );
+            assert_eq!(
+                trimmed.iter().filter(|l| l.ends_with(LEFT_OUT)).count(),
+                1,
+                "{v:?}"
+            );
+            assert!(
+                trimmed.contains(&"⋯ 3 lines are left out here."),
+                "{v:?}: {trimmed:#?}"
+            );
         }
     }
 
@@ -1887,10 +2698,18 @@ mod tests {
     fn with_only_what_the_patches_changed_each_view_says_what_is_left_out_once_at_the_top() {
         let all = rebased();
         let refs: Vec<&InterLine> = all.iter().collect();
-        let two = Two { old: "v2", new: "v3", one_base: false };
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: false,
+        };
         // As an interdiff and in a column per version, after how to read
         // them; side by side, on its own, over the heading.
-        for (v, first) in [(InterLayout::Interdiff, interdiff_said(&two)), (InterLayout::Columns, columns_said(&two)), (InterLayout::Sides, String::new())] {
+        for (v, first) in [
+            (InterLayout::Interdiff, interdiff_said(&two)),
+            (InterLayout::Columns, columns_said(&two)),
+            (InterLayout::Sides, String::new()),
+        ] {
             let stops = interdiff_stops(&refs, v, &two, true, 2000, 0);
             let said_first = said(&stops[..1]).join(" ");
             assert_eq!(said_first, format!("{first} {LEFT_OUT}").trim(), "{v:?}");
@@ -1907,13 +2726,23 @@ mod tests {
     #[test]
     fn of_the_lines_drawn_a_line_left_out_is_found_on_the_nearest_kept() {
         // Lines 0 and 9 kept, those between left out, under a mark.
-        let seen = |all: &[&[usize]]| -> Vec<Seen> { all.iter().map(|s| Seen { shows: s.to_vec(), rows: vec![] }).collect() };
+        let seen = |all: &[&[usize]]| -> Vec<Seen> {
+            all.iter()
+                .map(|s| Seen {
+                    shows: s.to_vec(),
+                    rows: vec![],
+                })
+                .collect()
+        };
         let at = seen(&[&[0], &[], &[9]]);
         let line = |line: usize| At { line, row: None };
         // The nearest; of two as near, the one past it.
         assert_eq!([1, 4, 5, 8].map(|l| find(&at, line(l))), [0, 0, 2, 2]);
         assert_eq!(find(&seen(&[&[0], &[], &[8]]), line(4)), 2);
         // Past the last, the last kept; none kept, the last drawn.
-        assert_eq!((find(&at, line(20)), find(&seen(&[&[], &[]]), line(3))), (2, 1));
+        assert_eq!(
+            (find(&at, line(20)), find(&seen(&[&[], &[]]), line(3))),
+            (2, 1)
+        );
     }
 }

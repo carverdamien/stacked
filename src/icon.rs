@@ -70,7 +70,10 @@ impl Rounded {
 
     /// The same, `by` units lower.
     fn down(self, by: f32) -> Rounded {
-        Rounded { y: self.y + by, ..self }
+        Rounded {
+            y: self.y + by,
+            ..self
+        }
     }
 
     /// The same, `by` units in from each side.
@@ -164,7 +167,11 @@ fn path() -> Vec<(f32, f32)> {
     polygon.extend(UPPER.iter().rev().map(|&(x, y)| (1024.0 - x, 1024.0 - y)));
     // Each end three times, for the curve to reach it.
     let (first, last) = (polygon[0], polygon[polygon.len() - 1]);
-    let corners: Vec<(f32, f32)> = [first, first].into_iter().chain(polygon).chain([last, last]).collect();
+    let corners: Vec<(f32, f32)> = [first, first]
+        .into_iter()
+        .chain(polygon)
+        .chain([last, last])
+        .collect();
     let mut path = Vec::new();
     for p in corners.windows(4) {
         // A piece of the curve, near the middle two of four corners: each
@@ -178,7 +185,9 @@ fn path() -> Vec<(f32, f32)> {
                 -3.0 * t * t * t + 3.0 * t * t + 3.0 * t + 1.0,
                 t * t * t,
             ];
-            let (x, y) = (0..4).fold((0.0, 0.0), |(x, y), q| (x + w[q] * p[q].0, y + w[q] * p[q].1));
+            let (x, y) = (0..4).fold((0.0, 0.0), |(x, y), q| {
+                (x + w[q] * p[q].0, y + w[q] * p[q].1)
+            });
             path.push((x / 6.0, y / 6.0));
         }
     }
@@ -219,7 +228,10 @@ fn places(path: &[(f32, f32)], lengths: &[f32]) -> Vec<f32> {
     }
     // The last one is past the end: all of them a little closer together,
     // for it to be at the end.
-    places.iter().map(|p| start + (p - start) * (end - start) / (s - start)).collect()
+    places
+        .iter()
+        .map(|p| start + (p - start) * (end - start) / (s - start))
+        .collect()
 }
 
 /// What is painted, from the back, for the icon drawn `unit` units to a
@@ -240,7 +252,9 @@ fn layers(unit: f32) -> Vec<Layer> {
         lengths.push(lengths[lengths.len() - 1] + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
     }
     // The sheets' white greys a little from the S's top to its bottom.
-    let (top, bottom) = path.iter().fold((f32::MAX, f32::MIN), |(t, b), &(_, y)| (t.min(y), b.max(y)));
+    let (top, bottom) = path
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(t, b), &(_, y)| (t.min(y), b.max(y)));
     let (from, to) = (top - ACROSS, bottom + ACROSS);
     // How much the sheets' edges and shadows show: fully, except where a
     // sheet's strip is narrower than two pixels or so, where they would
@@ -276,7 +290,12 @@ fn layers(unit: f32) -> Vec<Layer> {
         l.push(Layer {
             from,
             to,
-            ..Layer::new(Kind::Sheet, sheet.inset(2.0), grey(1.0, 1.0), grey(0.9, 1.0))
+            ..Layer::new(
+                Kind::Sheet,
+                sheet.inset(2.0),
+                grey(1.0, 1.0),
+                grey(0.9, 1.0),
+            )
         });
     }
     l
@@ -301,13 +320,15 @@ pub fn rgba(size: u32) -> Vec<u8> {
         // Its pixels: those of the box it fits in, its blur and a pixel more.
         let reach = layer.blur + unit;
         let pixels = |from: f32, to: f32| {
-            ((from - reach) / unit).floor().max(0.0) as usize..(((to + reach) / unit).ceil().max(0.0) as usize).min(n)
+            ((from - reach) / unit).floor().max(0.0) as usize
+                ..(((to + reach) / unit).ceil().max(0.0) as usize).min(n)
         };
         let [left, top, right, bottom] = layer.shape.bounds();
         for j in pixels(top, bottom) {
             let y = (j as f32 + 0.5) * unit;
             let t = ((y - layer.from) / (layer.to - layer.from)).clamp(0.0, 1.0);
-            let colour: [f32; 4] = std::array::from_fn(|k| layer.top.0[k] + (layer.bottom.0[k] - layer.top.0[k]) * t);
+            let colour: [f32; 4] =
+                std::array::from_fn(|k| layer.top.0[k] + (layer.bottom.0[k] - layer.top.0[k]) * t);
             for i in pixels(left, right) {
                 let x = (i as f32 + 0.5) * unit;
                 let d = layer.shape.outside(x, y);
@@ -319,7 +340,13 @@ pub fn rgba(size: u32) -> Vec<u8> {
                     continue;
                 }
                 let p = j * n + i;
-                let a = colour[3] * cover * if layer.kind == Kind::Shadow { sheets[p] } else { 1.0 };
+                let a = colour[3]
+                    * cover
+                    * if layer.kind == Kind::Shadow {
+                        sheets[p]
+                    } else {
+                        1.0
+                    };
                 if layer.kind == Kind::Sheet {
                     sheets[p] = cover + sheets[p] * (1.0 - cover);
                 }
@@ -333,7 +360,11 @@ pub fn rgba(size: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(n * n * 4);
     for [r, g, b, a] in c {
         for v in [r, g, b] {
-            out.push(if a > 0.0 { (v / a * 255.0).round() as u8 } else { 0 });
+            out.push(if a > 0.0 {
+                (v / a * 255.0).round() as u8
+            } else {
+                0
+            });
         }
         out.push((a * 255.0).round() as u8);
     }
@@ -412,7 +443,11 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -441,7 +476,10 @@ mod tests {
             let icon = rgba(size);
             assert_eq!(icon.len(), (size * size * 4) as usize);
             // Grey all over: black, white and the greys between, no colour.
-            assert!(icon.chunks(4).all(|p| p[0] == p[1] && p[1] == p[2]), "{size}: a colour");
+            assert!(
+                icon.chunks(4).all(|p| p[0] == p[1] && p[1] == p[2]),
+                "{size}: a colour"
+            );
             // The pixel at (x, y) on the square of 1024 units.
             let at = |x: u32, y: u32| {
                 let i = ((y * size / 1024 * size + x * size / 1024) * 4) as usize;
@@ -475,14 +513,27 @@ mod tests {
                 // sheet is above it to shade it.
                 (650, 318, "white"),
             ] {
-                assert!(is(at(x, y), what), "{size}: {x},{y}: {what}, not {:?}", at(x, y));
+                assert!(
+                    is(at(x, y), what),
+                    "{size}: {x},{y}: {what}, not {:?}",
+                    at(x, y)
+                );
             }
             // Along the S's middle stroke: large, the sheets' edges, one
             // after the other, each sheet's shadow on the one under it;
             // small, they are left out, and the S is white.
-            let middle: Vec<u8> = (0..=60).map(|k| at(440 + 150 * k / 60, 472 + 80 * k / 60)[0]).collect();
+            let middle: Vec<u8> = (0..=60)
+                .map(|k| at(440 + 150 * k / 60, 472 + 80 * k / 60)[0])
+                .collect();
             match size {
-                1024 => assert!(middle.windows(2).filter(|w| w[0].saturating_sub(w[1]) > 30).count() >= 6, "{middle:?}"),
+                1024 => assert!(
+                    middle
+                        .windows(2)
+                        .filter(|w| w[0].saturating_sub(w[1]) > 30)
+                        .count()
+                        >= 6,
+                    "{middle:?}"
+                ),
                 _ => assert!(middle.iter().all(|&v| v > 235), "{middle:?}"),
             }
         }
@@ -510,25 +561,57 @@ mod tests {
             while !rest.is_empty() {
                 let len = be(rest) as usize;
                 let (kind, data) = (&rest[4..8], &rest[8..8 + len]);
-                assert_eq!(be(&rest[8 + len..]), crc32(&rest[4..8 + len]), "{size}: {}", String::from_utf8_lossy(kind));
+                assert_eq!(
+                    be(&rest[8 + len..]),
+                    crc32(&rest[4..8 + len]),
+                    "{size}: {}",
+                    String::from_utf8_lossy(kind)
+                );
                 chunks.push((kind, data));
                 rest = &rest[12 + len..];
             }
             let [(b"IHDR", header), (b"IDAT", stream), (b"IEND", [])] = chunks[..] else {
-                panic!("{size}: {:?}", chunks.iter().map(|(k, _)| String::from_utf8_lossy(k)).collect::<Vec<_>>());
+                panic!(
+                    "{size}: {:?}",
+                    chunks
+                        .iter()
+                        .map(|(k, _)| String::from_utf8_lossy(k))
+                        .collect::<Vec<_>>()
+                );
             };
             // Its size, and its kind: 8 bits for each of red, green, blue
             // and alpha; deflate, PNG's filters, no interlacing.
-            assert_eq!((be(header), be(&header[4..]), &header[8..]), (size, size, &[8, 6, 0, 0, 0][..]));
+            assert_eq!(
+                (be(header), be(&header[4..]), &header[8..]),
+                (size, size, &[8, 6, 0, 0, 0][..])
+            );
             // The zlib stream: deflate, with no dictionary, its header's
             // check right; its blocks, each stored, as long as it says, the
             // last marked so; then the Adler-32 of what they hold, nothing
             // after.
-            assert_eq!((stream[0] & 0x0f, stream[1] & 0x20, u16::from_be_bytes([stream[0], stream[1]]) % 31), (8, 0, 0), "{size}");
+            assert_eq!(
+                (
+                    stream[0] & 0x0f,
+                    stream[1] & 0x20,
+                    u16::from_be_bytes([stream[0], stream[1]]) % 31
+                ),
+                (8, 0, 0),
+                "{size}"
+            );
             let (mut rows, mut at, mut blocks) = (vec![], 2, 0);
             loop {
-                let (head, len) = (stream[at], u16::from_le_bytes([stream[at + 1], stream[at + 2]]));
-                assert_eq!((head >> 1, u16::from_le_bytes([stream[at + 3], stream[at + 4]])), (0, !len), "{size}: block {blocks}");
+                let (head, len) = (
+                    stream[at],
+                    u16::from_le_bytes([stream[at + 1], stream[at + 2]]),
+                );
+                assert_eq!(
+                    (
+                        head >> 1,
+                        u16::from_le_bytes([stream[at + 3], stream[at + 4]])
+                    ),
+                    (0, !len),
+                    "{size}: block {blocks}"
+                );
                 rows.extend_from_slice(&stream[at + 5..at + 5 + len as usize]);
                 (at, blocks) = (at + 5 + len as usize, blocks + 1);
                 if head & 1 == 1 {
@@ -543,13 +626,19 @@ mod tests {
             // none: the pixels `rgba` gives.
             let row = 1 + 4 * size as usize;
             assert_eq!(rows.len(), row * size as usize, "{size}");
-            assert!(rows.chunks(row).all(|r| r[0] == 0), "{size}: a row filtered");
+            assert!(
+                rows.chunks(row).all(|r| r[0] == 0),
+                "{size}: a row filtered"
+            );
             let pixels: Vec<u8> = rows.chunks(row).flat_map(|r| &r[1..]).copied().collect();
             assert!(pixels == rgba(size), "{size}: other pixels than the icon's");
             // And the reader eframe has, another than this test's, reads the
             // same: the icon as StackED's window takes it.
             #[cfg(feature = "app")]
-            assert!(eframe::icon_data::from_png_bytes(&png).unwrap() == data(size), "{size}: eframe reads another icon");
+            assert!(
+                eframe::icon_data::from_png_bytes(&png).unwrap() == data(size),
+                "{size}: eframe reads another icon"
+            );
         }
     }
 }

@@ -65,11 +65,24 @@ impl Pty {
     /// its terminal gone, or the terminal closed. An error if the terminal
     /// cannot be made, said so, or if `cmd` cannot start, as
     /// `Command::spawn` says it.
-    pub fn start(cmd: &mut Command, cols: u16, rows: u16, out: impl Fn(Option<Vec<u8>>) + Send + 'static) -> std::io::Result<Pty> {
-        let (master, slave) = open(cols, rows)
-            .map_err(|e| std::io::Error::new(e.kind(), format!("no terminal could be made for it in the page ({e}); nothing changed")))?;
-        cmd.stdin(Stdio::from(slave.try_clone()?)).stdout(Stdio::from(slave.try_clone()?)).stderr(Stdio::from(slave));
-        cmd.env("TERM", TERM).env_remove("COLUMNS").env_remove("LINES");
+    pub fn start(
+        cmd: &mut Command,
+        cols: u16,
+        rows: u16,
+        out: impl Fn(Option<Vec<u8>>) + Send + 'static,
+    ) -> std::io::Result<Pty> {
+        let (master, slave) = open(cols, rows).map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("no terminal could be made for it in the page ({e}); nothing changed"),
+            )
+        })?;
+        cmd.stdin(Stdio::from(slave.try_clone()?))
+            .stdout(Stdio::from(slave.try_clone()?))
+            .stderr(Stdio::from(slave));
+        cmd.env("TERM", TERM)
+            .env_remove("COLUMNS")
+            .env_remove("LINES");
         // SAFETY: between the fork and the exec, setsid and ioctl alone,
         // which a child may call there.
         unsafe {
@@ -85,7 +98,9 @@ impl Pty {
         let started = cmd.spawn();
         // The terminal's side held here, closed: the editor holds the only
         // ones, so that once it and what it started are gone, no more comes.
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         let child = started?;
         let master = Arc::new(File::from(master));
         let stop = Arc::new(AtomicBool::new(false));
@@ -93,7 +108,14 @@ impl Pty {
             let (master, stop) = (master.clone(), stop.clone());
             std::thread::spawn(move || read(&master, &stop, out))
         };
-        Ok(Pty { master: Some(master), child, pending: Vec::new(), stop, reader: Some(reader), exited: false })
+        Ok(Pty {
+            master: Some(master),
+            child,
+            pending: Vec::new(),
+            stop,
+            reader: Some(reader),
+            exited: false,
+        })
     }
 
     /// `bytes` for the editor, written to its terminal after what it did
@@ -134,11 +156,20 @@ impl Pty {
     /// The editor's terminal made `cols` by `rows`, which the system tells
     /// the editor (SIGWINCH).
     pub fn resize(&self, cols: u16, rows: u16) -> std::io::Result<()> {
-        let Some(master) = &self.master else { return Ok(()) };
+        let Some(master) = &self.master else {
+            return Ok(());
+        };
         let size = winsize(cols, rows);
         // SAFETY: TIOCSWINSZ reads the size it is given; the request is cast
         // to what this system's ioctl takes.
-        if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &size as *const libc::winsize) } < 0 {
+        if unsafe {
+            libc::ioctl(
+                master.as_raw_fd(),
+                libc::TIOCSWINSZ as _,
+                &size as *const libc::winsize,
+            )
+        } < 0
+        {
             return Err(std::io::Error::last_os_error());
         }
         Ok(())
@@ -174,7 +205,10 @@ impl Pty {
     fn hang_up(&mut self) {
         let pid = self.child.id() as libc::pid_t;
         // SAFETY: tcgetpgrp only reads the terminal's foreground group.
-        let ahead = self.master.as_ref().map_or(-1, |m| unsafe { libc::tcgetpgrp(m.as_raw_fd()) });
+        let ahead = self
+            .master
+            .as_ref()
+            .map_or(-1, |m| unsafe { libc::tcgetpgrp(m.as_raw_fd()) });
         let mut groups = vec![pid];
         if ahead > 0 && ahead != pid {
             groups.push(ahead);
@@ -229,7 +263,12 @@ fn there(group: libc::pid_t) -> bool {
 
 /// A terminal's size of `cols` by `rows`, as the system has it.
 fn winsize(cols: u16, rows: u16) -> libc::winsize {
-    libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 }
+    libc::winsize {
+        ws_row: rows,
+        ws_col: cols,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    }
 }
 
 /// A new pseudo-terminal of `cols` by `rows`: its master side, read and
@@ -268,13 +307,22 @@ fn open(cols: u16, rows: u16) -> std::io::Result<(OwnedFd, OwnedFd)> {
 }
 
 /// `flag` added to those of `fd` that `get` reads and `set` writes.
-fn with_flag(fd: &OwnedFd, get: libc::c_int, set: libc::c_int, flag: libc::c_int) -> std::io::Result<()> {
+fn with_flag(
+    fd: &OwnedFd,
+    get: libc::c_int,
+    set: libc::c_int,
+    flag: libc::c_int,
+) -> std::io::Result<()> {
     // SAFETY: fcntl reads and writes the flags of a descriptor open here.
     let done = unsafe {
         let was = libc::fcntl(fd.as_raw_fd(), get);
         was >= 0 && libc::fcntl(fd.as_raw_fd(), set, was | flag) >= 0
     };
-    if done { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    if done {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 /// What the editor writes in its terminal, read from `master` as it comes,
@@ -309,8 +357,17 @@ fn readable(fd: RawFd, wait: Duration) -> std::io::Result<bool> {
         let mut set: libc::fd_set = std::mem::zeroed();
         libc::FD_ZERO(&mut set);
         libc::FD_SET(fd, &mut set);
-        let mut time = libc::timeval { tv_sec: wait.as_secs() as _, tv_usec: wait.subsec_micros() as _ };
-        libc::select(fd + 1, &mut set, std::ptr::null_mut(), std::ptr::null_mut(), &mut time)
+        let mut time = libc::timeval {
+            tv_sec: wait.as_secs() as _,
+            tv_usec: wait.subsec_micros() as _,
+        };
+        libc::select(
+            fd + 1,
+            &mut set,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut time,
+        )
     };
     match n {
         0.. => Ok(n > 0),
@@ -340,7 +397,12 @@ impl Screen {
     /// A blank screen of `cols` by `rows`, the cursor at its top left.
     pub fn new(cols: u16, rows: u16) -> Screen {
         Screen {
-            parser: vt100::Parser::new_with_callbacks(side(rows), side(cols), 0, Answers::default()),
+            parser: vt100::Parser::new_with_callbacks(
+                side(rows),
+                side(cols),
+                0,
+                Answers::default(),
+            ),
             mouse: Mouse::default(),
         }
     }
@@ -380,13 +442,17 @@ impl Screen {
         let mut buf = Buffer::empty(Rect::new(0, 0, cols, rows));
         for y in 0..rows {
             for x in 0..cols {
-                let Some(cell) = screen.cell(y, x) else { continue };
+                let Some(cell) = screen.cell(y, x) else {
+                    continue;
+                };
                 // The second half of a wide character, which the first covers.
                 if cell.is_wide_continuation() {
                     continue;
                 }
                 let text = cell.contents();
-                buf[(x, y)].set_symbol(if text.is_empty() { " " } else { text }).set_style(style(cell));
+                buf[(x, y)]
+                    .set_symbol(if text.is_empty() { " " } else { text })
+                    .set_style(style(cell));
             }
         }
         let cursor = (!screen.hide_cursor()).then(|| {
@@ -417,7 +483,10 @@ impl Screen {
     pub fn mouse(&mut self, parts: &[&str]) -> Vec<u8> {
         use vt100::MouseProtocolMode as Mode;
         let screen = self.parser.screen();
-        let (mode, encoding) = (screen.mouse_protocol_mode(), screen.mouse_protocol_encoding());
+        let (mode, encoding) = (
+            screen.mouse_protocol_mode(),
+            screen.mouse_protocol_encoding(),
+        );
         let (rows, cols) = screen.size();
         let (rows, cols) = (rows.get(), cols.get());
         let cell = |x: &str, y: &str| -> Option<(u16, u16)> {
@@ -500,7 +569,10 @@ fn style(cell: &vt100::Cell) -> Style {
             mods |= m;
         }
     }
-    Style::new().fg(colour(cell.fgcolor())).bg(colour(cell.bgcolor())).add_modifier(mods)
+    Style::new()
+        .fg(colour(cell.fgcolor()))
+        .bg(colour(cell.bgcolor()))
+        .add_modifier(mods)
 }
 
 /// A colour of the terminal's, as ratatui has it: the page's own, one of
@@ -529,10 +601,21 @@ struct Mouse {
 /// row, each 32 more, a byte (the cells from 1, a release the button 3),
 /// none past what a byte holds; or each a character of UTF-8, for mode
 /// 1005's, none past 2047.
-fn report(encoding: vt100::MouseProtocolEncoding, button: u8, (x, y): (u16, u16), pressed: bool) -> Vec<u8> {
+fn report(
+    encoding: vt100::MouseProtocolEncoding,
+    button: u8,
+    (x, y): (u16, u16),
+    pressed: bool,
+) -> Vec<u8> {
     use vt100::MouseProtocolEncoding as Encoding;
     if encoding == Encoding::Sgr {
-        return format!("\x1b[<{button};{};{}{}", x + 1, y + 1, if pressed { 'M' } else { 'm' }).into_bytes();
+        return format!(
+            "\x1b[<{button};{};{}{}",
+            x + 1,
+            y + 1,
+            if pressed { 'M' } else { 'm' }
+        )
+        .into_bytes();
     }
     let code = u32::from(if pressed { button } else { 3 }) + 32;
     let mut out = b"\x1b[M".to_vec();
@@ -569,11 +652,22 @@ const BG: &str = "rgb:1e1e/1e1e/1e1e";
 struct Answers(Vec<u8>);
 
 impl vt100::Callbacks for Answers {
-    fn unhandled_csi(&mut self, screen: &mut vt100::Screen, i1: Option<u8>, _: Option<u8>, params: &[&[u16]], c: char) {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut vt100::Screen,
+        i1: Option<u8>,
+        _: Option<u8>,
+        params: &[&[u16]],
+        c: char,
+    ) {
         let first = params.first().and_then(|p| p.first()).copied().unwrap_or(0);
         let (rows, cols) = screen.size();
         let (y, x) = screen.cursor_position();
-        let at = format!("{};{}", y.min(rows.get() - 1) + 1, x.min(cols.get() - 1) + 1);
+        let at = format!(
+            "{};{}",
+            y.min(rows.get() - 1) + 1,
+            x.min(cols.get() - 1) + 1
+        );
         let answer = match (i1, c, first) {
             (None, 'c', 0) => "\x1b[?1;2c".to_string(),
             (Some(b'>'), 'c', 0) => "\x1b[>0;100;0c".to_string(),
@@ -591,7 +685,8 @@ impl vt100::Callbacks for Answers {
             [b"11", b"?"] => ("11", BG),
             _ => return,
         };
-        self.0.extend_from_slice(format!("\x1b]{which};{colour}\x1b\\").as_bytes());
+        self.0
+            .extend_from_slice(format!("\x1b]{which};{colour}\x1b\\").as_bytes());
     }
 }
 
@@ -609,14 +704,24 @@ impl vt100::Callbacks for Answers {
 /// of those with alt after ESC. None for a line that names no key.
 pub fn key(parts: &[&str], application: bool) -> Option<Vec<u8>> {
     let (name, mods, typed) = match parts {
-        ["c", hex, mods] => ("c", *mods, Some(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?)),
+        ["c", hex, mods] => (
+            "c",
+            *mods,
+            Some(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?),
+        ),
         [name, mods] => (*name, *mods, None),
         _ => return None,
     };
     let (ctrl, alt, shift) = (mods.contains('c'), mods.contains('a'), mods.contains('s'));
     // xterm's parameter for the modifiers: 1 and each one's bit.
     let m = 1 + u8::from(shift) + 2 * u8::from(alt) + 4 * u8::from(ctrl);
-    let alt_first = |bytes: &[u8]| if alt { [b"\x1b".as_slice(), bytes].concat() } else { bytes.to_vec() };
+    let alt_first = |bytes: &[u8]| {
+        if alt {
+            [b"\x1b".as_slice(), bytes].concat()
+        } else {
+            bytes.to_vec()
+        }
+    };
     // A key of the cursor's, or one of F1 to F4, by its letter.
     let lettered = |letter: char, ss3: bool| match (m, ss3) {
         (1, true) => format!("\x1bO{letter}").into_bytes(),
@@ -752,13 +857,44 @@ mod tests {
         assert_eq!(k("Backspace a"), b"\x1b\x7f");
         // The arrows, Home and End: CSI, SS3 in application mode; with a
         // modifier, CSI and its parameter whatever the mode.
-        for (name, letter) in [("Up", 'A'), ("Down", 'B'), ("Right", 'C'), ("Left", 'D'), ("Home", 'H'), ("End", 'F')] {
-            assert_eq!(k(&format!("{name} -")), format!("\x1b[{letter}").as_bytes(), "{name}");
-            assert_eq!(app(&format!("{name} -")), format!("\x1bO{letter}").as_bytes(), "{name}");
-            for (mods, m) in [("s", 2), ("a", 3), ("as", 4), ("c", 5), ("cs", 6), ("ca", 7), ("cas", 8)] {
+        for (name, letter) in [
+            ("Up", 'A'),
+            ("Down", 'B'),
+            ("Right", 'C'),
+            ("Left", 'D'),
+            ("Home", 'H'),
+            ("End", 'F'),
+        ] {
+            assert_eq!(
+                k(&format!("{name} -")),
+                format!("\x1b[{letter}").as_bytes(),
+                "{name}"
+            );
+            assert_eq!(
+                app(&format!("{name} -")),
+                format!("\x1bO{letter}").as_bytes(),
+                "{name}"
+            );
+            for (mods, m) in [
+                ("s", 2),
+                ("a", 3),
+                ("as", 4),
+                ("c", 5),
+                ("cs", 6),
+                ("ca", 7),
+                ("cas", 8),
+            ] {
                 let said = format!("\x1b[1;{m}{letter}");
-                assert_eq!(k(&format!("{name} {mods}")), said.as_bytes(), "{name} {mods}");
-                assert_eq!(app(&format!("{name} {mods}")), said.as_bytes(), "{name} {mods}");
+                assert_eq!(
+                    k(&format!("{name} {mods}")),
+                    said.as_bytes(),
+                    "{name} {mods}"
+                );
+                assert_eq!(
+                    app(&format!("{name} {mods}")),
+                    said.as_bytes(),
+                    "{name} {mods}"
+                );
             }
         }
         // Insert, Delete, Page Up and Down: CSI with their number, then the
@@ -772,9 +908,21 @@ mod tests {
         // numbers, which skip 16 and 22.
         for (name, letter) in [("F1", 'P'), ("F2", 'Q'), ("F3", 'R'), ("F4", 'S')] {
             assert_eq!(k(&format!("{name} -")), format!("\x1bO{letter}").as_bytes());
-            assert_eq!(k(&format!("{name} s")), format!("\x1b[1;2{letter}").as_bytes());
+            assert_eq!(
+                k(&format!("{name} s")),
+                format!("\x1b[1;2{letter}").as_bytes()
+            );
         }
-        for (name, n) in [("F5", 15), ("F6", 17), ("F7", 18), ("F8", 19), ("F9", 20), ("F10", 21), ("F11", 23), ("F12", 24)] {
+        for (name, n) in [
+            ("F5", 15),
+            ("F6", 17),
+            ("F7", 18),
+            ("F8", 19),
+            ("F9", 20),
+            ("F10", 21),
+            ("F11", 23),
+            ("F12", 24),
+        ] {
             assert_eq!(k(&format!("{name} -")), format!("\x1b[{n}~").as_bytes());
             assert_eq!(k(&format!("{name} s")), format!("\x1b[{n};2~").as_bytes());
         }
@@ -790,13 +938,17 @@ mod tests {
         // Its new lines Enter's carriage return, a tab as it is, Esc dropped,
         // so that the text cannot end the bracketed paste early.
         assert_eq!(paste(text, false), b"one\rtwo\rthree\tfour[201~five");
-        assert_eq!(paste(text, true), b"\x1b[200~one\rtwo\rthree\tfour[201~five\x1b[201~");
+        assert_eq!(
+            paste(text, true),
+            b"\x1b[200~one\rtwo\rthree\tfour[201~five\x1b[201~"
+        );
         assert_eq!(paste("日本", true), "\x1b[200~日本\x1b[201~".as_bytes());
         assert_eq!(paste("", false), b"");
     }
 
     #[test]
-    fn the_screen_is_a_buffer_its_colours_attributes_wide_characters_and_cursor_as_the_editor_wrote_them() {
+    fn the_screen_is_a_buffer_its_colours_attributes_wide_characters_and_cursor_as_the_editor_wrote_them()
+     {
         let mut s = Screen::new(10, 3);
         // Red, then 256's 196 on RGB, bold and underlined; then a wide
         // character, inverse and italic, dim; the cursor put on the second
@@ -806,19 +958,35 @@ mod tests {
         let (buf, cursor) = s.buffer();
         assert_eq!(buf.area, Rect::new(0, 0, 10, 3));
         let cell = |x: u16, y: u16| &buf[(x, y)];
-        assert_eq!((cell(0, 0).symbol(), cell(0, 0).fg, cell(0, 0).bg), ("r", Color::Indexed(1), Color::Reset));
+        assert_eq!(
+            (cell(0, 0).symbol(), cell(0, 0).fg, cell(0, 0).bg),
+            ("r", Color::Indexed(1), Color::Reset)
+        );
         assert!(cell(0, 0).modifier.is_empty());
-        assert_eq!((cell(1, 0).symbol(), cell(1, 0).fg, cell(1, 0).bg), ("x", Color::Indexed(196), Color::Rgb(16, 32, 48)));
+        assert_eq!(
+            (cell(1, 0).symbol(), cell(1, 0).fg, cell(1, 0).bg),
+            ("x", Color::Indexed(196), Color::Rgb(16, 32, 48))
+        );
         assert_eq!(cell(1, 0).modifier, Modifier::BOLD | Modifier::UNDERLINED);
         assert_eq!(cell(2, 0).symbol(), "日");
         assert_eq!(cell(2, 0).modifier, Modifier::REVERSED | Modifier::ITALIC);
-        assert_eq!((cell(4, 0).symbol(), cell(4, 0).modifier), ("z", Modifier::DIM), "after the wide character's two cells");
+        assert_eq!(
+            (cell(4, 0).symbol(), cell(4, 0).modifier),
+            ("z", Modifier::DIM),
+            "after the wide character's two cells"
+        );
         assert_eq!(cursor, Some((3, 1)));
         // As stacked web sends a row: the wide character covers its next
         // cell, the cursor marked on its own.
         let rows = crate::web::rows(&buf, cursor);
-        assert_eq!(rows[0], "r 0 1,,0\u{1f}r\u{1e}#ff0000,#102030,9\u{1f}x\u{1e},,68\u{1f}日\u{1e},,2\u{1f}z\u{1e},,0\u{1f}     ");
-        assert_eq!(rows[1], "r 1 ,,0\u{1f}   \u{1e},,65536\u{1f} \u{1e},,0\u{1f}      ");
+        assert_eq!(
+            rows[0],
+            "r 0 1,,0\u{1f}r\u{1e}#ff0000,#102030,9\u{1f}x\u{1e},,68\u{1f}日\u{1e},,2\u{1f}z\u{1e},,0\u{1f}     "
+        );
+        assert_eq!(
+            rows[1],
+            "r 1 ,,0\u{1f}   \u{1e},,65536\u{1f} \u{1e},,0\u{1f}      "
+        );
         // The cursor hidden: none; shown again, back.
         s.process(b"\x1b[?25l");
         assert_eq!(s.buffer().1, None);
@@ -830,12 +998,16 @@ mod tests {
         // Made larger, as its terminal is: blank where it grew.
         s.set_size(12, 4);
         let (buf, _) = s.buffer();
-        assert_eq!((buf.area.width, buf.area.height, buf[(11, 3)].symbol()), (12, 4, " "));
+        assert_eq!(
+            (buf.area.width, buf.area.height, buf[(11, 3)].symbol()),
+            (12, 4, " ")
+        );
         assert_eq!(buf[(0, 0)].symbol(), "r");
     }
 
     #[test]
-    fn what_the_editor_asks_of_its_terminal_is_answered_as_xterm_answers_it_and_its_modes_followed() {
+    fn what_the_editor_asks_of_its_terminal_is_answered_as_xterm_answers_it_and_its_modes_followed()
+    {
         let mut s = Screen::new(20, 5);
         // What it is, and which version; whether it is well; where the
         // cursor is, from 1, plain and DEC's.
@@ -848,8 +1020,14 @@ mod tests {
         // Several at once, in order, what is written between them shown.
         assert_eq!(s.process(b"\x1b[5nab\x1b[6n"), b"\x1b[0n\x1b[3;9R");
         // Its colours, the page's own.
-        assert_eq!(s.process(b"\x1b]11;?\x07"), b"\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\");
-        assert_eq!(s.process(b"\x1b]10;?\x1b\\"), b"\x1b]10;rgb:cccc/cccc/cccc\x1b\\");
+        assert_eq!(
+            s.process(b"\x1b]11;?\x07"),
+            b"\x1b]11;rgb:1e1e/1e1e/1e1e\x1b\\"
+        );
+        assert_eq!(
+            s.process(b"\x1b]10;?\x1b\\"),
+            b"\x1b]10;rgb:cccc/cccc/cccc\x1b\\"
+        );
         // Nothing else.
         assert!(s.process(b"\x1b[?u\x1b[14t\x1b]12;?\x07").is_empty());
         // The cursor keys' mode and bracketed pastes, as it asks.
@@ -933,16 +1111,29 @@ mod tests {
 
     /// `script`, a stand-in's, started in a terminal of `cols` by `rows`, as
     /// `run_editor` runs an editor, with sh: it, and what it writes there.
-    fn started(script: &std::path::Path, cols: u16, rows: u16, cmd: impl FnOnce(&mut Command)) -> (Pty, Written) {
+    fn started(
+        script: &std::path::Path,
+        cols: u16,
+        rows: u16,
+        cmd: impl FnOnce(&mut Command),
+    ) -> (Pty, Written) {
         let mut command = Command::new("sh");
-        command.arg("-c").arg(format!("exec '{}'", script.display()));
+        command
+            .arg("-c")
+            .arg(format!("exec '{}'", script.display()));
         cmd(&mut command);
         let (tx, rx) = mpsc::channel();
         let pty = Pty::start(&mut command, cols, rows, move |o| {
             let _ = tx.send(o);
         })
         .unwrap();
-        (pty, Written { rx, all: String::new() })
+        (
+            pty,
+            Written {
+                rx,
+                all: String::new(),
+            },
+        )
     }
 
     #[test]
@@ -966,7 +1157,10 @@ mod tests {
             c.env("LINES", "99");
         });
         let said = written.until("lines ").to_string();
-        assert!(said.contains("size 7 33") && said.contains("leads xterm-256color"), "{said:?}");
+        assert!(
+            said.contains("size 7 33") && said.contains("leads xterm-256color"),
+            "{said:?}"
+        );
         // Its new lines made CR LF by its terminal, as a terminal's are.
         let said = written.until(".\r\n").to_string();
         assert!(said.contains("lines none."), "{said:?}");
@@ -1001,10 +1195,16 @@ mod tests {
             // It and a process it started, both waiting, the hangup heard
             // or not.
             let trap = if ignored { "trap '' HUP\n" } else { "" };
-            let editor = stand_in(tmp.path(), &format!("{trap}sleep 300 &\necho \"pids $$ $!.\"\nwait"));
+            let editor = stand_in(
+                tmp.path(),
+                &format!("{trap}sleep 300 &\necho \"pids $$ $!.\"\nwait"),
+            );
             let (pty, mut written) = started(&editor, 80, 24, |_| {});
             let said = written.until(".\r\n").to_string();
-            let pids: Vec<libc::pid_t> = said.split_whitespace().filter_map(|w| w.trim_end_matches('.').parse().ok()).collect();
+            let pids: Vec<libc::pid_t> = said
+                .split_whitespace()
+                .filter_map(|w| w.trim_end_matches('.').parse().ok())
+                .collect();
             assert_eq!(pids.len(), 2, "{said:?}");
             let started = Instant::now();
             drop(pty);
@@ -1013,11 +1213,18 @@ mod tests {
             // system, before it is said gone.
             let gone = |pid: libc::pid_t| unsafe { libc::kill(pid, 0) } != 0;
             while !pids.iter().all(|p| gone(*p)) {
-                assert!(started.elapsed() < Duration::from_secs(60), "left running: {pids:?}");
+                assert!(
+                    started.elapsed() < Duration::from_secs(60),
+                    "left running: {pids:?}"
+                );
                 std::thread::sleep(Duration::from_millis(20));
             }
             if ignored {
-                assert!(started.elapsed() >= HANGING_UP, "killed {:?} after", started.elapsed());
+                assert!(
+                    started.elapsed() >= HANGING_UP,
+                    "killed {:?} after",
+                    started.elapsed()
+                );
             }
         }
     }

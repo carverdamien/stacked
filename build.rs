@@ -25,7 +25,11 @@ fn main() {
     if !has_target(&rustc) {
         // Cargo says each line as an error and stops the build: neither a
         // panic nor rustc's own errors (it cannot find `std`) around them.
-        let by_default = if std::env::var_os("CARGO_FEATURE_DEFAULT").is_some() { ", on by default," } else { "" };
+        let by_default = if std::env::var_os("CARGO_FEATURE_DEFAULT").is_some() {
+            ", on by default,"
+        } else {
+            ""
+        };
         println!(
             "cargo::error=the web feature{by_default} compiles web/client.rs to wasm with Rust's {WASM} target, which this Rust does not have"
         );
@@ -35,16 +39,35 @@ fn main() {
         );
         return;
     }
-    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("client.wasm");
+    let out =
+        PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("client.wasm");
     let status = Command::new(&rustc)
-        .args(["--edition", "2024", "--crate-type", "cdylib", "--crate-name", "client"])
-        .args(["--target", WASM, "-C", "opt-level=s", "-C", "strip=symbols", "-o"])
+        .args([
+            "--edition",
+            "2024",
+            "--crate-type",
+            "cdylib",
+            "--crate-name",
+            "client",
+        ])
+        .args([
+            "--target",
+            WASM,
+            "-C",
+            "opt-level=s",
+            "-C",
+            "strip=symbols",
+            "-o",
+        ])
         .arg(&out)
         .arg("web/client.rs")
         .status()
         .expect("rustc runs");
     if !status.success() {
-        panic!("web/client.rs does not compile to wasm, as rustc says above: {} builds stacked without web", without_web());
+        panic!(
+            "web/client.rs does not compile to wasm, as rustc says above: {} builds stacked without web",
+            without_web()
+        );
     }
 }
 
@@ -52,8 +75,13 @@ fn main() {
 /// rustc names for it. A rustc that cannot name one is not stopped here: the
 /// build goes on, and rustc says what it lacks.
 fn has_target(rustc: &OsStr) -> bool {
-    match Command::new(rustc).args(["--print", "target-libdir", "--target", WASM]).output() {
-        Ok(out) if out.status.success() => Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_dir(),
+    match Command::new(rustc)
+        .args(["--print", "target-libdir", "--target", WASM])
+        .output()
+    {
+        Ok(out) if out.status.success() => {
+            Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_dir()
+        }
         _ => true,
     }
 }
@@ -62,7 +90,14 @@ fn has_target(rustc: &OsStr) -> bool {
 /// `--no-default-features`, then the other features this build has.
 fn without_web() -> String {
     let mut kept: Vec<String> = std::env::vars_os()
-        .filter_map(|(name, _)| Some(name.to_str()?.strip_prefix("CARGO_FEATURE_")?.to_lowercase().replace('_', "-")))
+        .filter_map(|(name, _)| {
+            Some(
+                name.to_str()?
+                    .strip_prefix("CARGO_FEATURE_")?
+                    .to_lowercase()
+                    .replace('_', "-"),
+            )
+        })
         .filter(|f| f != "web" && f != "default")
         .collect();
     kept.sort();
@@ -84,7 +119,10 @@ const BUILT_FROM: [&str; 5] = ["src", "web", "build.rs", "Cargo.toml", "Cargo.lo
 fn version() {
     let cargo = std::env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
     let version = match commit() {
-        Some((hash, date, dirty)) => format!("{cargo} ({hash}{}, {date})", if dirty { "+dirty" } else { "" }),
+        Some((hash, date, dirty)) => format!(
+            "{cargo} ({hash}{}, {date})",
+            if dirty { "+dirty" } else { "" }
+        ),
         None => cargo,
     };
     println!("cargo::rustc-env=STACKED_VERSION={version}");
@@ -93,7 +131,11 @@ fn version() {
     }
     // A commit, a checkout or a change staged moves HEAD, the branch's ref
     // or the index, which git names (a worktree's are not under ./.git).
-    let mut moved = vec!["HEAD".to_string(), "index".to_string(), "packed-refs".to_string()];
+    let mut moved = vec![
+        "HEAD".to_string(),
+        "index".to_string(),
+        "packed-refs".to_string(),
+    ];
     moved.extend(git(&["symbolic-ref", "-q", "HEAD"]));
     for name in moved {
         if let Some(path) = git(&["rev-parse", "--git-path", &name]) {
@@ -124,5 +166,7 @@ fn commit() -> Option<(String, String, bool)> {
 /// is missing or fails.
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }

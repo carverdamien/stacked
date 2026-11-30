@@ -4,14 +4,18 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand, ValueEnum};
 
 use stacked::ask;
-use stacked::db::{Db, Error, Note, Patch, Record, Result, Way, err, local_time as time, short_id, stack_change};
+use stacked::db::{
+    Db, Error, Note, Patch, Record, Result, Way, err, local_time as time, short_id, stack_change,
+};
 use stacked::mbox::{Draft, base_commit, format_mbox, parse_mail, parse_mbox};
 use stacked::ops;
-use stacked::thread::{Role, all_turns, append_turn, edit_turn, replace_last_turn, rewind_from, yours};
-use stacked::tui::{Busy, Show, note_state, shows, where_on};
-use stacked::view::{MSG_PATH, find_line, fold, note_lines, title_key};
 #[cfg(feature = "moz-phab")]
 use stacked::review;
+use stacked::thread::{
+    Role, all_turns, append_turn, edit_turn, replace_last_turn, rewind_from, yours,
+};
+use stacked::tui::{Busy, Show, note_state, shows, where_on};
+use stacked::view::{MSG_PATH, find_line, fold, note_lines, title_key};
 use stacked::{git, tree};
 
 /// A stack editor. Patches, stacks and every edit made to them, comments
@@ -263,7 +267,11 @@ enum Cmd {
         work: Option<String>,
     },
     /// Move a patch to another position, counting from 1 at the bottom.
-    Move { name: String, patch: String, to: usize },
+    Move {
+        name: String,
+        patch: String,
+        to: usize,
+    },
     /// Take patches out of a stack. They stay in the database.
     Drop {
         name: String,
@@ -596,7 +604,15 @@ fn internal(cmd: &Option<Cmd>) -> bool {
     }
     matches!(
         cmd,
-        Some(Cmd::Prompt { .. } | Cmd::Record { .. } | Cmd::Land { .. } | Cmd::Fits { .. } | Cmd::Plan { .. } | Cmd::Complete { .. } | Cmd::LintJob { .. })
+        Some(
+            Cmd::Prompt { .. }
+                | Cmd::Record { .. }
+                | Cmd::Land { .. }
+                | Cmd::Fits { .. }
+                | Cmd::Plan { .. }
+                | Cmd::Complete { .. }
+                | Cmd::LintJob { .. }
+        )
     )
 }
 
@@ -698,7 +714,11 @@ enum SetupWhat {
     Lint {
         /// The linter: a program, then its arguments (`eslint --fix`),
         /// split again as a shell splits words when it is run.
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, value_name = "COMMAND")]
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            value_name = "COMMAND"
+        )]
         command: Vec<String>,
         /// Lint turned off in this checkout, ./mach or not: `command = ""`
         /// written.
@@ -722,7 +742,12 @@ fn overridden(dir: &Path, key: &str, written: &Path) {
 /// The setup asked line by line (`setup::ask_lines`): the answers read
 /// from stdin, what is asked and said written on stderr, after how many
 /// `tools` the agent in `dir` has, and where the setup is saved, `to`.
-fn setup_lines(s: &mut stacked::setup::Setup, dir: &Path, to: &Path, tools: usize) -> stacked::setup::Chosen {
+fn setup_lines(
+    s: &mut stacked::setup::Setup,
+    dir: &Path,
+    to: &Path,
+    tools: usize,
+) -> stacked::setup::Chosen {
     use std::io::BufRead;
     eprintln!(
         "stacked: the agent, in {}, has {tools} tools. What each kind of ask may use is saved in {}; Enter keeps what is ticked.",
@@ -734,7 +759,12 @@ fn setup_lines(s: &mut stacked::setup::Setup, dir: &Path, to: &Path, tools: usiz
         s,
         &mut |q| {
             eprint!("{q} ");
-            lines.next().and_then(|l| l.ok()).unwrap_or_default().trim().to_string()
+            lines
+                .next()
+                .and_then(|l| l.ok())
+                .unwrap_or_default()
+                .trim()
+                .to_string()
         },
         &mut |l| eprintln!("{l}"),
     )
@@ -744,7 +774,8 @@ fn setup_lines(s: &mut stacked::setup::Setup, dir: &Path, to: &Path, tools: usiz
 /// other is refused, with the levels it takes said.
 fn effort_arg() -> impl clap::builder::TypedValueParser<Value = stacked::db::Effort> {
     use clap::builder::TypedValueParser;
-    clap::builder::PossibleValuesParser::new(stacked::db::Effort::NAMES).map(|s: String| stacked::db::Effort::parse(&s).unwrap_or_default())
+    clap::builder::PossibleValuesParser::new(stacked::db::Effort::NAMES)
+        .map(|s: String| stacked::db::Effort::parse(&s).unwrap_or_default())
 }
 
 /// What `--model` takes: one of the ask dialog's models, by its full id;
@@ -772,15 +803,26 @@ fn stack_at<'a>(db: &'a Db, name: &str, rev: Option<&str>) -> Result<&'a stacked
     let Some(r) = rev else { return db.stack(name) };
     let s = db.node(parse_rev(r)?)?;
     if s.name != name {
-        return err(format!("@{} is a stack of {}, not {name}", r.trim_start_matches('@'), s.name));
+        return err(format!(
+            "@{} is a stack of {}, not {name}",
+            r.trim_start_matches('@'),
+            s.name
+        ));
     }
     Ok(s)
 }
 
 /// Stack `name` at `rev`, or as landed work `work` (a run, or the start of
 /// its id) makes it; else as it is.
-fn stack_of(db: &Db, name: &str, rev: Option<&str>, work: Option<&str>) -> Result<stacked::db::Stack> {
-    let Some(w) = work else { return Ok(stack_at(db, name, rev)?.clone()) };
+fn stack_of(
+    db: &Db,
+    name: &str,
+    rev: Option<&str>,
+    work: Option<&str>,
+) -> Result<stacked::db::Stack> {
+    let Some(w) = work else {
+        return Ok(stack_at(db, name, rev)?.clone());
+    };
     let runs: Vec<String> = db
         .run_ids()
         .filter(|id| id.starts_with(w) && db.run(id).is_some_and(|r| r.stack == name))
@@ -800,11 +842,14 @@ fn here() -> PathBuf {
 /// `rev` (else HEAD) of the repository here, and where that repository is:
 /// what a new stack is checked against.
 fn commit_here(rev: Option<&str>) -> Result<(String, String)> {
-    let repo = git::toplevel(&here())
-        .map_err(|_| Error("not in a git repository: a stack's patches are checked to apply to a commit of one".into()))?;
+    let repo = git::toplevel(&here()).map_err(|_| {
+        Error(
+            "not in a git repository: a stack's patches are checked to apply to a commit of one"
+                .into(),
+        )
+    })?;
     Ok((git::rev_parse(&here(), rev.unwrap_or("HEAD"))?, repo))
 }
-
 
 /// The patch of stack `name` that `spec` names.
 fn patch_of(db: &Db, name: &str, spec: &str) -> Result<Patch> {
@@ -826,10 +871,16 @@ fn line_of(p: &Patch, spec: &str) -> Result<String> {
             Some(c @ ('+' | '-' | ' ')) => (c, &rest[1..]),
             _ => (' ', rest),
         };
-        return find_line(&lines, file, side, text)
-            .ok_or_else(|| Error(format!("{file} has no line {}{text:?} in this patch", side.to_string().trim())));
+        return find_line(&lines, file, side, text).ok_or_else(|| {
+            Error(format!(
+                "{file} has no line {}{text:?} in this patch",
+                side.to_string().trim()
+            ))
+        });
     }
-    err(format!("{spec:?} names none of this patch's files: FILE:LINE, as a.txt:+TWO"))
+    err(format!(
+        "{spec:?} names none of this patch's files: FILE:LINE, as a.txt:+TWO"
+    ))
 }
 
 fn print_note(db: &Db, name: &str, n: &Note, busy: &Busy) {
@@ -838,8 +889,16 @@ fn print_note(db: &Db, name: &str, n: &Note, busy: &Busy) {
 
 /// `n`'s short id, where it is and, if any, `state`; then its thread.
 fn print_thread(db: &Db, name: &str, n: &Note, state: &str) {
-    let state = if state.is_empty() { String::new() } else { format!("\t{state}") };
-    println!("{}\t{}{state}", short_id(&n.change, &n.id), where_on(db, name, n));
+    let state = if state.is_empty() {
+        String::new()
+    } else {
+        format!("\t{state}")
+    };
+    println!(
+        "{}\t{}{state}",
+        short_id(&n.change, &n.id),
+        where_on(db, name, n)
+    );
     for line in stacked::thread::said_lines(&n.text) {
         println!("  {line}");
     }
@@ -853,16 +912,29 @@ fn print_thread(db: &Db, name: &str, n: &Note, state: &str) {
 /// `refs` line says them; a web link whole.
 fn attached_line(db: &Db, name: &str, a: &stacked::refs::Attached) -> String {
     match &a.to {
-        stacked::refs::To::Comment { change, id } => match stacked::refs::find_comment(db, name, change, id) {
-            Some((c, open)) => {
-                let closed = if open { "" } else { " (closed)" };
-                format!("{} ↗ {}\t{}{closed}", a.name(), short_id(&c.change, &c.id), where_on(db, name, &c))
+        stacked::refs::To::Comment { change, id } => {
+            match stacked::refs::find_comment(db, name, change, id) {
+                Some((c, open)) => {
+                    let closed = if open { "" } else { " (closed)" };
+                    format!(
+                        "{} ↗ {}\t{}{closed}",
+                        a.name(),
+                        short_id(&c.change, &c.id),
+                        where_on(db, name, &c)
+                    )
+                }
+                None => format!("{} ↗ a comment that is gone", a.name()),
             }
-            None => format!("{} ↗ a comment that is gone", a.name()),
-        },
-        stacked::refs::To::Lines(l) => format!("{} ⇢ {}", a.name(), a.lines().map_or(l.clone(), |r| r.said())),
+        }
+        stacked::refs::To::Lines(l) => format!(
+            "{} ⇢ {}",
+            a.name(),
+            a.lines().map_or(l.clone(), |r| r.said())
+        ),
         stacked::refs::To::Link(url) => format!("{} ⇗ {url}", a.name()),
-        stacked::refs::To::Work(w) => format!("{} {} {}", a.name(), stacked::refs::WORK_MARK, w.said()),
+        stacked::refs::To::Work(w) => {
+            format!("{} {} {}", a.name(), stacked::refs::WORK_MARK, w.said())
+        }
     }
 }
 
@@ -872,9 +944,14 @@ fn closed_of(db: &Db, name: &str, spec: Option<&str>) -> Result<Vec<(usize, Note
     let s = db.stack(name)?;
     let changes: Vec<String> = match spec {
         Some(spec) => vec![patch_of(db, name, spec)?.change.clone()],
-        None => std::iter::once(stack_change(name)).chain(s.patches.iter().map(|id| db.patch(id).change.clone())).collect(),
+        None => std::iter::once(stack_change(name))
+            .chain(s.patches.iter().map(|id| db.patch(id).change.clone()))
+            .collect(),
     };
-    Ok(changes.iter().flat_map(|c| db.deleted_notes(name, c)).collect())
+    Ok(changes
+        .iter()
+        .flat_map(|c| db.deleted_notes(name, c))
+        .collect())
 }
 
 /// The comments of stack `name`, its own then each patch's, or patch
@@ -912,20 +989,40 @@ fn print_run(r: &stacked::db::Run) {
     let req = if r.request.is_empty() {
         String::new()
     } else {
-        format!(" \"{}\"", r.request.split_whitespace().collect::<Vec<_>>().join(" "))
+        format!(
+            " \"{}\"",
+            r.request.split_whitespace().collect::<Vec<_>>().join(" ")
+        )
     };
     // An ask asked at an effort, with it: `answer(max)`.
-    println!("{}\t{}\t{} {}{req}\t{state}\t{}", r.id, time(r.time), ask::what_said(r), r.stack, r.summary);
+    println!(
+        "{}\t{}\t{} {}{req}\t{state}\t{}",
+        r.id,
+        time(r.time),
+        ask::what_said(r),
+        r.stack,
+        r.summary
+    );
 }
 
 /// The run of the landed work on stack `name` that `run` starts, waiting
 /// for review, if one is named.
 fn work_of(db: &Db, name: &str, run: Option<&str>) -> Result<Option<String>> {
     let Some(run) = run else { return Ok(None) };
-    let queue: Vec<String> = stacked::held::queue(db, name).into_iter().map(|r| r.id.clone()).collect();
-    match queue.iter().filter(|id| id.starts_with(run)).collect::<Vec<_>>().as_slice() {
+    let queue: Vec<String> = stacked::held::queue(db, name)
+        .into_iter()
+        .map(|r| r.id.clone())
+        .collect();
+    match queue
+        .iter()
+        .filter(|id| id.starts_with(run))
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         [id] => Ok(Some((*id).clone())),
-        [] => err(format!("no work on {name} waits for review as {run}: `stacked landed {name}` lists what does")),
+        [] => err(format!(
+            "no work on {name} waits for review as {run}: `stacked landed {name}` lists what does"
+        )),
         _ => err(format!("{run} names more than one run: give more of it")),
     }
 }
@@ -981,7 +1078,9 @@ fn edit_asking<T>(path: &Path, mut edit: impl FnMut(&mut Db) -> Result<T>) -> Re
         }
         eprint!("{}: ", r.type_said().trim_end_matches('.'));
         let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer).map_err(|e| Error(format!("stdin: {e}")))?;
+        std::io::stdin()
+            .read_line(&mut answer)
+            .map_err(|e| Error(format!("stdin: {e}")))?;
         if answer.trim_end_matches(['\n', '\r']) != "accept" {
             return err(r.not_typed(false));
         }
@@ -997,7 +1096,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         #[cfg(feature = "web")]
         Cmd::Web { port, no_open } => {
             let tokens = stacked::home::get().web_token();
-            let (bound, unkept) = stacked::web::listen(port, &stacked::config::get().web, &stacked::config::path(), &tokens)?;
+            let (bound, unkept) = stacked::web::listen(
+                port,
+                &stacked::config::get().web,
+                &stacked::config::path(),
+                &tokens,
+            )?;
             if let Some(why) = unkept {
                 eprintln!("stacked: {why}");
             }
@@ -1020,8 +1124,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             stacked::app::run(path)?
         }
         Cmd::Plan { plan, todo } => {
-            let text = std::fs::read_to_string(&plan)
-                .map_err(|e| Error(format!("no plan in {}: {e}; write it there first", plan.display())))?;
+            let text = std::fs::read_to_string(&plan).map_err(|e| {
+                Error(format!(
+                    "no plan in {}: {e}; write it there first",
+                    plan.display()
+                ))
+            })?;
             ask::check_plan(&text)?;
             std::fs::write(&todo, text).map_err(|e| Error(format!("{}: {e}", todo.display())))?;
         }
@@ -1029,7 +1137,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Complete { words } => {
             let mut cli = <Cli as clap::CommandFactory>::command();
             cli.build();
-            print!("{}", stacked::complete::complete(&cli, &words, path).lines());
+            print!(
+                "{}",
+                stacked::complete::complete(&cli, &words, path).lines()
+            );
         }
         Cmd::Stacks => {
             let db = Db::load(path)?;
@@ -1048,7 +1159,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             let (base, repo) = commit_here(base.as_deref())?;
             Db::edit(path, |db| db.new_stack(&name, &base, &repo))?;
         }
-        Cmd::Import { name, range, replace, base } => {
+        Cmd::Import {
+            name,
+            range,
+            replace,
+            base,
+        } => {
             let (mail, base) = match (&range, base) {
                 (Some(r), _) => {
                     let (mail, base) = git::format_patch(&here(), r)?;
@@ -1090,10 +1206,21 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 ops::by_hand(db, &name)?;
                 let s = db.stack(&name)?.clone();
                 let op = format!("base {}", &base[..12]);
-                db.set_stack_on(&name, s.patches, Some(base.clone()), Some(repo.clone()), &op)
+                db.set_stack_on(
+                    &name,
+                    s.patches,
+                    Some(base.clone()),
+                    Some(repo.clone()),
+                    &op,
+                )
             })?;
         }
-        Cmd::Add { name, message, at, base } => {
+        Cmd::Add {
+            name,
+            message,
+            at,
+            base,
+        } => {
             let text = stdin()?;
             let draft = match message {
                 Some(m) => Draft {
@@ -1117,7 +1244,13 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 ops::add(db, &name, draft.clone(), at.map(|n| n.saturating_sub(1)))
             })?;
         }
-        Cmd::Show { name, patch: None, rev, work, .. } => {
+        Cmd::Show {
+            name,
+            patch: None,
+            rev,
+            work,
+            ..
+        } => {
             let db = Db::load(path)?;
             let s = stack_of(&db, &name, rev.as_deref(), work.as_deref())?;
             for (i, id) in s.patches.iter().enumerate() {
@@ -1125,66 +1258,152 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 println!("{}\t{}\t{}\t{}", i + 1, &p.change[..8], &id[..8], p.title());
             }
         }
-        Cmd::Show { name, patch: Some(spec), path: None, rev, work } => {
+        Cmd::Show {
+            name,
+            patch: Some(spec),
+            path: None,
+            rev,
+            work,
+        } => {
             let db = Db::load(path)?;
             let s = stack_of(&db, &name, rev.as_deref(), work.as_deref())?;
-            print!("{}", ops::render(db.patch(&s.patches[db.resolve(&s, &spec)?])));
+            print!(
+                "{}",
+                ops::render(db.patch(&s.patches[db.resolve(&s, &spec)?]))
+            );
         }
-        Cmd::Show { name, patch: Some(spec), path: Some(f), rev, work } => {
+        Cmd::Show {
+            name,
+            patch: Some(spec),
+            path: Some(f),
+            rev,
+            work,
+        } => {
             let db = Db::load(path)?;
             let s = stack_of(&db, &name, rev.as_deref(), work.as_deref())?;
             let at = db.resolve(&s, &spec)?;
             match ops::file_at(&db, &s, at, &f)? {
                 Some(text) => print!("{text}"),
-                None => return err(format!("as patch {} leaves it, {f} is not there, or is not text", at + 1)),
+                None => {
+                    return err(format!(
+                        "as patch {} leaves it, {f} is not there, or is not text",
+                        at + 1
+                    ));
+                }
             }
         }
-        Cmd::Export { name, patches, rev, work } => {
+        Cmd::Export {
+            name,
+            patches,
+            rev,
+            work,
+        } => {
             let db = Db::load(path)?;
             let s = stack_of(&db, &name, rev.as_deref(), work.as_deref())?;
             let mut at: Vec<usize> = (0..s.patches.len()).collect();
             if !patches.is_empty() {
-                at = patches.iter().map(|p| db.resolve(&s, p)).collect::<Result<_>>()?;
+                at = patches
+                    .iter()
+                    .map(|p| db.resolve(&s, p))
+                    .collect::<Result<_>>()?;
                 at.sort();
             }
             let ps: Vec<_> = at.iter().map(|&i| db.patch(&s.patches[i])).collect();
             print!("{}", format_mbox(&ps));
         }
-        Cmd::Edit { name, patch: None, accept, work, .. } => {
+        Cmd::Edit {
+            name,
+            patch: None,
+            accept,
+            work,
+            ..
+        } => {
             let work = work_of(&Db::load(path)?, &name, work.as_deref())?;
-            edited(path, &name, ops::edit_stack(path, &name, work.as_deref(), &here())?, accept)?
+            edited(
+                path,
+                &name,
+                ops::edit_stack(path, &name, work.as_deref(), &here())?,
+                accept,
+            )?
         }
-        Cmd::Edit { name, patch: Some(p), line, path: None, accept, work, .. } => {
+        Cmd::Edit {
+            name,
+            patch: Some(p),
+            line,
+            path: None,
+            accept,
+            work,
+            ..
+        } => {
             let db = Db::load(path)?;
             let work = work_of(&db, &name, work.as_deref())?;
             let at = db.resolve(&ops::edited_from(&db, &name, work.as_deref())?, &p)?;
-            edited(path, &name, ops::edit_patch(path, &name, at, line, work.as_deref(), &here())?, accept)?;
+            edited(
+                path,
+                &name,
+                ops::edit_patch(path, &name, at, line, work.as_deref(), &here())?,
+                accept,
+            )?;
         }
-        Cmd::Edit { name, patch: Some(p), line, path: Some(f), place, from, resolve, accept, work } => {
+        Cmd::Edit {
+            name,
+            patch: Some(p),
+            line,
+            path: Some(f),
+            place,
+            from,
+            resolve,
+            accept,
+            work,
+        } => {
             let db = Db::load(path)?;
             let work = work_of(&db, &name, work.as_deref())?;
             let at = db.resolve(&ops::edited_from(&db, &name, work.as_deref())?, &p)?;
-            let place = ops::Place::named(place.as_deref().or(db.choice(&name, "edit")).unwrap_or("tmp"), &here());
+            let place = ops::Place::named(
+                place
+                    .as_deref()
+                    .or(db.choice(&name, "edit"))
+                    .unwrap_or("tmp"),
+                &here(),
+            );
             let again = match (&from, &place) {
                 (None, _) => None,
-                (Some(from), ops::Place::Copy) => {
-                    Some(ops::Kept::Text(std::fs::read_to_string(from).map_err(|e| Error(format!("{from}: {e}")))?))
-                }
+                (Some(from), ops::Place::Copy) => Some(ops::Kept::Text(
+                    std::fs::read_to_string(from).map_err(|e| Error(format!("{from}: {e}")))?,
+                )),
                 (Some(commit), place) => Some(ops::Kept::Commit {
                     place: place.clone(),
                     commit: commit.clone(),
                 }),
             };
-            let mut done = ops::edit_code(path, &name, at, &f, line.unwrap_or(1), &place, again, work.as_deref(), &here())?;
+            let mut done = ops::edit_code(
+                path,
+                &name,
+                at,
+                &f,
+                line.unwrap_or(1),
+                &place,
+                again,
+                work.as_deref(),
+                &here(),
+            )?;
             // One conflict after another, until one is left unresolved.
             while resolve
-                && let ops::Edited::Refused { kept, conflict: Some(c), .. } = &done
+                && let ops::Edited::Refused {
+                    kept,
+                    conflict: Some(c),
+                    ..
+                } = &done
                 && !c.left
             {
                 done = ops::resolve(path, &name, c, kept.clone(), &here())?;
             }
             let (why, kept, conflict) = match done {
-                ops::Edited::Refused { why, kept, conflict } => (why, kept, conflict),
+                ops::Edited::Refused {
+                    why,
+                    kept,
+                    conflict,
+                } => (why, kept, conflict),
                 done => return edited(path, &name, done, accept),
             };
             let again = if resolve { " --resolve" } else { "" };
@@ -1199,8 +1418,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             match kept {
                 ops::Kept::Text(text) => {
                     let short = f.rsplit('/').next().unwrap_or(&f);
-                    let keep = std::env::temp_dir().join(format!("stacked-edit-{}-{short}", std::process::id()));
-                    std::fs::write(&keep, text).map_err(|e| Error(format!("{}: {e}", keep.display())))?;
+                    let keep = std::env::temp_dir()
+                        .join(format!("stacked-edit-{}-{short}", std::process::id()));
+                    std::fs::write(&keep, text)
+                        .map_err(|e| Error(format!("{}: {e}", keep.display())))?;
                     return err(format!(
                         "{why}; nothing changed. Your edit is kept in {k}: `stacked edit {name} {p} --path {f} --from {k}{again}` takes it up again{then}",
                         k = keep.display()
@@ -1223,7 +1444,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Drop { name, patches } => edit_asking(path, |db| {
             ops::by_hand(db, &name)?;
             let s = db.stack(&name)?;
-            let at = patches.iter().map(|p| db.resolve(s, p)).collect::<Result<Vec<_>>>()?;
+            let at = patches
+                .iter()
+                .map(|p| db.resolve(s, p))
+                .collect::<Result<Vec<_>>>()?;
             ops::drop_patches(db, &name, &at).map(|_| ())
         })?,
         Cmd::Log { name } => {
@@ -1261,7 +1485,14 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             }
             for l in tree::graph(&db, &name) {
                 let s = db.node(l.rev)?;
-                println!("{}@{}\t{}\t{} patches\t{}", l.lanes, l.rev, time(s.time), s.patches.len(), s.op);
+                println!(
+                    "{}@{}\t{}\t{} patches\t{}",
+                    l.lanes,
+                    l.rev,
+                    time(s.time),
+                    s.patches.len(),
+                    s.op
+                );
             }
         }
         Cmd::Undo { name } => {
@@ -1299,7 +1530,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 println!("{mark} {}\t{}", &v.id[..8], v.title());
             }
         }
-        Cmd::Interdiff { name, patch, from, work } => {
+        Cmd::Interdiff {
+            name,
+            patch,
+            from,
+            work,
+        } => {
             let db = Db::load(path)?;
             let s = stack_of(&db, &name, None, work.as_deref())?;
             let new = db.patch(&s.patches[db.resolve(&s, &patch)?]);
@@ -1312,12 +1548,22 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             };
             print!("{}", ops::interdiff(old, new));
         }
-        Cmd::Comment { name, patch, line, about: Some(rev), text, .. } => {
+        Cmd::Comment {
+            name,
+            patch,
+            line,
+            about: Some(rev),
+            text,
+            ..
+        } => {
             let _ = (patch, line);
             let rev = parse_rev(&rev)?;
             let db = Db::load(path)?;
             db.stack(&name)?;
-            let Some(e) = stacked::history::entries(&db, &name).into_iter().find(|e| e.rev == rev) else {
+            let Some(e) = stacked::history::entries(&db, &name)
+                .into_iter()
+                .find(|e| e.rev == rev)
+            else {
                 return err(format!(
                     "@{rev} is not in the history of {name}, the records that changed it: `stacked log {name}` lists its edits"
                 ));
@@ -1334,7 +1580,15 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             Db::edit(path, |db| db.set_note(note))?;
             println!("{short}");
         }
-        Cmd::Comment { name, patch, line, path: on_file, about: None, text, work } => {
+        Cmd::Comment {
+            name,
+            patch,
+            line,
+            path: on_file,
+            about: None,
+            text,
+            work,
+        } => {
             let text = text.join(" ");
             let db = Db::load(path)?;
             db.stack(&name)?;
@@ -1371,11 +1625,19 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                         Some(l) => {
                             let key = line_of(&p, l)?;
                             let at = note_lines(&p).into_iter().find(|nl| nl.key == key).unwrap();
-                            (key, at.file, fold(&at.text).chars().take(80).collect::<String>(), "that line")
+                            (
+                                key,
+                                at.file,
+                                fold(&at.text).chars().take(80).collect::<String>(),
+                                "that line",
+                            )
                         }
                         None => {
                             let want = file.as_deref().unwrap_or_default();
-                            let Some((path, key)) = stacked::view::file_keys(&p).into_iter().find(|(f, _)| f == want) else {
+                            let Some((path, key)) = stacked::view::file_keys(&p)
+                                .into_iter()
+                                .find(|(f, _)| f == want)
+                            else {
                                 return err(format!("patch {spec} does not change {want}"));
                             };
                             (key, path.clone(), path, "that file")
@@ -1384,16 +1646,31 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     // A comment there already: this is a turn of it, not
                     // while the agent works on it.
                     match db.note(&p.change, &key) {
-                        Some(n) if ask::with_agent(&db).contains_key(&(n.change.clone(), n.id.clone())) => {
+                        Some(n)
+                            if ask::with_agent(&db)
+                                .contains_key(&(n.change.clone(), n.id.clone())) =>
+                        {
                             let busy = ask::with_agent(&db);
-                            let run = busy.get(&(n.change.clone(), n.id.clone())).map(|(_, r)| r.clone()).unwrap_or_default();
+                            let run = busy
+                                .get(&(n.change.clone(), n.id.clone()))
+                                .map(|(_, r)| r.clone())
+                                .unwrap_or_default();
                             return match db.git_worktree_locked_cache_of(&run) {
-                                Some(_) => err(format!("the comment on {on} is locked: {}", ask::locked_said(&db, &run))),
-                                None => err(format!("the agent is working on the comment on {on}: wait for it to land")),
+                                Some(_) => err(format!(
+                                    "the comment on {on} is locked: {}",
+                                    ask::locked_said(&db, &run)
+                                )),
+                                None => err(format!(
+                                    "the agent is working on the comment on {on}: wait for it to land"
+                                )),
                             };
                         }
-                        Some(n) if stacked::held::reply_waiting(&db, &n.change, &n.id).is_some() => {
-                            return err(format!("the agent's reply to the comment on {on} waits for your review: review it first"));
+                        Some(n)
+                            if stacked::held::reply_waiting(&db, &n.change, &n.id).is_some() =>
+                        {
+                            return err(format!(
+                                "the agent's reply to the comment on {on} waits for your review: review it first"
+                            ));
                         }
                         Some(n) => Note {
                             text: append_turn(&n.text, Role::You, &text, None),
@@ -1412,12 +1689,19 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     }
                 }
             };
-            let note = Note { review: work.or(note.review), ..note };
+            let note = Note {
+                review: work.or(note.review),
+                ..note
+            };
             let short = short_id(&note.change, &note.id);
             Db::edit(path, |db| db.set_note(note))?;
             println!("{short}");
         }
-        Cmd::Comments { name, patch, show: Some(ShowArg::Closed) } => {
+        Cmd::Comments {
+            name,
+            patch,
+            show: Some(ShowArg::Closed),
+        } => {
             let db = Db::load(path)?;
             for (rev, n) in closed_of(&db, &name, patch.as_deref())? {
                 print_thread(&db, &name, &n, &format!("closed @{rev}"));
@@ -1434,18 +1718,36 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 }
             }
         }
-        Cmd::Reply { name, id, answer: true, text, .. } => {
+        Cmd::Reply {
+            name,
+            id,
+            answer: true,
+            text,
+            ..
+        } => {
             let text = text.join(" ");
             Db::edit(path, |db| {
                 let n = db.find_note(&name, &id)?.clone();
                 let Some((run, k)) = stacked::held::reply_waiting(db, &n.change, &n.id) else {
-                    return err("no reply of the agent's to it waits for your review: reply to it instead");
+                    return err(
+                        "no reply of the agent's to it waits for your review: reply to it instead",
+                    );
                 };
                 stacked::held::answer(db, &run, k, &text)
             })?;
-            eprintln!("stacked: your answer is in its review: the work goes back to the agent with it (`stacked review {name} --send-back`)");
+            eprintln!(
+                "stacked: your answer is in its review: the work goes back to the agent with it (`stacked review {name} --send-back`)"
+            );
         }
-        Cmd::Reply { name, id, edit, turn, rewind, text, .. } => {
+        Cmd::Reply {
+            name,
+            id,
+            edit,
+            turn,
+            rewind,
+            text,
+            ..
+        } => {
             let text = text.join(" ");
             let (short, off, detached) = Db::edit(path, |db| {
                 let n = db.find_note(&name, &id)?.clone();
@@ -1461,10 +1763,18 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 // Which turn, from 1, as `comments` lists them: where it is
                 // among all the turns, those deleted the first way too.
                 let at = |k: usize| {
-                    let listed: Vec<usize> = all_turns(&n.text).iter().enumerate().filter(|(_, t)| !t.deleted).map(|(i, _)| i).collect();
+                    let listed: Vec<usize> = all_turns(&n.text)
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| !t.deleted)
+                        .map(|(i, _)| i)
+                        .collect();
                     match k.checked_sub(1).and_then(|k| listed.get(k)) {
                         Some(&i) => Ok(i),
-                        None => err(format!("there is no turn {k}: the thread has {}", listed.len())),
+                        None => err(format!(
+                            "there is no turn {k}: the thread has {}",
+                            listed.len()
+                        )),
                     }
                 };
                 if !edit && rewind.is_none() {
@@ -1479,21 +1789,32 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 let again = match (rewind, turn) {
                     (Some(k), _) => {
                         let Some(from) = rewind_from(&n.text, at(k)?) else {
-                            return err(format!("turn {k} has no turn of yours there or above it: `--edit --turn {k}` writes it again"));
+                            return err(format!(
+                                "turn {k} has no turn of yours there or above it: `--edit --turn {k}` writes it again"
+                            ));
                         };
-                        stacked::thread::rewind(&n.text, from, &text).ok_or_else(|| Error("nothing to write: the conversation is as it was".into()))?
+                        stacked::thread::rewind(&n.text, from, &text).ok_or_else(|| {
+                            Error("nothing to write: the conversation is as it was".into())
+                        })?
                     }
                     (None, Some(k)) => {
                         let i = at(k)?;
-                        let was = all_turns(&n.text).into_iter().nth(i).map(|t| t.body).unwrap_or_default();
-                        let Some(again) = edit_turn(&n.text, i, &stacked::refs::kept(&was, &text)) else {
+                        let was = all_turns(&n.text)
+                            .into_iter()
+                            .nth(i)
+                            .map(|t| t.body)
+                            .unwrap_or_default();
+                        let Some(again) = edit_turn(&n.text, i, &stacked::refs::kept(&was, &text))
+                        else {
                             return err(format!("turn {k} cannot be written again"));
                         };
                         again
                     }
                     (None, None) => {
                         let was = stacked::thread::last_mine(&n.text).unwrap_or_default();
-                        let Some(again) = replace_last_turn(&n.text, &stacked::refs::kept(&was, &text)) else {
+                        let Some(again) =
+                            replace_last_turn(&n.text, &stacked::refs::kept(&was, &text))
+                        else {
                             return err("the last word is not yours: reply instead");
                         };
                         again
@@ -1524,7 +1845,22 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 println!("{short}\t{}", stacked::refs::detached_said(&detached));
             }
         }
-        Cmd::Send { name, ids, all, patch, answer_only, build_and_test, whole_stack, later, batch, fan_out, effort, model, wait, accept } => {
+        Cmd::Send {
+            name,
+            ids,
+            all,
+            patch,
+            answer_only,
+            build_and_test,
+            whole_stack,
+            later,
+            batch,
+            fan_out,
+            effort,
+            model,
+            wait,
+            accept,
+        } => {
             let way = match (answer_only, build_and_test) {
                 (_, true) => Way::Test,
                 (true, _) => Way::Answer,
@@ -1537,27 +1873,48 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             let busy = ask::with_agent(&db);
             let picked: Vec<Note> = if batch {
                 db.stack(&name)?;
-                db.stack_notes(&name).into_iter().filter(|n| n.queued.as_ref().is_some_and(|q| q.batched())).cloned().collect()
+                db.stack_notes(&name)
+                    .into_iter()
+                    .filter(|n| n.queued.as_ref().is_some_and(|q| q.batched()))
+                    .cloned()
+                    .collect()
             } else if all {
                 comments_of(&db, &name, patch.as_deref())?
                     .into_iter()
                     .map(|(n, _)| n)
-                    .filter(|n| ask::sendable(n) && !busy.contains_key(&(n.change.clone(), n.id.clone())))
+                    .filter(|n| {
+                        ask::sendable(n) && !busy.contains_key(&(n.change.clone(), n.id.clone()))
+                    })
                     .filter(|n| stacked::held::reply_waiting(&db, &n.change, &n.id).is_none())
                     .filter(|n| way != Way::Test || ask::can_test(&db, n))
                     .collect()
             } else if ids.is_empty() {
-                return err("name the comments to send by their short ids (`stacked comments NAME` lists them), or --all");
+                return err(
+                    "name the comments to send by their short ids (`stacked comments NAME` lists them), or --all",
+                );
             } else {
-                ids.iter().map(|id| db.find_note(&name, id).cloned()).collect::<Result<_>>()?
+                ids.iter()
+                    .map(|id| db.find_note(&name, id).cloned())
+                    .collect::<Result<_>>()?
             };
             if picked.is_empty() {
-                return err(if batch { "the batch is empty: `send --later` puts comments in it" } else { "no comment to send" });
+                return err(if batch {
+                    "the batch is empty: `send --later` puts comments in it"
+                } else {
+                    "no comment to send"
+                });
             }
-            let ats: Vec<(String, String)> = picked.iter().map(|n| (n.change.clone(), n.id.clone())).collect();
+            let ats: Vec<(String, String)> = picked
+                .iter()
+                .map(|n| (n.change.clone(), n.id.clone()))
+                .collect();
             if later {
                 ask::batch(path, &name, &ats, way, whole_stack, model, at)?;
-                let said = if whole_stack { stacked::db::WHOLE } else { way.said() };
+                let said = if whole_stack {
+                    stacked::db::WHOLE
+                } else {
+                    way.said()
+                };
                 for (c, i) in &ats {
                     println!("{}\tbatched ({said})", short_id(c, i));
                 }
@@ -1579,7 +1936,8 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 ];
                 for way in ways {
                     let sent = ask::batched(&db, &name, way);
-                    let (n, refused) = ask::release_batch(path, &name, way, fan_out, model, effort)?;
+                    let (n, refused) =
+                        ask::release_batch(path, &name, way, fan_out, model, effort)?;
                     // Those it refused, said: each stays a comment, its ask
                     // failed.
                     for ((c, i), why) in &refused {
@@ -1592,16 +1950,30 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     ask::launch(path)?;
                     let db = Db::load(path)?;
                     let busy = ask::with_agent(&db);
-                    for ((c, i), _) in sent.iter().filter(|(at, _)| !refused.iter().any(|(r, _)| r == at)) {
+                    for ((c, i), _) in sent
+                        .iter()
+                        .filter(|(at, _)| !refused.iter().any(|(r, _)| r == at))
+                    {
                         let Some(n) = db.note(c, i) else { continue };
                         match (&n.queued, busy.get(&(c.clone(), i.clone()))) {
                             (Some(q), _) => {
-                                let w = ask::waits_on(&db, &name, q.way).unwrap_or_else(|| "its turn".into());
+                                let w = ask::waits_on(&db, &name, q.way)
+                                    .unwrap_or_else(|| "its turn".into());
                                 println!("{}\tready ({}), it goes {w}", short_id(c, i), q.said());
                             }
                             (None, Some((way, run))) => {
-                                let whole = way.changes() && !n.on_stack() && ask::run_scope(&db, run) == Some(ask::Scope::Stack);
-                                println!("{}\tsent ({})", short_id(c, i), if whole { stacked::db::WHOLE } else { way.said() });
+                                let whole = way.changes()
+                                    && !n.on_stack()
+                                    && ask::run_scope(&db, run) == Some(ask::Scope::Stack);
+                                println!(
+                                    "{}\tsent ({})",
+                                    short_id(c, i),
+                                    if whole {
+                                        stacked::db::WHOLE
+                                    } else {
+                                        way.said()
+                                    }
+                                );
                             }
                             (None, None) => println!("{}\tsent ({})", short_id(c, i), way.said()),
                         }
@@ -1612,14 +1984,22 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             // patch; to the whole stack, all together.
             let mut batches: Vec<(ask::Scope, Vec<(String, String)>)> = Vec::new();
             for n in &picked {
-                let scope = if whole_stack { ask::Scope::Stack } else { ask::scope_of(n) };
+                let scope = if whole_stack {
+                    ask::Scope::Stack
+                } else {
+                    ask::scope_of(n)
+                };
                 let at = (n.change.clone(), n.id.clone());
                 match batches.iter_mut().find(|(s, _)| *s == scope) {
                     Some((_, b)) => b.push(at),
                     None => batches.push((scope, vec![at])),
                 }
             }
-            let said = if whole_stack { stacked::db::WHOLE } else { way.said() };
+            let said = if whole_stack {
+                stacked::db::WHOLE
+            } else {
+                way.said()
+            };
             for (_, these) in batches.iter().filter(|_| !batch) {
                 let waits = ask::send(path, &name, these, way, whole_stack, model, at)?;
                 for (c, i) in these {
@@ -1633,7 +2013,11 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 let sent = ats;
                 // The runs asking about what was sent.
                 let ours = |r: &stacked::db::Run| {
-                    ask::info(r).is_some_and(|i| i.notes.iter().any(|sh| sent.contains(&(sh.change.clone(), sh.id.clone()))))
+                    ask::info(r).is_some_and(|i| {
+                        i.notes
+                            .iter()
+                            .any(|sh| sent.contains(&(sh.change.clone(), sh.id.clone())))
+                    })
                 };
                 // The processes of the asks about it: until each is gone,
                 // what landing does after filing (the next asks started) is
@@ -1647,7 +2031,11 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     // database sees them: an ask landing meanwhile is in
                     // neither, and is seen the next time.
                     let db = Db::load(path)?;
-                    for r in db.live_runs().into_iter().filter(|r| ours(r) && r.state == stacked::db::RunState::Started) {
+                    for r in db
+                        .live_runs()
+                        .into_iter()
+                        .filter(|r| ours(r) && r.state == stacked::db::RunState::Started)
+                    {
                         if let Some(pid) = r.pid.filter(|p| !pids.contains(p)) {
                             pids.push(pid);
                         }
@@ -1658,16 +2046,24 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     let reviewing = stacked::held::change_waiting(&db, &name).is_some();
                     let going = sent.iter().any(|k| {
                         busy.contains_key(k)
-                            || db
-                                .note(&k.0, &k.1)
-                                .is_some_and(|n| n.queued.as_ref().is_some_and(|q| !(q.batched() || reviewing && q.way.changes())))
+                            || db.note(&k.0, &k.1).is_some_and(|n| {
+                                n.queued
+                                    .as_ref()
+                                    .is_some_and(|q| !(q.batched() || reviewing && q.way.changes()))
+                            })
                     });
                     // Accepted as soon as landed: what waited on its review
                     // goes.
                     if accept {
-                        let landed: Vec<String> = stacked::held::queue(&db, &name).into_iter().filter(|r| ours(r)).map(|r| r.id.clone()).collect();
+                        let landed: Vec<String> = stacked::held::queue(&db, &name)
+                            .into_iter()
+                            .filter(|r| ours(r))
+                            .map(|r| r.id.clone())
+                            .collect();
                         for id in &landed {
-                            edit_asking(path, |db| stacked::held::close(db, id, &Default::default(), Some(true)))?;
+                            edit_asking(path, |db| {
+                                stacked::held::close(db, id, &Default::default(), Some(true))
+                            })?;
                         }
                         if !landed.is_empty() {
                             ask::launch(path)?;
@@ -1678,8 +2074,15 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     if going || !pids.is_empty() {
                         continue;
                     }
-                    for r in stacked::held::queue(&db, &name).into_iter().filter(|r| ours(r)) {
-                        println!("{}\twaits for your review: {}", r.id, stacked::held::left(&db, r));
+                    for r in stacked::held::queue(&db, &name)
+                        .into_iter()
+                        .filter(|r| ours(r))
+                    {
+                        println!(
+                            "{}\twaits for your review: {}",
+                            r.id,
+                            stacked::held::left(&db, r)
+                        );
                     }
                     // What came of it: every comment written since, the
                     // sent ones where they are now (a split moves them with
@@ -1700,7 +2103,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             // What the batch refused fails the command, as said above; waited
             // for, it is counted with the comments whose ask failed.
             if not_sent > 0 {
-                return err(format!("{not_sent} of them {} not sent", if not_sent == 1 { "was" } else { "were" }));
+                return err(format!(
+                    "{not_sent} of them {} not sent",
+                    if not_sent == 1 { "was" } else { "were" }
+                ));
             }
         }
         Cmd::Landed { name } => {
@@ -1710,13 +2116,20 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 let Some(h) = &r.held else { continue };
                 let review = db.review(&r.id).cloned().unwrap_or_default();
                 // Gone on from the work before it, guessing: reviewed after it.
-                let after = ask::guessing(&db, r).map_or(String::new(), |on| format!("\tgoes on from {on}, which waits for your review"));
+                let after = ask::guessing(&db, r).map_or(String::new(), |on| {
+                    format!("\tgoes on from {on}, which waits for your review")
+                });
                 // The agent's: the effort and the model it was asked with.
                 let at = match stacked::thread::asked_at(&ask::at_of(r)) {
                     at if at.is_empty() => at,
                     at => format!("\tasked{at}"),
                 };
-                println!("{}\t{}\t{}{at}{after}", r.id, time(h.at), stacked::held::left(&db, r));
+                println!(
+                    "{}\t{}\t{}{at}{after}",
+                    r.id,
+                    time(h.at),
+                    stacked::held::left(&db, r)
+                );
                 // A pull's comments are not marked: each is filed as its
                 // review closes. Its change's operations are, as any.
                 let pulled = stacked::held::pulled(r);
@@ -1726,26 +2139,43 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 let ops = stacked::operations::of_review(&db, r, h);
                 for p in stacked::held::parts_left(&db, r) {
                     let counted = match (p, &ops) {
-                        (stacked::held::Part::Stack, Some(ops)) => Some(match ops.tally(&review.marks) {
-                            (y, 0, 0) if y > 0 => Some(true),
-                            (0, n, 0) if n > 0 => Some(false),
-                            (0, 0, _) => None,
-                            (y, n, open) => {
-                                let each: Vec<String> = [(y, "accepted"), (n, "rejected"), (open, "to review")].iter().filter(|(k, _)| *k > 0).map(|(k, w)| format!("{k} {w}")).collect();
-                                println!("  change\t{}\toperations: {}", h.stack.as_ref().map_or("", |c| c.op.as_str()), each.join(", "));
-                                continue;
-                            }
-                        }),
+                        (stacked::held::Part::Stack, Some(ops)) => {
+                            Some(match ops.tally(&review.marks) {
+                                (y, 0, 0) if y > 0 => Some(true),
+                                (0, n, 0) if n > 0 => Some(false),
+                                (0, 0, _) => None,
+                                (y, n, open) => {
+                                    let each: Vec<String> =
+                                        [(y, "accepted"), (n, "rejected"), (open, "to review")]
+                                            .iter()
+                                            .filter(|(k, _)| *k > 0)
+                                            .map(|(k, w)| format!("{k} {w}"))
+                                            .collect();
+                                    println!(
+                                        "  change\t{}\toperations: {}",
+                                        h.stack.as_ref().map_or("", |c| c.op.as_str()),
+                                        each.join(", ")
+                                    );
+                                    continue;
+                                }
+                            })
+                        }
                         _ => None,
                     };
                     let marked = !pulled || p == stacked::held::Part::Stack;
-                    let mark = match counted.unwrap_or_else(|| review.marks.get(&p.key()).copied()).filter(|_| marked) {
+                    let mark = match counted
+                        .unwrap_or_else(|| review.marks.get(&p.key()).copied())
+                        .filter(|_| marked)
+                    {
                         Some(true) => "\taccepted",
                         Some(false) => "\trejected",
                         None => "",
                     };
                     let what = match p {
-                        stacked::held::Part::Stack => h.stack.as_ref().map_or(String::new(), |c| format!("change\t{}", c.op)),
+                        stacked::held::Part::Stack => h
+                            .stack
+                            .as_ref()
+                            .map_or(String::new(), |c| format!("change\t{}", c.op)),
                         stacked::held::Part::Reply(k) => {
                             let rp = &h.replies[k];
                             let what = match (rp.is_edit(), rp.is_anew()) {
@@ -1755,20 +2185,32 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                             };
                             // To a comment you closed, which accepting it reopens.
                             let closed = match stacked::held::goes(&db, &name, rp) {
-                                stacked::held::Goes::Reopens(_) => "\tto a comment you closed: accepting it reopens the comment",
+                                stacked::held::Goes::Reopens(_) => {
+                                    "\tto a comment you closed: accepting it reopens the comment"
+                                }
                                 _ => "",
                             };
-                            format!("{what}\t{}\t{}{closed}", short_id(&rp.change, &rp.id), rp.text_said().lines().next().unwrap_or(""))
+                            format!(
+                                "{what}\t{}\t{}{closed}",
+                                short_id(&rp.change, &rp.id),
+                                rp.text_said().lines().next().unwrap_or("")
+                            )
                         }
                         stacked::held::Part::Opened(k) => {
                             let n = &h.opened[k];
-                            let first = stacked::thread::thread_turns(&n.text).first().map(|t| t.body.lines().next().unwrap_or("").to_string());
+                            let first = stacked::thread::thread_turns(&n.text)
+                                .first()
+                                .map(|t| t.body.lines().next().unwrap_or("").to_string());
                             format!("opened\t{}\t{}", n.where_said(), first.unwrap_or_default())
                         }
                         #[cfg(feature = "try-push")]
                         stacked::held::Part::Task(k) => {
                             let t = &h.tasks[k];
-                            format!("task\t{}\t{}", t.label, stacked::refs::split(&t.why).0.lines().next().unwrap_or(""))
+                            format!(
+                                "task\t{}\t{}",
+                                t.label,
+                                stacked::refs::split(&t.why).0.lines().next().unwrap_or("")
+                            )
                         }
                     };
                     println!("  {what}{mark}");
@@ -1778,30 +2220,53 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 for (k, t) in h.tools.iter().enumerate() {
                     let state = match t.noted {
                         Some(_) => "noted".to_string(),
-                        None => stacked::refusals::state(&review.marks, k).said().to_string(),
+                        None => stacked::refusals::state(&review.marks, k)
+                            .said()
+                            .to_string(),
                     };
                     let rule = stacked::refusals::rule_of(t, &review.marks, k);
-                    println!("  tool\t{rule}\t{state}\t{}", t.calls.first().map_or("", String::as_str));
+                    println!(
+                        "  tool\t{rule}\t{state}\t{}",
+                        t.calls.first().map_or("", String::as_str)
+                    );
                 }
                 // What a build and test asked as a follow-up from the review
                 // found, to read: its replies, then what it found of each
                 // patch; and the follow-ups going, whose work comes into the
                 // review once they land.
                 for rp in h.replies.iter().filter(|rp| rp.read) {
-                    println!("  found\t{}\t{}", short_id(&rp.change, &rp.id), rp.text_said().lines().next().unwrap_or(""));
+                    println!(
+                        "  found\t{}\t{}",
+                        short_id(&rp.change, &rp.id),
+                        rp.text_said().lines().next().unwrap_or("")
+                    );
                 }
                 for n in h.follow_ups.iter().flat_map(|f| f.found.iter()) {
-                    let first = stacked::thread::thread_turns(&n.text).first().map(|t| t.body.lines().next().unwrap_or("").to_string());
+                    let first = stacked::thread::thread_turns(&n.text)
+                        .first()
+                        .map(|t| t.body.lines().next().unwrap_or("").to_string());
                     println!("  found\t{}\t{}", n.preview, first.unwrap_or_default());
                 }
                 for f in ask::follow_ups_going(&db, &r.id) {
-                    let at = if f.run.is_some() { "with the agent" } else { "waiting its turn" };
-                    println!("  following\t{}\t{at}\t{} comment{}", f.way.said(), f.notes.len(), if f.notes.len() == 1 { "" } else { "s" });
+                    let at = if f.run.is_some() {
+                        "with the agent"
+                    } else {
+                        "waiting its turn"
+                    };
+                    println!(
+                        "  following\t{}\t{at}\t{} comment{}",
+                        f.way.said(),
+                        f.notes.len(),
+                        if f.notes.len() == 1 { "" } else { "s" }
+                    );
                 }
                 // The bug the agent drafted, to read: its form opens as the
                 // editor's review of it closes.
                 if let Some(b) = &h.bug {
-                    println!("  bug\t{} :: {}\t{}\t{}", b.product, b.component, b.bug_type, b.short_desc);
+                    println!(
+                        "  bug\t{} :: {}\t{}\t{}",
+                        b.product, b.component, b.bug_type, b.short_desc
+                    );
                 }
                 // What the linter reported and did not fix, to read: where
                 // each run of it that did ran, then its lines.
@@ -1816,11 +2281,21 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 }
             }
         }
-        Cmd::Review { name, run, send_back: true, effort, model, .. } => {
+        Cmd::Review {
+            name,
+            run,
+            send_back: true,
+            effort,
+            model,
+            ..
+        } => {
             let db = Db::load(path)?;
             let id = match work_of(&db, &name, run.as_deref())? {
                 Some(id) => id,
-                None => stacked::held::queue(&db, &name).first().map(|r| r.id.clone()).ok_or_else(|| Error(format!("nothing on {name} waits for your review")))?,
+                None => stacked::held::queue(&db, &name)
+                    .first()
+                    .map(|r| r.id.clone())
+                    .ok_or_else(|| Error(format!("nothing on {name} waits for your review")))?,
             };
             // Everything you wrote in its review goes back with it: that is
             // what --send-back asks.
@@ -1832,22 +2307,49 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             ask::launch(path)?;
             println!("{id}\t{said}");
         }
-        Cmd::Review { effort: Some(_), .. } => {
-            return err("--effort goes with --send-back: accepting or rejecting the work asks the agent nothing");
+        Cmd::Review {
+            effort: Some(_), ..
+        } => {
+            return err(
+                "--effort goes with --send-back: accepting or rejecting the work asks the agent nothing",
+            );
         }
         Cmd::Review { model: Some(_), .. } => {
-            return err("--model goes with --send-back: accepting or rejecting the work asks the agent nothing");
+            return err(
+                "--model goes with --send-back: accepting or rejecting the work asks the agent nothing",
+            );
         }
-        Cmd::Review { name, run, accept_all, close_asking, .. } => {
+        Cmd::Review {
+            name,
+            run,
+            accept_all,
+            close_asking,
+            ..
+        } => {
             let queued = |db: &Db| -> Result<String> {
-                let queue: Vec<String> = stacked::held::queue(db, &name).into_iter().map(|r| r.id.clone()).collect();
+                let queue: Vec<String> = stacked::held::queue(db, &name)
+                    .into_iter()
+                    .map(|r| r.id.clone())
+                    .collect();
                 Ok(match &run {
-                    Some(run) => match queue.iter().filter(|id| id.starts_with(run.as_str())).collect::<Vec<_>>().as_slice() {
+                    Some(run) => match queue
+                        .iter()
+                        .filter(|id| id.starts_with(run.as_str()))
+                        .collect::<Vec<_>>()
+                        .as_slice()
+                    {
                         [id] => (*id).clone(),
-                        [] => return err(format!("no work on {name} waits for review as {run}: `stacked landed {name}` lists what does")),
+                        [] => {
+                            return err(format!(
+                                "no work on {name} waits for review as {run}: `stacked landed {name}` lists what does"
+                            ));
+                        }
                         _ => return err(format!("{run} names more than one run: give more of it")),
                     },
-                    None => queue.first().cloned().ok_or_else(|| Error(format!("nothing on {name} waits for your review")))?,
+                    None => queue
+                        .first()
+                        .cloned()
+                        .ok_or_else(|| Error(format!("nothing on {name} waits for your review")))?,
                 })
             };
             // Accepted in part, the stack the operations accepted leave is
@@ -1857,16 +2359,25 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             {
                 let db = Db::load(path)?;
                 let id = queued(&db)?;
-                let marks = db.run(&id).map(|r| stacked::held::marks(&db, r)).unwrap_or_default();
-                if let Some(refused) = stacked::held::closing_check(&db, &id, &marks, Some(accept_all))? {
+                let marks = db
+                    .run(&id)
+                    .map(|r| stacked::held::marks(&db, r))
+                    .unwrap_or_default();
+                if let Some(refused) =
+                    stacked::held::closing_check(&db, &id, &marks, Some(accept_all))?
+                {
                     return err(refused);
                 }
             }
             let said = edit_asking(path, |db| {
                 let id = queued(db)?;
                 // A pull's: every part accepted, none rejected.
-                let marks = db.run(&id).map(|r| stacked::held::marks(db, r)).unwrap_or_default();
-                let said = stacked::held::close_with(db, &id, &marks, Some(accept_all), close_asking)?;
+                let marks = db
+                    .run(&id)
+                    .map(|r| stacked::held::marks(db, r))
+                    .unwrap_or_default();
+                let said =
+                    stacked::held::close_with(db, &id, &marks, Some(accept_all), close_asking)?;
                 Ok(format!("{id}\treviewed: {said}"))
             })?;
             // What waited on the review may go.
@@ -1903,7 +2414,11 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             let db = Db::load(path)?;
             let named: Vec<String> = match db.run(&id) {
                 Some(_) => vec![id.clone()],
-                None => db.run_ids().filter(|r| r.starts_with(id.as_str())).map(str::to_string).collect(),
+                None => db
+                    .run_ids()
+                    .filter(|r| r.starts_with(id.as_str()))
+                    .map(str::to_string)
+                    .collect(),
             };
             let id = match named.as_slice() {
                 [one] => one.clone(),
@@ -1916,19 +2431,30 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             ask::launch(path)?;
             if !stopped {
                 let state = format!("{:?}", run.state).to_lowercase();
-                let what = if stacked::held::linted(&run) { "the lint job is over" } else { "its ask landed" };
-                return err(format!("{id} is not running: {what}, {state}: {}", run.summary));
+                let what = if stacked::held::linted(&run) {
+                    "the lint job is over"
+                } else {
+                    "its ask landed"
+                };
+                return err(format!(
+                    "{id} is not running: {what}, {state}: {}",
+                    run.summary
+                ));
             }
             print_run(&run);
         }
         #[cfg(feature = "moz-phab")]
-        Cmd::MozPhab { what: MozPhabWhat::Import { revision, name } } => {
+        Cmd::MozPhab {
+            what: MozPhabWhat::Import { revision, name },
+        } => {
             let r = review::import(path, &here(), &revision, name.as_deref(), &mut |_| {})?;
             let summary = review::said(&Db::load(path)?, &r);
             print_run(&stacked::db::Run { summary, ..r });
         }
         #[cfg(feature = "moz-phab")]
-        Cmd::MozPhab { what: MozPhabWhat::Pull { name } } => {
+        Cmd::MozPhab {
+            what: MozPhabWhat::Pull { name },
+        } => {
             let r = review::pull(path, &name, review::Asked::Stack, &mut |_| {})?;
             let summary = review::said(&Db::load(path)?, &r);
             print_run(&stacked::db::Run { summary, ..r });
@@ -1937,7 +2463,11 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             let from = from.as_deref().map(parse_rev).transpose()?;
             println!("{}", stacked::trim::trim(path, &new, from)?.said(&new));
         }
-        Cmd::Config { key: None, local: false, .. } => {
+        Cmd::Config {
+            key: None,
+            local: false,
+            ..
+        } => {
             let p = stacked::config::path();
             let state = if p.exists() { "read from" } else { "none in" };
             println!("# {state} {}", p.display());
@@ -1946,38 +2476,67 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 if stacked::config::read_local(&l) {
                     println!("# then from {}, this checkout's own, over it", l.display());
                 } else if !l.exists() {
-                    println!("# none in {}, where this checkout's own would be", l.display());
+                    println!(
+                        "# none in {}, where this checkout's own would be",
+                        l.display()
+                    );
                 }
             }
             for w in stacked::config::warnings() {
                 println!("# wrong: {w}");
             }
             let local = stacked::config::local_keys(&here());
-            print!("{}", stacked::config::mark_local(&stacked::config::get().render(), &local));
+            print!(
+                "{}",
+                stacked::config::mark_local(&stacked::config::get().render(), &local)
+            );
         }
-        Cmd::Config { key: None, local: true, .. } => {
+        Cmd::Config {
+            key: None,
+            local: true,
+            ..
+        } => {
             let l = stacked::config::local_file(&here()).map_err(Error)?;
             match std::fs::read_to_string(&l) {
                 Ok(text) => {
-                    println!("# {}, this checkout's own settings, over {}", l.display(), stacked::config::path().display());
+                    println!(
+                        "# {}, this checkout's own settings, over {}",
+                        l.display(),
+                        stacked::config::path().display()
+                    );
                     let at = format!("{}:", l.display());
-                    for w in stacked::config::warnings().iter().filter(|w| w.starts_with(&at)) {
+                    for w in stacked::config::warnings()
+                        .iter()
+                        .filter(|w| w.starts_with(&at))
+                    {
                         println!("# wrong: {w}");
                     }
                     print!("{text}");
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => println!("# none in {}", l.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!("# none in {}", l.display())
+                }
                 Err(e) => return err(format!("{}: {e}", l.display())),
             }
         }
         // The linter is written by `stacked setup lint` alone, in a
         // checkout's own settings; read as any setting is.
-        Cmd::Config { key: Some(key), values, unset: false, .. } if !values.is_empty() && stacked::config::local_only(&key) => {
+        Cmd::Config {
+            key: Some(key),
+            values,
+            unset: false,
+            ..
+        } if !values.is_empty() && stacked::config::local_only(&key) => {
             return err(format!(
                 "{key} is written by `stacked setup lint COMMAND…`, in the checkout's own settings (.stacked/local.toml): `stacked config` reads it; nothing written"
             ));
         }
-        Cmd::Config { key: Some(key), values, unset, local: true } => {
+        Cmd::Config {
+            key: Some(key),
+            values,
+            unset,
+            local: true,
+        } => {
             let dir = here();
             if unset {
                 let l = stacked::config::unset_local(&dir, &key).map_err(Error)?;
@@ -1995,7 +2554,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 eprintln!("stacked: {key} written in {}", l.display());
             }
         }
-        Cmd::Config { key: Some(key), values, unset, local: false } => {
+        Cmd::Config {
+            key: Some(key),
+            values,
+            unset,
+            local: false,
+        } => {
             let p = stacked::config::path();
             if unset {
                 stacked::config::unset(&p, &key).map_err(Error)?;
@@ -2015,7 +2579,9 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 overridden(&here(), &key, &p);
             }
         }
-        Cmd::Setup { what: SetupWhat::Agent { name, tui, global } } => {
+        Cmd::Setup {
+            what: SetupWhat::Agent { name, tui, global },
+        } => {
             let dir = match name {
                 Some(n) => ops::base_of(Db::load(path)?.stack(&n)?)?.0,
                 None => here(),
@@ -2027,26 +2593,45 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 false => stacked::config::local_to_write(&dir).map_err(Error)?,
             };
             let (cfg, wrong) = stacked::config::of(&dir);
-            for w in wrong.iter().filter(|w| !stacked::config::warnings().contains(w)) {
+            for w in wrong
+                .iter()
+                .filter(|w| !stacked::config::warnings().contains(w))
+            {
                 eprintln!("stacked: {w}");
             }
             // The lists now, and whether a file sets each: as they are used
             // there; or the settings' file's own.
             let kinds = stacked::setup::Kind::ALL;
             let (agent, set) = match global {
-                true => (stacked::config::Config::load(&to).0.agent, kinds.map(|k| stacked::config::file_sets(&to, k.key()))),
-                false => (cfg.agent.clone(), kinds.map(|k| stacked::config::set_in(&dir, k.key()).is_some())),
+                true => (
+                    stacked::config::Config::load(&to).0.agent,
+                    kinds.map(|k| stacked::config::file_sets(&to, k.key())),
+                ),
+                false => (
+                    cfg.agent.clone(),
+                    kinds.map(|k| stacked::config::set_in(&dir, k.key()).is_some()),
+                ),
             };
             let top = git::toplevel(&dir).ok().map(PathBuf::from);
             let path_var = std::env::var_os("PATH").unwrap_or_default();
             // What the reviews allowed from now on, the checkout's own.
-            let start = stacked::setup::Start::new(&agent, set, top.as_deref(), &path_var).accepted_in(&dir);
+            let start = stacked::setup::Start::new(&agent, set, top.as_deref(), &path_var)
+                .accepted_in(&dir);
             if tui {
-                eprintln!("stacked: asking the agent, in {}, what tools it has…", dir.display());
+                eprintln!(
+                    "stacked: asking the agent, in {}, what tools it has…",
+                    dir.display()
+                );
             }
             let (tools, servers) = ask::agent_tools(&dir, &cfg)?;
             let said = format!("the agent's tools, in {}", dir.display());
-            let mut s = stacked::setup::Setup::new(&tools, &servers, &start, &to.display().to_string(), &said);
+            let mut s = stacked::setup::Setup::new(
+                &tools,
+                &servers,
+                &start,
+                &to.display().to_string(),
+                &said,
+            );
             let chosen = match tui {
                 true => stacked::setup::run(s)?,
                 false => Some(setup_lines(&mut s, &dir, &to, tools.len())),
@@ -2061,12 +2646,20 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 false => stacked::config::set_local_all(&dir, &settings).map(|_| ()),
             }
             .map_err(Error)?;
-            eprintln!("stacked: the setup is saved in {}: {}", to.display(), chosen.said());
+            eprintln!(
+                "stacked: the setup is saved in {}: {}",
+                to.display(),
+                chosen.said()
+            );
             // What the reviews allowed that you took out: in the checkout's
             // own settings, where they are, with --global too.
             if !chosen.accepted.is_empty() {
                 let at = stacked::config::set_local_all(&dir, &chosen.accepted).map_err(Error)?;
-                eprintln!("stacked: taken out of what reviews allowed from now on, in {}: {}", at.display(), chosen.accepted_said());
+                eprintln!(
+                    "stacked: taken out of what reviews allowed from now on, in {}: {}",
+                    at.display(),
+                    chosen.accepted_said()
+                );
             }
             if global {
                 for (key, _) in &settings {
@@ -2074,10 +2667,13 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 }
             }
         }
-        Cmd::Setup { what: SetupWhat::Lint { command, off } } => {
+        Cmd::Setup {
+            what: SetupWhat::Lint { command, off },
+        } => {
             let dir = here();
             if off {
-                let l = stacked::config::set_local(&dir, "lint.command", &[String::new()]).map_err(Error)?;
+                let l = stacked::config::set_local(&dir, "lint.command", &[String::new()])
+                    .map_err(Error)?;
                 eprintln!(
                     "stacked: lint is turned off in this checkout: command = \"\" is written in {}, and `Lint the stack` is grayed on its stacks (`stacked setup lint COMMAND…` sets a linter again)",
                     l.display()
@@ -2088,7 +2684,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 match stacked::lint::Linter::of(&dir) {
                     stacked::lint::Linter::Set(c) => {
                         println!("{c}");
-                        eprintln!("stacked: this checkout's linter, as {} sets it (`stacked setup lint --off` turns lint off)", l.display());
+                        eprintln!(
+                            "stacked: this checkout's linter, as {} sets it (`stacked setup lint --off` turns lint off)",
+                            l.display()
+                        );
                     }
                     stacked::lint::Linter::Mach => {
                         println!("{}", stacked::lint::MACH);
@@ -2098,33 +2697,50 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                         );
                     }
                     stacked::lint::Linter::Off => {
-                        eprintln!("stacked: lint is turned off in this checkout, as {} sets command = \"\" (`stacked setup lint COMMAND…` sets a linter)", l.display());
+                        eprintln!(
+                            "stacked: lint is turned off in this checkout, as {} sets command = \"\" (`stacked setup lint COMMAND…` sets a linter)",
+                            l.display()
+                        );
                     }
                     stacked::lint::Linter::None => {
-                        return err("no linter is set for this checkout: `stacked setup lint COMMAND…` sets one, a program and its arguments, the files to lint after them");
+                        return err(
+                            "no linter is set for this checkout: `stacked setup lint COMMAND…` sets one, a program and its arguments, the files to lint after them",
+                        );
                     }
                 }
             } else {
                 let c = stacked::lint::quoted(&command);
-                let l = stacked::config::set_local(&dir, "lint.command", std::slice::from_ref(&c)).map_err(Error)?;
-                eprintln!("stacked: the linter of this checkout is `{c}`, written in {}: the editor's `Lint the stack ({c})` runs it on a stack of this checkout", l.display());
+                let l = stacked::config::set_local(&dir, "lint.command", std::slice::from_ref(&c))
+                    .map_err(Error)?;
+                eprintln!(
+                    "stacked: the linter of this checkout is `{c}`, written in {}: the editor's `Lint the stack ({c})` runs it on a stack of this checkout",
+                    l.display()
+                );
             }
         }
         Cmd::LintJob { id } => stacked::lint::run(path, &id)?,
-        Cmd::Head { name, to: Some(n) } => println!("{}", stacked::head::move_to(path, &name, &here(), n)?),
+        Cmd::Head { name, to: Some(n) } => {
+            println!("{}", stacked::head::move_to(path, &name, &here(), n)?)
+        }
         Cmd::Head { name, to: None } => {
             let db = Db::load(path)?;
             let s = db.stack(&name)?;
             ops::base_of(s)?;
             let Some((h, moves)) = stacked::head::moves_of(&db, &name, &here())? else {
-                return err(format!("{} is not a checkout of {name}'s repository", here().display()));
+                return err(format!(
+                    "{} is not a checkout of {name}'s repository",
+                    here().display()
+                ));
             };
             println!("HEAD, {}, is {}", h.git_said(), h.said(&name));
             // Each commit marked: what the two name, when they differ by the
             // revision, or would but for it; else the commit's first line.
             if let stacked::head::At::Stack(on) = &h.at {
                 for (k, theirs, m) in &on.marks {
-                    println!("{}", stacked::head::mark_said(*k, &db.patch(&s.patches[*k]).message, theirs, m));
+                    println!(
+                        "{}",
+                        stacked::head::mark_said(*k, &db.patch(&s.patches[*k]).message, theirs, m)
+                    );
                 }
             }
             // Where Move HEAD may not go, and why it may not move HEAD.
@@ -2169,7 +2785,8 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
 #[cfg(feature = "app")]
 fn opened_as_app() {
     use stacked::bundle;
-    if let Some(env) = bundle::login_env(&bundle::login_shell(), std::time::Duration::from_secs(10)) {
+    if let Some(env) = bundle::login_env(&bundle::login_shell(), std::time::Duration::from_secs(10))
+    {
         bundle::adopt(env);
     }
     // A path the settings give is from the home folder; each window's
@@ -2183,11 +2800,15 @@ fn opened_as_app() {
         .into_iter()
         .map(|s| {
             let mut chars = s.chars();
-            chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+            chars
+                .next()
+                .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
         })
         .collect();
     let settings = stacked::config::Config::load(&stacked::config::path()).0;
-    let named = std::env::var_os("STACKED_FILE").map(PathBuf::from).or(settings.file);
+    let named = std::env::var_os("STACKED_FILE")
+        .map(PathBuf::from)
+        .or(settings.file);
     // No terminal for $EDITOR: a terminal window of its own for it.
     bundle::set_no_terminal();
     stacked::syslog::opens(stacked::syslog::Front::Window);
@@ -2218,7 +2839,9 @@ fn names_database(word: &str) -> bool {
 fn main() {
     // Opened as the system opens StackED's app: StackED, as an app.
     #[cfg(feature = "app")]
-    if std::env::current_exe().is_ok_and(|exe| stacked::launcher::opened(&exe, &std::env::args().collect::<Vec<_>>())) {
+    if std::env::current_exe()
+        .is_ok_and(|exe| stacked::launcher::opened(&exe, &std::env::args().collect::<Vec<_>>()))
+    {
         return opened_as_app();
     }
     // A first argument that is not a command is the file to open, if it
@@ -2232,7 +2855,11 @@ fn main() {
         .collect();
     let mut i = 1;
     while i < argv.len() && argv[i].starts_with('-') {
-        i += if argv[i] == "-f" || argv[i] == "--file" { 2 } else { 1 };
+        i += if argv[i] == "-f" || argv[i] == "--file" {
+            2
+        } else {
+            1
+        };
     }
     if i < argv.len() && !commands.contains(&argv[i]) && names_database(&argv[i]) {
         argv.insert(i, "open".into());
@@ -2255,7 +2882,8 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("stacked.jsonl"));
     // What is wrong with the settings is said: by the editor in its bar,
     // here for the commands, but those asks run by themselves.
-    let quiet = internal(&cli.cmd) || matches!(cli.cmd, Some(Cmd::Open { .. } | Cmd::Config { .. }) | None);
+    let quiet =
+        internal(&cli.cmd) || matches!(cli.cmd, Some(Cmd::Open { .. } | Cmd::Config { .. }) | None);
     if !quiet {
         for w in stacked::config::warnings() {
             eprintln!("stacked: {w}");

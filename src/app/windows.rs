@@ -52,7 +52,12 @@ pub fn not_opened(db: &Path, e: &Error) -> String {
 /// What Open Recent calls each of `dbs`: its file's name, with its folder
 /// after it when another of the same name is listed too.
 pub fn titles(dbs: &[PathBuf]) -> Vec<String> {
-    let name = |p: &PathBuf| p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let name = |p: &PathBuf| {
+        p.file_name().map_or_else(
+            || p.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
     let home = std::env::var_os("HOME").map(PathBuf::from);
     dbs.iter()
         .map(|p| {
@@ -72,11 +77,17 @@ pub fn titles(dbs: &[PathBuf]) -> Vec<String> {
 }
 
 /// What the root's window says with no database open.
-const EMPTY: &str = "No database is open in StackED.\nOpen… in the File menu opens one, and New… makes a new one.";
+const EMPTY: &str =
+    "No database is open in StackED.\nOpen… in the File menu opens one, and New… makes a new one.";
 
 /// The title of the window on the database at `path`.
 pub fn title(path: &Path) -> String {
-    format!("StackED · {}", path.file_name().unwrap_or(path.as_os_str()).to_string_lossy())
+    format!(
+        "StackED · {}",
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+    )
 }
 
 /// What the File menu asks of the system: its dialogs, rfd's
@@ -151,7 +162,10 @@ impl File {
             return self.open_one(db, ask);
         }
         state::recent(&self.state);
-        ask.alert(&format!("{} is no longer there: StackED took it off Open Recent.", db.display()));
+        ask.alert(&format!(
+            "{} is no longer there: StackED took it off Open Recent.",
+            db.display()
+        ));
     }
 
     /// File → Open Recent → Clear Menu: no database is recent.
@@ -215,7 +229,15 @@ impl Windows {
     /// `real`, the name of `$EDITOR`'s program and the menu bar `menu`; the
     /// state is kept in `state`, the windows open too if `keeps`; what goes
     /// wrong is told to `say`.
-    pub fn new(from: Receiver<Opened>, state: PathBuf, keeps: bool, real: [bool; 4], program: String, say: Box<dyn Fn(String)>, menu: Arc<Menu>) -> Windows {
+    pub fn new(
+        from: Receiver<Opened>,
+        state: PathBuf,
+        keeps: bool,
+        real: [bool; 4],
+        program: String,
+        say: Box<dyn Fn(String)>,
+        menu: Arc<Menu>,
+    ) -> Windows {
         Windows {
             root: None,
             bar: Bar::default(),
@@ -252,7 +274,9 @@ impl Windows {
             let next = self.shown.remove(at);
             self.take_over(ctx, next);
         }
-        let (gone, shown): (Vec<Shown>, Vec<Shown>) = std::mem::take(&mut self.shown).into_iter().partition(|s| lock(&s.window).gone);
+        let (gone, shown): (Vec<Shown>, Vec<Shown>) = std::mem::take(&mut self.shown)
+            .into_iter()
+            .partition(|s| lock(&s.window).gone);
         self.shown = shown;
         for s in gone {
             self.let_go(s.path, &s.window);
@@ -275,14 +299,25 @@ impl Windows {
         }
         let area = ctx.available_rect();
         let painter = ctx.layer_painter(egui::LayerId::background());
-        painter.text(area.center(), egui::Align2::CENTER_CENTER, EMPTY, egui::FontId::proportional(15.0), super::FG);
+        painter.text(
+            area.center(),
+            egui::Align2::CENTER_CENTER,
+            EMPTY,
+            egui::FontId::proportional(15.0),
+            super::FG,
+        );
     }
 
     /// `opened` given a window, its database now the most recent: the
     /// root's, if it is empty; else a viewport of its own.
     fn add(&mut self, ctx: &egui::Context, opened: Opened) {
         state::opened(&self.state, &opened.path);
-        let mut window = Window::with(opened.session, self.real, self.program.clone(), Some(self.menu.clone()));
+        let mut window = Window::with(
+            opened.session,
+            self.real,
+            self.program.clone(),
+            Some(self.menu.clone()),
+        );
         if self.root.is_none() {
             window.viewport = egui::ViewportId::ROOT;
             window.session.wakes(ctx, egui::ViewportId::ROOT);
@@ -318,7 +353,9 @@ impl Windows {
             window.sent = None;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title(&next.path)));
-        let info = ctx.input(|i| i.raw.viewports.get(&next.id).cloned()).unwrap_or_default();
+        let info = ctx
+            .input(|i| i.raw.viewports.get(&next.id).cloned())
+            .unwrap_or_default();
         if let Some(outer) = info.outer_rect {
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(outer.min));
         }
@@ -356,7 +393,11 @@ impl Windows {
 
     /// The databases of the windows open, the root's first.
     fn open_now(&self) -> Vec<PathBuf> {
-        self.root.iter().map(|(p, _)| p.clone()).chain(self.shown.iter().map(|s| s.path.clone())).collect()
+        self.root
+            .iter()
+            .map(|(p, _)| p.clone())
+            .chain(self.shown.iter().map(|s| s.path.clone()))
+            .collect()
     }
 
     /// The windows open kept in the state, if they changed and StackED was
@@ -456,7 +497,12 @@ impl eframe::App for Windows {
 /// StackED runs. `keeps` for StackED opened as an app, whose windows open
 /// are kept, to open them again. The state is kept where stacked keeps it
 /// (`home`).
-pub fn run(first: Vec<Opened>, said: Vec<String>, keeps: bool, ask: Arc<dyn Ask + Send + Sync>) -> Result<()> {
+pub fn run(
+    first: Vec<Opened>,
+    said: Vec<String>,
+    keeps: bool,
+    ask: Arc<dyn Ask + Send + Sync>,
+) -> Result<()> {
     let state = crate::home::get().state.clone();
     let builder = super::builder(first.first().map(|o| o.path.as_path()));
     let (to, from) = std::sync::mpsc::channel();
@@ -489,7 +535,9 @@ pub fn run(first: Vec<Opened>, said: Vec<String>, keeps: bool, ask: Arc<dyn Ask 
                 }),
             };
             let program = super::program(&crate::config::get().editor());
-            Ok(Box::new(Windows::new(from, state, keeps, real, program, say, menu)))
+            Ok(Box::new(Windows::new(
+                from, state, keeps, real, program, say, menu,
+            )))
         }),
     )
     .map_err(|e| Error(format!("StackED cannot open its windows: {e}")))
@@ -540,13 +588,27 @@ mod tests {
     /// The window set's root viewport's pass, its window 800 by 600,
     /// `events` its viewport's (a close), `infos` those of the other
     /// viewports, as eframe says them.
-    fn root_with(ctx: &egui::Context, windows: &mut Windows, events: Vec<egui::ViewportEvent>, infos: Vec<(egui::ViewportId, egui::ViewportInfo)>) -> egui::FullOutput {
+    fn root_with(
+        ctx: &egui::Context,
+        windows: &mut Windows,
+        events: Vec<egui::ViewportEvent>,
+        infos: Vec<(egui::ViewportId, egui::ViewportInfo)>,
+    ) -> egui::FullOutput {
         let mut input = egui::RawInput {
             viewport_id: egui::ViewportId::ROOT,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
             ..Default::default()
         };
-        input.viewports.insert(egui::ViewportId::ROOT, egui::ViewportInfo { events, ..Default::default() });
+        input.viewports.insert(
+            egui::ViewportId::ROOT,
+            egui::ViewportInfo {
+                events,
+                ..Default::default()
+            },
+        );
         input.viewports.extend(infos);
         ctx.run(input, |ctx| windows.pass(ctx))
     }
@@ -558,14 +620,31 @@ mod tests {
 
     /// A pass of the window of viewport `id`, as `out`, the root's, said to
     /// run it, its window 800 by 600, `events` its viewport's (a close).
-    fn window(ctx: &egui::Context, out: &egui::FullOutput, id: egui::ViewportId, events: Vec<egui::ViewportEvent>) {
-        let pass = out.viewport_output[&id].viewport_ui_cb.clone().expect("a deferred viewport");
+    fn window(
+        ctx: &egui::Context,
+        out: &egui::FullOutput,
+        id: egui::ViewportId,
+        events: Vec<egui::ViewportEvent>,
+    ) {
+        let pass = out.viewport_output[&id]
+            .viewport_ui_cb
+            .clone()
+            .expect("a deferred viewport");
         let mut input = egui::RawInput {
             viewport_id: id,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
             ..Default::default()
         };
-        input.viewports.insert(id, egui::ViewportInfo { events, ..Default::default() });
+        input.viewports.insert(
+            id,
+            egui::ViewportInfo {
+                events,
+                ..Default::default()
+            },
+        );
         let _ = ctx.run(input, |ctx| pass(ctx));
     }
 
@@ -573,11 +652,23 @@ mod tests {
     /// window the active one or not as `focused` says, which eframe says
     /// twice: in the input, and in the viewport's info. `events`, what was
     /// done in the window.
-    fn window_focused(ctx: &egui::Context, out: &egui::FullOutput, id: egui::ViewportId, focused: bool, events: Vec<egui::Event>) {
-        let pass = out.viewport_output[&id].viewport_ui_cb.clone().expect("a deferred viewport");
+    fn window_focused(
+        ctx: &egui::Context,
+        out: &egui::FullOutput,
+        id: egui::ViewportId,
+        focused: bool,
+        events: Vec<egui::Event>,
+    ) {
+        let pass = out.viewport_output[&id]
+            .viewport_ui_cb
+            .clone()
+            .expect("a deferred viewport");
         let mut input = egui::RawInput {
             viewport_id: id,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
             events,
             focused,
             ..Default::default()
@@ -592,14 +683,21 @@ mod tests {
 
     /// The windows `out` shows, but the root.
     fn windows_in(out: &egui::FullOutput) -> Vec<egui::ViewportId> {
-        let mut ids: Vec<egui::ViewportId> = out.viewport_output.keys().copied().filter(|id| *id != egui::ViewportId::ROOT).collect();
+        let mut ids: Vec<egui::ViewportId> = out
+            .viewport_output
+            .keys()
+            .copied()
+            .filter(|id| *id != egui::ViewportId::ROOT)
+            .collect();
         ids.sort_by_key(|id| format!("{id:?}"));
         ids
     }
 
     /// The commands `out` gives the root's window.
     fn commands(out: &egui::FullOutput) -> Vec<egui::ViewportCommand> {
-        out.viewport_output[&egui::ViewportId::ROOT].commands.clone()
+        out.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone()
     }
 
     /// The texts `out` paints.
@@ -621,7 +719,10 @@ mod tests {
     }
 
     /// As `set`, and its dialogs, to count how many times they were asked.
-    fn set_asked(state: &Path, keeps: bool) -> (Windows, Sender<Opened>, egui::Context, Arc<NoDialogs>) {
+    fn set_asked(
+        state: &Path,
+        keeps: bool,
+    ) -> (Windows, Sender<Opened>, egui::Context, Arc<NoDialogs>) {
         let (to, from) = mpsc::channel();
         let ctx = egui::Context::default();
         let (fonts, real) = super::super::fonts();
@@ -629,8 +730,19 @@ mod tests {
         // As eframe has it: each viewport a window of its own.
         ctx.set_embed_viewports(false);
         let dialogs = Arc::new(NoDialogs::default());
-        let menu = Menu::new(Arc::new(File::new(to.clone(), Box::new(|| {}), state.to_path_buf())), dialogs.clone());
-        let windows = Windows::new(from, state.to_path_buf(), keeps, real, "vim".into(), Box::new(|_| {}), menu);
+        let menu = Menu::new(
+            Arc::new(File::new(to.clone(), Box::new(|| {}), state.to_path_buf())),
+            dialogs.clone(),
+        );
+        let windows = Windows::new(
+            from,
+            state.to_path_buf(),
+            keeps,
+            real,
+            "vim".into(),
+            Box::new(|_| {}),
+            menu,
+        );
         (windows, to, ctx, dialogs)
     }
 
@@ -648,7 +760,16 @@ mod tests {
 
     /// The grid's size, as the editor `inputs` come to was last told it.
     fn size(inputs: &Receiver<Input>) -> Option<(u16, u16)> {
-        inputs.try_iter().filter_map(|i| if let Input::Size(c, r) = i { Some((c, r)) } else { None }).last()
+        inputs
+            .try_iter()
+            .filter_map(|i| {
+                if let Input::Size(c, r) = i {
+                    Some((c, r))
+                } else {
+                    None
+                }
+            })
+            .last()
     }
 
     #[test]
@@ -661,7 +782,13 @@ mod tests {
         let out = root(&ctx, &mut windows);
         assert!(windows_in(&out).is_empty());
         let painted = texts(&out);
-        assert!(painted.iter().any(|t| t == "File") && painted.iter().any(|t| t.starts_with("No database is open in StackED.")), "{painted:?}");
+        assert!(
+            painted.iter().any(|t| t == "File")
+                && painted
+                    .iter()
+                    .any(|t| t.starts_with("No database is open in StackED.")),
+            "{painted:?}"
+        );
         // Two databases opened, the same one twice: the root's window takes
         // the first, and two windows more.
         let a = tmp.path().join("a.jsonl");
@@ -670,14 +797,29 @@ mod tests {
         for path in [&a, &b, &a] {
             std::fs::write(path, "").unwrap();
             let (session, inputs, outputs) = stand_in();
-            to.send(Opened { path: path.clone(), session }).unwrap();
+            to.send(Opened {
+                path: path.clone(),
+                session,
+            })
+            .unwrap();
             editors.push((inputs, outputs));
         }
         let out = root(&ctx, &mut windows);
-        assert!(commands(&out).contains(&egui::ViewportCommand::Title("StackED · a.jsonl".into())), "{:?}", commands(&out));
+        assert!(
+            commands(&out).contains(&egui::ViewportCommand::Title("StackED · a.jsonl".into())),
+            "{:?}",
+            commands(&out)
+        );
         let ids = windows_in(&out);
         assert_eq!(ids.len(), 2);
-        assert_eq!(out.viewport_output[&ids[0]].builder.title.as_deref().map(|t| t.starts_with("StackED · ")), Some(true));
+        assert_eq!(
+            out.viewport_output[&ids[0]]
+                .builder
+                .title
+                .as_deref()
+                .map(|t| t.starts_with("StackED · ")),
+            Some(true)
+        );
         // Each window's pass tells its own editor the grid's size, the
         // root's in the root's pass: as many cells as fit under the bar.
         for id in &ids {
@@ -685,7 +827,10 @@ mod tests {
         }
         for (inputs, _) in &editors {
             let (cols, rows) = size(inputs).expect("a size");
-            assert!(cols as f32 > (800.0 - 2.0 * PAD) / 20.0 && rows > 10, "{cols} by {rows}");
+            assert!(
+                cols as f32 > (800.0 - 2.0 * PAD) / 20.0 && rows > 10,
+                "{cols} by {rows}"
+            );
         }
         // Recent, the latest first, once each.
         assert_eq!(state::recent(&state), [a.clone(), b.clone()]);
@@ -698,12 +843,20 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state.json");
         let (mut windows, to, ctx) = set(&state, true);
-        let (a, b, c) = (tmp.path().join("a.jsonl"), tmp.path().join("b.jsonl"), tmp.path().join("c.jsonl"));
+        let (a, b, c) = (
+            tmp.path().join("a.jsonl"),
+            tmp.path().join("b.jsonl"),
+            tmp.path().join("c.jsonl"),
+        );
         let mut editors = Vec::new();
         for path in [&a, &b, &c] {
             std::fs::write(path, "").unwrap();
             let (session, inputs, outputs) = stand_in();
-            to.send(Opened { path: path.clone(), session }).unwrap();
+            to.send(Opened {
+                path: path.clone(),
+                session,
+            })
+            .unwrap();
             editors.push((inputs, outputs));
         }
         let out = root(&ctx, &mut windows);
@@ -717,17 +870,31 @@ mod tests {
         let out = root(&ctx, &mut windows);
         assert_eq!(windows_in(&out), [ids[1]]);
         assert!(told_to_leave(&editors[1].0));
-        assert!(matches!(editors[0].0.try_recv(), Err(mpsc::TryRecvError::Empty) | Ok(_)));
+        assert!(matches!(
+            editors[0].0.try_recv(),
+            Err(mpsc::TryRecvError::Empty) | Ok(_)
+        ));
         assert_eq!(state::reopen(&state), [a.clone(), c.clone()]);
         // The root's, a's, closed while c's is open: not closed, but a's
         // editor told to leave, and c's window taken into it, with its
         // title, its place and its size; c's viewport gone.
         let place = egui::ViewportInfo {
-            outer_rect: Some(egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(700.0, 500.0))),
-            inner_rect: Some(egui::Rect::from_min_size(egui::pos2(300.0, 228.0), egui::vec2(700.0, 472.0))),
+            outer_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(300.0, 200.0),
+                egui::vec2(700.0, 500.0),
+            )),
+            inner_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(300.0, 228.0),
+                egui::vec2(700.0, 472.0),
+            )),
             ..Default::default()
         };
-        let out = root_with(&ctx, &mut windows, vec![egui::ViewportEvent::Close], vec![(ids[1], place)]);
+        let out = root_with(
+            &ctx,
+            &mut windows,
+            vec![egui::ViewportEvent::Close],
+            vec![(ids[1], place)],
+        );
         let said = commands(&out);
         for command in [
             egui::ViewportCommand::CancelClose,
@@ -744,7 +911,10 @@ mod tests {
         // root's passes, and woken there.
         root(&ctx, &mut windows);
         assert!(size(&editors[2].0).is_some());
-        assert_eq!(windows.root.as_ref().map(|(p, _)| p.clone()), Some(c.clone()));
+        assert_eq!(
+            windows.root.as_ref().map(|(p, _)| p.clone()),
+            Some(c.clone())
+        );
         // c's editor quit: its window, the last, closes, and is not kept
         // from closing; StackED quits, the window kept to open again.
         editors[2].1.send(Output::Bye).unwrap();
@@ -755,7 +925,11 @@ mod tests {
         windows.quit();
         assert!(told_to_leave(&editors[2].0));
         assert_eq!(state::reopen(&state), std::slice::from_ref(&c));
-        assert_eq!(state::recent(&state), [c.clone(), b.clone(), a.clone()], "each recent still");
+        assert_eq!(
+            state::recent(&state),
+            [c.clone(), b.clone(), a.clone()],
+            "each recent still"
+        );
     }
 
     #[test]
@@ -774,7 +948,9 @@ mod tests {
         root(&ctx, &mut windows);
         // Quit: the root's window closes, and is let close with the other
         // open, which is not taken over.
-        let _ = ctx.run(egui::RawInput::default(), |ctx| windows.menu.act(ctx, super::super::menu::Item::Quit));
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            windows.menu.act(ctx, super::super::menu::Item::Quit)
+        });
         let out = root_with(&ctx, &mut windows, vec![egui::ViewportEvent::Close], vec![]);
         assert!(!commands(&out).contains(&egui::ViewportCommand::CancelClose));
         assert_eq!(windows.shown.len(), 1);
@@ -808,10 +984,18 @@ mod tests {
             let w = windows.shown[0].window.lock().unwrap();
             (w.cell, w.origin)
         };
-        let on = |x: u16, y: u16| origin + egui::vec2((x as f32 + 0.5) * cell.x, (y as f32 + 0.5) * cell.y);
+        let on = |x: u16, y: u16| {
+            origin + egui::vec2((x as f32 + 0.5) * cell.x, (y as f32 + 0.5) * cell.y)
+        };
         let moved = |x, y| egui::Event::PointerMoved(on(x, y));
         // What each window sent its editor, but the grid's size.
-        let sent = |w: usize| editors[w].0.try_iter().filter(|i| !matches!(i, Input::Size(..))).collect::<Vec<_>>();
+        let sent = |w: usize| {
+            editors[w]
+                .0
+                .try_iter()
+                .filter(|i| !matches!(i, Input::Size(..)))
+                .collect::<Vec<_>>()
+        };
         // The second window the active one, the first behind it: the mouse
         // going over each in turn is followed over the second only.
         window_focused(&ctx, &out, ids[0], false, vec![moved(1, 1)]);
@@ -827,10 +1011,37 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        window_focused(&ctx, &out, ids[1], false, vec![egui::Event::WindowFocused(false)]);
-        window_focused(&ctx, &out, ids[0], true, vec![egui::Event::WindowFocused(true), moved(1, 1), button(true), button(false)]);
+        window_focused(
+            &ctx,
+            &out,
+            ids[1],
+            false,
+            vec![egui::Event::WindowFocused(false)],
+        );
+        window_focused(
+            &ctx,
+            &out,
+            ids[0],
+            true,
+            vec![
+                egui::Event::WindowFocused(true),
+                moved(1, 1),
+                button(true),
+                button(false),
+            ],
+        );
         assert_eq!(sent(1), [Input::Unhover]);
-        assert_eq!(sent(0), [Input::Hover(1, 1), Input::Click { x: 1, y: 1, right: false }]);
+        assert_eq!(
+            sent(0),
+            [
+                Input::Hover(1, 1),
+                Input::Click {
+                    x: 1,
+                    y: 1,
+                    right: false
+                }
+            ]
+        );
         // Each keeps its own: the mouse over the second, behind now, is not
         // followed; over the first, it is.
         window_focused(&ctx, &out, ids[1], false, vec![moved(3, 3)]);
@@ -856,17 +1067,25 @@ mod tests {
             (w.cell, w.origin)
         };
         let file = out.shapes.iter().find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "File" => Some(t.pos + t.galley.rect.center().to_vec2()),
+            egui::Shape::Text(t) if t.galley.text() == "File" => {
+                Some(t.pos + t.galley.rect.center().to_vec2())
+            }
             _ => None,
         });
         let file = file.expect("the bar's File menu");
-        assert!(origin.y > file.y + 8.0 && origin.x == PAD, "{origin:?}, File at {file:?}");
+        assert!(
+            origin.y > file.y + 8.0 && origin.x == PAD,
+            "{origin:?}, File at {file:?}"
+        );
         let (_, rows) = size(&inputs).unwrap();
         assert_eq!(rows, ((600.0 - origin.y - PAD) / cell.y) as u16);
         let pass = |windows: &mut Windows, events: Vec<egui::Event>| {
             let input = egui::RawInput {
                 viewport_id: egui::ViewportId::ROOT,
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
                 events,
                 ..Default::default()
             };
@@ -896,7 +1115,15 @@ mod tests {
         events.push(j);
         assert_eq!(
             pass(&mut windows, events),
-            [Input::Hover(60, 20), Input::Click { x: 60, y: 20, right: false }, Input::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))]
+            [
+                Input::Hover(60, 20),
+                Input::Click {
+                    x: 60,
+                    y: 20,
+                    right: false
+                },
+                Input::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE))
+            ]
         );
     }
 
@@ -918,12 +1145,18 @@ mod tests {
             let pass = |windows: &mut Windows, events: Vec<egui::Event>| {
                 let input = egui::RawInput {
                     viewport_id: egui::ViewportId::ROOT,
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
                     events,
                     ..Default::default()
                 };
                 let out = ctx.run(input, |ctx| windows.pass(ctx));
-                let sent: Vec<Input> = inputs.try_iter().filter(|i| !matches!(i, Input::Size(..))).collect();
+                let sent: Vec<Input> = inputs
+                    .try_iter()
+                    .filter(|i| !matches!(i, Input::Size(..)))
+                    .collect();
                 (out, sent)
             };
             let key = |key, modifiers| egui::Event::Key {
@@ -943,20 +1176,33 @@ mod tests {
                 ..Default::default()
             };
             let (out, sent) = pass(&mut windows, letters.map(|k| key(k, ctrl)).to_vec());
-            let ctrl_keys = ['n', 'o', 'w', 'q'].map(|c| Input::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)));
+            let ctrl_keys = ['n', 'o', 'w', 'q']
+                .map(|c| Input::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)));
             assert_eq!(sent, ctrl_keys, "{os:?}");
-            assert!(!commands(&out).contains(&egui::ViewportCommand::Close) && !windows.menu.busy(), "{os:?}");
+            assert!(
+                !commands(&out).contains(&egui::ViewportCommand::Close) && !windows.menu.busy(),
+                "{os:?}"
+            );
             // ⌘ with them on macOS: neither the menu's, which takes no key,
             // nor the editor's, which reads no ⌘.
             if os == OperatingSystem::Mac {
-                let (out, sent) = pass(&mut windows, letters.map(|k| key(k, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND)).to_vec());
+                let (out, sent) = pass(
+                    &mut windows,
+                    letters
+                        .map(|k| key(k, egui::Modifiers::MAC_CMD | egui::Modifiers::COMMAND))
+                        .to_vec(),
+                );
                 assert_eq!(sent, []);
-                assert!(!commands(&out).contains(&egui::ViewportCommand::Close) && !windows.menu.busy());
+                assert!(
+                    !commands(&out).contains(&egui::ViewportCommand::Close) && !windows.menu.busy()
+                );
             }
             assert_eq!(asked.0.load(Ordering::Relaxed), 0, "{os:?}");
             // The File menu, open: its items, and no shortcut beside them.
             let file = out.shapes.iter().find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "File" => Some(t.pos + t.galley.rect.center().to_vec2()),
+                egui::Shape::Text(t) if t.galley.text() == "File" => {
+                    Some(t.pos + t.galley.rect.center().to_vec2())
+                }
                 _ => None,
             });
             let file = file.expect("the bar's File menu");
@@ -966,11 +1212,20 @@ mod tests {
                 pressed,
                 modifiers: egui::Modifiers::NONE,
             };
-            pass(&mut windows, vec![egui::Event::PointerMoved(file), button(true), button(false)]);
+            pass(
+                &mut windows,
+                vec![egui::Event::PointerMoved(file), button(true), button(false)],
+            );
             let (out, _) = pass(&mut windows, vec![]);
             let shown = texts(&out);
-            assert!(shown.contains(&"New…".to_string()) && shown.contains(&"Quit StackED".to_string()), "{shown:?}");
-            assert!(!shown.iter().any(|t| t.contains('⌘') || t.contains("Ctrl")), "{os:?}: {shown:?}");
+            assert!(
+                shown.contains(&"New…".to_string()) && shown.contains(&"Quit StackED".to_string()),
+                "{shown:?}"
+            );
+            assert!(
+                !shown.iter().any(|t| t.contains('⌘') || t.contains("Ctrl")),
+                "{os:?}: {shown:?}"
+            );
         }
     }
 
@@ -981,8 +1236,16 @@ mod tests {
         let _ = ctx.run(egui::RawInput::default(), |_| {});
         let font = egui::FontId::proportional(15.0);
         let (_, rows) = &super::super::menu::rows()[0];
-        let shown: String = rows.iter().filter(|r| *r != "—").cloned().chain(["File".into(), "Clear Menu".into(), EMPTY.into()]).collect();
-        let missing: String = shown.chars().filter(|c| !c.is_whitespace() && !ctx.fonts_mut(|f| f.has_glyph(&font, *c))).collect();
+        let shown: String = rows
+            .iter()
+            .filter(|r| *r != "—")
+            .cloned()
+            .chain(["File".into(), "Clear Menu".into(), EMPTY.into()])
+            .collect();
+        let missing: String = shown
+            .chars()
+            .filter(|c| !c.is_whitespace() && !ctx.fonts_mut(|f| f.has_glyph(&font, *c)))
+            .collect();
         assert_eq!(missing, "");
     }
 
@@ -1009,17 +1272,34 @@ mod tests {
         }
         root(&ctx, &mut windows);
         windows.quit();
-        assert!(left.iter().all(|l| l.load(Ordering::Relaxed)), "each editor left before Quit is done");
+        assert!(
+            left.iter().all(|l| l.load(Ordering::Relaxed)),
+            "each editor left before Quit is done"
+        );
         assert!(windows.root.is_none() && windows.shown.is_empty() && windows.leaving.is_empty());
-        assert_eq!(state::reopen(&state).len(), 2, "the windows open at Quit, to open again");
+        assert_eq!(
+            state::reopen(&state).len(),
+            2,
+            "the windows open at Quit, to open again"
+        );
     }
 
     #[test]
     fn a_database_s_editor_runs_in_its_folder_and_open_recent_names_each() {
-        assert_eq!(folder(Path::new("/work/repo/stacked.jsonl")), Path::new("/work/repo"));
+        assert_eq!(
+            folder(Path::new("/work/repo/stacked.jsonl")),
+            Path::new("/work/repo")
+        );
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let dbs = [home.join("a/stacked.jsonl"), PathBuf::from("/b/stacked.jsonl"), PathBuf::from("/c/other.jsonl")];
-        assert_eq!(titles(&dbs), ["stacked.jsonl — ~/a", "stacked.jsonl — /b", "other.jsonl"]);
+        let dbs = [
+            home.join("a/stacked.jsonl"),
+            PathBuf::from("/b/stacked.jsonl"),
+            PathBuf::from("/c/other.jsonl"),
+        ];
+        assert_eq!(
+            titles(&dbs),
+            ["stacked.jsonl — ~/a", "stacked.jsonl — /b", "other.jsonl"]
+        );
         assert_eq!(title(Path::new("/w/x.jsonl")), "StackED · x.jsonl");
     }
 }

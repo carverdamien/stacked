@@ -115,7 +115,12 @@ impl Compact {
     }
 
     fn pos(p: &Panes, which: usize, row: usize) -> Option<usize> {
-        if which == 0 { p.lpos.get(&row) } else { p.rpos.get(&row) }.copied()
+        if which == 0 {
+            p.lpos.get(&row)
+        } else {
+            p.rpos.get(&row)
+        }
+        .copied()
     }
 
     /// How far down a pane can scroll: its last row at the bottom.
@@ -148,7 +153,10 @@ impl Compact {
             };
             let mv = |v: usize| if delta > 0 { v + 1 } else { v - 1 };
             let next = match self.scroll {
-                Scroll::Both => [if l_stuck { li } else { mv(li) }, if r_stuck { ri } else { mv(ri) }],
+                Scroll::Both => [
+                    if l_stuck { li } else { mv(li) },
+                    if r_stuck { ri } else { mv(ri) },
+                ],
                 Scroll::Left if !l_stuck => [mv(li), ri],
                 Scroll::Right if !r_stuck => [li, mv(ri)],
                 _ => [li, ri],
@@ -176,7 +184,10 @@ impl Compact {
             y = h as isize - 1;
         }
         let lines = self.lines(p, h);
-        let last = lines.iter().rposition(|(l, r)| l.is_some() || r.is_some()).unwrap_or(0);
+        let last = lines
+            .iter()
+            .rposition(|(l, r)| l.is_some() || r.is_some())
+            .unwrap_or(0);
         self.y = (y as usize).min(last);
     }
 
@@ -250,10 +261,20 @@ impl Compact {
         let other = 1 - mine;
         // On line `y`, as far as that takes the panes; else no further than
         // their ends.
-        let limit = |which: usize| if y.is_some() { usize::MAX } else { Self::limit(p, which, h) };
+        let limit = |which: usize| {
+            if y.is_some() {
+                usize::MAX
+            } else {
+                Self::limit(p, which, h)
+            }
+        };
         let mut top = [0; 2];
-        top[mine] = pos.saturating_sub(y.unwrap_or(h / 3).min(h - 1)).min(limit(mine));
-        let shared = (0..=row).rev().find(|r| p.lpos.contains_key(r) && p.rpos.contains_key(r));
+        top[mine] = pos
+            .saturating_sub(y.unwrap_or(h / 3).min(h - 1))
+            .min(limit(mine));
+        let shared = (0..=row)
+            .rev()
+            .find(|r| p.lpos.contains_key(r) && p.rpos.contains_key(r));
         top[other] = match shared {
             Some(s) => {
                 let at = Self::pos(p, mine, s).unwrap_or(0) as isize - top[mine] as isize;

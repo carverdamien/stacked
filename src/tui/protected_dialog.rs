@@ -74,13 +74,21 @@ impl ProtectedDialog {
 
     /// Its buttons as drawn, from the left: `< Change them >`, `< Cancel >`.
     pub fn drawn(&self) -> [String; 2] {
-        [format!("< {} >", self.refused.change_label()), "< Cancel >".into()]
+        [
+            format!("< {} >", self.refused.change_label()),
+            "< Cancel >".into(),
+        ]
     }
 
     /// What it says under its buttons while Change them is grayed: that the
     /// field must say accept, and how.
     pub fn note(&self) -> Option<String> {
-        (!self.ready()).then(|| format!("{} is grayed until the field says accept, in lower case and nothing else.", self.refused.change_label()))
+        (!self.ready()).then(|| {
+            format!(
+                "{} is grayed until the field says accept, in lower case and nothing else.",
+                self.refused.change_label()
+            )
+        })
     }
 }
 
@@ -90,7 +98,12 @@ impl ProtectedDialog {
 /// whose patches confirmed it keeps; none for any other action.
 pub(super) fn hand_edit(action: &Action) -> Option<bool> {
     match action {
-        Action::EditPatch | Action::EditCode | Action::EditList | Action::EditWorkList | Action::EditWorkPatch(..) | Action::EditWorkFile(..) => Some(false),
+        Action::EditPatch
+        | Action::EditCode
+        | Action::EditList
+        | Action::EditWorkList
+        | Action::EditWorkPatch(..)
+        | Action::EditWorkFile(..) => Some(false),
         Action::EditAgain | Action::Resolve => Some(true),
         _ => None,
     }
@@ -100,7 +113,13 @@ impl App {
     /// The dialog opened on `refused`, nothing typed, the cursor in its
     /// field: `again`, what was asked; `hand`, before $EDITOR opens on an
     /// edit by hand; `also`, the patches confirmed for it before.
-    pub(super) fn ask_protected(&mut self, refused: Refused, again: Again, hand: bool, also: Vec<String>) {
+    pub(super) fn ask_protected(
+        &mut self,
+        refused: Refused,
+        again: Again,
+        hand: bool,
+        also: Vec<String>,
+    ) {
         self.mode = Mode::Protected(Box::new(ProtectedDialog {
             refused,
             hand,
@@ -146,17 +165,26 @@ impl App {
             Action::EditWorkList | Action::EditWorkPatch(..) | Action::EditWorkFile(..) => {
                 let run = self.reviewing.as_ref()?.run.clone();
                 match action {
-                    Action::EditWorkPatch(at, _) | Action::EditWorkFile(at, ..) => (Some(run), one(*at)),
+                    Action::EditWorkPatch(at, _) | Action::EditWorkFile(at, ..) => {
+                        (Some(run), one(*at))
+                    }
                     _ => (Some(run), 0..all),
                 }
             }
             _ => return None,
         };
         let from = ops::edited_from(&self.db, &self.stack, work.as_deref()).ok()?;
-        let covered = |id: &String| self.hand_once.contains(id) || (continuing && self.hand_ok.contains(id));
+        let covered =
+            |id: &String| self.hand_once.contains(id) || (continuing && self.hand_ok.contains(id));
         let patches: Vec<crate::protected::Changed> =
-            crate::protected::of_edit(&self.db, &self.stack, &from, places).into_iter().filter(|c| !covered(&c.id)).collect();
-        (!patches.is_empty()).then(|| Refused { stack: self.stack.clone(), patches })
+            crate::protected::of_edit(&self.db, &self.stack, &from, places)
+                .into_iter()
+                .filter(|c| !covered(&c.id))
+                .collect();
+        (!patches.is_empty()).then(|| Refused {
+            stack: self.stack.clone(),
+            patches,
+        })
     }
 
     /// A key in dialog `d`: what is typed goes in its field, the cursor
@@ -168,16 +196,24 @@ impl App {
     pub(super) fn protected_key(&mut self, mut d: ProtectedDialog, k: KeyEvent) -> Effect {
         match k.code {
             KeyCode::Esc => return self.protected_cancel(&d),
-            KeyCode::Enter if d.line == BUTTONS_LINE && d.button == CANCEL => return self.protected_cancel(&d),
+            KeyCode::Enter if d.line == BUTTONS_LINE && d.button == CANCEL => {
+                return self.protected_cancel(&d);
+            }
             KeyCode::Enter => return self.protected_change(d),
-            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => d.line = (d.line + 1) % 2,
+            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
+                d.line = (d.line + 1) % 2
+            }
             KeyCode::Left if d.line == BUTTONS_LINE && d.ready() => d.button = CHANGE,
             KeyCode::Right if d.line == BUTTONS_LINE => d.button = CANCEL,
             KeyCode::Backspace => {
                 d.typed.pop();
                 d.line = FIELD_LINE;
             }
-            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) => {
+            KeyCode::Char(c)
+                if !k.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
+            {
                 d.typed.push(c);
                 d.line = FIELD_LINE;
             }
@@ -253,17 +289,28 @@ impl App {
     /// nothing changes; and where the keys go.
     pub(super) fn protected_help(&self, d: &ProtectedDialog) -> Vec<String> {
         let label = d.refused.change_label();
-        let them = if d.refused.patches.len() == 1 { "it" } else { "them" };
+        let them = if d.refused.patches.len() == 1 {
+            "it"
+        } else {
+            "them"
+        };
         let first = match (d.line, d.button) {
-            (BUTTONS_LINE, CANCEL) => "Press Enter to close the dialog: nothing changes, and the bottom line says why.".to_string(),
+            (BUTTONS_LINE, CANCEL) => {
+                "Press Enter to close the dialog: nothing changes, and the bottom line says why."
+                    .to_string()
+            }
             _ if d.hand => format!(
                 "Type accept, in lower case and nothing else, then press Enter, or {label}, to open $EDITOR on the edit all the same: closing its review then changes {them} with no one asked again."
             ),
-            _ => format!("Type accept, in lower case and nothing else, then press Enter, or {label}, to change {them} all the same."),
+            _ => format!(
+                "Type accept, in lower case and nothing else, then press Enter, or {label}, to change {them} all the same."
+            ),
         };
         vec![
             first,
-            format!("Until the field says accept, {label} and Enter do nothing. Press ↑↓ or Tab to go from the field to the buttons and back, ← → from one button to the other. Esc closes the dialog, as Cancel does, and nothing changes."),
+            format!(
+                "Until the field says accept, {label} and Enter do nothing. Press ↑↓ or Tab to go from the field to the buttons and back, ← → from one button to the other. Esc closes the dialog, as Cancel does, and nothing changes."
+            ),
         ]
     }
 
@@ -283,18 +330,32 @@ impl App {
     /// cell clicked to open it. Where the terminal's cursor goes: at the end
     /// of what is typed, while the cursor is in the field.
     pub(super) fn draw_protected(&mut self, buf: &mut Buffer, body: Rect) -> Option<(u16, u16)> {
-        let Mode::Protected(d) = &self.mode else { return None };
+        let Mode::Protected(d) = &self.mode else {
+            return None;
+        };
         let d = (**d).clone();
         let title = d.refused.title(d.hand);
         let screen = buf.area;
         let area = match d.at {
-            Some(_) => Rect::new(screen.x, screen.y + 1, screen.width, screen.height.saturating_sub(2)),
+            Some(_) => Rect::new(
+                screen.x,
+                screen.y + 1,
+                screen.width,
+                screen.height.saturating_sub(2),
+            ),
             None => body,
         };
         let (w, h) = (area.width as usize, area.height as usize);
         // As wide as its title, or a patch's line, but within the ask
         // dialog's widths.
-        let widest = d.refused.lines().iter().map(|l| l.chars().count() + 2).chain([title.chars().count()]).max().unwrap_or(0);
+        let widest = d
+            .refused
+            .lines()
+            .iter()
+            .map(|l| l.chars().count() + 2)
+            .chain([title.chars().count()])
+            .max()
+            .unwrap_or(0);
         let bw = (widest + 6).clamp(64, 78).min(w.saturating_sub(2));
         let text_w = bw.saturating_sub(4).max(1);
         /// A row of the dialog: a line it says, in its style; its field;
@@ -304,12 +365,23 @@ impl App {
             Field,
             Buttons,
         }
-        let said = |text: &str, st: Style| -> Vec<Row> { wrap(text, text_w).into_iter().map(|l| Row::Said(l, st)).collect() };
+        let said = |text: &str, st: Style| -> Vec<Row> {
+            wrap(text, text_w)
+                .into_iter()
+                .map(|l| Row::Said(l, st))
+                .collect()
+        };
         let mut rows: Vec<Row> = Vec::new();
         // Each patch's line, folded under its start.
         for line in d.refused.lines() {
-            for (k, l) in wrap(&line, text_w.saturating_sub(2).max(1)).into_iter().enumerate() {
-                rows.push(Row::Said(if k == 0 { l } else { format!("  {l}") }, Style::new()));
+            for (k, l) in wrap(&line, text_w.saturating_sub(2).max(1))
+                .into_iter()
+                .enumerate()
+            {
+                rows.push(Row::Said(
+                    if k == 0 { l } else { format!("  {l}") },
+                    Style::new(),
+                ));
             }
         }
         let fetched = d.refused.fetched(crate::db::now());
@@ -334,20 +406,50 @@ impl App {
         for (k, row) in rows.iter().enumerate().take(bh.saturating_sub(2)) {
             let r = y + 1 + k;
             match row {
-                Row::Said(text, st) => put(buf, area, x + 1, r, bw - 2, &fit(&format!(" {text}"), bw - 2), *st),
+                Row::Said(text, st) => put(
+                    buf,
+                    area,
+                    x + 1,
+                    r,
+                    bw - 2,
+                    &fit(&format!(" {text}"), bw - 2),
+                    *st,
+                ),
                 // The field, as wide as the box lets it be: what is typed, its
                 // end in sight; under the cursor while the cursor is in it,
                 // the terminal's cursor after what is typed.
                 Row::Field => {
                     let inner = text_w.saturating_sub(2).max(1);
                     let typed: Vec<char> = d.typed.chars().collect();
-                    let shown: String = typed[typed.len().saturating_sub(inner - 1)..].iter().collect();
-                    let st = if d.line == FIELD_LINE { on_cursor(Style::new()) } else { Style::new() };
+                    let shown: String = typed[typed.len().saturating_sub(inner - 1)..]
+                        .iter()
+                        .collect();
+                    let st = if d.line == FIELD_LINE {
+                        on_cursor(Style::new())
+                    } else {
+                        Style::new()
+                    };
                     put(buf, area, x + 1, r, 1, " ", Style::new());
-                    put(buf, area, x + 2, r, inner + 2, &format!("[{}]", fit(&shown, inner)), st);
-                    spot_in(&self.spots, area, (x + 2, r, inner + 2, 1), Spot::ProtectedField);
+                    put(
+                        buf,
+                        area,
+                        x + 2,
+                        r,
+                        inner + 2,
+                        &format!("[{}]", fit(&shown, inner)),
+                        st,
+                    );
+                    spot_in(
+                        &self.spots,
+                        area,
+                        (x + 2, r, inner + 2, 1),
+                        Spot::ProtectedField,
+                    );
                     if d.line == FIELD_LINE && r < area.height as usize {
-                        cursor = Some((area.x + (x + 3 + shown.chars().count()) as u16, area.y + r as u16));
+                        cursor = Some((
+                            area.x + (x + 3 + shown.chars().count()) as u16,
+                            area.y + r as u16,
+                        ));
                     }
                 }
                 // The buttons, each a spot of its own: Change them dim while
@@ -355,8 +457,12 @@ impl App {
                 // on the buttons' line, under the cursor.
                 Row::Buttons => {
                     let on = [d.ready(), true];
-                    let buttons: Vec<(String, bool, bool)> =
-                        d.drawn().into_iter().enumerate().map(|(b, drawn)| (drawn, on[b], d.line == BUTTONS_LINE && d.button == b)).collect();
+                    let buttons: Vec<(String, bool, bool)> = d
+                        .drawn()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(b, drawn)| (drawn, on[b], d.line == BUTTONS_LINE && d.button == b))
+                        .collect();
                     self.draw_buttons(buf, area, (x, r, bw), &buttons, Spot::ProtectedButton);
                 }
             }

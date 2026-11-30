@@ -30,8 +30,12 @@ impl Turned {
     pub fn then(self, next: Turned) -> Option<Turned> {
         let same = |a: i32, b: i32| a.signum() == b.signum();
         match (self, next) {
-            (Turned::Lines(a), Turned::Lines(b)) if same(a, b) => Some(Turned::Lines(a.saturating_add(b))),
-            (Turned::Pages(a), Turned::Pages(b)) if same(a, b) => Some(Turned::Pages(a.saturating_add(b))),
+            (Turned::Lines(a), Turned::Lines(b)) if same(a, b) => {
+                Some(Turned::Lines(a.saturating_add(b)))
+            }
+            (Turned::Pages(a), Turned::Pages(b)) if same(a, b) => {
+                Some(Turned::Pages(a.saturating_add(b)))
+            }
             _ => None,
         }
     }
@@ -42,12 +46,18 @@ impl Turned {
 /// is looked at only after one of the wheel's (`turned`): nothing else is
 /// read ahead of its turn, what an edit in `$EDITOR` does with what comes
 /// meanwhile is as it was.
-pub fn bursts<T>(inputs: impl IntoIterator<Item = T>, turned: impl Fn(&T) -> bool, then: impl Fn(&T, &T) -> Option<T>) -> impl Iterator<Item = T> {
+pub fn bursts<T>(
+    inputs: impl IntoIterator<Item = T>,
+    turned: impl Fn(&T) -> bool,
+    then: impl Fn(&T, &T) -> Option<T>,
+) -> impl Iterator<Item = T> {
     let mut inputs = inputs.into_iter().peekable();
     std::iter::from_fn(move || {
         let mut input = inputs.next()?;
         while turned(&input) {
-            let Some(both) = inputs.peek().and_then(|next| then(&input, next)) else { break };
+            let Some(both) = inputs.peek().and_then(|next| then(&input, next)) else {
+                break;
+            };
             inputs.next();
             input = both;
         }
@@ -122,7 +132,14 @@ impl Wheeled {
             | Wheeled::Settings => Some(self),
             #[cfg(feature = "moz-phab")]
             Wheeled::Submit => Some(self),
-            Wheeled::Stream | Wheeled::Text | Wheeled::Transcript | Wheeled::WhyMain | Wheeled::Menu | Wheeled::Help | Wheeled::Preview | Wheeled::Editor => None,
+            Wheeled::Stream
+            | Wheeled::Text
+            | Wheeled::Transcript
+            | Wheeled::WhyMain
+            | Wheeled::Menu
+            | Wheeled::Help
+            | Wheeled::Preview
+            | Wheeled::Editor => None,
         }
     }
 }
@@ -158,9 +175,20 @@ impl Sight {
 /// middle, the review's pane on the right and the like scroll: what is
 /// pinned over the lines, or a box taking rows of the pane, is given as
 /// rows less.
-pub(super) fn scrolled(rows: usize, lines: usize, top: usize, turned: Option<isize>, free: bool, sight: &Sight) -> usize {
+pub(super) fn scrolled(
+    rows: usize,
+    lines: usize,
+    top: usize,
+    turned: Option<isize>,
+    free: bool,
+    sight: &Sight,
+) -> usize {
     let top = wheeled(rows, lines, top, turned);
-    if free { top } else { in_sight(rows, top, sight) }
+    if free {
+        top
+    } else {
+        in_sight(rows, top, sight)
+    }
 }
 
 /// The top of a pane `rows` high over `lines` lines once the wheel turned
@@ -180,7 +208,11 @@ pub(super) fn in_sight(rows: usize, top: usize, sight: &Sight) -> usize {
         Sight::Nothing => top,
         Sight::Span(s) if s.start < top => s.start,
         Sight::Span(s) if s.end > top + rows => s.end.saturating_sub(rows).min(s.start),
-        Sight::Third(s) if s.start < top || s.end > top + rows => s.start.saturating_sub(rows / 3).max(s.end.saturating_sub(rows)).min(s.start),
+        Sight::Third(s) if s.start < top || s.end > top + rows => s
+            .start
+            .saturating_sub(rows / 3)
+            .max(s.end.saturating_sub(rows))
+            .min(s.start),
         Sight::Span(_) | Sight::Third(_) => top,
     }
 }
@@ -206,11 +238,15 @@ impl App {
             }
             return Effect::None;
         }
-        let Some((x, y)) = at else { return Effect::None };
+        let Some((x, y)) = at else {
+            return Effect::None;
+        };
         // On the screen as it was last drawn, as a click is, once what was
         // done since is drawn.
         self.drawn_again();
-        let Some((place, area)) = self.scrolled_at(x, y) else { return Effect::None };
+        let Some((place, area)) = self.scrolled_at(x, y) else {
+            return Effect::None;
+        };
         // A page: the place's height, a line less.
         let page = (area.height as isize - 1).max(1);
         let lines = match turned {
@@ -249,7 +285,13 @@ impl App {
     /// moved over the patches, and nothing elsewhere.
     fn scrolled_at(&self, x: u16, y: u16) -> Option<(Wheeled, Rect)> {
         let at = ratatui::layout::Position::new(x, y);
-        let (area, place) = self.scrolls.borrow().iter().rev().find(|(r, _)| r.contains(at)).copied()?;
+        let (area, place) = self
+            .scrolls
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(at))
+            .copied()?;
         let alone = |only: Wheeled| (place == only).then_some((place, area));
         match &self.mode {
             Mode::Normal => Some((place, area)),
@@ -259,7 +301,13 @@ impl App {
             Mode::Edit(_) => alone(Wheeled::Editor),
             Mode::Stream { .. } => alone(Wheeled::Middle).map(|(_, area)| (Wheeled::Stream, area)),
             Mode::Moving { .. } | Mode::MovingHead { .. } => alone(Wheeled::Patches),
-            Mode::Ask(_) | Mode::Views(_) | Mode::Protected(_) | Mode::Bug(_) | Mode::Lines(_) | Mode::Prompt(_) | Mode::Find(_) => None,
+            Mode::Ask(_)
+            | Mode::Views(_)
+            | Mode::Protected(_)
+            | Mode::Bug(_)
+            | Mode::Lines(_)
+            | Mode::Prompt(_)
+            | Mode::Find(_) => None,
         }
     }
 
@@ -273,7 +321,10 @@ impl App {
             Wheeled::Stream => {
                 let page = (self.body_h / 2).max(5);
                 let all = match &self.mode {
-                    Mode::Stream { change, id, .. } => self.busy().get(&(change.clone(), id.clone())).map_or(0, |(_, run)| ask::tail(&self.db, run, usize::MAX).len()),
+                    Mode::Stream { change, id, .. } => self
+                        .busy()
+                        .get(&(change.clone(), id.clone()))
+                        .map_or(0, |(_, run)| ask::tail(&self.db, run, usize::MAX).len()),
                     _ => return,
                 };
                 // Lines up from its end: down goes towards its end, and no
@@ -333,11 +384,19 @@ impl App {
 
     /// That `place` is drawn at `(x, y)` of `area`, `w` by `h`, as much of
     /// it as `area` holds: a box, as `spot_in` has it.
-    pub(super) fn scrolls_on(&self, area: Rect, (x, y, w, h): (usize, usize, usize, usize), place: Wheeled) {
+    pub(super) fn scrolls_on(
+        &self,
+        area: Rect,
+        (x, y, w, h): (usize, usize, usize, usize),
+        place: Wheeled,
+    ) {
         let w = w.min((area.width as usize).saturating_sub(x));
         let h = h.min((area.height as usize).saturating_sub(y));
         if w > 0 && h > 0 {
-            self.scrolls_in(Rect::new(area.x + x as u16, area.y + y as u16, w as u16, h as u16), place);
+            self.scrolls_in(
+                Rect::new(area.x + x as u16, area.y + y as u16, w as u16, h as u16),
+                place,
+            );
         }
     }
 }
@@ -348,9 +407,18 @@ mod tests {
 
     #[test]
     fn turns_the_same_way_in_the_same_unit_are_one_turn_and_no_others_are() {
-        assert_eq!(Turned::Lines(2).then(Turned::Lines(3)), Some(Turned::Lines(5)));
-        assert_eq!(Turned::Lines(-1).then(Turned::Lines(-1)), Some(Turned::Lines(-2)));
-        assert_eq!(Turned::Pages(1).then(Turned::Pages(1)), Some(Turned::Pages(2)));
+        assert_eq!(
+            Turned::Lines(2).then(Turned::Lines(3)),
+            Some(Turned::Lines(5))
+        );
+        assert_eq!(
+            Turned::Lines(-1).then(Turned::Lines(-1)),
+            Some(Turned::Lines(-2))
+        );
+        assert_eq!(
+            Turned::Pages(1).then(Turned::Pages(1)),
+            Some(Turned::Pages(2))
+        );
         // The other way: down then up at the end is not the difference.
         assert_eq!(Turned::Lines(3).then(Turned::Lines(-1)), None);
         assert_eq!(Turned::Lines(1).then(Turned::Pages(1)), None);
@@ -360,7 +428,9 @@ mod tests {
     fn a_burst_is_one_turn_and_nothing_else_is_read_ahead_of_its_turn() {
         // Numbers for inputs, those below 0 turns of the wheel, added up.
         let read = std::cell::Cell::new(0);
-        let inputs = [-1, -2, 5, 6, -3].into_iter().inspect(|_| read.set(read.get() + 1));
+        let inputs = [-1, -2, 5, 6, -3]
+            .into_iter()
+            .inspect(|_| read.set(read.get() + 1));
         let mut b = bursts(inputs, |i: &i32| *i < 0, |a, b| (*b < 0).then_some(a + b));
         // The burst: the input after it read to find its end.
         assert_eq!((b.next(), read.get()), (Some(-3), 3));

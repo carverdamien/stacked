@@ -18,7 +18,8 @@ use super::windows::{Ask, File};
 const OPEN_SAYS: &str = "Pick stacked databases (.jsonl files): each opens in a window of its own.";
 
 /// What the Save dialog of File → New… says, over the name to give.
-const NEW_SAYS: &str = "Name the new database: an empty one is made there. StackED never replaces a file.";
+const NEW_SAYS: &str =
+    "Name the new database: an empty one is made there. StackED never replaces a file.";
 
 /// The system's own dialogs, rfd's.
 pub struct System;
@@ -35,7 +36,10 @@ impl Ask for System {
     }
 
     fn new_database(&self) -> Option<PathBuf> {
-        let dialog = databases().set_file_name("stacked.jsonl").set_can_create_directories(true).set_title(NEW_SAYS);
+        let dialog = databases()
+            .set_file_name("stacked.jsonl")
+            .set_can_create_directories(true)
+            .set_title(NEW_SAYS);
         crate::launcher::with_edit_keys(move || dialog.save_file())
     }
 
@@ -90,19 +94,21 @@ impl Dialogs {
         let (to, jobs) = mpsc::channel::<Job>();
         let busy = Arc::new(AtomicBool::new(false));
         let done = busy.clone();
-        let _ = std::thread::Builder::new().name("StackED's dialogs".into()).spawn(move || {
-            for job in jobs {
-                match &job {
-                    Job::New => file.create(&*ask),
-                    Job::Open => file.open(&*ask),
-                    Job::Recent(db) => file.open_recent(db, &*ask),
-                    Job::Alert(text) => ask.alert(text),
+        let _ = std::thread::Builder::new()
+            .name("StackED's dialogs".into())
+            .spawn(move || {
+                for job in jobs {
+                    match &job {
+                        Job::New => file.create(&*ask),
+                        Job::Open => file.open(&*ask),
+                        Job::Recent(db) => file.open_recent(db, &*ask),
+                        Job::Alert(text) => ask.alert(text),
+                    }
+                    if !matches!(job, Job::Alert(_)) {
+                        done.store(false, Ordering::Release);
+                    }
                 }
-                if !matches!(job, Job::Alert(_)) {
-                    done.store(false, Ordering::Release);
-                }
-            }
-        });
+            });
         Dialogs { to, busy }
     }
 

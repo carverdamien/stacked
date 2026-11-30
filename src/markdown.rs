@@ -60,7 +60,9 @@ pub fn drawn(text: &str, width: usize) -> Vec<(Line, Option<usize>)> {
         i += 1;
         // A code block: its lines to its fence, or to the end, as they are.
         if let Some((c, n)) = opens(t) {
-            let end = (i..lines.len()).find(|&k| closes(lines[k].trim_start(), c, n)).unwrap_or(lines.len());
+            let end = (i..lines.len())
+                .find(|&k| closes(lines[k].trim_start(), c, n))
+                .unwrap_or(lines.len());
             out.extend(block(&lines[i..end], width).into_iter().map(|l| (l, None)));
             i = end + 1;
             continue;
@@ -95,8 +97,15 @@ pub fn drawn(text: &str, width: usize) -> Vec<(Line, Option<usize>)> {
         } else if let Some((marker, rest)) = item(t) {
             // Nested by its indent; its lines after the first under its text.
             let indent = " ".repeat(line.len() - t.len());
-            let first = [(indent.clone(), Mark::Plain), (marker.clone(), Mark::Bullet), (" ".to_string(), Mark::Plain)];
-            let next = [(" ".repeat(indent.len() + marker.chars().count() + 1), Mark::Plain)];
+            let first = [
+                (indent.clone(), Mark::Plain),
+                (marker.clone(), Mark::Bullet),
+                (" ".to_string(), Mark::Plain),
+            ];
+            let next = [(
+                " ".repeat(indent.len() + marker.chars().count() + 1),
+                Mark::Plain,
+            )];
             out.extend(of(at, fold(&inline(rest), width, &first, &next)));
         } else {
             out.extend(of(at, fold(&inline(line), width, &[], &[])));
@@ -108,12 +117,17 @@ pub fn drawn(text: &str, width: usize) -> Vec<(Line, Option<usize>)> {
 /// What `text` says first, in a line: its first line that is not blank nor
 /// a code block's fence, without what marks it up.
 pub fn first_line(text: &str) -> String {
-    first_at(text).and_then(|k| text.lines().nth(k)).map(|l| plain(l.trim())).unwrap_or_default()
+    first_at(text)
+        .and_then(|k| text.lines().nth(k))
+        .map(|l| plain(l.trim()))
+        .unwrap_or_default()
 }
 
 /// Where the line `first_line` says is in `text`, from 0.
 fn first_at(text: &str) -> Option<usize> {
-    text.lines().map(str::trim).position(|l| !l.is_empty() && opens(l).is_none())
+    text.lines()
+        .map(str::trim)
+        .position(|l| !l.is_empty() && opens(l).is_none())
 }
 
 /// The line `first_line` says of `text`, as it is written, if it is prose:
@@ -132,7 +146,11 @@ pub fn plain(text: &str) -> String {
         .or_else(|| t.strip_prefix('>').map(str::trim_start))
         .or_else(|| item(t).map(|(_, rest)| rest))
         .unwrap_or(text);
-    inline(rest).into_iter().filter(|(_, m)| *m != Mark::Url).map(|(s, _)| s).collect()
+    inline(rest)
+        .into_iter()
+        .filter(|(_, m)| *m != Mark::Url)
+        .map(|(s, _)| s)
+        .collect()
 }
 
 /// The fence a code block opens with, if `t` (a line, its indent left out)
@@ -152,7 +170,9 @@ fn closes(t: &str, c: char, n: usize) -> bool {
 /// Whether `t` is a rule: three of `-`, `*` or `_` or more, spaces between.
 fn is_rule(t: &str) -> bool {
     let s: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    let Some(c) = s.chars().next() else { return false };
+    let Some(c) = s.chars().next() else {
+        return false;
+    };
     matches!(c, '-' | '*' | '_') && s.chars().count() >= 3 && s.chars().all(|x| x == c)
 }
 
@@ -188,7 +208,10 @@ fn item(t: &str) -> Option<(String, &str)> {
 
 /// `pieces` with what is plain marked `m`; what is marked otherwise keeps it.
 fn marked(pieces: Line, m: Mark) -> Line {
-    pieces.into_iter().map(|(s, x)| (s, if x == Mark::Plain { m } else { x })).collect()
+    pieces
+        .into_iter()
+        .map(|(s, x)| (s, if x == Mark::Plain { m } else { x }))
+        .collect()
 }
 
 /// `s` as `m` after the pieces of `out`: with the last one, if it is `m` too.
@@ -243,11 +266,15 @@ pub fn inline(text: &str) -> Line {
             let before = i.checked_sub(1).map(|b| cs[b]);
             // Opens when it is followed by a word, and, an underscore, not
             // within one (snake_case).
-            let opens = cs.get(i + n).is_some_and(|x| !x.is_whitespace()) && (c == '*' || !before.is_some_and(char::is_alphanumeric));
+            let opens = cs.get(i + n).is_some_and(|x| !x.is_whitespace())
+                && (c == '*' || !before.is_some_and(char::is_alphanumeric));
             if opens && let Some(end) = closing(&cs, i + n, c, n) {
                 flush(&mut out, &mut plain);
                 let inner: String = cs[i + n..end].iter().collect();
-                for (s, m) in marked(inline(&inner), if n == 2 { Mark::Strong } else { Mark::Emph }) {
+                for (s, m) in marked(
+                    inline(&inner),
+                    if n == 2 { Mark::Strong } else { Mark::Emph },
+                ) {
                     push(&mut out, &s, m);
                 }
                 i = end + n;
@@ -274,10 +301,15 @@ pub fn inline(text: &str) -> Line {
         }
         // <https://…>: a link to itself.
         if c == '<'
-            && let Some(end) = cs[i + 1..].iter().position(|x| *x == '>').map(|e| i + 1 + e)
+            && let Some(end) = cs[i + 1..]
+                .iter()
+                .position(|x| *x == '>')
+                .map(|e| i + 1 + e)
         {
             let inner: String = cs[i + 1..end].iter().collect();
-            if (inner.starts_with("http://") || inner.starts_with("https://")) && !inner.contains(char::is_whitespace) {
+            if (inner.starts_with("http://") || inner.starts_with("https://"))
+                && !inner.contains(char::is_whitespace)
+            {
                 flush(&mut out, &mut plain);
                 push(&mut out, &inner, Mark::Link);
                 i = end + 1;
@@ -342,11 +374,17 @@ fn closing(cs: &[char], from: usize, c: char, n: usize) -> Option<usize> {
 /// A link at `i` (`[`): where its text ends (`]`) and its address does
 /// (`)`), if it is one.
 fn link(cs: &[char], i: usize) -> Option<(usize, usize)> {
-    let text_end = cs[i + 1..].iter().position(|x| *x == ']').map(|e| i + 1 + e)?;
+    let text_end = cs[i + 1..]
+        .iter()
+        .position(|x| *x == ']')
+        .map(|e| i + 1 + e)?;
     if cs.get(text_end + 1) != Some(&'(') || text_end == i + 1 {
         return None;
     }
-    let url_end = cs[text_end + 2..].iter().position(|x| *x == ')').map(|e| text_end + 2 + e)?;
+    let url_end = cs[text_end + 2..]
+        .iter()
+        .position(|x| *x == ')')
+        .map(|e| text_end + 2 + e)?;
     Some((text_end, url_end))
 }
 
@@ -363,7 +401,11 @@ enum Align {
 fn cells(line: &str) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
-    let t = if t.ends_with('|') && !t.ends_with("\\|") { &t[..t.len() - 1] } else { t };
+    let t = if t.ends_with('|') && !t.ends_with("\\|") {
+        &t[..t.len() - 1]
+    } else {
+        t
+    };
     let mut out = Vec::new();
     let (mut cur, mut code, mut escaped) = (String::new(), false, false);
     for c in t.chars() {
@@ -407,14 +449,20 @@ fn table(lines: &[&str]) -> Option<(Vec<Vec<String>>, Vec<Align>, usize)> {
     if !head.contains('|') {
         return None;
     }
-    let aligns: Vec<Align> = cells(lines.get(1)?).iter().map(|c| align_of(c)).collect::<Option<_>>()?;
+    let aligns: Vec<Align> = cells(lines.get(1)?)
+        .iter()
+        .map(|c| align_of(c))
+        .collect::<Option<_>>()?;
     let header = cells(head);
     if header.len() != aligns.len() {
         return None;
     }
     let mut rows = vec![header];
     let mut used = 2;
-    while let Some(l) = lines.get(used).filter(|l| !l.trim().is_empty() && l.contains('|')) {
+    while let Some(l) = lines
+        .get(used)
+        .filter(|l| !l.trim().is_empty() && l.contains('|'))
+    {
         rows.push(cells(l));
         used += 1;
     }
@@ -435,7 +483,8 @@ fn fit_columns(natural: &[usize], room: usize) -> Option<Vec<usize>> {
     let (mut left, mut open): (usize, Vec<usize>) = (room, (0..natural.len()).collect());
     loop {
         let share = left / open.len();
-        let (fit, wide): (Vec<usize>, Vec<usize>) = open.iter().partition(|&&c| natural[c] <= share);
+        let (fit, wide): (Vec<usize>, Vec<usize>) =
+            open.iter().partition(|&&c| natural[c] <= share);
         if fit.is_empty() {
             for (k, &c) in wide.iter().enumerate() {
                 widths[c] = share + usize::from(k < left % wide.len());
@@ -462,12 +511,25 @@ fn draw_table(rows: &[Vec<String>], aligns: &[Align], width: usize) -> Option<Ve
             (0..n)
                 .map(|c| {
                     let cell = inline(row.get(c).map_or("", String::as_str));
-                    if r == 0 { marked(cell, Mark::Strong) } else { cell }
+                    if r == 0 {
+                        marked(cell, Mark::Strong)
+                    } else {
+                        cell
+                    }
                 })
                 .collect()
         })
         .collect();
-    let natural: Vec<usize> = (0..n).map(|c| pieces.iter().map(|row| wide(&row[c])).max().unwrap_or(0).max(1)).collect();
+    let natural: Vec<usize> = (0..n)
+        .map(|c| {
+            pieces
+                .iter()
+                .map(|row| wide(&row[c]))
+                .max()
+                .unwrap_or(0)
+                .max(1)
+        })
+        .collect();
     let widths = fit_columns(&natural, width.checked_sub(3 * (n - 1))?)?;
     let mut out = Vec::new();
     for (r, row) in pieces.iter().enumerate() {
@@ -508,10 +570,24 @@ fn draw_table(rows: &[Vec<String>], aligns: &[Align], width: usize) -> Option<Ve
 fn block(lines: &[&str], width: usize) -> Vec<Line> {
     let parts: Vec<String> = lines
         .iter()
-        .flat_map(|l| if l.is_empty() { vec![String::new()] } else { cut(l, width.saturating_sub(2).max(1)) })
+        .flat_map(|l| {
+            if l.is_empty() {
+                vec![String::new()]
+            } else {
+                cut(l, width.saturating_sub(2).max(1))
+            }
+        })
         .collect();
     let wide = parts.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-    parts.into_iter().map(|l| vec![(format!(" {l}{} ", " ".repeat(wide - l.chars().count())), Mark::Block)]).collect()
+    parts
+        .into_iter()
+        .map(|l| {
+            vec![(
+                format!(" {l}{} ", " ".repeat(wide - l.chars().count())),
+                Mark::Block,
+            )]
+        })
+        .collect()
 }
 
 /// `line` cut every `width` characters, its spaces as they are.
@@ -522,7 +598,12 @@ fn cut(line: &str, width: usize) -> Vec<String> {
 
 /// `pieces` folded between words to lines `width` wide: the first after
 /// `first`, the others after `next`. A word wider than a line is cut.
-fn fold(pieces: &[(String, Mark)], width: usize, first: &[(String, Mark)], next: &[(String, Mark)]) -> Vec<Line> {
+fn fold(
+    pieces: &[(String, Mark)],
+    width: usize,
+    first: &[(String, Mark)],
+    next: &[(String, Mark)],
+) -> Vec<Line> {
     let wide = |l: &[(String, Mark)]| l.iter().map(|(s, _)| s.chars().count()).sum::<usize>();
     let mut out = Vec::new();
     let mut line: Line = first.to_vec();
@@ -584,7 +665,10 @@ mod tests {
     use super::*;
 
     fn said(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|l| l.iter().map(|(s, _)| s.as_str()).collect()).collect()
+        lines
+            .iter()
+            .map(|l| l.iter().map(|(s, _)| s.as_str()).collect())
+            .collect()
     }
 
     #[test]
@@ -606,10 +690,19 @@ mod tests {
             ]
         );
         // Not markup: a word's underscores, a lone star, an escape, code's own.
-        assert_eq!(inline("snake_case_name, 2 * 3, \\*x\\*"), [("snake_case_name, 2 * 3, *x*".to_string(), Plain)]);
+        assert_eq!(
+            inline("snake_case_name, 2 * 3, \\*x\\*"),
+            [("snake_case_name, 2 * 3, *x*".to_string(), Plain)]
+        );
         assert_eq!(inline("``a `b` c``"), [("a `b` c".to_string(), Code)]);
-        assert_eq!(inline("**`code` bold**"), [("code".to_string(), Code), (" bold".into(), Strong)]);
-        assert_eq!(inline("<https://x.org/a>"), [("https://x.org/a".to_string(), Link)]);
+        assert_eq!(
+            inline("**`code` bold**"),
+            [("code".to_string(), Code), (" bold".into(), Strong)]
+        );
+        assert_eq!(
+            inline("<https://x.org/a>"),
+            [("https://x.org/a".to_string(), Link)]
+        );
         assert_eq!(inline("**open"), [("**open".to_string(), Plain)]);
         assert_eq!(plain("- **Bold** `x` and [y](z)"), "Bold x and y");
         assert_eq!(first_line("\n```rust\nlet `a` = 1;\n```"), "let a = 1;");
@@ -634,9 +727,21 @@ mod tests {
         // Too wide: each cell folded within its column, the narrow ones as
         // they are.
         let wide = "| a | b |\n|---|---|\n| x | one two three four five six |";
-        assert_eq!(said(&render(wide, 16)), ["a │ b", "──┼─────────────", "x │ one two", "  │ three four", "  │ five six"]);
+        assert_eq!(
+            said(&render(wide, 16)),
+            [
+                "a │ b",
+                "──┼─────────────",
+                "x │ one two",
+                "  │ three four",
+                "  │ five six"
+            ]
+        );
         // Too narrow even so: as it is written.
-        assert_eq!(said(&render("|a|b|c|d|\n|-|-|-|-|", 10)), ["|a|b|c|d|", "|-|-|-|-|"]);
+        assert_eq!(
+            said(&render("|a|b|c|d|\n|-|-|-|-|", 10)),
+            ["|a|b|c|d|", "|-|-|-|-|"]
+        );
         // Pipes, but no row of dashes: no table.
         assert_eq!(said(&render("a | b\nc | d", 20)), ["a | b", "c | d"]);
     }
@@ -667,9 +772,15 @@ mod tests {
         // A code block's lines as wide as its widest, a space either side; a
         // line too wide cut, its spaces kept; an open block goes to the end.
         assert_eq!(said(&render("```\na\nbcd\n```", 20)), [" a   ", " bcd "]);
-        assert_eq!(said(&render("```\n  0123456789abc\n", 10)), ["   012345 ", " 6789abc  "]);
+        assert_eq!(
+            said(&render("```\n  0123456789abc\n", 10)),
+            ["   012345 ", " 6789abc  "]
+        );
         // A word wider than a line is cut where the line ends.
-        assert_eq!(said(&render("0123456789abcdef", 10)), ["0123456789", "abcdef"]);
+        assert_eq!(
+            said(&render("0123456789abcdef", 10)),
+            ["0123456789", "abcdef"]
+        );
     }
 
     #[test]
@@ -678,19 +789,59 @@ mod tests {
         let lines = drawn(text, 20);
         assert_eq!(
             said(&lines.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>()),
-            ["Intro https://a.", "", "• a long item that", "  folds under its", "  text", " code https://b ", "a │ b", "──┼──", "1 │ x", "end"]
+            [
+                "Intro https://a.",
+                "",
+                "• a long item that",
+                "  folds under its",
+                "  text",
+                " code https://b ",
+                "a │ b",
+                "──┼──",
+                "1 │ x",
+                "end"
+            ]
         );
         // A line folded: each piece of it. A table: each of its lines, the
         // rule the row of dashes'. The code block's: none.
         let of: Vec<Option<usize>> = lines.iter().map(|(_, at)| *at).collect();
-        assert_eq!(of, [Some(0), Some(1), Some(2), Some(2), Some(2), None, Some(6), Some(7), Some(8), Some(9)]);
-        assert_eq!(drawn(text, 20).into_iter().map(|(l, _)| l).collect::<Vec<_>>(), render(text, 20));
+        assert_eq!(
+            of,
+            [
+                Some(0),
+                Some(1),
+                Some(2),
+                Some(2),
+                Some(2),
+                None,
+                Some(6),
+                Some(7),
+                Some(8),
+                Some(9)
+            ]
+        );
+        assert_eq!(
+            drawn(text, 20)
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect::<Vec<_>>(),
+            render(text, 20)
+        );
         // A table too narrow, as it is written: each line its own.
-        let narrow: Vec<Option<usize>> = drawn("|a|b|c|d|\n|-|-|-|-|", 10).into_iter().map(|(_, at)| at).collect();
+        let narrow: Vec<Option<usize>> = drawn("|a|b|c|d|\n|-|-|-|-|", 10)
+            .into_iter()
+            .map(|(_, at)| at)
+            .collect();
         assert_eq!(narrow, [Some(0), Some(1)]);
         // The line said first, as it is written, if it is prose.
-        assert_eq!(first_prose("\n  See [the docs](https://a).\nmore"), Some("  See [the docs](https://a)."));
-        assert_eq!(first_line("\n  See [the docs](https://a).\nmore"), "See the docs.");
+        assert_eq!(
+            first_prose("\n  See [the docs](https://a).\nmore"),
+            Some("  See [the docs](https://a).")
+        );
+        assert_eq!(
+            first_line("\n  See [the docs](https://a).\nmore"),
+            "See the docs."
+        );
         assert_eq!(first_prose("\n```rust\nlet `a` = 1;\n```"), None);
         assert_eq!(first_prose(""), None);
     }

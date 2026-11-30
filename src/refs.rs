@@ -93,7 +93,13 @@ pub fn ranges(s: &str) -> Option<Vec<(usize, usize)>> {
 fn ranges_said(ranges: &[(usize, usize)], sep: &str) -> String {
     ranges
         .iter()
-        .map(|&(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") })
+        .map(|&(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a}-{b}")
+            }
+        })
         .collect::<Vec<_>>()
         .join(sep)
 }
@@ -104,7 +110,10 @@ pub fn addressed(s: &str) -> bool {
     let s = s.trim_start();
     s.find("://").is_some_and(|k| {
         let scheme = &s[..k];
-        scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     })
 }
 
@@ -118,21 +127,32 @@ pub fn link(text: &str) -> std::result::Result<String, String> {
         return Err(format!("write the web link to attach: {whole}"));
     }
     let lower = url.to_ascii_lowercase();
-    let Some(scheme) = ["https://", "http://"].into_iter().find(|s| lower.starts_with(s)) else {
-        return Err(format!("a web link starts with https:// or http://: {whole}"));
+    let Some(scheme) = ["https://", "http://"]
+        .into_iter()
+        .find(|s| lower.starts_with(s))
+    else {
+        return Err(format!(
+            "a web link starts with https:// or http://: {whole}"
+        ));
     };
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("a web link has no spaces in it: write each one as %20".into());
     }
     // Its site: after who logs in to it, before its port.
-    let site = url[scheme.len()..].split(['/', '?', '#']).next().unwrap_or_default();
+    let site = url[scheme.len()..]
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
     let host = site.rsplit_once('@').map_or(site, |(_, h)| h);
     let host = match host.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => host.split(':').next().unwrap_or_default(),
     };
     if host.is_empty() {
-        return Err(format!("the link names no site after {}: {whole}", &url[..scheme.len()]));
+        return Err(format!(
+            "the link names no site after {}: {whole}",
+            &url[..scheme.len()]
+        ));
     }
     Ok(url.to_string())
 }
@@ -210,14 +230,21 @@ impl Ref {
                 .join(","),
             Some(_) => return None,
         };
-        let at = match v.get("patch").and_then(|p| p.as_u64().or_else(|| p.as_str()?.trim().parse().ok())) {
+        let at = match v
+            .get("patch")
+            .and_then(|p| p.as_u64().or_else(|| p.as_str()?.trim().parse().ok()))
+        {
             None => At::Top,
             Some(0) => At::Base,
             Some(n) => At::Patch(n as usize),
         };
         Some(Ref {
             file: file.to_string(),
-            ranges: if lines.trim().is_empty() { vec![] } else { ranges(&lines)? },
+            ranges: if lines.trim().is_empty() {
+                vec![]
+            } else {
+                ranges(&lines)?
+            },
             at,
         })
     }
@@ -228,7 +255,12 @@ impl Ref {
         if self.whole() {
             return format!("{} · {}", self.file, self.at_said());
         }
-        format!("{}:{} · {}", self.file, ranges_said(&self.ranges, ", "), self.at_said())
+        format!(
+            "{}:{} · {}",
+            self.file,
+            ranges_said(&self.ranges, ", "),
+            self.at_said()
+        )
     }
 
     /// Which version of the file it is of, said: `as patch 1 leaves it`.
@@ -246,7 +278,10 @@ impl Ref {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Pointer {
     Lines(Ref),
-    Comment { change: String, id: String },
+    Comment {
+        change: String,
+        id: String,
+    },
     Link(String),
     /// The agent's work, by its run, as it was when it was sent back.
     Work(Work),
@@ -288,7 +323,12 @@ impl Work {
     /// turn 2: a change of patch 15 (run 1794482155769), sent back`.
     pub fn said(&self) -> String {
         let turn = self.turn.map_or(String::new(), |k| format!(" of turn {k}"));
-        format!("{}{turn}: {} (run {}), sent back", self.whose(), self.what, self.run)
+        format!(
+            "{}{turn}: {} (run {}), sent back",
+            self.whose(),
+            self.what,
+            self.run
+        )
     }
 }
 
@@ -298,7 +338,9 @@ impl Pointer {
     pub fn line(&self) -> String {
         match self {
             Pointer::Lines(r) => r.line(),
-            Pointer::Comment { change, id } => serde_json::json!({"change": change, "id": id}).to_string(),
+            Pointer::Comment { change, id } => {
+                serde_json::json!({"change": change, "id": id}).to_string()
+            }
             Pointer::Link(url) => url.clone(),
             Pointer::Work(w) => serde_json::json!({ "work": w }).to_string(),
         }
@@ -374,10 +416,17 @@ pub enum Given {
 pub fn of_json(v: Option<&Value>) -> Vec<Given> {
     let given = |r: &Value| match (r.get("url"), r.get("comment")) {
         (Some(u), _) => u.as_str().and_then(|u| link(u).ok()).map(Given::Link),
-        (None, Some(c)) => c.as_str().map(|c| Given::Comment(c.trim().to_string())).filter(|g| *g != Given::Comment(String::new())),
+        (None, Some(c)) => c
+            .as_str()
+            .map(|c| Given::Comment(c.trim().to_string()))
+            .filter(|g| *g != Given::Comment(String::new())),
         (None, None) => Ref::from_json(r).map(Given::Lines),
     };
-    v.and_then(Value::as_array).map_or(vec![], |a| a.iter().map(|r| given(r).unwrap_or(Given::Unread)).collect())
+    v.and_then(Value::as_array).map_or(vec![], |a| {
+        a.iter()
+            .map(|r| given(r).unwrap_or(Given::Unread))
+            .collect()
+    })
 }
 
 /// What an agent wrote, `v`: its text and the references it attaches; a
@@ -401,12 +450,18 @@ pub fn text_and_refs(v: &Value) -> (String, Vec<Given>) {
 /// The references the agent gave, the comments it named found by
 /// `comment` (their change and id): those it names that are none, and
 /// those that do not read, left out.
-pub fn resolved(given: Vec<Given>, first: Option<usize>, comment: &dyn Fn(&str) -> Option<(String, String)>) -> Vec<Pointing> {
+pub fn resolved(
+    given: Vec<Given>,
+    first: Option<usize>,
+    comment: &dyn Fn(&str) -> Option<(String, String)>,
+) -> Vec<Pointing> {
     let mut out: Vec<Pointing> = Vec::new();
     for (k, g) in given.into_iter().enumerate() {
         let to = match g {
             Given::Lines(r) => Some(Pointer::Lines(r)),
-            Given::Comment(name) => comment(&name).map(|(change, id)| Pointer::Comment { change, id }),
+            Given::Comment(name) => {
+                comment(&name).map(|(change, id)| Pointer::Comment { change, id })
+            }
             Given::Link(url) => Some(Pointer::Link(url)),
             Given::Unread => None,
         };
@@ -425,7 +480,11 @@ pub fn resolved(given: Vec<Given>, first: Option<usize>, comment: &dyn Fn(&str) 
 /// What an agent wrote, `v`, its references in a `refs` block at its end,
 /// numbered from `first` in the order it gave them, the comments it names
 /// found by `comment`.
-pub fn written_with(v: &Value, first: usize, comment: &dyn Fn(&str) -> Option<(String, String)>) -> String {
+pub fn written_with(
+    v: &Value,
+    first: usize,
+    comment: &dyn Fn(&str) -> Option<(String, String)>,
+) -> String {
     let (text, given) = text_and_refs(v);
     attach(&text, &resolved(given, Some(first), comment))
 }
@@ -558,7 +617,10 @@ fn listed(inner: &str) -> Option<Vec<usize>> {
     let mut out = Vec::new();
     for part in inner.split(',').map(str::trim) {
         let (a, b) = match part.split_once('-') {
-            Some((a, b)) => (a.trim().parse::<usize>().ok()?, b.trim().parse::<usize>().ok()?),
+            Some((a, b)) => (
+                a.trim().parse::<usize>().ok()?,
+                b.trim().parse::<usize>().ok()?,
+            ),
             None => {
                 let n = part.parse::<usize>().ok()?;
                 (n, n)
@@ -598,14 +660,22 @@ pub fn mentions(text: &str) -> Vec<Mention> {
             // starts, else they are not closed.
             let own = &inner[..inner.find(['\n', '@']).unwrap_or(inner.len())];
             let (len, names) = match own.find('}') {
-                Some(close) => (close + 2, listed(&own[..close]).map_or(Names::Bad, Names::Some)),
+                Some(close) => (
+                    close + 2,
+                    listed(&own[..close]).map_or(Names::Bad, Names::Some),
+                ),
                 // Not closed: as far as a list could go.
                 None => {
-                    let list = own.find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | '-' | ' '))).map_or(own, |k| &own[..k]);
+                    let list = own
+                        .find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | '-' | ' ')))
+                        .map_or(own, |k| &own[..k]);
                     (1 + list.trim_end().len(), Names::Bad)
                 }
             };
-            out.push(Mention { at: at..at + 2 + len, names });
+            out.push(Mention {
+                at: at..at + 2 + len,
+                names,
+            });
             from = at + 2 + len;
             continue;
         }
@@ -616,7 +686,11 @@ pub fn mentions(text: &str) -> Vec<Mention> {
         let n: usize = rest[..digits].parse().unwrap_or(0);
         out.push(Mention {
             at: at..at + 2 + digits,
-            names: if n == 0 { Names::Bad } else { Names::Some(vec![n]) },
+            names: if n == 0 {
+                Names::Bad
+            } else {
+                Names::Some(vec![n])
+            },
         });
         from = at + 2 + digits;
     }
@@ -635,7 +709,11 @@ pub fn holds(m: &Mention, ns: &[usize]) -> bool {
 /// The mentions in `text` that name a reference not attached, of those
 /// numbered `ns`, as they are written.
 pub fn broken<'a>(text: &'a str, ns: &[usize]) -> Vec<&'a str> {
-    mentions(text).into_iter().filter(|m| !holds(m, ns)).map(|m| &text[m.at]).collect()
+    mentions(text)
+        .into_iter()
+        .filter(|m| !holds(m, ns))
+        .map(|m| &text[m.at])
+        .collect()
 }
 
 /// The mentions in what you wrote in comment `n` that name a reference not
@@ -645,7 +723,12 @@ pub fn broken_in(n: &Note) -> Vec<String> {
     crate::thread::thread_turns(&n.text)
         .iter()
         .filter(|t| t.role == crate::thread::Role::You)
-        .flat_map(|t| broken(&t.body, &ns).into_iter().map(str::to_string).collect::<Vec<_>>())
+        .flat_map(|t| {
+            broken(&t.body, &ns)
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
@@ -676,7 +759,11 @@ pub fn pointed(n: &Note) -> Vec<(String, String)> {
 /// turns that stand attach (the agent's), each with whether the agent
 /// attached it.
 pub fn references(n: &Note) -> Vec<(usize, Pointer, bool)> {
-    let mut out: Vec<(usize, Pointer, bool)> = n.attached.iter().filter_map(|a| Some((a.n, a.pointer()?, false))).collect();
+    let mut out: Vec<(usize, Pointer, bool)> = n
+        .attached
+        .iter()
+        .filter_map(|a| Some((a.n, a.pointer()?, false)))
+        .collect();
     for t in crate::thread::thread_turns(&n.text) {
         for p in split(&t.body).1 {
             if let Some(k) = p.n {
@@ -699,8 +786,17 @@ pub fn numbers(n: &Note) -> Vec<usize> {
 /// it, of those its turns attach (deleted ones too), and of one gone since
 /// (`Note::given`).
 pub fn highest(n: &Note) -> usize {
-    let turns = crate::thread::all_turns(&n.text).into_iter().flat_map(|t| split(&t.body).1).filter_map(|p| p.n);
-    n.attached.iter().map(|a| a.n).chain(turns).chain(n.given).max().unwrap_or(0)
+    let turns = crate::thread::all_turns(&n.text)
+        .into_iter()
+        .flat_map(|t| split(&t.body).1)
+        .filter_map(|p| p.n);
+    n.attached
+        .iter()
+        .map(|a| a.n)
+        .chain(turns)
+        .chain(n.given)
+        .max()
+        .unwrap_or(0)
 }
 
 /// The number comment `n`'s next reference takes: one past every one it
@@ -749,7 +845,13 @@ fn context(n: &Note) -> BTreeSet<usize> {
     for t in crate::thread::thread_turns(&n.text) {
         let mut said = BTreeSet::new();
         named_in(&t.body, &ns, &mut said);
-        out.extend(split(&t.body).1.into_iter().filter_map(|p| p.n).filter(|k| !said.contains(k)));
+        out.extend(
+            split(&t.body)
+                .1
+                .into_iter()
+                .filter_map(|p| p.n)
+                .filter(|k| !said.contains(k)),
+        );
     }
     out
 }
@@ -768,7 +870,10 @@ pub fn settle(was: &Note, now: &mut Note, waiting: Option<&str>) -> Vec<usize> {
     let had = numbers(was);
     let own = context(was);
     let after = named(now, waiting);
-    let lost: Vec<usize> = named(was, waiting).into_iter().filter(|k| had.contains(k) && !own.contains(k) && !after.contains(k)).collect();
+    let lost: Vec<usize> = named(was, waiting)
+        .into_iter()
+        .filter(|k| had.contains(k) && !own.contains(k) && !after.contains(k))
+        .collect();
     let mut gone: Vec<usize> = Vec::new();
     if !lost.is_empty() {
         now.attached.retain(|a| {
@@ -782,7 +887,9 @@ pub fn settle(was: &Note, now: &mut Note, waiting: Option<&str>) -> Vec<usize> {
         let mut changed = false;
         for t in turns.iter_mut().filter(|t| !t.deleted) {
             let (body, refs) = split(&t.body);
-            let (out, kept): (Vec<Pointing>, Vec<Pointing>) = refs.into_iter().partition(|p| p.n.is_some_and(|k| lost.contains(&k)));
+            let (out, kept): (Vec<Pointing>, Vec<Pointing>) = refs
+                .into_iter()
+                .partition(|p| p.n.is_some_and(|k| lost.contains(&k)));
             if !out.is_empty() {
                 gone.extend(out.iter().filter_map(|p| p.n));
                 t.body = attach(&body, &kept);
@@ -821,7 +928,10 @@ pub fn detached_said(ns: &[usize]) -> String {
     match names.as_slice() {
         [] => String::new(),
         [one] => format!("{one} is no longer named: it is detached"),
-        [rest @ .., last] => format!("{} and {last} are no longer named: they are detached", rest.join(", ")),
+        [rest @ .., last] => format!(
+            "{} and {last} are no longer named: they are detached",
+            rest.join(", ")
+        ),
     }
 }
 
@@ -829,7 +939,12 @@ pub fn detached_said(ns: &[usize]) -> String {
 /// review says: it goes in the thread once accepted.
 pub fn waiting(db: &Db, change: &str, id: &str) -> Option<String> {
     let (run, k) = crate::held::reply_waiting(db, change, id)?;
-    db.run(&run)?.held.as_ref()?.replies.get(k).map(|rp| rp.text.clone())
+    db.run(&run)?
+        .held
+        .as_ref()?
+        .replies
+        .get(k)
+        .map(|rp| rp.text.clone())
 }
 
 /// Comment (change, id) of stack `name` as it stands: open; open on the
@@ -839,11 +954,18 @@ pub fn find_comment(db: &Db, name: &str, change: &str, id: &str) -> Option<(Note
     if let Some(n) = db.note(change, id) {
         return Some((n.clone(), true));
     }
-    let moved = |n: &&Note| n.moved.as_ref().is_some_and(|m| m.change == change && m.id == id);
+    let moved = |n: &&Note| {
+        n.moved
+            .as_ref()
+            .is_some_and(|m| m.change == change && m.id == id)
+    };
     if let Some(n) = db.stack_notes(name).into_iter().find(moved) {
         return Some((n.clone(), true));
     }
-    db.deleted_notes(name, change).into_iter().find(|(_, n)| n.id == id).map(|(_, n)| (n, false))
+    db.deleted_notes(name, change)
+        .into_iter()
+        .find(|(_, n)| n.id == id)
+        .map(|(_, n)| (n, false))
 }
 
 /// The program that opens web links, when not `$STACKED_OPEN`'s or the
@@ -863,7 +985,9 @@ pub fn opener() -> Option<PathBuf> {
     if let Some(p) = OPENER.lock().unwrap().clone() {
         return Some(p);
     }
-    std::env::var_os("STACKED_OPEN").filter(|p| !p.is_empty()).map(PathBuf::from)
+    std::env::var_os("STACKED_OPEN")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
 }
 
 /// How long the program opening a link is waited for, to say whether it
@@ -892,16 +1016,25 @@ fn opened_with(program: &Path, url: &str) -> std::result::Result<String, String>
     let url = link(url)?;
     let name = program.display();
     let mut c = Command::new(program);
-    c.arg(&url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.arg(&url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     // In a process group of its own: a ctrl-c where stacked was started
     // does not stop the browser it starts.
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = match c.spawn() {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!("the link could not be opened: there is no {name} here to open it ($STACKED_OPEN may name a program that does)"));
+            return Err(format!(
+                "the link could not be opened: there is no {name} here to open it ($STACKED_OPEN may name a program that does)"
+            ));
         }
-        Err(e) => return Err(format!("the link could not be opened: {name} did not run: {e}")),
+        Err(e) => {
+            return Err(format!(
+                "the link could not be opened: {name} did not run: {e}"
+            ));
+        }
     };
     let started = Instant::now();
     loop {
@@ -909,11 +1042,15 @@ fn opened_with(program: &Path, url: &str) -> std::result::Result<String, String>
             Ok(Some(s)) if s.success() => return Ok(url),
             Ok(Some(s)) => {
                 return Err(match s.code() {
-                    Some(code) => format!("the link could not be opened: {name} failed, exiting with {code}"),
+                    Some(code) => {
+                        format!("the link could not be opened: {name} failed, exiting with {code}")
+                    }
                     None => format!("the link could not be opened: {name} was stopped"),
                 });
             }
-            Ok(None) if started.elapsed() < OPENING => std::thread::sleep(Duration::from_millis(10)),
+            Ok(None) if started.elapsed() < OPENING => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
             // Running on: waited for away from here, so that it is not left
             // a zombie once it is done.
             Ok(None) => {
@@ -964,7 +1101,10 @@ mod tests {
 
     #[test]
     fn ranges_are_sorted_and_merged_where_they_touch() {
-        assert_eq!(ranges("200-210, 120-140,7"), Some(vec![(7, 7), (120, 140), (200, 210)]));
+        assert_eq!(
+            ranges("200-210, 120-140,7"),
+            Some(vec![(7, 7), (120, 140), (200, 210)])
+        );
         assert_eq!(ranges("1-3,4,6-8,7-9"), Some(vec![(1, 4), (6, 9)]));
         for wrong in ["", "0", "3-1", "a", "1-b", ","] {
             assert_eq!(ranges(wrong), None, "{wrong:?}");
@@ -980,7 +1120,10 @@ mod tests {
         };
         assert_eq!(r.line(), "dom/base/Foo.cpp:120-140,200 @3");
         assert_eq!(Ref::parse(&r.line()), Some(r.clone()));
-        assert_eq!(r.said(), "dom/base/Foo.cpp:120-140, 200 · as patch 3 leaves it");
+        assert_eq!(
+            r.said(),
+            "dom/base/Foo.cpp:120-140, 200 · as patch 3 leaves it"
+        );
         assert_eq!(Ref::parse("a.txt:2 @0").map(|r| r.at), Some(At::Base));
         assert_eq!(Ref::parse("a.txt:2").map(|r| r.at), Some(At::Top));
         // No lines: the whole file, as the whole stack leaves it or a patch
@@ -992,10 +1135,17 @@ mod tests {
         };
         assert_eq!(whole.line(), "lib/rule.mjs @15");
         assert_eq!(Ref::parse(&whole.line()), Some(whole.clone()));
-        assert_eq!(Ref::parse("lib/rule.mjs: @15"), Some(whole.clone()), "as the editor starts it");
+        assert_eq!(
+            Ref::parse("lib/rule.mjs: @15"),
+            Some(whole.clone()),
+            "as the editor starts it"
+        );
         assert_eq!(whole.said(), "lib/rule.mjs · as patch 15 leaves it");
         assert!(whole.whole() && !r.whole());
-        assert_eq!(Ref::parse("a.txt").map(|r| (r.whole(), r.at)), Some((true, At::Top)));
+        assert_eq!(
+            Ref::parse("a.txt").map(|r| (r.whole(), r.at)),
+            Some((true, At::Top))
+        );
         assert_eq!(Ref::parse("a.txt:x @1"), None);
     }
 
@@ -1020,7 +1170,10 @@ mod tests {
         );
         // What it names is each what it meant: r4 left out, its number too.
         let (_, refs) = split(&text);
-        assert_eq!(refs.iter().map(|p| p.n.unwrap()).collect::<Vec<_>>(), [1, 2, 3, 5]);
+        assert_eq!(
+            refs.iter().map(|p| p.n.unwrap()).collect::<Vec<_>>(),
+            [1, 2, 3, 5]
+        );
         assert!(broken("See @r1, @r{2,3} and @r5.", &[1, 2, 3, 5]).is_empty());
         assert_eq!(of_json(v.get("refs")).len(), 5, "each in its place");
         assert_eq!(of_json(v.get("refs"))[3], Given::Unread);
@@ -1033,10 +1186,16 @@ mod tests {
             "refs": [{"file": "a.txt", "lines": "5,1-2", "patch": 1}, {"file": "b.txt", "lines": [3, "7-8"]}, {"lines": "1"}]
         });
         let text = written(&v);
-        assert_eq!(text, "Look there.\n\n```refs\na.txt:1-2,5 @1\nb.txt:3,7-8\n```");
+        assert_eq!(
+            text,
+            "Look there.\n\n```refs\na.txt:1-2,5 @1\nb.txt:3,7-8\n```"
+        );
         let (body, refs) = split(&text);
         assert_eq!(body, "Look there.");
-        assert_eq!(refs.iter().map(Pointing::line).collect::<Vec<_>>(), ["a.txt:1-2,5 @1", "b.txt:3,7-8"]);
+        assert_eq!(
+            refs.iter().map(Pointing::line).collect::<Vec<_>>(),
+            ["a.txt:1-2,5 @1", "b.txt:3,7-8"]
+        );
         assert_eq!(written(&serde_json::json!("Plain.")), "Plain.");
         assert_eq!(attach("Plain.", &[]), "Plain.");
     }
@@ -1078,7 +1237,11 @@ mod tests {
             ],
             "{text}"
         );
-        assert!(text.contains("\nr3 {\"change\":\"c\",\"id\":\"+x\"}\n") && text.contains("\nr7 a.txt:2\n"), "{text}");
+        assert!(
+            text.contains("\nr3 {\"change\":\"c\",\"id\":\"+x\"}\n")
+                && text.contains("\nr7 a.txt:2\n"),
+            "{text}"
+        );
         // A comment's line, back: its change and id, whatever they hold.
         let odd = Pointer::Comment {
             change: "c".into(),
@@ -1103,7 +1266,12 @@ mod tests {
         n.text += "\n````agent answer\nAs @r3 shows.\n\n```refs\nr3 b.txt:4 @2\nc.txt:1\n```\n````";
         assert_eq!((numbers(&n), next_of(&n)), (vec![1, 2, 3], 4));
         let refs = references(&n);
-        assert_eq!(refs.iter().map(|(k, _, agent)| (*k, *agent)).collect::<Vec<_>>(), [(1, false), (2, false), (3, true)]);
+        assert_eq!(
+            refs.iter()
+                .map(|(k, _, agent)| (*k, *agent))
+                .collect::<Vec<_>>(),
+            [(1, false), (2, false), (3, true)]
+        );
         assert_eq!(refs[2].1, Pointer::Lines(Ref::parse("b.txt:4 @2").unwrap()));
         // A reply of yours naming the agent's is not broken.
         n.text += "\nAnd @r3?";
@@ -1122,20 +1290,47 @@ mod tests {
 
     #[test]
     fn mentions_name_references_one_several_or_all() {
-        let said = |text: &str| mentions(text).into_iter().map(|m| (text[m.at].to_string(), m.names)).collect::<Vec<_>>();
+        let said = |text: &str| {
+            mentions(text)
+                .into_iter()
+                .map(|m| (text[m.at].to_string(), m.names))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(
             said("Which is better, @r1 or @r2?"),
-            [("@r1".into(), Names::Some(vec![1])), ("@r2".into(), Names::Some(vec![2]))]
+            [
+                ("@r1".into(), Names::Some(vec![1])),
+                ("@r2".into(), Names::Some(vec![2]))
+            ]
         );
-        assert_eq!(said("Do @r{1,2,3}, not @r4."), [("@r{1,2,3}".into(), Names::Some(vec![1, 2, 3])), ("@r4".into(), Names::Some(vec![4]))]);
-        assert_eq!(said("@r{2-4, 7}"), [("@r{2-4, 7}".into(), Names::Some(vec![2, 3, 4, 7]))]);
+        assert_eq!(
+            said("Do @r{1,2,3}, not @r4."),
+            [
+                ("@r{1,2,3}".into(), Names::Some(vec![1, 2, 3])),
+                ("@r4".into(), Names::Some(vec![4]))
+            ]
+        );
+        assert_eq!(
+            said("@r{2-4, 7}"),
+            [("@r{2-4, 7}".into(), Names::Some(vec![2, 3, 4, 7]))]
+        );
         assert_eq!(said("Recap @r*"), [("@r*".into(), Names::All)]);
         // Not mentions: a word, an address, a number that goes on in one.
         assert!(said("@return a@r1.org @r2d2 @r alone").is_empty());
         // Mentions that do not read.
-        assert_eq!(said("@r{1, and @r0 and @r{}"), [("@r{1,".into(), Names::Bad), ("@r0".into(), Names::Bad), ("@r{}".into(), Names::Bad)]);
+        assert_eq!(
+            said("@r{1, and @r0 and @r{}"),
+            [
+                ("@r{1,".into(), Names::Bad),
+                ("@r0".into(), Names::Bad),
+                ("@r{}".into(), Names::Bad)
+            ]
+        );
         // Broken: naming what is not attached.
-        assert_eq!(broken("@r1 @r{1,3} @r* @r{x}", &[1, 2]), ["@r{1,3}", "@r{x}"]);
+        assert_eq!(
+            broken("@r1 @r{1,3} @r* @r{x}", &[1, 2]),
+            ["@r{1,3}", "@r{x}"]
+        );
         assert_eq!(broken("Recap @r*", &[]), ["@r*"]);
         assert!(broken("No mention.", &[]).is_empty());
     }
@@ -1156,8 +1351,14 @@ mod tests {
             n: 3,
             to: To::Lines("a.txt:2-3 @1".into()),
         };
-        assert_eq!(serde_json::to_string(&b).unwrap(), r#"{"n":3,"lines":"a.txt:2-3 @1"}"#);
-        assert_eq!((b.name(), b.lines().map(|r| r.said())), ("r3".into(), Some("a.txt:2-3 · as patch 1 leaves it".into())));
+        assert_eq!(
+            serde_json::to_string(&b).unwrap(),
+            r#"{"n":3,"lines":"a.txt:2-3 @1"}"#
+        );
+        assert_eq!(
+            (b.name(), b.lines().map(|r| r.said())),
+            ("r3".into(), Some("a.txt:2-3 · as patch 1 leaves it".into()))
+        );
         assert_eq!(next_n(&[a, b]), 4);
         assert_eq!(next_n(&[]), 1);
     }
@@ -1175,10 +1376,19 @@ mod tests {
         use crate::thread::{Role, append_turn, rewind};
         // r2 named by your comment, r3 the agent's, named by its reply, r1 by
         // your reply; r4 attached for what it says, named by none.
-        let text = append_turn("Is @r2 right?", Role::Agent, "No: @r3 shows why.\n\n```refs\nr3 b.txt:4 @1\n```", Some("answer"));
+        let text = append_turn(
+            "Is @r2 right?",
+            Role::Agent,
+            "No: @r3 shows why.\n\n```refs\nr3 b.txt:4 @1\n```",
+            Some("answer"),
+        );
         let was = Note {
             text: append_turn(&text, Role::You, "And @r1?", None),
-            attached: vec![lines(1, "a.txt:1"), lines(2, "a.txt:2"), lines(4, "a.txt:4")],
+            attached: vec![
+                lines(1, "a.txt:1"),
+                lines(2, "a.txt:2"),
+                lines(4, "a.txt:4"),
+            ],
             ..Default::default()
         };
         // Rewound from your reply: r1, named there only, is detached.
@@ -1187,7 +1397,10 @@ mod tests {
             ..was.clone()
         };
         assert_eq!(settle(&was, &mut now, None), [1]);
-        assert_eq!(now.attached.iter().map(Attached::name).collect::<Vec<_>>(), ["r2", "r4"]);
+        assert_eq!(
+            now.attached.iter().map(Attached::name).collect::<Vec<_>>(),
+            ["r2", "r4"]
+        );
         assert_eq!(numbers(&now), [2, 3, 4]);
         // Rewound from your comment: r2 is detached, r3 goes with the
         // agent's reply, and r4, never named, stays.
@@ -1197,17 +1410,32 @@ mod tests {
             ..was.clone()
         };
         assert_eq!(settle(&was, &mut now, None), [2]);
-        assert_eq!(references(&now).into_iter().map(|(k, ..)| k).collect::<Vec<_>>(), [4]);
+        assert_eq!(
+            references(&now)
+                .into_iter()
+                .map(|(k, ..)| k)
+                .collect::<Vec<_>>(),
+            [4]
+        );
         assert_eq!((now.given, next_of(&now)), (None, 5));
     }
 
     #[test]
     fn an_edit_detaches_what_it_no_longer_names() {
         use crate::thread::{Role, append_turn, replace_last_turn};
-        let text = append_turn(&append_turn("Look here.", Role::Agent, "Seen.", Some("answer")), Role::You, "Compare @r1 and @r{2,3}.", None);
+        let text = append_turn(
+            &append_turn("Look here.", Role::Agent, "Seen.", Some("answer")),
+            Role::You,
+            "Compare @r1 and @r{2,3}.",
+            None,
+        );
         let was = Note {
             text,
-            attached: vec![lines(1, "a.txt:1"), lines(2, "a.txt:2"), lines(3, "a.txt:3")],
+            attached: vec![
+                lines(1, "a.txt:1"),
+                lines(2, "a.txt:2"),
+                lines(3, "a.txt:3"),
+            ],
             ..Default::default()
         };
         // Your reply written again without r2 and r3: both are detached.
@@ -1217,9 +1445,15 @@ mod tests {
         };
         assert_eq!(settle(&was, &mut now, None), [2, 3]);
         assert_eq!(numbers(&now), [1]);
-        assert_eq!(detached_said(&[2, 3]), "r2 and r3 are no longer named: they are detached");
+        assert_eq!(
+            detached_said(&[2, 3]),
+            "r2 and r3 are no longer named: they are detached"
+        );
         assert_eq!(detached_said(&[2]), "r2 is no longer named: it is detached");
-        assert_eq!(detached_said(&[1, 2, 4]), "r1, r2 and r4 are no longer named: they are detached");
+        assert_eq!(
+            detached_said(&[1, 2, 4]),
+            "r1, r2 and r4 are no longer named: they are detached"
+        );
         // Nothing taken away, nothing detached.
         let mut same = was.clone();
         assert!(settle(&was, &mut same, None).is_empty());
@@ -1231,7 +1465,12 @@ mod tests {
         use crate::thread::{Role, append_turn, rewind};
         // Your reply names r1; rewound from it, that mention goes.
         let thread = |first: &str, agent: &str| Note {
-            text: append_turn(&append_turn(first, Role::Agent, agent, Some("answer")), Role::You, "Is @r1 it?", None),
+            text: append_turn(
+                &append_turn(first, Role::Agent, agent, Some("answer")),
+                Role::You,
+                "Is @r1 it?",
+                None,
+            ),
             attached: vec![lines(1, "a.txt:1")],
             ..Default::default()
         };
@@ -1240,23 +1479,46 @@ mod tests {
             ..was.clone()
         };
         // Named still by your comment, by the agent, by @r*: it stays.
-        for (first, agent) in [("See @r1.", "Seen."), ("See.", "@r1 it is."), ("Recap @r*.", "Seen.")] {
+        for (first, agent) in [
+            ("See @r1.", "Seen."),
+            ("See.", "@r1 it is."),
+            ("Recap @r*.", "Seen."),
+        ] {
             let was = thread(first, agent);
             let mut now = rewound(&was);
-            assert!(settle(&was, &mut now, None).is_empty(), "{first:?} {agent:?}");
+            assert!(
+                settle(&was, &mut now, None).is_empty(),
+                "{first:?} {agent:?}"
+            );
             assert_eq!(now.attached, was.attached);
         }
         // Named by nothing else, it goes; but for the agent's reply waiting
         // for review that names it, which goes in once accepted.
         let was = thread("See.", "Seen.");
         let mut now = rewound(&was);
-        assert!(settle(&was, &mut now, Some("As @r1 says.\n\n```refs\nr2 b.txt:1\n```")).is_empty());
+        assert!(
+            settle(
+                &was,
+                &mut now,
+                Some("As @r1 says.\n\n```refs\nr2 b.txt:1\n```")
+            )
+            .is_empty()
+        );
         assert_eq!(now.attached, was.attached);
         let mut now = rewound(&was);
         assert_eq!(settle(&was, &mut now, None), [1]);
         assert!(now.attached.is_empty());
         // Named only in a refs block, it is not named.
-        assert!(named(&Note { text: "```refs\n@r1 a.txt:1\n```".into(), ..was.clone() }, None).is_empty());
+        assert!(
+            named(
+                &Note {
+                    text: "```refs\n@r1 a.txt:1\n```".into(),
+                    ..was.clone()
+                },
+                None
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1272,18 +1534,30 @@ mod tests {
         // kept, but r2, which nothing names any more; r3, never named,
         // stays.
         let old = all_turns(&was.text)[1].body.clone();
-        assert_eq!(kept(&old, "See @r1."), format!("See @r1.\n\n{}", said.split_once("\n\n").unwrap().1));
+        assert_eq!(
+            kept(&old, "See @r1."),
+            format!("See @r1.\n\n{}", said.split_once("\n\n").unwrap().1)
+        );
         let mut now = Note {
             text: edit_turn(&was.text, 1, &kept(&old, "See @r1.")).unwrap(),
             ..was.clone()
         };
         assert_eq!(settle(&was, &mut now, None), [2]);
-        assert_eq!(all_turns(&now.text)[1].body, "See @r1.\n\n```refs\nr1 a.txt:1 @1\nr3 a.txt:3 @1\n```");
+        assert_eq!(
+            all_turns(&now.text)[1].body,
+            "See @r1.\n\n```refs\nr1 a.txt:1 @1\nr3 a.txt:3 @1\n```"
+        );
         assert_eq!(all_turns(&now.text)[1].tag.as_deref(), Some("answer"));
         // What is written with references of its own keeps those; with
         // nothing written, nothing is kept.
-        assert_eq!(kept(&old, "Mine.\n\n```refs\nr9 c.txt:1\n```"), "Mine.\n\n```refs\nr9 c.txt:1\n```");
-        assert_eq!((kept(&old, " "), kept("Plain.", "Plainer.")), (" ".to_string(), "Plainer.".to_string()));
+        assert_eq!(
+            kept(&old, "Mine.\n\n```refs\nr9 c.txt:1\n```"),
+            "Mine.\n\n```refs\nr9 c.txt:1\n```"
+        );
+        assert_eq!(
+            (kept(&old, " "), kept("Plain.", "Plainer.")),
+            (" ".to_string(), "Plainer.".to_string())
+        );
         // One the agent attached without naming it counts as named by its
         // turn: named by you, then no longer, it stays while that turn does.
         let was = Note {
@@ -1318,7 +1592,11 @@ mod tests {
         // a comment, r2.
         let text = render_thread(&[
             turn(Role::You, "Look.", false),
-            turn(Role::Agent, "As @r1 says.\n\n```refs\nr2 {\"change\":\"c\",\"id\":\"+x\"}\n```", true),
+            turn(
+                Role::Agent,
+                "As @r1 says.\n\n```refs\nr2 {\"change\":\"c\",\"id\":\"+x\"}\n```",
+                true,
+            ),
             turn(Role::You, "Well?", false),
         ]);
         let was = Note {
@@ -1338,7 +1616,10 @@ mod tests {
             ..was.clone()
         };
         assert!(settle(&was, &mut now, None).is_empty());
-        assert_eq!((now.attached.clone(), next_of(&now)), (was.attached.clone(), 3));
+        assert_eq!(
+            (now.attached.clone(), next_of(&now)),
+            (was.attached.clone(), 3)
+        );
     }
 
     #[test]
@@ -1348,7 +1629,11 @@ mod tests {
         // number is kept.
         let was = Note {
             text: "See @r1.".into(),
-            attached: vec![lines(1, "a.txt:1"), lines(2, "a.txt:2"), lines(3, "a.txt:3")],
+            attached: vec![
+                lines(1, "a.txt:1"),
+                lines(2, "a.txt:2"),
+                lines(3, "a.txt:3"),
+            ],
             ..Default::default()
         };
         let mut now = Note {
@@ -1366,7 +1651,12 @@ mod tests {
         // The agent's r2 gone with its reply, rewound: 2 is not given again,
         // and r1, never named, stays.
         let was = Note {
-            text: append_turn("Why?", Role::Agent, "@r2 shows it.\n\n```refs\nr2 b.txt:1\n```", Some("answer")),
+            text: append_turn(
+                "Why?",
+                Role::Agent,
+                "@r2 shows it.\n\n```refs\nr2 b.txt:1\n```",
+                Some("answer"),
+            ),
             attached: vec![lines(1, "a.txt:1")],
             ..Default::default()
         };
@@ -1375,7 +1665,10 @@ mod tests {
             ..was.clone()
         };
         assert!(settle(&was, &mut now, None).is_empty());
-        assert_eq!((numbers(&now), now.given, next_of(&now)), (vec![1], Some(2), 3));
+        assert_eq!(
+            (numbers(&now), now.given, next_of(&now)),
+            (vec![1], Some(2), 3)
+        );
     }
 
     #[test]
@@ -1387,23 +1680,42 @@ mod tests {
         };
         assert_eq!(p.line(), "r3 https://example.com/a:12?b=c#d");
         assert_eq!(Pointing::parse(&p.line()), Some(p.clone()));
-        assert_eq!(Pointer::parse(" HTTP://Example.com/A "), Some(Pointer::Link("HTTP://Example.com/A".into())));
+        assert_eq!(
+            Pointer::parse(" HTTP://Example.com/A "),
+            Some(Pointer::Link("HTTP://Example.com/A".into()))
+        );
         // Never lines of a file, nor a file whole, though a colon and a
         // number end it; an address that is no web link is nothing.
-        for url in ["https://example.com/a:12", "http://example.com", "https://example.com/a.txt @2", "ftp://example.com/a:1"] {
+        for url in [
+            "https://example.com/a:12",
+            "http://example.com",
+            "https://example.com/a.txt @2",
+            "ftp://example.com/a:1",
+        ] {
             assert_eq!(Ref::parse(url), None, "{url}");
         }
-        for wrong in ["https://", "https:///a", "ftp://example.com/a:1", "https://exa mple.com"] {
+        for wrong in [
+            "https://",
+            "https:///a",
+            "ftp://example.com/a:1",
+            "https://exa mple.com",
+        ] {
             assert_eq!(Pointer::parse(wrong), None, "{wrong}");
         }
-        assert_eq!(Pointer::parse("a.txt:12"), Some(Pointer::Lines(Ref::parse("a.txt:12").unwrap())));
+        assert_eq!(
+            Pointer::parse("a.txt:12"),
+            Some(Pointer::Lines(Ref::parse("a.txt:12").unwrap()))
+        );
         // In a block, beside lines.
         let lines = Pointing {
             n: Some(4),
             to: Pointer::Lines(Ref::parse("a.txt:2 @1").unwrap()),
         };
         let text = attach("See there.", &[p.clone(), lines.clone()]);
-        assert_eq!(text, "See there.\n\n```refs\nr3 https://example.com/a:12?b=c#d\nr4 a.txt:2 @1\n```");
+        assert_eq!(
+            text,
+            "See there.\n\n```refs\nr3 https://example.com/a:12?b=c#d\nr4 a.txt:2 @1\n```"
+        );
         assert_eq!(split(&text), ("See there.".to_string(), vec![p, lines]));
     }
 
@@ -1420,15 +1732,45 @@ mod tests {
             assert_eq!(link(&format!("  {url} ")).as_deref(), Ok(url), "{url}");
         }
         let why = |text: &str| link(text).unwrap_err();
-        assert_eq!(why(" "), "write the web link to attach: write it whole, as https://example.com/a/b");
-        for not in ["example.com/a", "ftp://example.com/a", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.org", "a.txt:2 @1"] {
-            assert_eq!(why(not), "a web link starts with https:// or http://: write it whole, as https://example.com/a/b", "{not}");
+        assert_eq!(
+            why(" "),
+            "write the web link to attach: write it whole, as https://example.com/a/b"
+        );
+        for not in [
+            "example.com/a",
+            "ftp://example.com/a",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "mailto:a@b.org",
+            "a.txt:2 @1",
+        ] {
+            assert_eq!(
+                why(not),
+                "a web link starts with https:// or http://: write it whole, as https://example.com/a/b",
+                "{not}"
+            );
         }
-        assert_eq!(why("https://exa mple.com"), "a web link has no spaces in it: write each one as %20");
-        for siteless in ["https://", "https:///a", "http://?q", "https://user@/a", "https://:80/a"] {
-            assert!(why(siteless).starts_with("the link names no site after http"), "{siteless}: {}", why(siteless));
+        assert_eq!(
+            why("https://exa mple.com"),
+            "a web link has no spaces in it: write each one as %20"
+        );
+        for siteless in [
+            "https://",
+            "https:///a",
+            "http://?q",
+            "https://user@/a",
+            "https://:80/a",
+        ] {
+            assert!(
+                why(siteless).starts_with("the link names no site after http"),
+                "{siteless}: {}",
+                why(siteless)
+            );
         }
-        assert_eq!(why("HTTPS://"), "the link names no site after HTTPS://: write it whole, as https://example.com/a/b");
+        assert_eq!(
+            why("HTTPS://"),
+            "the link names no site after HTTPS://: write it whole, as https://example.com/a/b"
+        );
     }
 
     #[test]
@@ -1449,11 +1791,20 @@ mod tests {
         assert_eq!(given[0], Given::Link(bug.into()));
         // Not of the web, or a file that is an address: none, each keeping
         // its place.
-        assert_eq!(given[1..5], [Given::Unread, Given::Unread, Given::Unread, Given::Unread]);
+        assert_eq!(
+            given[1..5],
+            [Given::Unread, Given::Unread, Given::Unread, Given::Unread]
+        );
         let text = written_with(&v, 1, &|_| None);
-        assert!(text.ends_with(&format!("```refs\nr1 {bug}\nr6 a.txt:2 @1\n```")), "{text}");
+        assert!(
+            text.ends_with(&format!("```refs\nr1 {bug}\nr6 a.txt:2 @1\n```")),
+            "{text}"
+        );
         assert_eq!(split(&text).1[0].to, Pointer::Link(bug.into()));
-        assert_eq!(written(&serde_json::json!({"text": "See.", "refs": [{"url": bug}]})), format!("See.\n\n```refs\n{bug}\n```"));
+        assert_eq!(
+            written(&serde_json::json!({"text": "See.", "refs": [{"url": bug}]})),
+            format!("See.\n\n```refs\n{bug}\n```")
+        );
     }
 
     #[test]
@@ -1465,12 +1816,21 @@ mod tests {
         let json = serde_json::to_string(&a).unwrap();
         assert_eq!(json, r#"{"n":3,"link":"https://example.com/a/b"}"#);
         assert_eq!(serde_json::from_str::<Attached>(&json).unwrap(), a);
-        assert_eq!((a.lines(), a.pointer()), (None, Some(Pointer::Link("https://example.com/a/b".into()))));
+        assert_eq!(
+            (a.lines(), a.pointer()),
+            (None, Some(Pointer::Link("https://example.com/a/b".into())))
+        );
         // A comment saved before links were kept: what it had attached reads
         // as it was.
         let old = r#"{"change":"c","id":"+x","line":"+x","text":"See @r1 and @r2.","attached":[{"n":1,"comment":{"change":"c","id":"+y"}},{"n":2,"lines":"a.txt:2-3 @1"}],"time":1}"#;
         let n: Note = serde_json::from_str(old).unwrap();
-        assert_eq!(n.attached.iter().map(|a| a.pointer().is_some()).collect::<Vec<_>>(), [true, true]);
+        assert_eq!(
+            n.attached
+                .iter()
+                .map(|a| a.pointer().is_some())
+                .collect::<Vec<_>>(),
+            [true, true]
+        );
         assert_eq!(numbers(&n), [1, 2]);
         // A link is one of the comment's references, not a comment pointed
         // at.
@@ -1480,7 +1840,10 @@ mod tests {
             ..Default::default()
         };
         assert!(pointed(&n).is_empty());
-        assert_eq!(references(&n), [(3, Pointer::Link("https://example.com/a/b".into()), false)]);
+        assert_eq!(
+            references(&n),
+            [(3, Pointer::Link("https://example.com/a/b".into()), false)]
+        );
         assert!(broken_in(&n).is_empty());
         assert_eq!(next_of(&n), 4);
     }
@@ -1494,7 +1857,12 @@ mod tests {
         };
         // r1 and r2 attached, links; your reply names r2; the agent's r3 is
         // a link too, which its reply names.
-        let text = append_turn("Why?", Role::Agent, "See @r3.\n\n```refs\nr3 https://example.com/3\n```", Some("answer"));
+        let text = append_turn(
+            "Why?",
+            Role::Agent,
+            "See @r3.\n\n```refs\nr3 https://example.com/3\n```",
+            Some("answer"),
+        );
         let was = Note {
             text: append_turn(&text, Role::You, "And @r2?", None),
             attached: vec![link(1), link(2)],
@@ -1509,12 +1877,17 @@ mod tests {
             ..was.clone()
         };
         assert_eq!(settle(&was, &mut now, None), [2]);
-        assert_eq!((now.attached.clone(), numbers(&now), next_of(&now)), (vec![link(1)], vec![1, 3], 4));
+        assert_eq!(
+            (now.attached.clone(), numbers(&now), next_of(&now)),
+            (vec![link(1)], vec![1, 3], 4)
+        );
     }
 
     #[test]
     fn work_sent_back_is_named_by_the_heading_of_the_turn_that_sent_it_and_goes_only_with_it() {
-        use crate::thread::{Role, all_turns, append_turn, render_thread, replace_last_turn, rewind};
+        use crate::thread::{
+            Role, all_turns, append_turn, render_thread, replace_last_turn, rewind,
+        };
         let work = Work {
             run: "123".into(),
             turn: Some(2),
@@ -1531,17 +1904,42 @@ mod tests {
         turns[2].sent = Some(crate::thread::Sent { n: 2, pull: false });
         let was = Note {
             text: render_thread(&turns),
-            attached: vec![Attached { n: 1, to: To::Link("https://example.com/1".into()) }, Attached { n: 2, to: To::Work(work) }],
+            attached: vec![
+                Attached {
+                    n: 1,
+                    to: To::Link("https://example.com/1".into()),
+                },
+                Attached {
+                    n: 2,
+                    to: To::Work(work),
+                },
+            ],
             ..Default::default()
         };
-        assert!(was.text.ends_with("```you sent 2\nFix this.\n```"), "{}", was.text);
+        assert!(
+            was.text.ends_with("```you sent 2\nFix this.\n```"),
+            "{}",
+            was.text
+        );
         assert_eq!(all_turns(&was.text)[2].sent.map(|s| s.n), Some(2));
-        assert_eq!((numbers(&was), named(&was, None).into_iter().collect::<Vec<_>>()), (vec![1, 2], vec![2]));
+        assert_eq!(
+            (
+                numbers(&was),
+                named(&was, None).into_iter().collect::<Vec<_>>()
+            ),
+            (vec![1, 2], vec![2])
+        );
         // Written again, the turn keeps its heading: nothing is detached.
-        let mut now = Note { text: replace_last_turn(&was.text, "Fix this, please.").unwrap(), ..was.clone() };
+        let mut now = Note {
+            text: replace_last_turn(&was.text, "Fix this, please.").unwrap(),
+            ..was.clone()
+        };
         assert!(settle(&was, &mut now, None).is_empty());
         // Rewound from it, it goes with it.
-        let mut now = Note { text: rewind(&was.text, 2, "Thanks.").unwrap(), ..was.clone() };
+        let mut now = Note {
+            text: rewind(&was.text, 2, "Thanks.").unwrap(),
+            ..was.clone()
+        };
         assert_eq!(settle(&was, &mut now, None), [2]);
         assert_eq!(next_of(&now), 3);
     }
@@ -1549,21 +1947,41 @@ mod tests {
     #[test]
     fn a_web_link_is_opened_by_the_program_that_opens_links_or_said_why_not() {
         let url = "https://example.com/a/b";
-        assert_eq!(open_with(Path::new("true"), url), "opened https://example.com/a/b in your browser");
-        assert_eq!(open_with(Path::new("false"), url), "the link could not be opened: false failed, exiting with 1");
+        assert_eq!(
+            open_with(Path::new("true"), url),
+            "opened https://example.com/a/b in your browser"
+        );
+        assert_eq!(
+            open_with(Path::new("false"), url),
+            "the link could not be opened: false failed, exiting with 1"
+        );
         assert_eq!(
             open_with(Path::new("/nowhere/at/all/open"), url),
             "the link could not be opened: there is no /nowhere/at/all/open here to open it ($STACKED_OPEN may name a program that does)"
         );
         // What is not a web link is not handed to it, nor to the system's
         // way of opening links.
-        assert!(open_with(Path::new("true"), "file:///etc/passwd").starts_with("a web link starts with https://"));
-        assert!(opened_by_system("file:///etc/passwd").unwrap_err().starts_with("a web link starts with https://"));
+        assert!(
+            open_with(Path::new("true"), "file:///etc/passwd")
+                .starts_with("a web link starts with https://")
+        );
+        assert!(
+            opened_by_system("file:///etc/passwd")
+                .unwrap_err()
+                .starts_with("a web link starts with https://")
+        );
         // The program the tests set is the one that opens links: never the
         // system's, which would open a browser.
         open_links_with(Path::new("true"));
         assert_eq!(opener(), Some(PathBuf::from("true")));
-        assert_eq!(open_link(url), "opened https://example.com/a/b in your browser");
-        assert_eq!(open_url(&format!(" {url} ")), Ok(url.to_string()), "the link as it was opened");
+        assert_eq!(
+            open_link(url),
+            "opened https://example.com/a/b in your browser"
+        );
+        assert_eq!(
+            open_url(&format!(" {url} ")),
+            Ok(url.to_string()),
+            "the link as it was opened"
+        );
     }
 }

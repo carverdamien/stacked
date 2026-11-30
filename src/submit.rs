@@ -70,7 +70,10 @@ impl Via {
             return Ok(Via::StandIn);
         }
         if crate::home::get().dir == Path::new(crate::home::NOWHERE) {
-            return Err("Phabricator is not reached from a process that keeps nothing, as the tests' own".into());
+            return Err(
+                "Phabricator is not reached from a process that keeps nothing, as the tests' own"
+                    .into(),
+            );
         }
         crate::phab::Conduit::for_url(url, place).map(Via::Conduit)
     }
@@ -132,7 +135,9 @@ fn list_end(s: &[char], i: usize) -> Option<usize> {
 /// before it.
 fn specifier_at(s: &[char], i: usize) -> bool {
     let mut end = i;
-    while end < s.len() && (s[end].is_ascii_lowercase() || s[end].is_ascii_digit() || matches!(s[end], '.' | '-')) {
+    while end < s.len()
+        && (s[end].is_ascii_lowercase() || s[end].is_ascii_digit() || matches!(s[end], '.' | '-'))
+    {
         end += 1;
     }
     end > i && matches!(s.get(end), Some('=' | '?'))
@@ -170,7 +175,11 @@ fn specs(s: &[char], kinds: &[char]) -> Vec<Spec> {
             (from, end)
         });
         let end = names.map_or(from, |(_, e)| e);
-        out.push(Spec { start: i, end, names });
+        out.push(Spec {
+            start: i,
+            end,
+            names,
+        });
         i = end;
     }
     out
@@ -217,7 +226,10 @@ fn morph_blocking(t: &str) -> String {
                     true => nick.pop().map(String::from).unwrap_or_default(),
                     false => String::new(),
                 };
-                let names: Vec<String> = nick.split(',').map(|n| format!("{}!", n.trim_end_matches('!'))).collect();
+                let names: Vec<String> = nick
+                    .split(',')
+                    .map(|n| format!("{}!", n.trim_end_matches('!')))
+                    .collect();
                 out.push_str(&format!("r={}{suffix}", names.join(",")));
                 i = j;
                 continue;
@@ -265,7 +277,8 @@ fn replace_reviewers(t: &str, request: &[String], granted: &[String]) -> String 
     }
     let said = lists.join(" ");
     let c: Vec<char> = t.chars().collect();
-    let specified = (0..c.len().saturating_sub(1)).any(|j| c[j] == 'r' && matches!(c[j + 1], '=' | '?') && (j == 0 || !word(c[j - 1])));
+    let specified = (0..c.len().saturating_sub(1))
+        .any(|j| c[j] == 'r' && matches!(c[j + 1], '=' | '?') && (j == 0 || !word(c[j - 1])));
     if !specified {
         return format!("{t} {said}").trim().to_string();
     }
@@ -326,7 +339,11 @@ pub fn wip_title(first: &str) -> Titled {
         Some(b) => {
             let p: Vec<char> = preview.chars().collect();
             match bug_in(&p) {
-                Some((i, j, _)) => format!("{}Bug {b}{}", p[..i].iter().collect::<String>(), p[j..].iter().collect::<String>()),
+                Some((i, j, _)) => format!(
+                    "{}Bug {b}{}",
+                    p[..i].iter().collect::<String>(),
+                    p[j..].iter().collect::<String>()
+                ),
                 None => format!("Bug {b} - {t}"),
             }
         }
@@ -334,7 +351,11 @@ pub fn wip_title(first: &str) -> Titled {
     };
     // `^(?:WIP[: ]|WIP$)`, in any case, taken off.
     let p: Vec<char> = preview.chars().collect();
-    let wip = p.len() >= 3 && p[..3].iter().collect::<String>().eq_ignore_ascii_case("wip");
+    let wip = p.len() >= 3
+        && p[..3]
+            .iter()
+            .collect::<String>()
+            .eq_ignore_ascii_case("wip");
     let rest: String = match (wip, p.get(3)) {
         (true, Some(':' | ' ')) => p[4..].iter().collect(),
         (true, None) => String::new(),
@@ -351,7 +372,12 @@ pub fn wip_title(first: &str) -> Titled {
 /// space or nothing.
 pub fn title_in_work(t: &str) -> bool {
     let c: Vec<char> = t.chars().collect();
-    c.len() >= 3 && c[..3].iter().collect::<String>().eq_ignore_ascii_case("wip") && matches!(c.get(3), None | Some(':' | ' '))
+    c.len() >= 3
+        && c[..3]
+            .iter()
+            .collect::<String>()
+            .eq_ignore_ascii_case("wip")
+        && matches!(c.get(3), None | Some(':' | ' '))
 }
 
 /// The title of commit title `first` as moz-phab writes it (`wip_title`),
@@ -378,10 +404,22 @@ pub fn title_against(first: &str, theirs: &str) -> String {
 /// title and summary back as a submit sent them, over Conduit, to the
 /// letter: nothing else is to be allowed for. What the Phabricator line
 /// compares, and what a pull takes as no version of the patch's message.
-pub(crate) fn message_against(title: &str, summary: &str, p: &Patch, trailer: &str) -> Option<(String, String)> {
-    let before = format!("{title}\n\n{}", summary_of(&format!("\n{summary}"), trailer)).trim_end().to_string();
+pub(crate) fn message_against(
+    title: &str,
+    summary: &str,
+    p: &Patch,
+    trailer: &str,
+) -> Option<(String, String)> {
+    let before = format!(
+        "{title}\n\n{}",
+        summary_of(&format!("\n{summary}"), trailer)
+    )
+    .trim_end()
+    .to_string();
     let mine = title_against(p.title(), title);
-    let after = format!("{mine}\n\n{}", summary_of(&p.message, trailer)).trim_end().to_string();
+    let after = format!("{mine}\n\n{}", summary_of(&p.message, trailer))
+        .trim_end()
+        .to_string();
     (before != after).then_some((before, after))
 }
 
@@ -392,13 +430,22 @@ fn names_revision(line: &str, trailer: &str) -> bool {
     let l = line.trim();
     let link = |rest: &str| {
         let last = rest.rsplit('/').next().unwrap_or_default();
-        last.strip_prefix('D').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+        last.strip_prefix('D')
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
     };
-    let arc = l.strip_prefix("Differential Revision:").map(str::trim).is_some_and(|r| {
-        let host = r.strip_prefix("https://").or_else(|| r.strip_prefix("http://"));
-        host.is_some_and(|h| h.split('/').count() == 2 && !h.starts_with('/')) && link(r)
-    });
-    let theirs = l.strip_prefix(&format!("{trailer}:")).map(str::trim).is_some_and(link);
+    let arc = l
+        .strip_prefix("Differential Revision:")
+        .map(str::trim)
+        .is_some_and(|r| {
+            let host = r
+                .strip_prefix("https://")
+                .or_else(|| r.strip_prefix("http://"));
+            host.is_some_and(|h| h.split('/').count() == 2 && !h.starts_with('/')) && link(r)
+        });
+    let theirs = l
+        .strip_prefix(&format!("{trailer}:"))
+        .map(str::trim)
+        .is_some_and(link);
     arc || theirs
 }
 
@@ -489,7 +536,9 @@ impl Remote {
             return Err(format!("Nothing of {d} is stored, so nothing was sent."));
         };
         if st.missing {
-            return Err(format!("Phabricator had no revision {d} when it was last fetched, so nothing was sent."));
+            return Err(format!(
+                "Phabricator had no revision {d} when it was last fetched, so nothing was sent."
+            ));
         }
         let status = crate::phab::Status::from_value(&st.status);
         let mut parents: Vec<String> = st.parents.iter().map(|(phid, _)| phid.clone()).collect();
@@ -519,7 +568,9 @@ impl Remote {
 /// sorted, each its `D123` where what is stored names it, else its PHID
 /// (`phab::parents_known`): what the review says they are.
 fn parents_named(db: &Db, link: &str) -> Vec<String> {
-    let Some((st, _)) = db.revision_state(link) else { return Vec::new() };
+    let Some((st, _)) = db.revision_state(link) else {
+        return Vec::new();
+    };
     let mut named = crate::phab::parents_known(db, &st.parents);
     named.sort();
     named.into_iter().map(|(_, d)| d).collect()
@@ -549,7 +600,9 @@ pub struct Arc {
 /// The `.arcconfig` of the repository at `repo`: in its git folder, else
 /// at its top, as moz-phab looks; each setting from the first that has it.
 pub fn arcconfig(repo: &Path) -> Arc {
-    let git_dir = crate::git::git(repo, &["rev-parse", "--absolute-git-dir"]).ok().map(|d| Path::new(d.trim()).join(".arcconfig"));
+    let git_dir = crate::git::git(repo, &["rev-parse", "--absolute-git-dir"])
+        .ok()
+        .map(|d| Path::new(d.trim()).join(".arcconfig"));
     let files: Vec<Value> = git_dir
         .into_iter()
         .chain([repo.join(".arcconfig")])
@@ -557,9 +610,12 @@ pub fn arcconfig(repo: &Path) -> Arc {
         .filter_map(|t| serde_json::from_str(&t).ok())
         .collect();
     let get = |k: &str| {
-        files
-            .iter()
-            .find_map(|v| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from))
+        files.iter().find_map(|v| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        })
     };
     Arc {
         uri: get("phabricator.uri").or_else(|| get("conduit_uri")),
@@ -577,7 +633,10 @@ pub struct Repository {
 
 impl From<&crate::db::Repository> for Repository {
     fn from(r: &crate::db::Repository) -> Repository {
-        Repository { phid: Some(r.phid.clone()).filter(|p| !p.is_empty()), vcs: r.vcs.clone() }
+        Repository {
+            phid: Some(r.phid.clone()).filter(|p| !p.is_empty()),
+            vcs: r.vcs.clone(),
+        }
     }
 }
 
@@ -586,14 +645,37 @@ impl From<&crate::db::Repository> for Repository {
 /// the search gives none; its callsign, as the search gives it, else the
 /// one it was asked by; and what holds it, git where the search does not
 /// say.
-fn repository_by(call: &mut Call, constraint: &str, value: &str) -> Result<crate::db::Repository, String> {
-    let r = call("diffusion.repository.search", json!({"constraints": {constraint: [value]}, "limit": 1}))?;
-    let d = r.pointer("/data/0").ok_or(format!("Phabricator has no repository {value}"))?;
-    let callsign = d.pointer("/fields/callsign").and_then(Value::as_str).filter(|c| !c.is_empty()).map(String::from);
+fn repository_by(
+    call: &mut Call,
+    constraint: &str,
+    value: &str,
+) -> Result<crate::db::Repository, String> {
+    let r = call(
+        "diffusion.repository.search",
+        json!({"constraints": {constraint: [value]}, "limit": 1}),
+    )?;
+    let d = r
+        .pointer("/data/0")
+        .ok_or(format!("Phabricator has no repository {value}"))?;
+    let callsign = d
+        .pointer("/fields/callsign")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())
+        .map(String::from);
     Ok(crate::db::Repository {
-        phid: d.get("phid").and_then(Value::as_str).unwrap_or_default().to_string(),
-        callsign: callsign.or_else(|| (constraint == "callsigns").then(|| value.to_string())).unwrap_or_default(),
-        vcs: d.pointer("/fields/vcs").and_then(Value::as_str).unwrap_or("git").to_string(),
+        phid: d
+            .get("phid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        callsign: callsign
+            .or_else(|| (constraint == "callsigns").then(|| value.to_string()))
+            .unwrap_or_default(),
+        vcs: d
+            .pointer("/fields/vcs")
+            .and_then(Value::as_str)
+            .unwrap_or("git")
+            .to_string(),
         time: 0,
     })
 }
@@ -603,11 +685,21 @@ fn repository_by(call: &mut Call, constraint: &str, value: &str) -> Result<crate
 /// callsign (`arc`), as `db` holds it, else as `read` reads it from
 /// Phabricator, by that PHID or that callsign; none, held in git, where
 /// neither names one.
-fn repository_for(db: &Db, phid: Option<&str>, arc: &Arc, read: &mut dyn FnMut(&str, &str) -> Result<Repository, String>) -> Result<Repository, String> {
+fn repository_for(
+    db: &Db,
+    phid: Option<&str>,
+    arc: &Arc,
+    read: &mut dyn FnMut(&str, &str) -> Result<Repository, String>,
+) -> Result<Repository, String> {
     let (stored, constraint, value) = match (phid, arc.callsign.as_deref()) {
         (Some(phid), _) => (db.repository(phid), "phids", phid),
         (None, Some(cs)) => (db.repository_called(cs), "callsigns", cs),
-        (None, None) => return Ok(Repository { phid: None, vcs: "git".into() }),
+        (None, None) => {
+            return Ok(Repository {
+                phid: None,
+                vcs: "git".into(),
+            });
+        }
     };
     match stored {
         Some(r) => Ok(Repository::from(r)),
@@ -637,7 +729,11 @@ pub struct Known {
 pub enum Parent {
     /// Revision `id`, of PHID `phid`, the revision of patch `below` (from
     /// 1), set as its parent.
-    Set { id: String, phid: String, below: usize },
+    Set {
+        id: String,
+        phid: String,
+        below: usize,
+    },
     /// It is its parent already.
     Already { id: String, below: usize },
     /// None is set, and its parents are left as they are: why, said.
@@ -734,12 +830,22 @@ impl Prepared {
     /// a new one.
     pub fn message_before(&self) -> Option<String> {
         let r = self.revision.as_ref()?;
-        Some(format!("{}\n\n{}", r.title, summary_of(&format!("\n{}", r.summary), &trailer())).trim_end().to_string())
+        Some(
+            format!(
+                "{}\n\n{}",
+                r.title,
+                summary_of(&format!("\n{}", r.summary), &trailer())
+            )
+            .trim_end()
+            .to_string(),
+        )
     }
 
     /// The title and summary sent.
     pub fn message_after(&self) -> String {
-        format!("{}\n\n{}", self.title, self.summary).trim_end().to_string()
+        format!("{}\n\n{}", self.title, self.summary)
+            .trim_end()
+            .to_string()
     }
 
     /// Whether the title, the summary or the bug change.
@@ -755,7 +861,9 @@ impl Prepared {
     /// Whether the bug changes: the title names one, and the revision has
     /// another, or none.
     fn bug_changes(&self) -> bool {
-        self.revision.as_ref().is_none_or(|r| self.bug.as_ref().is_some_and(|b| *b != r.bug))
+        self.revision
+            .as_ref()
+            .is_none_or(|r| self.bug.as_ref().is_some_and(|b| *b != r.bug))
     }
 
     /// Whether Changes Planned is asked for: in the edit that sends the
@@ -794,7 +902,9 @@ impl Prepared {
     /// The parent as it will be, said: `D122, the revision of patch 2`.
     pub fn parent_after(&self) -> String {
         match &self.parent {
-            Parent::Set { id, below, .. } | Parent::Already { id, below } => format!("{id}, the revision of patch {below}"),
+            Parent::Set { id, below, .. } | Parent::Already { id, below } => {
+                format!("{id}, the revision of patch {below}")
+            }
             Parent::Nothing(_) => String::new(),
         }
     }
@@ -809,7 +919,9 @@ impl Prepared {
     pub fn status_change(&self) -> String {
         match &self.revision {
             Some(r) if !r.in_work() => format!("stays {}", status_said(r)),
-            Some(r) if r.status != "changes-planned" => format!("goes from {} to Changes Planned", status_said(r)),
+            Some(r) if r.status != "changes-planned" => {
+                format!("goes from {} to Changes Planned", status_said(r))
+            }
             Some(_) => "stays Changes Planned".into(),
             None => "is Changes Planned".into(),
         }
@@ -824,7 +936,11 @@ impl Prepared {
                 "Patch {n} is sent to Phabricator, at {}, as a new revision, with the status Changes Planned. Its title is \"{}\"{}.",
                 self.url,
                 self.title,
-                self.bug.as_ref().map_or(", and it names no bug".into(), |b| format!(", and its bug is {b}"))
+                self.bug
+                    .as_ref()
+                    .map_or(", and it names no bug".into(), |b| format!(
+                        ", and its bug is {b}"
+                    ))
             ),
             // Not in work: no diff, whatever the code; the review's top
             // says whether it differs.
@@ -832,9 +948,17 @@ impl Prepared {
                 let what = match (self.text_changes(), self.bug_changes()) {
                     (true, _) => format!("gets the title and summary of patch {n}"),
                     (false, true) => format!("gets the bug of patch {n}"),
-                    (false, false) => format!("keeps its title and summary, as they are those of patch {n} already"),
+                    (false, false) => format!(
+                        "keeps its title and summary, as they are those of patch {n} already"
+                    ),
                 };
-                format!("{}, at {}/{}, {what}, and {}.", r.id, self.url, r.id, self.status_change())
+                format!(
+                    "{}, at {}/{}, {what}, and {}.",
+                    r.id,
+                    self.url,
+                    r.id,
+                    self.status_change()
+                )
             }
             Some(r) => {
                 let same = format!("and no new diff, as its latest diff is patch {n} as it is now");
@@ -842,9 +966,17 @@ impl Prepared {
                     (true, ..) => format!("gets a new diff of patch {n}"),
                     (false, true, _) => format!("gets the title and summary of patch {n}, {same}"),
                     (false, false, true) => format!("gets the bug of patch {n}, {same}"),
-                    (false, false, false) => format!("keeps its diff, title and summary, as they are those of patch {n} already"),
+                    (false, false, false) => format!(
+                        "keeps its diff, title and summary, as they are those of patch {n} already"
+                    ),
                 };
-                format!("{}, at {}/{}, {what}, and {}.", r.id, self.url, r.id, self.status_change())
+                format!(
+                    "{}, at {}/{}, {what}, and {}.",
+                    r.id,
+                    self.url,
+                    r.id,
+                    self.status_change()
+                )
             }
         }];
         out.push(self.parent_said());
@@ -857,8 +989,14 @@ impl Prepared {
     /// made on what was below the patch before, and no longer applies there.
     /// None otherwise, and for a revision not in work, which gets no diff.
     pub fn changes_said(&self) -> Option<String> {
-        let k = self.known.as_ref().filter(|k| k.by_changes && self.new_diff)?;
-        let id = self.revision.as_ref().map_or("the revision".to_string(), |r| r.id.clone());
+        let k = self
+            .known
+            .as_ref()
+            .filter(|k| k.by_changes && self.new_diff)?;
+        let id = self
+            .revision
+            .as_ref()
+            .map_or("the revision".to_string(), |r| r.id.clone());
         let n = self.number();
         Some(format!(
             "The latest diff of {id} makes the same changes as version {} of patch {n}, but it was made on the patches below patch {n} as they were before, and it no longer applies on them as they are now, so a new diff of patch {n} is sent, made on them.",
@@ -869,8 +1007,12 @@ impl Prepared {
     /// What is done of the parent, said.
     fn parent_said(&self) -> String {
         match &self.parent {
-            Parent::Set { id, below, .. } => format!("Its parent is set to {id}, the revision of patch {below}."),
-            Parent::Already { id, below } => format!("Its parent is {id}, the revision of patch {below}, already."),
+            Parent::Set { id, below, .. } => {
+                format!("Its parent is set to {id}, the revision of patch {below}.")
+            }
+            Parent::Already { id, below } => {
+                format!("Its parent is {id}, the revision of patch {below}, already.")
+            }
             Parent::Nothing(why) => why.clone(),
         }
     }
@@ -879,14 +1021,28 @@ impl Prepared {
     /// parent is set, if that is so. For a revision not in work whose code
     /// differs, why the code is not sent.
     pub fn nothing_said(&self) -> String {
-        let r = self.revision.as_ref().map_or("The revision".into(), |r| r.id.clone());
+        let r = self
+            .revision
+            .as_ref()
+            .map_or("The revision".into(), |r| r.id.clone());
         let n = self.number();
-        let mut out = match self.revision.as_ref().filter(|_| self.kept_said().is_some()) {
+        let mut out = match self
+            .revision
+            .as_ref()
+            .filter(|_| self.kept_said().is_some())
+        {
             Some(remote) => vec![
-                format!("{r} is {}, not in work, so the code of patch {n} is not sent.", status_said(remote)),
-                format!("The title and summary of {r} are those of patch {n} already, so nothing was sent."),
+                format!(
+                    "{r} is {}, not in work, so the code of patch {n} is not sent.",
+                    status_said(remote)
+                ),
+                format!(
+                    "The title and summary of {r} are those of patch {n} already, so nothing was sent."
+                ),
             ],
-            None => vec![format!("{r} is patch {n} as it is already, with its title and summary, so nothing was sent.")],
+            None => vec![format!(
+                "{r} is patch {n} as it is already, with its title and summary, so nothing was sent."
+            )],
         };
         if let Parent::Nothing(why) = &self.parent {
             out.push(why.clone());
@@ -917,14 +1073,20 @@ fn trailer() -> String {
 /// each file as the hunks of it that apply leave it, and those left out
 /// (`LeftOut`), which keep the two from being the same; or `Err` where the
 /// files cannot be read so.
-pub(crate) fn code_against(pad: Option<(&Path, &str)>, below: &[&str], raw: &str, mine: &str) -> Result<Option<(String, Option<LeftOut>)>, ()> {
+pub(crate) fn code_against(
+    pad: Option<(&Path, &str)>,
+    below: &[&str],
+    raw: &str,
+    mine: &str,
+) -> Result<Option<(String, Option<LeftOut>)>, ()> {
     if crate::ops::same_effect(raw, mine) {
         return Ok(None);
     }
     match pad.and_then(|(repo, base)| files_diff(repo, base, below, raw, mine)) {
         Some(code) => Ok(code.map(|c| (c, None))),
         None if crate::ops::same_changes(raw, mine) => Ok(None),
-        None => match pad.and_then(|(repo, base)| files_diff_in_part(repo, base, below, raw, mine)) {
+        None => match pad.and_then(|(repo, base)| files_diff_in_part(repo, base, below, raw, mine))
+        {
             Some((code, left)) => Ok(Some((code, Some(left)))),
             None => Err(()),
         },
@@ -988,23 +1150,39 @@ pub(crate) fn same_code(pad: Option<(&Path, &str)>, below: &[&str], raw: &str, m
 pub(crate) fn known(db: &Db, s: &Stack, at: usize, raw: &str) -> Option<Known> {
     let p = db.patch(&s.patches[at]);
     let versions = db.versions(&p.change);
-    let mut list: Vec<(usize, &Patch)> = versions.iter().enumerate().map(|(k, v)| (k + 1, *v)).collect();
+    let mut list: Vec<(usize, &Patch)> = versions
+        .iter()
+        .enumerate()
+        .map(|(k, v)| (k + 1, *v))
+        .collect();
     list.sort_by_key(|(k, v)| (v.id != p.id, std::cmp::Reverse(*k)));
-    let below: Vec<&str> = s.patches[..at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    let below: Vec<&str> = s.patches[..at]
+        .iter()
+        .map(|id| db.patch(id).diff.as_str())
+        .collect();
     let pad = s.repo.as_deref().zip(s.base.as_deref());
     let files = |c: &[(usize, &Patch)]| -> Option<usize> {
         let (repo, base) = pad?;
         let diffs: Vec<&str> = c.iter().map(|(_, v)| v.diff.as_str()).collect();
-        crate::check::same_files(Path::new(repo), base, &below, raw, &diffs).ok().flatten()
+        crate::check::same_files(Path::new(repo), base, &below, raw, &diffs)
+            .ok()
+            .flatten()
     };
-    let effect = |c: &[(usize, &Patch)]| c.iter().position(|(_, v)| crate::ops::same_effect(raw, &v.diff));
+    let effect = |c: &[(usize, &Patch)]| {
+        c.iter()
+            .position(|(_, v)| crate::ops::same_effect(raw, &v.diff))
+    };
     let (current, earlier) = list.split_at(list.iter().take_while(|(_, v)| v.id == p.id).count());
     let pad_at = pad.map(|(repo, base)| (Path::new(repo), base));
     let strict = current
         .iter()
         .find(|(_, v)| same_code(pad_at, &below, raw, &v.diff))
         .copied()
-        .or_else(|| effect(earlier).or_else(|| files(earlier)).map(|k| earlier[k]));
+        .or_else(|| {
+            effect(earlier)
+                .or_else(|| files(earlier))
+                .map(|k| earlier[k])
+        });
     if let Some((version, v)) = strict {
         return Some(Known {
             version,
@@ -1013,7 +1191,9 @@ pub(crate) fn known(db: &Db, s: &Stack, at: usize, raw: &str) -> Option<Known> {
             by_changes: false,
         });
     }
-    let (version, v) = *list.iter().find(|(_, v)| crate::ops::same_changes(raw, &v.diff))?;
+    let (version, v) = *list
+        .iter()
+        .find(|(_, v)| crate::ops::same_changes(raw, &v.diff))?;
     Some(Known {
         version,
         current: false,
@@ -1029,7 +1209,10 @@ pub(crate) fn known(db: &Db, s: &Stack, at: usize, raw: &str) -> Option<Known> {
 pub enum Below {
     Unread(String),
     Missing,
-    Found { phid: String, status: crate::phab::Status },
+    Found {
+        phid: String,
+        status: crate::phab::Status,
+    },
 }
 
 impl Below {
@@ -1044,7 +1227,10 @@ impl Below {
             return Some(Below::Missing);
         }
         let status = crate::phab::Status::from_value(&st.status);
-        Some(Below::Found { phid: st.phid.clone(), status })
+        Some(Below::Found {
+            phid: st.phid.clone(),
+            status,
+        })
     }
 }
 
@@ -1055,29 +1241,59 @@ impl Below {
 /// and its parents' PHIDs, sorted; none for a new one. What `below` could
 /// not say, given back: the Phabricator line reads the revision below
 /// from what is known of it, which may not be yet.
-pub fn parent_with<E>(db: &Db, s: &Stack, at: usize, now: Option<(&str, &[String])>, below: impl FnOnce(&str, &str) -> Result<Below, E>) -> Result<Parent, E> {
+pub fn parent_with<E>(
+    db: &Db,
+    s: &Stack,
+    at: usize,
+    now: Option<(&str, &[String])>,
+    below: impl FnOnce(&str, &str) -> Result<Below, E>,
+) -> Result<Parent, E> {
     let me = now.map_or("the new revision".to_string(), |(id, _)| id.to_string());
     let left = match now {
-        Some((_, parents)) if !parents.is_empty() => format!("so the parents of {me} are left as they are"),
+        Some((_, parents)) if !parents.is_empty() => {
+            format!("so the parents of {me} are left as they are")
+        }
         _ => format!("so {me} gets no parent"),
     };
     if at == 0 {
-        return Ok(Parent::Nothing(format!("Patch 1 is at the bottom of the stack, {left}.")));
+        return Ok(Parent::Nothing(format!(
+            "Patch 1 is at the bottom of the stack, {left}."
+        )));
     }
     let p = db.patch(&s.patches[at - 1]);
     let Some((d, link)) = crate::phab::revision_of(&p.message) else {
-        return Ok(Parent::Nothing(format!("Patch {at} has no revision, {left}.")));
+        return Ok(Parent::Nothing(format!(
+            "Patch {at} has no revision, {left}."
+        )));
     };
     if now.is_some_and(|(id, _)| id == d) {
-        return Ok(Parent::Nothing(format!("Patch {at} names {d} too, {left}.")));
+        return Ok(Parent::Nothing(format!(
+            "Patch {at} names {d} too, {left}."
+        )));
     }
     Ok(match below(&d, &link)? {
-        Below::Unread(e) => Parent::Nothing(format!("The revision of patch {at}, {d}, could not be read, {left}: {e}.")),
-        Below::Missing => Parent::Nothing(format!("Phabricator has no {d}, the revision of patch {at}, {left}.")),
-        Below::Found { status: status @ crate::phab::Status::Abandoned, .. } => Parent::Nothing(format!("{d}, the revision of patch {at}, is {}, {left}.", status.name())),
+        Below::Unread(e) => Parent::Nothing(format!(
+            "The revision of patch {at}, {d}, could not be read, {left}: {e}."
+        )),
+        Below::Missing => Parent::Nothing(format!(
+            "Phabricator has no {d}, the revision of patch {at}, {left}."
+        )),
+        Below::Found {
+            status: status @ crate::phab::Status::Abandoned,
+            ..
+        } => Parent::Nothing(format!(
+            "{d}, the revision of patch {at}, is {}, {left}.",
+            status.name()
+        )),
         Below::Found { phid, .. } => match now {
-            Some((_, parents)) if parents == std::slice::from_ref(&phid) => Parent::Already { id: d, below: at },
-            _ => Parent::Set { id: d, phid, below: at },
+            Some((_, parents)) if parents == std::slice::from_ref(&phid) => {
+                Parent::Already { id: d, below: at }
+            }
+            _ => Parent::Set {
+                id: d,
+                phid,
+                below: at,
+            },
         },
     })
 }
@@ -1087,8 +1303,17 @@ pub fn parent_with<E>(db: &Db, s: &Stack, at: usize, now: Option<(&str, &[String
 /// is open or landed. `now`, the revision as it is; none for a new one. What the
 /// database lacks of the revision below is fetched first (`lacking`).
 fn parent(db: &Db, s: &Stack, at: usize, now: Option<&Remote>) -> Parent {
-    let read = |_: &str, link: &str| -> Result<Below, std::convert::Infallible> { Ok(Below::stored(db, link).unwrap_or_else(|| Below::Unread("nothing of it is stored".into()))) };
-    let Ok(p) = parent_with(db, s, at, now.map(|r| (r.id.as_str(), r.parents.as_slice())), read);
+    let read = |_: &str, link: &str| -> Result<Below, std::convert::Infallible> {
+        Ok(Below::stored(db, link)
+            .unwrap_or_else(|| Below::Unread("nothing of it is stored".into())))
+    };
+    let Ok(p) = parent_with(
+        db,
+        s,
+        at,
+        now.map(|r| (r.id.as_str(), r.parents.as_slice())),
+        read,
+    );
     p
 }
 
@@ -1103,23 +1328,35 @@ fn parent(db: &Db, s: &Stack, at: usize, now: Option<&Remote>) -> Parent {
 /// fetched, nor of one that landed or was abandoned: refused, nothing more
 /// is needed of it.
 pub fn lacking(db: &Db, s: &Stack, at: usize) -> Vec<(String, String)> {
-    let Some(p) = s.patches.get(at).map(|id| db.patch(id)) else { return Vec::new() };
+    let Some(p) = s.patches.get(at).map(|id| db.patch(id)) else {
+        return Vec::new();
+    };
     let mine = crate::phab::revision_of(&p.message);
     let mut out = Vec::new();
     if let Some((d, link)) = &mine {
         match db.revision_state(link).map(|(st, _)| st) {
-            Some(st) if st.missing || !crate::phab::Status::from_value(&st.status).open() => return out,
-            Some(st) if st.draft.is_some() && (st.diff == 0 || db.raw_diff(link, st.diff).is_some()) => {}
+            Some(st) if st.missing || !crate::phab::Status::from_value(&st.status).open() => {
+                return out;
+            }
+            Some(st)
+                if st.draft.is_some() && (st.diff == 0 || db.raw_diff(link, st.diff).is_some()) => {
+            }
             _ => out.push((d.clone(), link.clone())),
         }
     }
     let none: &[String] = &[];
-    let _ = parent_with(db, s, at, mine.as_ref().map(|(d, _)| (d.as_str(), none)), |d, link| {
-        if db.revision_state(link).is_none() {
-            out.push((d.to_string(), link.to_string()));
-        }
-        Ok::<Below, std::convert::Infallible>(Below::Missing)
-    });
+    let _ = parent_with(
+        db,
+        s,
+        at,
+        mine.as_ref().map(|(d, _)| (d.as_str(), none)),
+        |d, link| {
+            if db.revision_state(link).is_none() {
+                out.push((d.to_string(), link.to_string()));
+            }
+            Ok::<Below, std::convert::Infallible>(Below::Missing)
+        },
+    );
     out
 }
 
@@ -1130,7 +1367,10 @@ pub fn lacking(db: &Db, s: &Stack, at: usize) -> Vec<(String, String)> {
 /// cannot be read.
 fn code_diff(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Option<Option<String>> {
     let (repo, base) = (Path::new(s.repo.as_deref()?), s.base.as_deref()?);
-    let below: Vec<&str> = s.patches[..at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    let below: Vec<&str> = s.patches[..at]
+        .iter()
+        .map(|id| db.patch(id).diff.as_str())
+        .collect();
     files_diff(repo, base, &below, theirs, mine)
 }
 
@@ -1139,11 +1379,23 @@ fn code_diff(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Option<
 /// each file either touches as each leaves it there, as a diff; none when
 /// no file differs. None of it when either does not apply there, or the
 /// files cannot be read.
-pub(crate) fn files_diff(repo: &Path, base: &str, below: &[&str], theirs: &str, mine: &str) -> Option<Option<String>> {
-    let paths: Vec<String> = crate::check::paths_of(repo, &[theirs, mine]).into_iter().collect();
+pub(crate) fn files_diff(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    theirs: &str,
+    mine: &str,
+) -> Option<Option<String>> {
+    let paths: Vec<String> = crate::check::paths_of(repo, &[theirs, mine])
+        .into_iter()
+        .collect();
     let a = crate::check::left_by(repo, base, below, theirs, &paths).ok()??;
     let b = crate::check::left_by(repo, base, below, mine, &paths).ok()??;
-    let out: String = paths.iter().zip(a.iter().zip(&b)).filter_map(|(p, (a, b))| file_diff(p, a, b)).collect();
+    let out: String = paths
+        .iter()
+        .zip(a.iter().zip(&b))
+        .filter_map(|(p, (a, b))| file_diff(p, a, b))
+        .collect();
     Some((!out.is_empty()).then_some(out))
 }
 
@@ -1152,11 +1404,23 @@ pub(crate) fn files_diff(repo: &Path, base: &str, below: &[&str], theirs: &str, 
 /// as a diff, empty where none differs; and the hunks left out
 /// (`LeftOut`). None where `below` or `mine` does not apply, no hunk of
 /// `theirs` does, or the files cannot be read.
-pub(crate) fn files_diff_in_part(repo: &Path, base: &str, below: &[&str], theirs: &str, mine: &str) -> Option<(String, LeftOut)> {
-    let paths: Vec<String> = crate::check::paths_of(repo, &[theirs, mine]).into_iter().collect();
+pub(crate) fn files_diff_in_part(
+    repo: &Path,
+    base: &str,
+    below: &[&str],
+    theirs: &str,
+    mine: &str,
+) -> Option<(String, LeftOut)> {
+    let paths: Vec<String> = crate::check::paths_of(repo, &[theirs, mine])
+        .into_iter()
+        .collect();
     let (a, hunks, of) = crate::check::left_by_hunks(repo, base, below, theirs, &paths).ok()??;
     let b = crate::check::left_by(repo, base, below, mine, &paths).ok()??;
-    let out: String = paths.iter().zip(a.iter().zip(&b)).filter_map(|(p, (a, b))| file_diff(p, a, b)).collect();
+    let out: String = paths
+        .iter()
+        .zip(a.iter().zip(&b))
+        .filter_map(|(p, (a, b))| file_diff(p, a, b))
+        .collect();
     Some((out, LeftOut { hunks, of }))
 }
 
@@ -1165,7 +1429,11 @@ pub(crate) fn files_diff_in_part(repo: &Path, base: &str, below: &[&str], theirs
 pub(crate) fn diffs_diffed(at: usize, theirs: &str, mine: &str) -> String {
     let name = format!("patch-{}.diff", at + 1);
     let d = similar::TextDiff::from_lines(theirs, mine);
-    let text = d.unified_diff().context_radius(3).header(&format!("a/{name}"), &format!("b/{name}")).to_string();
+    let text = d
+        .unified_diff()
+        .context_radius(3)
+        .header(&format!("a/{name}"), &format!("b/{name}"))
+        .to_string();
     format!("diff --git a/{name} b/{name}\n{text}")
 }
 
@@ -1178,7 +1446,14 @@ pub(crate) fn diffs_diffed(at: usize, theirs: &str, mine: &str) -> String {
 /// text. And what that is, said, when it is not the files; and whether it
 /// is the files. Known by its changes alone, `raw` applies there no more:
 /// the code is from the version whose changes it makes, said so.
-fn code_change(db: &Db, s: &Stack, at: usize, k: &Known, raw: &str, mine: &str) -> (Option<String>, Option<String>, bool, Option<LeftOut>) {
+fn code_change(
+    db: &Db,
+    s: &Stack,
+    at: usize,
+    k: &Known,
+    raw: &str,
+    mine: &str,
+) -> (Option<String>, Option<String>, bool, Option<LeftOut>) {
     if k.by_changes {
         if let Some(code) = code_diff(db, s, at, &k.diff, mine) {
             let n = at + 1;
@@ -1196,14 +1471,28 @@ fn code_change(db: &Db, s: &Stack, at: usize, k: &Known, raw: &str, mine: &str) 
         return (Some(code), None, true, Some(left));
     }
     let said = "The files could not be read as what is below the patch leaves them, so this is Phabricator's latest diff against the diff that is sent, as text.";
-    (Some(diffs_diffed(at, raw, mine)), Some(said.into()), false, None)
+    (
+        Some(diffs_diffed(at, raw, mine)),
+        Some(said.into()),
+        false,
+        None,
+    )
 }
 
 /// As `code_diff`, where `theirs` applies on what is below the patch in
 /// part only (`files_diff_in_part`).
-fn code_in_part(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Option<(String, LeftOut)> {
+fn code_in_part(
+    db: &Db,
+    s: &Stack,
+    at: usize,
+    theirs: &str,
+    mine: &str,
+) -> Option<(String, LeftOut)> {
     let (repo, base) = (Path::new(s.repo.as_deref()?), s.base.as_deref()?);
-    let below: Vec<&str> = s.patches[..at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    let below: Vec<&str> = s.patches[..at]
+        .iter()
+        .map(|id| db.patch(id).diff.as_str())
+        .collect();
     files_diff_in_part(repo, base, &below, theirs, mine)
 }
 
@@ -1215,13 +1504,23 @@ fn code_in_part(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Opti
 /// revision than the commit's. Any other patch, and any other difference,
 /// is not held back.
 pub fn held_by_head(head: &crate::head::Head, at: usize) -> Option<String> {
-    let crate::head::Mark::Revision { theirs, ours } = head.mark(at)? else { return None };
-    let said = format!("patch {} names {} in the stack and {theirs} in your workspace's commit", at + 1, ours.as_deref().unwrap_or("no revision"));
+    let crate::head::Mark::Revision { theirs, ours } = head.mark(at)? else {
+        return None;
+    };
+    let said = format!(
+        "patch {} names {} in the stack and {theirs} in your workspace's commit",
+        at + 1,
+        ours.as_deref().unwrap_or("no revision")
+    );
     let first = match ours {
         None => format!("give the patch {theirs} first, with Reconcile with HEAD on its menu, so that no second revision is made"),
         Some(_) => "make the patch and its commit name the same revision first, the patch with Reconcile with HEAD on its menu or the commit in your checkout, so that its diff goes to the revision you keep".into(),
     };
-    Some(format!("{}{}: {first}.", said[..1].to_uppercase(), &said[1..]))
+    Some(format!(
+        "{}{}: {first}.",
+        said[..1].to_uppercase(),
+        &said[1..]
+    ))
 }
 
 /// Whether patch `p`, number `n` in its stack, is one Phabricator can be
@@ -1229,7 +1528,9 @@ pub fn held_by_head(head: &crate::head::Head, at: usize) -> Option<String> {
 fn sendable(p: &Patch, n: usize) -> Result<(), String> {
     let files = crate::diff::parse_diff(&p.diff, "");
     if files.is_empty() {
-        return Err(format!("Patch {n} changes no file, so there is nothing to send to Phabricator."));
+        return Err(format!(
+            "Patch {n} changes no file, so there is nothing to send to Phabricator."
+        ));
     }
     if let Some(f) = files.iter().find(|f| crate::whole::binary(f)) {
         return Err(format!(
@@ -1256,7 +1557,14 @@ fn sendable(p: &Patch, n: usize) -> Result<(), String> {
 /// diff left as it is, of whatever version, so that neither its repository
 /// nor the patch's files are looked at; and so does a revision in work
 /// whose latest diff is the patch as it is, which gets no new diff.
-fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut dyn FnMut(&str, &str) -> Result<Repository, String>) -> Result<Prepared, String> {
+fn prepare_with(
+    db: &Db,
+    s: &Stack,
+    at: usize,
+    url: &str,
+    arc: &Arc,
+    read: &mut dyn FnMut(&str, &str) -> Result<Repository, String>,
+) -> Result<Prepared, String> {
     let p = db.patch(&s.patches[at]);
     let n = at + 1;
     let titled = wip_title(p.title());
@@ -1266,20 +1574,30 @@ fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut 
         Some((d, link)) => {
             let r = Remote::stored(db, d, link)?;
             if !r.open() {
-                return Err(format!("{d} is {}, not open: only an open revision is updated, and nothing was sent.", status_said(&r)));
+                return Err(format!(
+                    "{d} is {}, not open: only an open revision is updated, and nothing was sent.",
+                    status_said(&r)
+                ));
             }
             if r.diff == 0 {
-                return Err(format!("{d} had no diff when it was last fetched, so nothing was sent."));
+                return Err(format!(
+                    "{d} had no diff when it was last fetched, so nothing was sent."
+                ));
             }
             let fetched = crate::phab::fetched_at(db, link);
-            let kept = Repository { phid: r.repository.clone(), vcs: "git".into() };
+            let kept = Repository {
+                phid: r.repository.clone(),
+                vcs: "git".into(),
+            };
             if !r.in_work() {
                 let k = known(db, s, at, &r.raw);
                 (Some(r), k, kept, fetched)
             } else {
                 sendable(p, n)?;
                 let Some(k) = known(db, s, at, &r.raw) else {
-                    return Err(format!("{d}'s latest diff is not a version of patch {n} that stacked knows: it came from elsewhere, and nothing was sent."));
+                    return Err(format!(
+                        "{d}'s latest diff is not a version of patch {n} that stacked knows: it came from elsewhere, and nothing was sent."
+                    ));
                 };
                 let repository = match k.current {
                     true => kept,
@@ -1306,7 +1624,9 @@ fn prepare_with(db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, read: &mut 
         None => titled.title,
     };
     let parent = parent(db, s, at, revision.as_ref());
-    let submitted = named.as_ref().and_then(|(_, link)| db.submitted_unread(link));
+    let submitted = named
+        .as_ref()
+        .and_then(|(_, link)| db.submitted_unread(link));
     let parents_now = named.map_or_else(Vec::new, |(_, link)| parents_named(db, &link));
     let (code, code_said, code_files, code_left_out) = match (&revision, &known) {
         (Some(r), Some(k)) if new_diff => code_change(db, s, at, k, &r.raw, &p.diff),
@@ -1345,7 +1665,10 @@ fn base_url(link: Option<&str>, arc: &Arc, via: &Via) -> String {
     link.and_then(|l| l.rsplit_once('/').map(|(b, _)| b.to_string()))
         .or_else(|| arc.uri.clone())
         .or_else(|| crate::config::get().reviews.url.clone())
-        .or_else(|| via.api().map(|a| a.trim_end_matches('/').trim_end_matches("/api").to_string()))
+        .or_else(|| {
+            via.api()
+                .map(|a| a.trim_end_matches('/').trim_end_matches("/api").to_string())
+        })
         .unwrap_or_default()
         .trim_end_matches('/')
         .to_string()
@@ -1360,7 +1683,11 @@ fn base_url(link: Option<&str>, arc: &Arc, via: &Via) -> String {
 pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
     let db = Db::load(path).map_err(|e| e.0)?;
     let s = db.stack(name).map_err(|e| e.0)?.clone();
-    let p = s.patches.get(at).map(|id| db.patch(id).clone()).ok_or(format!("{name} has no patch {}", at + 1))?;
+    let p = s
+        .patches
+        .get(at)
+        .map(|id| db.patch(id).clone())
+        .ok_or(format!("{name} has no patch {}", at + 1))?;
     crate::check::can_check(&s).map_err(|e| format!("{}, so nothing was sent.", e.0))?;
     let named = crate::phab::revision_of(&p.message);
     // A new revision is made of a diff; one there already is read first,
@@ -1371,11 +1698,24 @@ pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
     if named.is_none()
         && let Some(why) = crate::ask::blocked(&db, name)
     {
-        return Err(format!("Patch {} has no revision yet, and a new revision's link goes into the stack, but {why}; nothing was sent.", at + 1));
+        return Err(format!(
+            "Patch {} has no revision yet, and a new revision's link goes into the stack, but {why}; nothing was sent.",
+            at + 1
+        ));
     }
     let arc = arcconfig(Path::new(s.repo.as_deref().unwrap_or_default()));
-    let from = named.as_ref().map(|(_, l)| l.clone()).or_else(|| arc.uri.clone());
-    let via = Via::to(from.as_deref(), crate::phab::For { db: path, stack: name }).map_err(|e| format!("{e}, so nothing was sent."))?;
+    let from = named
+        .as_ref()
+        .map(|(_, l)| l.clone())
+        .or_else(|| arc.uri.clone());
+    let via = Via::to(
+        from.as_deref(),
+        crate::phab::For {
+            db: path,
+            stack: name,
+        },
+    )
+    .map_err(|e| format!("{e}, so nothing was sent."))?;
     let url = base_url(named.as_ref().map(|(_, l)| l.as_str()), &arc, &via);
     let mut call = |m: &str, v: Value| via.call(m, v);
     let mut out = prepare_over(path, &db, &s, at, &url, &arc, &mut call)?;
@@ -1393,26 +1733,47 @@ pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
 /// read of Phabricator when the database holds all of it. A fetch that
 /// fails sends nothing, and says why, Phabricator turning this machine away
 /// said as such.
-fn prepare_over(path: &Path, db: &Db, s: &Stack, at: usize, url: &str, arc: &Arc, call: &mut Call) -> Result<Prepared, String> {
+fn prepare_over(
+    path: &Path,
+    db: &Db,
+    s: &Stack,
+    at: usize,
+    url: &str,
+    arc: &Arc,
+    call: &mut Call,
+) -> Result<Prepared, String> {
     let n = at + 1;
     let wanted = lacking(db, s, at);
     let fetched;
     let (db, s) = match wanted.is_empty() {
         true => (db, s),
         false => {
-            let named = |all: &[(String, String)]| and(&all.iter().map(|(d, _)| d.clone()).collect::<Vec<_>>());
+            let named = |all: &[(String, String)]| {
+                and(&all.iter().map(|(d, _)| d.clone()).collect::<Vec<_>>())
+            };
             let links: Vec<String> = wanted.iter().map(|(_, link)| link.clone()).collect();
-            crate::phab::fetch_with(path, &s.name, &links, call).map_err(|e| format!("{} could not be fetched from Phabricator, so nothing was sent: {e}", named(&wanted)))?;
+            crate::phab::fetch_with(path, &s.name, &links, call).map_err(|e| {
+                format!(
+                    "{} could not be fetched from Phabricator, so nothing was sent: {e}",
+                    named(&wanted)
+                )
+            })?;
             fetched = Db::load(path).map_err(|e| e.0)?;
             let now = fetched.stack(&s.name).map_err(|e| e.0)?;
             if now.patches.get(at) != s.patches.get(at) {
-                return Err(format!("Patch {n} changed while {} was fetched, so nothing was sent. Submit it again to see what is sent now.", named(&wanted)));
+                return Err(format!(
+                    "Patch {n} changed while {} was fetched, so nothing was sent. Submit it again to see what is sent now.",
+                    named(&wanted)
+                ));
             }
             // Once fetched, nothing it needs is lacking, unless the stack
             // changed below the patch meanwhile.
             let still = lacking(&fetched, now, at);
             if !still.is_empty() {
-                return Err(format!("What submitting patch {n} needs of {} is not stored, so nothing was sent: submit patch {n} again.", named(&still)));
+                return Err(format!(
+                    "What submitting patch {n} needs of {} is not stored, so nothing was sent: submit patch {n} again.",
+                    named(&still)
+                ));
             }
             (&fetched, now)
         }
@@ -1483,7 +1844,11 @@ fn hunk(header: &str, lines: &[String]) -> Option<Value> {
             }
         }
         // An empty line of a hunk is git's empty context line.
-        kept.push(if l == "\n" { " \n".to_string() } else { l.clone() });
+        kept.push(if l == "\n" {
+            " \n".to_string()
+        } else {
+            l.clone()
+        });
     }
     let (mut added, mut deleted) = (0, 0);
     let (mut old_eof, mut new_eof) = (true, true);
@@ -1529,7 +1894,9 @@ fn changes(diff: &str, node: &str) -> Result<Vec<Value>, String> {
             files.push((vec![bare.to_string()], Vec::new()));
             continue;
         }
-        let Some((header, hunks)) = files.last_mut() else { continue };
+        let Some((header, hunks)) = files.last_mut() else {
+            continue;
+        };
         if bare.starts_with("@@") {
             hunks.push((bare.to_string(), Vec::new()));
             continue;
@@ -1555,24 +1922,47 @@ fn changes(diff: &str, node: &str) -> Result<Vec<Value>, String> {
         }
     }
     for (header, hunks) in files {
-        let said = |prefix: &str| header.iter().find_map(|l| l.strip_prefix(prefix)).map(str::to_string);
+        let said = |prefix: &str| {
+            header
+                .iter()
+                .find_map(|l| l.strip_prefix(prefix))
+                .map(str::to_string)
+        };
         let moved = |prefix: &str| said(prefix).map(|p| crate::diff::unquote(&p, false));
         let index_mode = said("index ").and_then(|l| l.split(' ').nth(1).map(String::from));
-        let side = |prefix: &str| header.iter().find(|l| l.starts_with(prefix)).and_then(|l| crate::diff::side_path(l));
+        let side = |prefix: &str| {
+            header
+                .iter()
+                .find(|l| l.starts_with(prefix))
+                .and_then(|l| crate::diff::side_path(l))
+        };
         let named = crate::diff::header_path(header[0].trim_start_matches("diff --git "));
-        let (a_path, b_path) = match (moved("rename from ").or(moved("copy from ")), moved("rename to ").or(moved("copy to "))) {
+        let (a_path, b_path) = match (
+            moved("rename from ").or(moved("copy from ")),
+            moved("rename to ").or(moved("copy to ")),
+        ) {
             (Some(a), Some(b)) => (a, b),
             _ => {
-                let a = side("--- ").or_else(|| side("+++ ")).unwrap_or_else(|| named.clone());
+                let a = side("--- ")
+                    .or_else(|| side("+++ "))
+                    .unwrap_or_else(|| named.clone());
                 let b = side("+++ ").unwrap_or_else(|| a.clone());
                 (a, b)
             }
         };
-        let a_mode = said("old mode ").or(said("deleted file mode ")).or(index_mode.clone()).unwrap_or_default();
-        let b_mode = said("new mode ").or(said("new file mode ")).or(index_mode).unwrap_or_default();
+        let a_mode = said("old mode ")
+            .or(said("deleted file mode "))
+            .or(index_mode.clone())
+            .unwrap_or_default();
+        let b_mode = said("new mode ")
+            .or(said("new file mode "))
+            .or(index_mode)
+            .unwrap_or_default();
         let k = change_for(&mut out, &b_path);
         for (h, lines) in &hunks {
-            out[k].hunks.push(hunk(h, lines).ok_or(format!("{b_path}: a hunk stacked cannot read, {h}"))?);
+            out[k]
+                .hunks
+                .push(hunk(h, lines).ok_or(format!("{b_path}: a hunk stacked cannot read, {h}"))?);
         }
         let modes = |c: &mut Change| {
             if a_mode != b_mode {
@@ -1587,11 +1977,13 @@ fn changes(diff: &str, node: &str) -> Result<Vec<Value>, String> {
             out[k].kind = DELETE;
             out[k].old_mode = Some(a_mode.clone());
             out[k].old_path = Some(a_path.clone());
-        } else if let Some(here) = match (said("rename from ").is_some(), said("copy from ").is_some()) {
-            (true, _) => Some(MOVE_HERE),
-            (false, true) => Some(COPY_HERE),
-            _ => None,
-        } {
+        } else if let Some(here) =
+            match (said("rename from ").is_some(), said("copy from ").is_some()) {
+                (true, _) => Some(MOVE_HERE),
+                (false, true) => Some(COPY_HERE),
+                _ => None,
+            }
+        {
             out[k].kind = here;
             modes(&mut out[k]);
             out[k].old_path = Some(a_path.clone());
@@ -1611,7 +2003,10 @@ fn changes(diff: &str, node: &str) -> Result<Vec<Value>, String> {
         }
     }
     out.sort_by(|a, b| a.cur_path.cmp(&b.cur_path));
-    let props = |m: &Option<String>| m.as_ref().map_or(json!({}), |m| json!({ "unix:filemode": m }));
+    let props = |m: &Option<String>| {
+        m.as_ref()
+            .map_or(json!({}), |m| json!({ "unix:filemode": m }))
+    };
     Ok(out
         .into_iter()
         .map(|c| {
@@ -1637,11 +2032,21 @@ fn epoch(date: &str) -> Option<i64> {
     let d = date.trim();
     let d = d.split_once(", ").map_or(d, |(_, rest)| rest);
     let parts: Vec<&str> = d.split_whitespace().collect();
-    let [day, month, year, time, zone, ..] = parts[..] else { return None };
-    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let m = MONTHS.iter().position(|n| month.to_ascii_lowercase().starts_with(n))? as i64 + 1;
+    let [day, month, year, time, zone, ..] = parts[..] else {
+        return None;
+    };
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let m = MONTHS
+        .iter()
+        .position(|n| month.to_ascii_lowercase().starts_with(n))? as i64
+        + 1;
     let (y, day): (i64, i64) = (year.parse().ok()?, day.parse().ok()?);
-    let hms: Vec<i64> = time.split(':').map(|t| t.parse().ok()).collect::<Option<_>>()?;
+    let hms: Vec<i64> = time
+        .split(':')
+        .map(|t| t.parse().ok())
+        .collect::<Option<_>>()?;
     let secs = hms.first()? * 3600 + hms.get(1)? * 60 + hms.get(2).copied().unwrap_or(0);
     let sign = if zone.starts_with('-') { -1 } else { 1 };
     let z: i64 = zone.trim_start_matches(['+', '-']).parse().ok()?;
@@ -1664,7 +2069,9 @@ fn public_node(repo: &Path, node: &str, vcs: &str) -> String {
         return node.to_string();
     }
     match crate::git::git(repo, &["cinnabar", "git2hg", node]) {
-        Ok(hg) if !hg.trim().is_empty() && hg.trim().bytes().any(|b| b != b'0') => hg.trim().to_string(),
+        Ok(hg) if !hg.trim().is_empty() && hg.trim().bytes().any(|b| b != b'0') => {
+            hg.trim().to_string()
+        }
         _ => node.to_string(),
     }
 }
@@ -1693,13 +2100,37 @@ fn made(db: &Db, s: &Stack, at: usize, here: Option<&Path>) -> Result<Made, Stri
         && let crate::head::At::Stack(on) = &h.at
         && let Some(sha) = on.commits.get(at)
     {
-        let tree = crate::git::git(&h.dir, &["rev-parse", "--verify", "--quiet", &format!("{sha}^{{tree}}")]).map_err(|e| e.0)?;
-        let parent = if at == 0 { base } else { on.commits[at - 1].clone() };
-        return Ok(Made { node: sha.clone(), parent, tree: tree.trim().to_string() });
+        let tree = crate::git::git(
+            &h.dir,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{sha}^{{tree}}"),
+            ],
+        )
+        .map_err(|e| e.0)?;
+        let parent = if at == 0 {
+            base
+        } else {
+            on.commits[at - 1].clone()
+        };
+        return Ok(Made {
+            node: sha.clone(),
+            parent,
+            tree: tree.trim().to_string(),
+        });
     }
-    let diffs: Vec<&str> = s.patches[..=at].iter().map(|id| db.patch(id).diff.as_str()).collect();
+    let diffs: Vec<&str> = s.patches[..=at]
+        .iter()
+        .map(|id| db.patch(id).diff.as_str())
+        .collect();
     let tree = crate::check::tree_of(&repo, &base, &diffs).map_err(|e| e.0)?;
-    Ok(Made { node: s.patches[at].clone(), parent: base, tree })
+    Ok(Made {
+        node: s.patches[at].clone(),
+        parent: base,
+        tree,
+    })
 }
 
 /// Commit `made` of patch `p`, as differential.setdiffproperty sets
@@ -1709,12 +2140,20 @@ fn made(db: &Db, s: &Stack, at: usize, here: Option<&Path>) -> Result<Made, Stri
 /// its tree; in a Mercurial one, the commit as the checkout names it too
 /// (`rev`). By the commit, as the checkout names it.
 fn commits(p: &Patch, title: &str, made: &Made, repo: &Path, vcs: &str) -> String {
-    let author = p.author.clone().or_else(crate::ops::default_author).unwrap_or_default();
+    let author = p
+        .author
+        .clone()
+        .or_else(crate::ops::default_author)
+        .unwrap_or_default();
     let (name, email) = match author.rsplit_once(" <") {
         Some((n, e)) => (n.trim().to_string(), e.trim_end_matches('>').to_string()),
         None => (author.trim().to_string(), String::new()),
     };
-    let time = p.date.as_deref().and_then(epoch).unwrap_or_else(crate::db::now);
+    let time = p
+        .date
+        .as_deref()
+        .and_then(epoch)
+        .unwrap_or_else(crate::db::now);
     let mut commit = json!({
         "author": name,
         "authorEmail": email,
@@ -1736,7 +2175,10 @@ fn commits(p: &Patch, title: &str, made: &Made, repo: &Path, vcs: &str) -> Strin
 /// Revision `phid` edited with transaction `txn` alone, in a call of its
 /// own.
 fn edit(call: &mut Call, phid: &str, txn: Value) -> Result<Value, String> {
-    call("differential.revision.edit", json!({"objectIdentifier": phid, "transactions": [txn]}))
+    call(
+        "differential.revision.edit",
+        json!({"objectIdentifier": phid, "transactions": [txn]}),
+    )
 }
 
 /// Message `m` with trailer `line` put where moz-phab puts the trailer
@@ -1759,7 +2201,11 @@ fn take_link(path: &Path, name: &str, change: &str, d: &str, link: &str) -> crat
     Db::edit(path, |db| {
         crate::ops::by_hand(db, name)?;
         let s = db.stack(name)?.clone();
-        let Some(at) = s.patches.iter().position(|id| db.patch(id).change == change) else {
+        let Some(at) = s
+            .patches
+            .iter()
+            .position(|id| db.patch(id).change == change)
+        else {
             return crate::db::err(format!("the patch is not in {name} any more"));
         };
         let old = db.patch(&s.patches[at]).clone();
@@ -1767,11 +2213,21 @@ fn take_link(path: &Path, name: &str, change: &str, d: &str, link: &str) -> crat
             return crate::db::err(format!("its message names {other} already"));
         }
         let message = with_link(&old.message, &format!("{}: {link}", trailer()));
-        let new = crate::ops::revise(&old, crate::mbox::Draft { message, ..crate::mbox::Draft::from(&old) });
+        let new = crate::ops::revise(
+            &old,
+            crate::mbox::Draft {
+                message,
+                ..crate::mbox::Draft::from(&old)
+            },
+        );
         let id = db.add_patch(new)?;
         let mut patches = s.patches.clone();
         patches[at] = id;
-        db.set_stack(name, patches, &format!("submitted patch {} as {d}, in work", at + 1))?;
+        db.set_stack(
+            name,
+            patches,
+            &format!("submitted patch {} as {d}, in work", at + 1),
+        )?;
         Ok(())
     })
 }
@@ -1780,7 +2236,11 @@ fn take_link(path: &Path, name: &str, change: &str, d: &str, link: &str) -> crat
 /// another end.
 fn sentence(s: String) -> String {
     let t = s.trim_end();
-    if t.ends_with(['.', '!', '?']) { t.to_string() } else { format!("{t}.") }
+    if t.ends_with(['.', '!', '?']) {
+        t.to_string()
+    } else {
+        format!("{t}.")
+    }
 }
 
 /// Sends what `p` says, with `call`, once the stack is seen to be as it
@@ -1805,7 +2265,9 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
         Err(e) => return format!("Nothing was sent: {}.", e.0),
     };
     if s.patches.get(p.at) != Some(&p.patch) {
-        return format!("Patch {n} changed since what is sent was read, so nothing was sent. Submit it again to see what is sent now.");
+        return format!(
+            "Patch {n} changed since what is sent was read, so nothing was sent. Submit it again to see what is sent now."
+        );
     }
     let patch = db.patch(&p.patch).clone();
     if p.revision.is_none()
@@ -1826,9 +2288,16 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
         true => {
             let commit = match made(&db, &s, p.at, here) {
                 Ok(m) => m,
-                Err(e) => return format!("The tree of patch {n}'s commit could not be worked out, so nothing was sent: {e}"),
+                Err(e) => {
+                    return format!(
+                        "The tree of patch {n}'s commit could not be worked out, so nothing was sent: {e}"
+                    );
+                }
             };
-            let (node, base) = (public_node(Path::new(&repo), &commit.node, &p.repository.vcs), public_node(Path::new(&repo), &commit.parent, &p.repository.vcs));
+            let (node, base) = (
+                public_node(Path::new(&repo), &commit.node, &p.repository.vcs),
+                public_node(Path::new(&repo), &commit.parent, &p.repository.vcs),
+            );
             let changes = match changes(&patch.diff, &node) {
                 Ok(c) => c,
                 Err(e) => return format!("Nothing was sent: {e}."),
@@ -1850,14 +2319,25 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
             }
             let made = match call("differential.creatediff", params) {
                 Ok(v) => v,
-                Err(e) => return format!("Phabricator refused the diff of patch {n}, so nothing changed there: {e}"),
+                Err(e) => {
+                    return format!(
+                        "Phabricator refused the diff of patch {n}, so nothing changed there: {e}"
+                    );
+                }
             };
-            let (Some(id), Some(phid)) = (made.get("diffid").cloned(), made.get("phid").and_then(Value::as_str).map(String::from)) else {
-                return format!("Phabricator made the diff of patch {n}, but did not say which, {left}.");
+            let (Some(id), Some(phid)) = (
+                made.get("diffid").cloned(),
+                made.get("phid").and_then(Value::as_str).map(String::from),
+            ) else {
+                return format!(
+                    "Phabricator made the diff of patch {n}, but did not say which, {left}."
+                );
             };
             let property = json!({"diff_id": id, "name": "local:commits", "data": commits(&patch, &p.title, &commit, Path::new(&repo), &p.repository.vcs)});
             if let Err(e) = call("differential.setdiffproperty", property) {
-                return format!("The diff of patch {n} was made on Phabricator, but its commit's author and message were not set, {left}: {e}");
+                return format!(
+                    "The diff of patch {n} was made on Phabricator, but its commit's author and message were not set, {left}: {e}"
+                );
             }
             Some(phid)
         }
@@ -1883,7 +2363,11 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
         txns.push(json!({"type": "update", "value": phid}));
     }
     if let Parent::Set { phid: parent, .. } = &p.parent {
-        let kind = if r.is_none() { "parents.add" } else { "parents.set" };
+        let kind = if r.is_none() {
+            "parents.add"
+        } else {
+            "parents.set"
+        };
         txns.push(json!({"type": kind, "value": [parent]}));
     }
     let (plan_now, plan_after) = p.plan_changes();
@@ -1891,20 +2375,43 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
         txns.push(json!({"type": "plan-changes", "value": true}));
     }
     let (d, phid) = match r {
-        None => match call("differential.revision.edit", json!({ "transactions": txns })) {
-            Ok(v) => match (v.pointer("/object/id").and_then(Value::as_u64), v.pointer("/object/phid").and_then(Value::as_str)) {
+        None => match call(
+            "differential.revision.edit",
+            json!({ "transactions": txns }),
+        ) {
+            Ok(v) => match (
+                v.pointer("/object/id").and_then(Value::as_u64),
+                v.pointer("/object/phid").and_then(Value::as_str),
+            ) {
                 (Some(id), Some(phid)) => (format!("D{id}"), phid.to_string()),
-                _ => return format!("The diff of patch {n} was made on Phabricator, and a revision of it, but Phabricator did not say which."),
+                _ => {
+                    return format!(
+                        "The diff of patch {n} was made on Phabricator, and a revision of it, but Phabricator did not say which."
+                    );
+                }
             },
-            Err(e) => return format!("The diff of patch {n} was made on Phabricator, but no revision was made of it: {e}"),
+            Err(e) => {
+                return format!(
+                    "The diff of patch {n} was made on Phabricator, but no revision was made of it: {e}"
+                );
+            }
         },
         Some(r) => {
             if !txns.is_empty()
-                && let Err(e) = call("differential.revision.edit", json!({"objectIdentifier": r.phid, "transactions": txns}))
+                && let Err(e) = call(
+                    "differential.revision.edit",
+                    json!({"objectIdentifier": r.phid, "transactions": txns}),
+                )
             {
                 return match diff {
-                    Some(_) => format!("The new diff of patch {n} was made on Phabricator, but the edit of {} that takes it failed, so nothing of {} changed: {e}", r.id, r.id),
-                    None => format!("The edit of {} failed, so nothing of {} changed: {e}", r.id, r.id),
+                    Some(_) => format!(
+                        "The new diff of patch {n} was made on Phabricator, but the edit of {} that takes it failed, so nothing of {} changed: {e}",
+                        r.id, r.id
+                    ),
+                    None => format!(
+                        "The edit of {} failed, so nothing of {} changed: {e}",
+                        r.id, r.id
+                    ),
                 };
             }
             (r.id.clone(), r.phid.clone())
@@ -1918,7 +2425,9 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
     let mut said = vec![match r {
         None => format!("Patch {n} is {d} on Phabricator now, in Changes Planned."),
         Some(_) if diff.is_some() => format!("{d} has the new diff of patch {n} now{planned}."),
-        Some(_) if p.text_changes() => format!("{d} has the title and summary of patch {n} now{planned}."),
+        Some(_) if p.text_changes() => {
+            format!("{d} has the title and summary of patch {n} now{planned}.")
+        }
         Some(_) if p.bug_changes() => format!("{d} has the bug of patch {n} now{planned}."),
         Some(_) if plan_now => format!("{d} is Changes Planned now."),
         Some(_) => format!("{d} keeps its diff, title and summary."),
@@ -1926,20 +2435,27 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
     // The one write Phabricator does not take in that edit: Changes
     // Planned again, after the new diff put the revision in Needs Review.
     if plan_after {
-        said.push(match edit(call, &phid, json!({"type": "plan-changes", "value": true})) {
-            Ok(_) => {
-                changed = true;
-                format!("{d} stays Changes Planned.")
-            }
-            Err(e) => format!("But {d} was not put back in Changes Planned, and may be Needs Review now: {e}"),
-        });
+        said.push(
+            match edit(call, &phid, json!({"type": "plan-changes", "value": true})) {
+                Ok(_) => {
+                    changed = true;
+                    format!("{d} stays Changes Planned.")
+                }
+                Err(e) => format!(
+                    "But {d} was not put back in Changes Planned, and may be Needs Review now: {e}"
+                ),
+            },
+        );
     }
     // A new revision's link, into the patch.
     if r.is_none() {
         let link = format!("{}/{d}", p.url);
         said.push(match take_link(path, &p.stack, &p.change, &d, &link) {
             Ok(()) => format!("The message of patch {n} names {d} now."),
-            Err(e) => format!("But the message of patch {n} could not take the link to {d}: {}.", e.0),
+            Err(e) => format!(
+                "But the message of patch {n} could not take the link to {d}: {}.",
+                e.0
+            ),
         });
     }
     // The parent, set in the edit, or why none is.
@@ -1959,7 +2475,10 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
     if let Some(link) = link.filter(|_| changed)
         && let Err(e) = Db::edit(path, |db| db.store_submitted(&link))
     {
-        said.push(format!("But the database could not keep that {d} was submitted: {}.", e.0));
+        said.push(format!(
+            "But the database could not keep that {d} was submitted: {}.",
+            e.0
+        ));
     }
     // Nothing is read after: what stacked shows of the revision is what was
     // fetched before, until the next fetch.
@@ -1975,7 +2494,13 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
 /// looked at in the checkout at `here`, nothing read of Phabricator first:
 /// what came of it, said.
 pub fn send(path: &Path, p: &Prepared, here: &Path) -> String {
-    let via = match Via::to(p.from.as_deref(), crate::phab::For { db: path, stack: &p.stack }) {
+    let via = match Via::to(
+        p.from.as_deref(),
+        crate::phab::For {
+            db: path,
+            stack: &p.stack,
+        },
+    ) {
         Ok(v) => v,
         Err(e) => return format!("Nothing was sent: {e}."),
     };
@@ -1994,21 +2519,42 @@ mod tests {
         let names = |t: &str| reviewers_in(&morph_blocking(t));
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let t = wip_title("Bug 1 - Fix foo r=alice,bob");
-        assert_eq!((t.title.as_str(), t.bug.as_deref()), ("WIP: Bug 1 - Fix foo r=alice,bob", Some("1")));
-        assert_eq!(names("Bug 1 - Fix foo r=alice,bob"), (vec![], s(&["alice", "bob"])));
+        assert_eq!(
+            (t.title.as_str(), t.bug.as_deref()),
+            ("WIP: Bug 1 - Fix foo r=alice,bob", Some("1"))
+        );
+        assert_eq!(
+            names("Bug 1 - Fix foo r=alice,bob"),
+            (vec![], s(&["alice", "bob"]))
+        );
         // Asked of a group and of one who blocks, given by another: each list
         // written again as moz-phab writes it, those asked first.
-        assert_eq!(names("Bug 2 - x r?#build, carol! r=dave"), (s(&["#build", "carol!"]), s(&["dave"])));
-        assert_eq!(wip_title("Bug 2 - x r?#build, carol! r=dave").title, "WIP: Bug 2 - x r?#build,carol! r=dave");
+        assert_eq!(
+            names("Bug 2 - x r?#build, carol! r=dave"),
+            (s(&["#build", "carol!"]), s(&["dave"]))
+        );
+        assert_eq!(
+            wip_title("Bug 2 - x r?#build, carol! r=dave").title,
+            "WIP: Bug 2 - x r?#build,carol! r=dave"
+        );
         // The typo `r!`: each blocking, given.
-        assert_eq!(wip_title("Bug 3 - y r!erin,frank.").title, "WIP: Bug 3 - y r=erin!,frank!.");
-        assert_eq!(names("Bug 3 - y r!erin,frank."), (vec![], s(&["erin!", "frank!"])));
+        assert_eq!(
+            wip_title("Bug 3 - y r!erin,frank.").title,
+            "WIP: Bug 3 - y r=erin!,frank!."
+        );
+        assert_eq!(
+            names("Bug 3 - y r!erin,frank."),
+            (vec![], s(&["erin!", "frank!"]))
+        );
         // Another's specifier, `sr=`, is none of its names; nor is one in a word.
         assert_eq!(names("Bug 4 - z r=ann, sr=bo"), (vec![], s(&["ann"])));
         assert_eq!(names("Bug 5 - zr=ann (r=bo)"), (vec![], s(&["bo"])));
         // The bug in any case, said `Bug N`; `WIP:` once; none named.
         let t = wip_title("bug 123 - lower");
-        assert_eq!((t.title.as_str(), t.bug.as_deref()), ("WIP: Bug 123 - lower", Some("123")));
+        assert_eq!(
+            (t.title.as_str(), t.bug.as_deref()),
+            ("WIP: Bug 123 - lower", Some("123"))
+        );
         assert_eq!(wip_title("WIP: Bug 6 - again").title, "WIP: Bug 6 - again");
         assert_eq!(wip_title("wip Bug 7").title, "WIP: Bug 7");
         let t = wip_title("Fix it");
@@ -2022,11 +2568,30 @@ mod tests {
     #[test]
     fn a_summary_leaves_out_the_lines_naming_a_revision() {
         let t = "Differential Revision";
-        assert_eq!(summary_of("Bug 1 - x\n\nBecause.\n\nDifferential Revision: https://p.example/D1", t), "Because.");
-        assert_eq!(summary_of("T\n\nA\n\nDifferential Revision: https://p.example/D2\n\nB", t), "A\n\nB");
-        assert_eq!(summary_of("T\n\nA\nDifferential Revision: https://p.example/D2\nB", t), "A\n\nB");
+        assert_eq!(
+            summary_of(
+                "Bug 1 - x\n\nBecause.\n\nDifferential Revision: https://p.example/D1",
+                t
+            ),
+            "Because."
+        );
+        assert_eq!(
+            summary_of(
+                "T\n\nA\n\nDifferential Revision: https://p.example/D2\n\nB",
+                t
+            ),
+            "A\n\nB"
+        );
+        assert_eq!(
+            summary_of("T\n\nA\nDifferential Revision: https://p.example/D2\nB", t),
+            "A\n\nB"
+        );
         assert_eq!(summary_of("Title alone", t), "");
-        assert_eq!(summary_of("T\n\nDifferential Revision: D7", t), "", "a bare one, as the settings' trailer");
+        assert_eq!(
+            summary_of("T\n\nDifferential Revision: D7", t),
+            "",
+            "a bare one, as the settings' trailer"
+        );
     }
 
     #[test]
@@ -2049,10 +2614,24 @@ mod tests {
         );
         let c = changes(diff, "p1").unwrap();
         let of = |path: &str| c.iter().find(|v| v["currentPath"] == path).unwrap().clone();
-        let paths: Vec<&str> = c.iter().map(|v| v["currentPath"].as_str().unwrap()).collect();
-        assert_eq!(paths, ["a.txt", "b.txt", "c.txt", "n.txt", "o.txt", "x.sh"], "sorted by path");
+        let paths: Vec<&str> = c
+            .iter()
+            .map(|v| v["currentPath"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            paths,
+            ["a.txt", "b.txt", "c.txt", "n.txt", "o.txt", "x.sh"],
+            "sorted by path"
+        );
         let a = of("a.txt");
-        assert_eq!((a["type"].clone(), a["oldPath"].clone(), a["commitHash"].clone()), (json!(CHANGE), json!("a.txt"), json!("p1")));
+        assert_eq!(
+            (
+                a["type"].clone(),
+                a["oldPath"].clone(),
+                a["commitHash"].clone()
+            ),
+            (json!(CHANGE), json!("a.txt"), json!("p1"))
+        );
         assert_eq!(a["oldProperties"], json!({}));
         assert_eq!(
             a["hunks"],
@@ -2060,16 +2639,51 @@ mod tests {
                 "isMissingOldNewline": false, "isMissingNewNewline": false, "corpus": " one\n-two\n+TWO\n"}])
         );
         let b = of("b.txt");
-        assert_eq!((b["type"].clone(), b["oldPath"].clone(), b["newProperties"].clone()), (json!(ADD), Value::Null, json!({"unix:filemode": "100644"})));
-        assert_eq!(b["hunks"][0]["corpus"], "+bee\n\\ No newline at end of file\n");
-        assert_eq!((b["hunks"][0]["isMissingOldNewline"].clone(), b["hunks"][0]["isMissingNewNewline"].clone()), (json!(false), json!(true)));
+        assert_eq!(
+            (
+                b["type"].clone(),
+                b["oldPath"].clone(),
+                b["newProperties"].clone()
+            ),
+            (json!(ADD), Value::Null, json!({"unix:filemode": "100644"}))
+        );
+        assert_eq!(
+            b["hunks"][0]["corpus"],
+            "+bee\n\\ No newline at end of file\n"
+        );
+        assert_eq!(
+            (
+                b["hunks"][0]["isMissingOldNewline"].clone(),
+                b["hunks"][0]["isMissingNewNewline"].clone()
+            ),
+            (json!(false), json!(true))
+        );
         let d = of("c.txt");
-        assert_eq!((d["type"].clone(), d["oldProperties"].clone()), (json!(DELETE), json!({"unix:filemode": "100755"})));
+        assert_eq!(
+            (d["type"].clone(), d["oldProperties"].clone()),
+            (json!(DELETE), json!({"unix:filemode": "100755"}))
+        );
         let (n, o) = (of("n.txt"), of("o.txt"));
-        assert_eq!((n["type"].clone(), n["oldPath"].clone()), (json!(MOVE_HERE), json!("o.txt")));
-        assert_eq!((o["type"].clone(), o["awayPaths"].clone(), o["hunks"].clone()), (json!(MOVE_AWAY), json!(["n.txt"]), json!([])));
+        assert_eq!(
+            (n["type"].clone(), n["oldPath"].clone()),
+            (json!(MOVE_HERE), json!("o.txt"))
+        );
+        assert_eq!(
+            (
+                o["type"].clone(),
+                o["awayPaths"].clone(),
+                o["hunks"].clone()
+            ),
+            (json!(MOVE_AWAY), json!(["n.txt"]), json!([]))
+        );
         let x = of("x.sh");
-        assert_eq!((x["oldProperties"].clone(), x["newProperties"].clone()), (json!({"unix:filemode": "100644"}), json!({"unix:filemode": "100755"})));
+        assert_eq!(
+            (x["oldProperties"].clone(), x["newProperties"].clone()),
+            (
+                json!({"unix:filemode": "100644"}),
+                json!({"unix:filemode": "100755"})
+            )
+        );
         // The mail's signature is no line of the last hunk.
         assert_eq!(n["hunks"][0]["corpus"], "-old\n+new\n");
     }
@@ -2084,7 +2698,11 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "committer@example.com")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     }
 
@@ -2108,11 +2726,26 @@ mod tests {
         std::fs::write(r.join("b.txt"), "bee\n").unwrap();
         git_ok(&r, &["add", "."]);
         git_ok(&r, &["commit", "-qm", messages[1]]);
-        std::fs::write(r.join("a.txt"), lines.replace("line 2\n", "LINE 2\n").replace("line 20\n", "LINE 20\n")).unwrap();
+        std::fs::write(
+            r.join("a.txt"),
+            lines
+                .replace("line 2\n", "LINE 2\n")
+                .replace("line 20\n", "LINE 20\n"),
+        )
+        .unwrap();
         git_ok(&r, &["commit", "-qam", messages[2]]);
         let db = tmp.path().join("db.jsonl");
         let read = crate::import::read_range(&r, "HEAD~3..HEAD", false, false).unwrap();
-        Db::edit(&db, |d| crate::ops::import(d, "s", read.drafts, false, Some((read.base, r.display().to_string())))).unwrap();
+        Db::edit(&db, |d| {
+            crate::ops::import(
+                d,
+                "s",
+                read.drafts,
+                false,
+                Some((read.base, r.display().to_string())),
+            )
+        })
+        .unwrap();
         (tmp, db, r)
     }
 
@@ -2145,7 +2778,11 @@ mod tests {
         refuse: Vec<&'static str>,
     }
 
-    const WRITES: [&str; 3] = ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit"];
+    const WRITES: [&str; 3] = [
+        "differential.creatediff",
+        "differential.setdiffproperty",
+        "differential.revision.edit",
+    ];
 
     impl Fake {
         /// Revision `n` in work, its latest diff `raw`.
@@ -2153,31 +2790,66 @@ mod tests {
             let id = 1000 + self.diffs.len() as u64;
             self.diffs.insert(id, raw.to_string());
             let bug = wip_title(title).bug.unwrap_or_default();
-            self.revisions.insert(n, Rev { status: status.into(), title: title.into(), bug, diffs: vec![id], ..Default::default() });
+            self.revisions.insert(
+                n,
+                Rev {
+                    status: status.into(),
+                    title: title.into(),
+                    bug,
+                    diffs: vec![id],
+                    ..Default::default()
+                },
+            );
             self
         }
 
         /// The calls of reviewers: their look-ups, and their edits.
         fn of_reviewers(&self) -> Vec<String> {
-            let edits = |p: &Value| p["transactions"].as_array().into_iter().flatten().any(|t| t["type"].as_str().is_some_and(|k| k.starts_with("reviewers.")));
+            let edits = |p: &Value| {
+                p["transactions"].as_array().into_iter().flatten().any(|t| {
+                    t["type"]
+                        .as_str()
+                        .is_some_and(|k| k.starts_with("reviewers."))
+                })
+            };
             self.calls
                 .iter()
-                .filter(|(m, p)| matches!(m.as_str(), "user.search" | "user.query" | "project.search") || edits(p))
+                .filter(|(m, p)| {
+                    matches!(m.as_str(), "user.search" | "user.query" | "project.search")
+                        || edits(p)
+                })
                 .map(|(m, _)| m.clone())
                 .collect()
         }
 
         fn writes(&self) -> Vec<String> {
-            self.calls.iter().filter(|(m, _)| WRITES.contains(&m.as_str())).map(|(m, p)| {
-                let kinds: Vec<&str> = p["transactions"].as_array().into_iter().flatten().filter_map(|t| t["type"].as_str()).collect();
-                if kinds.is_empty() { m.clone() } else { format!("{m} {}", kinds.join(",")) }
-            }).collect()
+            self.calls
+                .iter()
+                .filter(|(m, _)| WRITES.contains(&m.as_str()))
+                .map(|(m, p)| {
+                    let kinds: Vec<&str> = p["transactions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|t| t["type"].as_str())
+                        .collect();
+                    if kinds.is_empty() {
+                        m.clone()
+                    } else {
+                        format!("{m} {}", kinds.join(","))
+                    }
+                })
+                .collect()
         }
 
         /// The calls that read, each its method: those of a fetch, and of a
         /// repository.
         fn reads(&self) -> Vec<String> {
-            self.calls.iter().filter(|(m, _)| !WRITES.contains(&m.as_str())).map(|(m, _)| m.clone()).collect()
+            self.calls
+                .iter()
+                .filter(|(m, _)| !WRITES.contains(&m.as_str()))
+                .map(|(m, _)| m.clone())
+                .collect()
         }
 
         fn revision(&self, n: u64) -> Value {
@@ -2199,20 +2871,48 @@ mod tests {
 
         fn call(&mut self, method: &str, p: Value) -> Result<Value, String> {
             self.calls.push((method.to_string(), p.clone()));
-            let kinds: Vec<String> = p["transactions"].as_array().into_iter().flatten().filter_map(|t| t["type"].as_str()).map(|k| format!("edit:{k}")).collect();
-            if self.refuse.iter().any(|r| *r == method || kinds.iter().any(|k| k == r)) {
+            let kinds: Vec<String> = p["transactions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["type"].as_str())
+                .map(|k| format!("edit:{k}"))
+                .collect();
+            if self
+                .refuse
+                .iter()
+                .any(|r| *r == method || kinds.iter().any(|k| k == r))
+            {
                 return Err(format!("{method}: refused"));
             }
-            let num = |v: &Value| v.as_str().map_or(v.as_u64(), |s| s.trim_start_matches("PHID-DREV-").trim_start_matches('D').parse().ok());
+            let num = |v: &Value| {
+                v.as_str().map_or(v.as_u64(), |s| {
+                    s.trim_start_matches("PHID-DREV-")
+                        .trim_start_matches('D')
+                        .parse()
+                        .ok()
+                })
+            };
             Ok(match method {
                 "differential.revision.search" => {
                     let c = &p["constraints"];
-                    let ns: Vec<u64> = c["ids"].as_array().or(c["phids"].as_array()).into_iter().flatten().filter_map(num).collect();
+                    let ns: Vec<u64> = c["ids"]
+                        .as_array()
+                        .or(c["phids"].as_array())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(num)
+                        .collect();
                     json!({"data": ns.iter().filter(|n| self.revisions.contains_key(n)).map(|n| self.revision(*n)).collect::<Vec<_>>()})
                 }
                 // The parents of each revision asked, as edges from it.
                 "edge.search" => {
-                    let from: Vec<u64> = p["sourcePHIDs"].as_array().into_iter().flatten().filter_map(num).collect();
+                    let from: Vec<u64> = p["sourcePHIDs"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(num)
+                        .collect();
                     let edges: Vec<Value> = from
                         .iter()
                         .filter_map(|n| self.revisions.get(n).map(|r| (n, r)))
@@ -2223,15 +2923,26 @@ mod tests {
                 // The diffs of the revisions asked, the newest first, each
                 // saying its revision.
                 "differential.diff.search" => {
-                    let of: Vec<u64> = p["constraints"]["revisionPHIDs"].as_array().into_iter().flatten().filter_map(num).collect();
-                    let mut diffs: Vec<(u64, u64)> = of.iter().filter_map(|n| self.revisions.get(n).map(|r| (n, r))).flat_map(|(n, r)| r.diffs.iter().map(move |id| (*id, *n))).collect();
+                    let of: Vec<u64> = p["constraints"]["revisionPHIDs"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(num)
+                        .collect();
+                    let mut diffs: Vec<(u64, u64)> = of
+                        .iter()
+                        .filter_map(|n| self.revisions.get(n).map(|r| (n, r)))
+                        .flat_map(|(n, r)| r.diffs.iter().map(move |id| (*id, *n)))
+                        .collect();
                     diffs.sort_by(|a, b| b.cmp(a));
                     let data: Vec<Value> = diffs.iter().map(|(id, n)| json!({"id": id, "fields": {"revisionPHID": format!("PHID-DREV-{n}"), "refs": []}})).collect();
                     json!({"data": data, "cursor": {"after": null}})
                 }
                 "transaction.search" => json!({"data": [], "cursor": {"after": null}}),
                 "differential.getrawdiff" => json!(self.diffs[&p["diffID"].as_u64().unwrap()]),
-                "diffusion.repository.search" => json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]}),
+                "diffusion.repository.search" => {
+                    json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]})
+                }
                 "differential.creatediff" => {
                     let id = 2000 + self.diffs.len() as u64;
                     self.diffs.insert(id, render(&p["changes"]));
@@ -2245,9 +2956,24 @@ mod tests {
                 "differential.revision.edit" => {
                     // As Mozilla's Phabricator: the diff's commits read,
                     // each its tree.
-                    for t in p["transactions"].as_array().unwrap().iter().filter(|t| t["type"] == "update") {
-                        let id: u64 = t["value"].as_str().unwrap().trim_start_matches("PHID-DIFF-").parse().unwrap();
-                        let commits = self.commits.get(&id).and_then(Value::as_object).cloned().unwrap_or_default();
+                    for t in p["transactions"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|t| t["type"] == "update")
+                    {
+                        let id: u64 = t["value"]
+                            .as_str()
+                            .unwrap()
+                            .trim_start_matches("PHID-DIFF-")
+                            .parse()
+                            .unwrap();
+                        let commits = self
+                            .commits
+                            .get(&id)
+                            .and_then(Value::as_object)
+                            .cloned()
+                            .unwrap_or_default();
                         if commits.values().any(|c| c.get("tree").is_none()) {
                             return Err(format!("{method}: Undefined array key \"tree\""));
                         }
@@ -2256,7 +2982,13 @@ mod tests {
                         Some(o) => num(o).unwrap(),
                         None => {
                             let n = 200 + self.revisions.len() as u64;
-                            self.revisions.insert(n, Rev { status: "needs-review".into(), ..Default::default() });
+                            self.revisions.insert(
+                                n,
+                                Rev {
+                                    status: "needs-review".into(),
+                                    ..Default::default()
+                                },
+                            );
                             n
                         }
                     };
@@ -2268,13 +3000,30 @@ mod tests {
                             "summary" => r.summary = v.as_str().unwrap().into(),
                             "bugzilla.bug-id" => r.bug = v.as_str().unwrap().into(),
                             "update" => {
-                                r.diffs.push(v.as_str().unwrap().trim_start_matches("PHID-DIFF-").parse().unwrap());
+                                r.diffs.push(
+                                    v.as_str()
+                                        .unwrap()
+                                        .trim_start_matches("PHID-DIFF-")
+                                        .parse()
+                                        .unwrap(),
+                                );
                                 // A new diff asks for review again.
-                                if !r.draft { r.status = "needs-review".into() }
+                                if !r.draft {
+                                    r.status = "needs-review".into()
+                                }
                             }
-                            "plan-changes" if r.status == "changes-planned" => return Err("plan-changes: it is Changes Planned already".into()),
+                            "plan-changes" if r.status == "changes-planned" => {
+                                return Err("plan-changes: it is Changes Planned already".into());
+                            }
                             "plan-changes" => r.status = "changes-planned".into(),
-                            "parents.add" | "parents.set" => r.parents = v.as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect(),
+                            "parents.add" | "parents.set" => {
+                                r.parents = v
+                                    .as_array()
+                                    .unwrap()
+                                    .iter()
+                                    .map(|p| p.as_str().unwrap().to_string())
+                                    .collect()
+                            }
                             k => return Err(format!("no transaction {k}")),
                         }
                     }
@@ -2292,13 +3041,30 @@ mod tests {
             let cur = c["currentPath"].as_str().unwrap();
             let old = c["oldPath"].as_str().unwrap_or(cur);
             match c["type"].as_u64().unwrap() {
-                1 => out += &format!("diff --git a/{cur} b/{cur}\nnew file mode {}\n--- /dev/null\n+++ b/{cur}\n", c["newProperties"]["unix:filemode"].as_str().unwrap()),
-                3 => out += &format!("diff --git a/{cur} b/{cur}\ndeleted file mode {}\n--- a/{cur}\n+++ /dev/null\n", c["oldProperties"]["unix:filemode"].as_str().unwrap()),
+                1 => {
+                    out += &format!(
+                        "diff --git a/{cur} b/{cur}\nnew file mode {}\n--- /dev/null\n+++ b/{cur}\n",
+                        c["newProperties"]["unix:filemode"].as_str().unwrap()
+                    )
+                }
+                3 => {
+                    out += &format!(
+                        "diff --git a/{cur} b/{cur}\ndeleted file mode {}\n--- a/{cur}\n+++ /dev/null\n",
+                        c["oldProperties"]["unix:filemode"].as_str().unwrap()
+                    )
+                }
                 4 | 5 | 8 => continue,
                 _ => out += &format!("diff --git a/{old} b/{cur}\n--- a/{old}\n+++ b/{cur}\n"),
             }
             for h in c["hunks"].as_array().unwrap() {
-                out += &format!("@@ -{},{} +{},{} @@\n{}", h["oldOffset"], h["oldLength"], h["newOffset"], h["newLength"], h["corpus"].as_str().unwrap());
+                out += &format!(
+                    "@@ -{},{} +{},{} @@\n{}",
+                    h["oldOffset"],
+                    h["oldLength"],
+                    h["newOffset"],
+                    h["newLength"],
+                    h["corpus"].as_str().unwrap()
+                );
             }
         }
         out
@@ -2316,11 +3082,23 @@ mod tests {
 
     /// As `submit`, HEAD looked at in the checkout at `here`. Whatever is
     /// sent, the send reads nothing: each call it makes is a write.
-    fn submit_in(db: &Path, at: usize, here: Option<&Path>, fake: &mut Fake) -> (Result<Prepared, String>, Option<String>) {
+    fn submit_in(
+        db: &Path,
+        at: usize,
+        here: Option<&Path>,
+        fake: &mut Fake,
+    ) -> (Result<Prepared, String>, Option<String>) {
         let ready = prepared(db, at, fake);
         let before = fake.calls.len();
-        let sent = ready.as_ref().ok().map(|p| send_with(db, p, here, &mut |m, v| fake.call(m, v)));
-        let read: Vec<&String> = fake.calls[before..].iter().map(|(m, _)| m).filter(|m| !WRITES.contains(&m.as_str())).collect();
+        let sent = ready
+            .as_ref()
+            .ok()
+            .map(|p| send_with(db, p, here, &mut |m, v| fake.call(m, v)));
+        let read: Vec<&String> = fake.calls[before..]
+            .iter()
+            .map(|(m, _)| m)
+            .filter(|m| !WRITES.contains(&m.as_str()))
+            .collect();
         assert!(read.is_empty(), "the send read {read:?}");
         (ready, sent)
     }
@@ -2339,7 +3117,10 @@ mod tests {
     /// revisions the patches of `s` name, `fake` answering.
     fn fetch(db: &Path, fake: &mut Fake) {
         let d = Db::load(db).unwrap();
-        let links: Vec<String> = crate::phab::named_by(&d, d.stack("s").unwrap()).into_iter().map(|(_, link)| link).collect();
+        let links: Vec<String> = crate::phab::named_by(&d, d.stack("s").unwrap())
+            .into_iter()
+            .map(|(_, link)| link)
+            .collect();
         crate::phab::fetch_with(db, "s", &links, &mut |m, v| fake.call(m, v)).unwrap();
     }
 
@@ -2347,7 +3128,17 @@ mod tests {
     fn new_code(db: &Path, at: usize, diff: &str) {
         Db::edit(db, |d| {
             let old = d.patch(&d.stack("s")?.patches[at]).clone();
-            crate::ops::replace(d, "s", at, crate::mbox::Draft { diff: diff.to_string(), ..crate::mbox::Draft::from(&old) }, "edit").map(|_| ())
+            crate::ops::replace(
+                d,
+                "s",
+                at,
+                crate::mbox::Draft {
+                    diff: diff.to_string(),
+                    ..crate::mbox::Draft::from(&old)
+                },
+                "edit",
+            )
+            .map(|_| ())
         })
         .unwrap();
     }
@@ -2373,16 +3164,30 @@ mod tests {
     /// fetched, `n` of them: their search, their parents, their latest
     /// diffs, then each one's raw diff and comments.
     fn fetch_reads(n: usize) -> Vec<String> {
-        let mut out: Vec<String> = ["differential.revision.search", "edge.search", "differential.diff.search"].map(String::from).to_vec();
+        let mut out: Vec<String> = [
+            "differential.revision.search",
+            "edge.search",
+            "differential.diff.search",
+        ]
+        .map(String::from)
+        .to_vec();
         for _ in 0..n {
-            out.extend(["differential.getrawdiff".to_string(), "transaction.search".to_string()]);
+            out.extend([
+                "differential.getrawdiff".to_string(),
+                "transaction.search".to_string(),
+            ]);
         }
         out
     }
 
     #[test]
-    fn a_new_revision_is_made_in_changes_planned_its_parent_set_and_its_link_goes_into_the_patch_in_three_writes() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}/D12"), "Bug 3 - three r=alice,#build! r?bob\n\nBecause."]);
+    fn a_new_revision_is_made_in_changes_planned_its_parent_set_and_its_link_goes_into_the_patch_in_three_writes()
+     {
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            "Bug 3 - three r=alice,#build! r?bob\n\nBecause.",
+        ]);
         let mut fake = Fake::default().with(12, "needs-review", "", "Bug 2");
         let (ready, sent) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
@@ -2398,12 +3203,23 @@ mod tests {
         // Nothing of D12, the revision below, was stored: fetched first, as
         // Fetch the latest fetches it alone; then the repository the
         // checkout's .arcconfig names, read once.
-        assert_eq!(fake.reads(), [fetch_reads(1), vec!["diffusion.repository.search".to_string()]].concat());
+        assert_eq!(
+            fake.reads(),
+            [
+                fetch_reads(1),
+                vec!["diffusion.repository.search".to_string()]
+            ]
+            .concat()
+        );
         // Three writes, nothing read: the diff, its commit, then one edit,
         // the parent added with the rest, as moz-phab's edit_revision adds it.
         assert_eq!(
             fake.writes(),
-            ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit title,summary,bugzilla.bug-id,update,parents.add,plan-changes"]
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit title,summary,bugzilla.bug-id,update,parents.add,plan-changes"
+            ]
         );
         assert!(fake.of_reviewers().is_empty(), "{:?}", fake.of_reviewers());
         assert_eq!(
@@ -2411,26 +3227,67 @@ mod tests {
             "Patch 3 is D201 on Phabricator now, in Changes Planned. The message of patch 3 names D201 now. The parent of D201 is D12 now. Nothing of D201 is fetched from Phabricator yet."
         );
         let made = &fake.revisions[&201];
-        assert_eq!((made.status.as_str(), made.title.as_str(), made.summary.as_str(), made.bug.as_str()), ("changes-planned", "WIP: Bug 3 - three r?bob r=alice,#build!", "Because.", "3"));
+        assert_eq!(
+            (
+                made.status.as_str(),
+                made.title.as_str(),
+                made.summary.as_str(),
+                made.bug.as_str()
+            ),
+            (
+                "changes-planned",
+                "WIP: Bug 3 - three r?bob r=alice,#build!",
+                "Because.",
+                "3"
+            )
+        );
         assert_eq!(made.parents, ["PHID-DREV-12"]);
         // The diff as moz-phab makes one, on the stack's base, and its commit.
-        let diff = fake.calls.iter().find(|(m, _)| m == "differential.creatediff").unwrap().1.clone();
+        let diff = fake
+            .calls
+            .iter()
+            .find(|(m, _)| m == "differential.creatediff")
+            .unwrap()
+            .1
+            .clone();
         let d = Db::load(&db).unwrap();
         let base = d.stack("s").unwrap().base.clone().unwrap();
-        assert_eq!((diff["sourceControlBaseRevision"].as_str(), diff["repositoryPHID"].as_str(), diff["sourceControlSystem"].as_str()), (Some(base.as_str()), Some("PHID-REPO-1"), Some("git")));
-        let property = fake.calls.iter().find(|(m, _)| m == "differential.setdiffproperty").unwrap().1.clone();
+        assert_eq!(
+            (
+                diff["sourceControlBaseRevision"].as_str(),
+                diff["repositoryPHID"].as_str(),
+                diff["sourceControlSystem"].as_str()
+            ),
+            (Some(base.as_str()), Some("PHID-REPO-1"), Some("git"))
+        );
+        let property = fake
+            .calls
+            .iter()
+            .find(|(m, _)| m == "differential.setdiffproperty")
+            .unwrap()
+            .1
+            .clone();
         let commits: Value = serde_json::from_str(property["data"].as_str().unwrap()).unwrap();
         let commit = commits.as_object().unwrap().values().next().unwrap();
-        assert_eq!((commit["author"].as_str(), commit["authorEmail"].as_str()), (Some("A U Thor"), Some("author@example.com")));
+        assert_eq!(
+            (commit["author"].as_str(), commit["authorEmail"].as_str()),
+            (Some("A U Thor"), Some("author@example.com"))
+        );
         // The patch names it now, a new version, and the history says why.
-        assert_eq!(message_of(&db, 2), format!("Bug 3 - three r=alice,#build! r?bob\n\nBecause.\n\n{LINK}/D201"));
+        assert_eq!(
+            message_of(&db, 2),
+            format!("Bug 3 - three r=alice,#build! r?bob\n\nBecause.\n\n{LINK}/D201")
+        );
         let s = d.stack("s").unwrap();
         assert_eq!(s.op, "submitted patch 3 as D201, in work");
         assert_eq!(d.versions(&d.patch(&s.patches[2]).change).len(), 2);
         // Nothing of D201 stored: nothing was read after the send. The
         // repository is: another new revision reads nothing of it again.
         assert!(d.revision_state(&link(201)).is_none());
-        assert!(d.repository_called("TEST").is_some_and(|r| (r.phid.as_str(), r.vcs.as_str()) == ("PHID-REPO-1", "git")));
+        assert!(
+            d.repository_called("TEST")
+                .is_some_and(|r| (r.phid.as_str(), r.vcs.as_str()) == ("PHID-REPO-1", "git"))
+        );
         fake.calls.clear();
         assert!(prepared(&db, 0, &mut fake).unwrap().revision.is_none());
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
@@ -2440,8 +3297,15 @@ mod tests {
     fn a_revision_in_work_whose_title_has_no_wip_is_sent_none() {
         // Its title, WIP taken off on Phabricator, or kept, each older.
         for status in ["changes-planned", "draft"] {
-            for (theirs, sent) in [("Bug 3 - an older title", "Bug 3 - three r=alice"), ("wip Bug 3 - an older title", "WIP: Bug 3 - three r=alice")] {
-                let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three r=alice\n\n{LINK}/D13")]);
+            for (theirs, sent) in [
+                ("Bug 3 - an older title", "Bug 3 - three r=alice"),
+                ("wip Bug 3 - an older title", "WIP: Bug 3 - three r=alice"),
+            ] {
+                let (_tmp, db, _r) = stack([
+                    "Bug 1 - one",
+                    "Bug 2 - two",
+                    &format!("Bug 3 - three r=alice\n\n{LINK}/D13"),
+                ]);
                 let mut fake = Fake::default().with(13, status, &diff_of(&db, 2), theirs);
                 let (ready, _) = submit(&db, 2, &mut fake);
                 assert_eq!(ready.unwrap().title, sent, "{status} {theirs}");
@@ -2452,7 +3316,11 @@ mod tests {
 
     #[test]
     fn a_revision_in_work_takes_a_new_diff_and_stays_changes_planned_in_four_writes() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         // Its latest diff is the version of the patch before the one in the
         // stack.
         let earlier = diff_of(&db, 2);
@@ -2461,19 +3329,38 @@ mod tests {
         let mut fake = Fake::default().with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
         let (ready, sent) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
-        assert!(p.new_diff && !p.known.as_ref().unwrap().current, "{:?}", p.known);
-        assert_eq!(p.said()[0], "D13, at https://phabricator.example.com/D13, gets a new diff of patch 3, and stays Changes Planned.");
-        assert_eq!(p.said()[1], "Patch 2 has no revision, so D13 gets no parent.");
+        assert!(
+            p.new_diff && !p.known.as_ref().unwrap().current,
+            "{:?}",
+            p.known
+        );
+        assert_eq!(
+            p.said()[0],
+            "D13, at https://phabricator.example.com/D13, gets a new diff of patch 3, and stays Changes Planned."
+        );
+        assert_eq!(
+            p.said()[1],
+            "Patch 2 has no revision, so D13 gets no parent."
+        );
         // The code: a.txt as Phabricator's version leaves it, then this one.
         let code = p.code.clone().unwrap();
-        assert!(code.contains("-LINE 20\n+Line twenty\n") && code.starts_with("diff --git a/a.txt b/a.txt\n"), "{code}");
+        assert!(
+            code.contains("-LINE 20\n+Line twenty\n")
+                && code.starts_with("diff --git a/a.txt b/a.txt\n"),
+            "{code}"
+        );
         assert_eq!(p.known.as_ref().map(|k| k.version), Some(1));
         // Four writes, nothing read: the diff, its commit, the edit that
         // gives D13 the diff, then Changes Planned again, which Phabricator
         // does not take in that edit, as D13 is Changes Planned as it starts.
         assert_eq!(
             fake.writes(),
-            ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit update", "differential.revision.edit plan-changes"]
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit update",
+                "differential.revision.edit plan-changes"
+            ]
         );
         assert_eq!(
             sent.unwrap(),
@@ -2487,30 +3374,46 @@ mod tests {
         assert_eq!(p.diff, mine);
         assert!(p.code_files);
         let made = *fake.revisions[&13].diffs.last().unwrap();
-        assert!(made != 1000 && crate::ops::same_effect(&fake.diffs[&made], &p.diff), "{}", fake.diffs[&made]);
+        assert!(
+            made != 1000 && crate::ops::same_effect(&fake.diffs[&made], &p.diff),
+            "{}",
+            fake.diffs[&made]
+        );
         // Nothing fetched after it: the next review shows D13 as it was
         // fetched before, its latest diff the one before, so a new diff
         // again, and reads nothing.
         fake.calls.clear();
         let again = prepared(&db, 2, &mut fake).unwrap();
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
-        assert!(again.new_diff && again.fetched == p.fetched && again.fetched.is_some(), "{again:?}");
+        assert!(
+            again.new_diff && again.fetched == p.fetched && again.fetched.is_some(),
+            "{again:?}"
+        );
         // Fetched: D13 as Phabricator has it, the patch as it is, and
         // nothing to send.
         fetch(&db, &mut fake);
         let p = prepared(&db, 2, &mut fake).unwrap();
         assert!(p.nothing(), "{p:?}");
-        assert_eq!(p.nothing_said(), "D13 is patch 3 as it is already, with its title and summary, so nothing was sent. Patch 2 has no revision, so D13 gets no parent.");
+        assert_eq!(
+            p.nothing_said(),
+            "D13 is patch 3 as it is already, with its title and summary, so nothing was sent. Patch 2 has no revision, so D13 gets no parent."
+        );
         assert!(fake.writes().is_empty());
     }
 
     #[test]
     fn a_draft_with_a_new_diff_and_a_new_parent_takes_them_in_one_edit_in_three_writes() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
         // D13, a draft never sent for review, on no revision.
-        let mut fake = Fake::default().with(12, "needs-review", "", "Bug 2 - two").with(13, "draft", &earlier, "WIP: Bug 3 - three");
+        let mut fake = Fake::default()
+            .with(12, "needs-review", "", "Bug 2 - two")
+            .with(13, "draft", &earlier, "WIP: Bug 3 - three");
         fake.revisions.get_mut(&13).unwrap().draft = true;
         let (ready, sent) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
@@ -2523,21 +3426,46 @@ mod tests {
         );
         // Both fetched first, nothing of either stored; then D13's
         // repository, as a new diff is made in it.
-        assert_eq!(fake.reads(), [fetch_reads(2), vec!["diffusion.repository.search".to_string()]].concat());
+        assert_eq!(
+            fake.reads(),
+            [
+                fetch_reads(2),
+                vec!["diffusion.repository.search".to_string()]
+            ]
+            .concat()
+        );
         // Three writes, nothing read: the diff, its commit, then one edit of
         // the diff, the parent and Changes Planned, which a draft takes in it.
-        assert_eq!(fake.writes(), ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit update,parents.set,plan-changes"]);
-        assert_eq!(sent.unwrap(), "D13 has the new diff of patch 3 now, in Changes Planned. The parent of D13 is D12 now. What is shown of D13 was fetched before this submit.");
+        assert_eq!(
+            fake.writes(),
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit update,parents.set,plan-changes"
+            ]
+        );
+        assert_eq!(
+            sent.unwrap(),
+            "D13 has the new diff of patch 3 now, in Changes Planned. The parent of D13 is D12 now. What is shown of D13 was fetched before this submit."
+        );
         let r = &fake.revisions[&13];
-        assert_eq!((r.status.as_str(), r.parents.clone(), r.diffs.len()), ("changes-planned", vec!["PHID-DREV-12".to_string()], 2));
+        assert_eq!(
+            (r.status.as_str(), r.parents.clone(), r.diffs.len()),
+            ("changes-planned", vec!["PHID-DREV-12".to_string()], 2)
+        );
     }
 
     #[test]
-    fn a_review_reads_nothing_of_phabricator_where_the_database_holds_what_it_needs_and_fetches_what_it_lacks_first() {
+    fn a_review_reads_nothing_of_phabricator_where_the_database_holds_what_it_needs_and_fetches_what_it_lacks_first()
+     {
         // Patch 3 has a new version since D13's latest diff; D12 is the
         // revision below, D11 below it.
         let setup = || {
-            let (tmp, db, r) = stack([&format!("Bug 1 - one\n\n{LINK}/D11"), &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\n{LINK}/D13")]);
+            let (tmp, db, r) = stack([
+                &format!("Bug 1 - one\n\n{LINK}/D11"),
+                &format!("Bug 2 - two\n\n{LINK}/D12"),
+                &format!("Bug 3 - three\n\n{LINK}/D13"),
+            ]);
             let earlier = diff_of(&db, 2);
             new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
             let fake = Fake::default()
@@ -2546,16 +3474,33 @@ mod tests {
                 .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
             (tmp, db, r, fake, earlier)
         };
-        let stored = |db: &Path, n: u64| Db::load(db).unwrap().revision_state(&link(n)).map(|(s, _)| s.clone());
+        let stored = |db: &Path, n: u64| {
+            Db::load(db)
+                .unwrap()
+                .revision_state(&link(n))
+                .map(|(s, _)| s.clone())
+        };
         // Nothing stored: D13 and D12 fetched first, in the calls Fetch the
         // latest makes of them alone, D11 not; then D13's repository, as a
         // new diff is made in it. Stored as a fetch stores them, and when.
         let (_tmp, db, _r, mut fake, earlier) = setup();
         let p = prepared(&db, 2, &mut fake).unwrap();
         assert!(p.new_diff && p.parent_changes(), "{p:?}");
-        assert_eq!(fake.reads(), [fetch_reads(2), vec!["diffusion.repository.search".to_string()]].concat());
+        assert_eq!(
+            fake.reads(),
+            [
+                fetch_reads(2),
+                vec!["diffusion.repository.search".to_string()]
+            ]
+            .concat()
+        );
         assert_eq!(fake.calls[0].1, json!({"constraints": {"ids": [12, 13]}}));
-        assert!(stored(&db, 13).is_some_and(|s| (s.draft, s.repository.as_str()) == (Some(false), "PHID-REPO-1")), "{:?}", stored(&db, 13));
+        assert!(
+            stored(&db, 13)
+                .is_some_and(|s| (s.draft, s.repository.as_str()) == (Some(false), "PHID-REPO-1")),
+            "{:?}",
+            stored(&db, 13)
+        );
         assert!(stored(&db, 12).is_some() && stored(&db, 11).is_none());
         let d = Db::load(&db).unwrap();
         assert!(d.fetched(&link(12)).is_some() && d.fetched(&link(13)).is_some());
@@ -2567,16 +3512,44 @@ mod tests {
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
         // Its raw latest diff not stored: D13 fetched again first, alone.
         let (_tmp, db, _r, mut fake, _) = setup();
-        let state = crate::db::State { status: "changes-planned".into(), title: "WIP: Bug 3 - three".into(), phid: "PHID-DREV-13".into(), diff: 1002, draft: Some(false), repository: "PHID-REPO-1".into(), ..Default::default() };
+        let state = crate::db::State {
+            status: "changes-planned".into(),
+            title: "WIP: Bug 3 - three".into(),
+            phid: "PHID-DREV-13".into(),
+            diff: 1002,
+            draft: Some(false),
+            repository: "PHID-REPO-1".into(),
+            ..Default::default()
+        };
         Db::edit(&db, |d| {
-            d.store_revision(&link(12), "D12", Some(crate::db::State { status: "needs-review".into(), phid: "PHID-DREV-12".into(), ..Default::default() }), None)?;
-            d.store_revision(&link(13), "D13", Some(state.clone()), None).map(|_| ())
+            d.store_revision(
+                &link(12),
+                "D12",
+                Some(crate::db::State {
+                    status: "needs-review".into(),
+                    phid: "PHID-DREV-12".into(),
+                    ..Default::default()
+                }),
+                None,
+            )?;
+            d.store_revision(&link(13), "D13", Some(state.clone()), None)
+                .map(|_| ())
         })
         .unwrap();
         prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(fake.reads(), [fetch_reads(1), vec!["diffusion.repository.search".to_string()]].concat());
+        assert_eq!(
+            fake.reads(),
+            [
+                fetch_reads(1),
+                vec!["diffusion.repository.search".to_string()]
+            ]
+            .concat()
+        );
         assert_eq!(fake.calls[0].1, json!({"constraints": {"ids": [13]}}));
-        assert_eq!(Db::load(&db).unwrap().raw_diff(&link(13), 1002), Some(earlier.as_str()));
+        assert_eq!(
+            Db::load(&db).unwrap().raw_diff(&link(13), 1002),
+            Some(earlier.as_str())
+        );
         fake.calls.clear();
         prepared(&db, 2, &mut fake).unwrap();
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
@@ -2584,13 +3557,40 @@ mod tests {
         // its raw diff with it: fetched again, its raw diff not read again.
         let (_tmp, db, _r, mut fake, earlier) = setup();
         Db::edit(&db, |d| {
-            d.store_revision(&link(12), "D12", Some(crate::db::State { status: "needs-review".into(), phid: "PHID-DREV-12".into(), ..Default::default() }), None)?;
-            d.store_revision(&link(13), "D13", Some(crate::db::State { draft: None, repository: String::new(), ..state.clone() }), None)?;
+            d.store_revision(
+                &link(12),
+                "D12",
+                Some(crate::db::State {
+                    status: "needs-review".into(),
+                    phid: "PHID-DREV-12".into(),
+                    ..Default::default()
+                }),
+                None,
+            )?;
+            d.store_revision(
+                &link(13),
+                "D13",
+                Some(crate::db::State {
+                    draft: None,
+                    repository: String::new(),
+                    ..state.clone()
+                }),
+                None,
+            )?;
             d.store_raw_diff(&link(13), 1002, &earlier).map(|_| ())
         })
         .unwrap();
         prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(fake.reads(), ["differential.revision.search", "edge.search", "differential.diff.search", "transaction.search", "diffusion.repository.search"]);
+        assert_eq!(
+            fake.reads(),
+            [
+                "differential.revision.search",
+                "edge.search",
+                "differential.diff.search",
+                "transaction.search",
+                "diffusion.repository.search"
+            ]
+        );
         assert_eq!(stored(&db, 13).map(|s| s.draft), Some(Some(false)));
         fake.calls.clear();
         prepared(&db, 2, &mut fake).unwrap();
@@ -2601,9 +3601,23 @@ mod tests {
         crate::phab::fetch_with(&db, "s", &[link(13)], &mut |m, v| fake.call(m, v)).unwrap();
         fake.calls.clear();
         let p = prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(fake.reads(), [fetch_reads(1), vec!["diffusion.repository.search".to_string()]].concat());
+        assert_eq!(
+            fake.reads(),
+            [
+                fetch_reads(1),
+                vec!["diffusion.repository.search".to_string()]
+            ]
+            .concat()
+        );
         assert_eq!(fake.calls[0].1, json!({"constraints": {"ids": [12]}}));
-        assert_eq!(p.parent, Parent::Set { id: "D12".into(), phid: "PHID-DREV-12".into(), below: 2 });
+        assert_eq!(
+            p.parent,
+            Parent::Set {
+                id: "D12".into(),
+                phid: "PHID-DREV-12".into(),
+                below: 2
+            }
+        );
         // The repository alone not stored: read once, by D13's PHID, and
         // stored; then nothing.
         let (_tmp, db, _r, mut fake, _) = setup();
@@ -2611,41 +3625,76 @@ mod tests {
         fake.calls.clear();
         prepared(&db, 2, &mut fake).unwrap();
         assert_eq!(fake.reads(), ["diffusion.repository.search"]);
-        assert_eq!(fake.calls[0].1, json!({"constraints": {"phids": ["PHID-REPO-1"]}, "limit": 1}));
+        assert_eq!(
+            fake.calls[0].1,
+            json!({"constraints": {"phids": ["PHID-REPO-1"]}, "limit": 1})
+        );
         fake.calls.clear();
         prepared(&db, 2, &mut fake).unwrap();
         assert!(fake.calls.is_empty(), "{:?}", fake.calls);
         // A revision in work whose latest diff is the patch as it is, or one
         // not in work: no new diff, so no repository read.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13")]);
-        let mut fake = Fake::default().with(13, "changes-planned", &diff_of(&db, 2), "WIP: Bug 3 - three");
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13"),
+        ]);
+        let mut fake = Fake::default().with(
+            13,
+            "changes-planned",
+            &diff_of(&db, 2),
+            "WIP: Bug 3 - three",
+        );
         assert!(!prepared(&db, 2, &mut fake).unwrap().new_diff);
         assert_eq!(fake.reads(), fetch_reads(1));
     }
 
     #[test]
-    fn a_fetch_or_a_read_that_fails_sends_nothing_and_says_why_phabricator_turning_this_machine_away_as_such() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\n{LINK}/D13")]);
+    fn a_fetch_or_a_read_that_fails_sends_nothing_and_says_why_phabricator_turning_this_machine_away_as_such()
+     {
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
-        let fake = || Fake::default().with(12, "needs-review", "", "Bug 2 - two").with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
+        let fake = || {
+            Fake::default()
+                .with(12, "needs-review", "", "Bug 2 - two")
+                .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three")
+        };
         // The fetch refused partway: nothing stored, nothing sent.
-        let mut refused = Fake { refuse: vec!["differential.diff.search"], ..fake() };
+        let mut refused = Fake {
+            refuse: vec!["differential.diff.search"],
+            ..fake()
+        };
         assert_eq!(prepared(&db, 2, &mut refused), Err("D13 and D12 could not be fetched from Phabricator, so nothing was sent: differential.diff.search: refused".to_string()));
-        assert!(Db::load(&db).unwrap().revision_state(&link(13)).is_none() && refused.writes().is_empty());
+        assert!(
+            Db::load(&db).unwrap().revision_state(&link(13)).is_none()
+                && refused.writes().is_empty()
+        );
         // Turned away, as Phabricator turns away a machine (HTTP 429): said
         // so, as such.
         let d = Db::load(&db).unwrap();
         let s = d.stack("s").unwrap().clone();
         let arc = arcconfig(Path::new(s.repo.as_deref().unwrap()));
-        let mut away = |_: &str, _: Value| -> Result<Value, String> { Err(crate::phab::Error::TurnedAway.into()) };
+        let mut away = |_: &str, _: Value| -> Result<Value, String> {
+            Err(crate::phab::Error::TurnedAway.into())
+        };
         assert_eq!(
             prepare_over(&db, &d, &s, 2, URL, &arc, &mut away),
-            Err(format!("D13 and D12 could not be fetched from Phabricator, so nothing was sent: {}", crate::phab::TURNED_AWAY))
+            Err(format!(
+                "D13 and D12 could not be fetched from Phabricator, so nothing was sent: {}",
+                crate::phab::TURNED_AWAY
+            ))
         );
         // Its repository not read: nothing sent, said; the revision fetched
         // stays stored.
-        let mut refused = Fake { refuse: vec!["diffusion.repository.search"], ..fake() };
+        let mut refused = Fake {
+            refuse: vec!["diffusion.repository.search"],
+            ..fake()
+        };
         assert_eq!(
             prepared(&db, 2, &mut refused),
             Err("The repository of D13 could not be read from Phabricator, so nothing was sent: diffusion.repository.search: refused".to_string())
@@ -2653,25 +3702,54 @@ mod tests {
         assert!(Db::load(&db).unwrap().revision_state(&link(13)).is_some());
         // That of a new revision, by the checkout's callsign.
         let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", "Bug 3 - three"]);
-        let mut refused = Fake { refuse: vec!["diffusion.repository.search"], ..Default::default() };
+        let mut refused = Fake {
+            refuse: vec!["diffusion.repository.search"],
+            ..Default::default()
+        };
         assert_eq!(
             prepared(&db, 2, &mut refused),
             Err("The repository TEST could not be read from Phabricator, so nothing was sent: diffusion.repository.search: refused".to_string())
         );
         // A revision Phabricator does not have, or with no diff, when it is
         // fetched: said so.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
-        assert_eq!(prepared(&db, 2, &mut Fake::default()), Err("Phabricator had no revision D13 when it was last fetched, so nothing was sent.".to_string()));
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
+        assert_eq!(
+            prepared(&db, 2, &mut Fake::default()),
+            Err(
+                "Phabricator had no revision D13 when it was last fetched, so nothing was sent."
+                    .to_string()
+            )
+        );
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let mut no_diff = Fake::default().with(13, "changes-planned", "", "WIP: Bug 3 - three");
         no_diff.revisions.get_mut(&13).unwrap().diffs.clear();
-        assert_eq!(prepared(&db, 2, &mut no_diff), Err("D13 had no diff when it was last fetched, so nothing was sent.".to_string()));
+        assert_eq!(
+            prepared(&db, 2, &mut no_diff),
+            Err("D13 had no diff when it was last fetched, so nothing was sent.".to_string())
+        );
     }
 
     #[test]
     fn a_new_message_alone_sends_no_new_diff() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nWhy, said again.\n\n{LINK}/D13")]);
-        let mut fake = Fake::default().with(13, "changes-planned", &diff_of(&db, 2), "WIP: Bug 3 - three");
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nWhy, said again.\n\n{LINK}/D13"),
+        ]);
+        let mut fake = Fake::default().with(
+            13,
+            "changes-planned",
+            &diff_of(&db, 2),
+            "WIP: Bug 3 - three",
+        );
         fake.revisions.get_mut(&13).unwrap().summary = "Why.".into();
         let (ready, sent) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
@@ -2679,19 +3757,29 @@ mod tests {
         assert_eq!(p.code, None);
         assert_eq!(p.message_before().unwrap(), "WIP: Bug 3 - three\n\nWhy.");
         assert_eq!(fake.writes(), ["differential.revision.edit summary"]);
-        assert_eq!(sent.unwrap(), "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
+        assert_eq!(
+            sent.unwrap(),
+            "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+        );
     }
 
     #[test]
     fn a_latest_diff_of_the_same_change_with_more_context_is_the_patch_as_it_is() {
-        let (_tmp, db, r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         // As moz-phab sends it: more context than the stack's diff has.
         let wide = git_ok(&r, &["diff", "-U10", "HEAD~1", "HEAD"]);
         assert!(!crate::ops::same_effect(&wide, &diff_of(&db, 2)));
         let mut fake = Fake::default().with(13, "changes-planned", &wide, "WIP: Bug 3 - three");
         let (ready, _) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
-        assert_eq!((p.new_diff, p.known.as_ref().map(|k| k.current)), (false, Some(true)));
+        assert_eq!(
+            (p.new_diff, p.known.as_ref().map(|k| k.current)),
+            (false, Some(true))
+        );
         assert!(p.nothing(), "{p:?}");
         assert!(fake.writes().is_empty());
     }
@@ -2708,13 +3796,27 @@ mod tests {
         git_ok(r, &["checkout", "-q", "main"]);
         git_ok(r, &["rebase", "-q", "upstream"]);
         let read = crate::import::read_range(r, "upstream..main", false, false).unwrap();
-        Db::edit(db, |d| crate::ops::import(d, "s", read.drafts, true, Some((read.base, r.display().to_string())))).unwrap();
+        Db::edit(db, |d| {
+            crate::ops::import(
+                d,
+                "s",
+                read.drafts,
+                true,
+                Some((read.base, r.display().to_string())),
+            )
+        })
+        .unwrap();
         git_ok(r, &["rev-parse", "upstream"]).trim().to_string()
     }
 
     #[test]
-    fn a_latest_diff_whose_wider_context_a_rebase_changed_makes_the_patch_s_changes_and_nothing_is_sent() {
-        let (_tmp, db, r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+    fn a_latest_diff_whose_wider_context_a_rebase_changed_makes_the_patch_s_changes_and_nothing_is_sent()
+     {
+        let (_tmp, db, r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         // As moz-phab sends it: ten lines of context around line 20 of a.txt,
         // from line 10 to line 30.
         let wide = git_ok(&r, &["diff", "-U10", "HEAD~1", "HEAD"]);
@@ -2723,7 +3825,12 @@ mod tests {
         // as it is, and nothing to send.
         let (ready, _) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
-        assert_eq!(p.known.as_ref().map(|k| (k.version, k.current, k.by_changes)), Some((1, true, false)));
+        assert_eq!(
+            p.known
+                .as_ref()
+                .map(|k| (k.version, k.current, k.by_changes)),
+            Some((1, true, false))
+        );
         assert!(p.nothing() && p.changes_said().is_none(), "{p:?}");
         // Rebased onto upstream's change, each patch as it was.
         let id = Db::load(&db).unwrap().stack("s").unwrap().patches[2].clone();
@@ -2738,14 +3845,27 @@ mod tests {
         fake.calls.clear();
         let (ready, _) = submit(&db, 2, &mut fake);
         let p = ready.unwrap();
-        assert_eq!(p.known.as_ref().map(|k| (k.version, k.current, k.by_changes)), Some((1, true, false)));
-        assert!(!p.new_diff && p.nothing() && p.changes_said().is_none(), "{p:?}");
+        assert_eq!(
+            p.known
+                .as_ref()
+                .map(|k| (k.version, k.current, k.by_changes)),
+            Some((1, true, false))
+        );
+        assert!(
+            !p.new_diff && p.nothing() && p.changes_said().is_none(),
+            "{p:?}"
+        );
         assert!(fake.writes().is_empty());
     }
 
     #[test]
-    fn a_latest_diff_made_before_a_rebase_and_an_edit_shows_the_code_from_the_version_whose_changes_it_makes() {
-        let (_tmp, db, r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+    fn a_latest_diff_made_before_a_rebase_and_an_edit_shows_the_code_from_the_version_whose_changes_it_makes()
+     {
+        let (_tmp, db, r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let wide = git_ok(&r, &["diff", "-U10", "HEAD~1", "HEAD"]);
         rebased_upstream(&db, &r);
         // Then patch 3 takes one more file, as a lint edit gives one.
@@ -2760,11 +3880,30 @@ mod tests {
         let p = ready.unwrap();
         // Known by its changes as version 1, the one before the patch as it
         // is; the code from that version to this one, d.txt alone, said so.
-        assert_eq!(p.known.as_ref().map(|k| (k.version, k.current, k.by_changes)), Some((1, false, true)));
-        assert!(p.changes_said().unwrap().starts_with("The latest diff of D13 makes the same changes as version 1 of patch 3, but "), "{p:?}");
+        assert_eq!(
+            p.known
+                .as_ref()
+                .map(|k| (k.version, k.current, k.by_changes)),
+            Some((1, false, true))
+        );
+        assert!(
+            p.changes_said().unwrap().starts_with(
+                "The latest diff of D13 makes the same changes as version 1 of patch 3, but "
+            ),
+            "{p:?}"
+        );
         let code = p.code.clone().unwrap();
-        assert!(code.starts_with("diff --git a/d.txt b/d.txt\nnew file mode 100644\n") && !code.contains("a.txt"), "{code}");
-        assert_eq!(p.code_said.as_deref(), Some("Each file as version 1 of patch 3 leaves it, then as patch 3 leaves it, both on the patches below patch 3."));
+        assert!(
+            code.starts_with("diff --git a/d.txt b/d.txt\nnew file mode 100644\n")
+                && !code.contains("a.txt"),
+            "{code}"
+        );
+        assert_eq!(
+            p.code_said.as_deref(),
+            Some(
+                "Each file as version 1 of patch 3 leaves it, then as patch 3 leaves it, both on the patches below patch 3."
+            )
+        );
         assert_eq!(fake.writes()[0], "differential.creatediff");
         assert_eq!(
             sent.unwrap(),
@@ -2774,11 +3913,18 @@ mod tests {
 
     #[test]
     fn a_latest_diff_that_is_no_version_of_the_patch_is_refused_and_nothing_is_written() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let theirs = diff_of(&db, 2).replace("+LINE 20", "+Someone else's 20");
         let mut fake = Fake::default().with(13, "changes-planned", &theirs, "WIP: Bug 3 - three");
         let (ready, _) = submit(&db, 2, &mut fake);
-        assert_eq!(ready.unwrap_err(), "D13's latest diff is not a version of patch 3 that stacked knows: it came from elsewhere, and nothing was sent.");
+        assert_eq!(
+            ready.unwrap_err(),
+            "D13's latest diff is not a version of patch 3 that stacked knows: it came from elsewhere, and nothing was sent."
+        );
         assert!(fake.writes().is_empty());
     }
 
@@ -2788,79 +3934,172 @@ mod tests {
         // the same; the revision fetched first, nothing of it stored, then
         // nothing more read, not even its repository.
         for (status, name) in [("published", "Landed"), ("abandoned", "Abandoned")] {
-            let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
-            let mut fake = Fake::default().with(13, status, &diff_of(&db, 2).replace("+LINE 20", "+Line twenty"), "Bug 3 - an older title");
+            let (_tmp, db, _r) = stack([
+                "Bug 1 - one",
+                "Bug 2 - two",
+                &format!("Bug 3 - three\n\n{LINK}/D13"),
+            ]);
+            let mut fake = Fake::default().with(
+                13,
+                status,
+                &diff_of(&db, 2).replace("+LINE 20", "+Line twenty"),
+                "Bug 3 - an older title",
+            );
             let (ready, _) = submit(&db, 2, &mut fake);
-            assert_eq!(ready.unwrap_err(), format!("D13 is {name}, not open: only an open revision is updated, and nothing was sent."));
+            assert_eq!(
+                ready.unwrap_err(),
+                format!(
+                    "D13 is {name}, not open: only an open revision is updated, and nothing was sent."
+                )
+            );
             assert!(fake.writes().is_empty());
             assert_eq!(fake.reads(), fetch_reads(1), "{status}");
             // Stored so: refused again, nothing read, nothing more lacking.
             fake.calls.clear();
-            assert!(prepared(&db, 2, &mut fake).is_err() && fake.calls.is_empty(), "{status}");
+            assert!(
+                prepared(&db, 2, &mut fake).is_err() && fake.calls.is_empty(),
+                "{status}"
+            );
         }
         // A draft is in work, as moz-phab takes it: it goes to Changes Planned.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let mut fake = Fake::default().with(13, "draft", &diff_of(&db, 2), "WIP: Bug 3 - three");
         fake.revisions.get_mut(&13).unwrap().draft = true;
         let (ready, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(ready.unwrap().said()[0], "D13, at https://phabricator.example.com/D13, keeps its diff, title and summary, as they are those of patch 3 already, and goes from Draft to Changes Planned.");
+        assert_eq!(
+            ready.unwrap().said()[0],
+            "D13, at https://phabricator.example.com/D13, keeps its diff, title and summary, as they are those of patch 3 already, and goes from Draft to Changes Planned."
+        );
         assert_eq!(fake.writes(), ["differential.revision.edit plan-changes"]);
-        assert_eq!(sent.unwrap(), "D13 is Changes Planned now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
+        assert_eq!(
+            sent.unwrap(),
+            "D13 is Changes Planned now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+        );
     }
 
     #[test]
     fn a_revision_in_review_gets_the_title_and_summary_alone_and_keeps_its_status() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nBecause.\n\n{LINK}/D13")]);
-        let mut fake = Fake::default().with(13, "needs-review", &diff_of(&db, 2), "Bug 3 - an older title");
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nBecause.\n\n{LINK}/D13"),
+        ]);
+        let mut fake = Fake::default().with(
+            13,
+            "needs-review",
+            &diff_of(&db, 2),
+            "Bug 3 - an older title",
+        );
         fake.revisions.get_mut(&13).unwrap().summary = "Why.".into();
         let (ready, sent) = submit(&db, 2, &mut fake);
         // Not refused: the title as moz-phab writes it, but for `WIP: `, as
         // the revision's title has none; no new diff, and no code shown.
         let p = ready.unwrap();
         assert!(!p.in_work() && !p.new_diff && p.code.is_none(), "{p:?}");
-        assert_eq!((p.title.as_str(), p.summary.as_str()), ("Bug 3 - three", "Because."));
+        assert_eq!(
+            (p.title.as_str(), p.summary.as_str()),
+            ("Bug 3 - three", "Because.")
+        );
         assert_eq!(p.kept_said(), None, "its latest diff is the patch as it is");
         assert_eq!(
             p.said(),
-            ["D13, at https://phabricator.example.com/D13, gets the title and summary of patch 3, and stays Needs Review.", "Patch 2 has no revision, so D13 gets no parent."]
+            [
+                "D13, at https://phabricator.example.com/D13, gets the title and summary of patch 3, and stays Needs Review.",
+                "Patch 2 has no revision, so D13 gets no parent."
+            ]
         );
         // The title and summary alone, in one write: no diff made, so no
         // repository read, and no Changes Planned.
         assert_eq!(fake.writes(), ["differential.revision.edit title,summary"]);
-        assert!(!fake.calls.iter().any(|(m, _)| m == "diffusion.repository.search"), "{:?}", fake.calls);
+        assert!(
+            !fake
+                .calls
+                .iter()
+                .any(|(m, _)| m == "diffusion.repository.search"),
+            "{:?}",
+            fake.calls
+        );
         assert!(fake.of_reviewers().is_empty(), "{:?}", fake.of_reviewers());
-        assert_eq!(sent.unwrap(), "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
+        assert_eq!(
+            sent.unwrap(),
+            "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+        );
         let r = &fake.revisions[&13];
-        assert_eq!((r.status.as_str(), r.title.as_str(), r.summary.as_str(), r.diffs.len()), ("needs-review", "Bug 3 - three", "Because.", 1));
+        assert_eq!(
+            (
+                r.status.as_str(),
+                r.title.as_str(),
+                r.summary.as_str(),
+                r.diffs.len()
+            ),
+            ("needs-review", "Bug 3 - three", "Because.", 1)
+        );
     }
 
     #[test]
-    fn an_accepted_revision_and_one_needing_revision_are_sent_the_same_wip_kept_where_their_title_has_it() {
-        for (status, name) in [("accepted", "Accepted"), ("needs-revision", "Needs Revision")] {
-            let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three r=alice\n\n{LINK}/D13")]);
-            let mut fake = Fake::default().with(13, status, &diff_of(&db, 2), "WIP: Bug 3 - an older title");
+    fn an_accepted_revision_and_one_needing_revision_are_sent_the_same_wip_kept_where_their_title_has_it()
+     {
+        for (status, name) in [
+            ("accepted", "Accepted"),
+            ("needs-revision", "Needs Revision"),
+        ] {
+            let (_tmp, db, _r) = stack([
+                "Bug 1 - one",
+                "Bug 2 - two",
+                &format!("Bug 3 - three r=alice\n\n{LINK}/D13"),
+            ]);
+            let mut fake =
+                Fake::default().with(13, status, &diff_of(&db, 2), "WIP: Bug 3 - an older title");
             let (ready, sent) = submit(&db, 2, &mut fake);
             let p = ready.unwrap();
             // The reviewers the title names stay in it, as moz-phab writes
             // them; none is read or set. The title alone: one write.
             assert_eq!(p.title, "WIP: Bug 3 - three r=alice", "{status}");
-            assert_eq!(p.said()[0], format!("D13, at https://phabricator.example.com/D13, gets the title and summary of patch 3, and stays {name}."));
-            assert_eq!(fake.writes(), ["differential.revision.edit title"], "{status}");
+            assert_eq!(
+                p.said()[0],
+                format!(
+                    "D13, at https://phabricator.example.com/D13, gets the title and summary of patch 3, and stays {name}."
+                )
+            );
+            assert_eq!(
+                fake.writes(),
+                ["differential.revision.edit title"],
+                "{status}"
+            );
             assert!(fake.of_reviewers().is_empty(), "{:?}", fake.of_reviewers());
-            assert_eq!(sent.unwrap(), "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
+            assert_eq!(
+                sent.unwrap(),
+                "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+            );
             let r = &fake.revisions[&13];
-            assert_eq!((r.status.as_str(), r.title.as_str()), (status, "WIP: Bug 3 - three r=alice"));
+            assert_eq!(
+                (r.status.as_str(), r.title.as_str()),
+                (status, "WIP: Bug 3 - three r=alice")
+            );
         }
     }
 
     #[test]
     fn a_revision_in_review_whose_parent_alone_differs_gets_the_parent_alone_in_one_write() {
-        let (_tmp, db, _r) = stack([&format!("Bug 1 - one\n\n{LINK}/D11"), &format!("Bug 2 - two\n\n{LINK}/D12"), "Bug 3 - three"]);
-        let mut fake = Fake::default().with(11, "needs-review", "", "Bug 1 - one").with(12, "needs-review", &diff_of(&db, 1), "Bug 2 - two");
+        let (_tmp, db, _r) = stack([
+            &format!("Bug 1 - one\n\n{LINK}/D11"),
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            "Bug 3 - three",
+        ]);
+        let mut fake = Fake::default()
+            .with(11, "needs-review", "", "Bug 1 - one")
+            .with(12, "needs-review", &diff_of(&db, 1), "Bug 2 - two");
         fake.revisions.get_mut(&12).unwrap().parents = vec!["PHID-DREV-99".into()];
         let (ready, sent) = submit(&db, 1, &mut fake);
         let p = ready.unwrap();
-        assert!(!p.message_changes() && p.parent_changes() && !p.nothing(), "{p:?}");
+        assert!(
+            !p.message_changes() && p.parent_changes() && !p.nothing(),
+            "{p:?}"
+        );
         assert_eq!(
             p.said(),
             [
@@ -2872,25 +4111,40 @@ mod tests {
         // names it, here not found: its PHID.
         assert_eq!(p.parents_now, ["PHID-DREV-99"]);
         assert_eq!(fake.writes(), ["differential.revision.edit parents.set"]);
-        assert_eq!(sent.unwrap(), "D12 keeps its diff, title and summary. The parent of D12 is D11 now. What is shown of D12 was fetched before this submit.");
+        assert_eq!(
+            sent.unwrap(),
+            "D12 keeps its diff, title and summary. The parent of D12 is D11 now. What is shown of D12 was fetched before this submit."
+        );
         let r = &fake.revisions[&12];
-        assert_eq!((r.status.as_str(), r.parents.clone()), ("needs-review", vec!["PHID-DREV-11".to_string()]));
+        assert_eq!(
+            (r.status.as_str(), r.parents.clone()),
+            ("needs-review", vec!["PHID-DREV-11".to_string()])
+        );
     }
 
     #[test]
     fn a_revision_in_review_whose_diff_alone_differs_is_sent_nothing() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         // Its latest diff is the version of the patch before the one in the
         // stack.
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
         let mut fake = Fake::default().with(13, "needs-review", &earlier, "Bug 3 - three");
         let p = prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(p.known.as_ref().map(|k| (k.version, k.current)), Some((1, false)));
+        assert_eq!(
+            p.known.as_ref().map(|k| (k.version, k.current)),
+            Some((1, false))
+        );
         assert!(p.nothing() && !p.new_diff && p.code.is_none(), "{p:?}");
         assert_eq!(
             p.kept_said().as_deref(),
-            Some("The code of patch 3 is not sent: D13 is Needs Review, not in work, and only a revision in work gets a new diff.")
+            Some(
+                "The code of patch 3 is not sent: D13 is Needs Review, not in work, and only a revision in work gets a new diff."
+            )
         );
         assert_eq!(
             p.nothing_said(),
@@ -2898,26 +4152,52 @@ mod tests {
         );
         // Its latest diff from elsewhere, no version of the patch: left as it
         // is, as no code is sent, and nothing is sent either.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
-        let mut fake = Fake::default().with(13, "needs-review", &earlier.replace("+LINE 20", "+Someone else's 20"), "Bug 3 - three");
+        let mut fake = Fake::default().with(
+            13,
+            "needs-review",
+            &earlier.replace("+LINE 20", "+Someone else's 20"),
+            "Bug 3 - three",
+        );
         let p = prepared(&db, 2, &mut fake).unwrap();
-        assert!(p.known.is_none() && p.nothing() && p.kept_said().is_some(), "{p:?}");
+        assert!(
+            p.known.is_none() && p.nothing() && p.kept_said().is_some(),
+            "{p:?}"
+        );
         assert!(fake.writes().is_empty());
         // Made before a rebase, of the patch's changes: the patch as it is,
         // its code the same (`same_code`), so nothing said of it.
-        let (_tmp, db, r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let wide = git_ok(&r, &["diff", "-U10", "HEAD~1", "HEAD"]);
         rebased_upstream(&db, &r);
         let mut fake = Fake::default().with(13, "needs-review", &wide, "Bug 3 - three");
         let p = prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(p.known.as_ref().map(|k| (k.current, k.by_changes)), Some((true, false)));
-        assert!(p.nothing() && p.changes_said().is_none() && p.kept_said().is_none(), "{p:?}");
+        assert_eq!(
+            p.known.as_ref().map(|k| (k.current, k.by_changes)),
+            Some((true, false))
+        );
+        assert!(
+            p.nothing() && p.changes_said().is_none() && p.kept_said().is_none(),
+            "{p:?}"
+        );
     }
 
     #[test]
     fn a_send_reads_nothing_so_that_what_changed_on_phabricator_since_the_fetch_is_not_seen() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13"),
+        ]);
         let mut fake = Fake::default().with(13, "needs-review", &diff_of(&db, 2), "Bug 3 - three");
         let p = prepared(&db, 2, &mut fake).unwrap();
         assert!(!p.in_work() && !p.nothing(), "{p:?}");
@@ -2928,41 +4208,104 @@ mod tests {
         (r.title, r.status) = ("Someone's title".into(), "accepted".into());
         fake.calls.clear();
         let sent = send_with(&db, &p, None, &mut |m, v| fake.call(m, v));
-        assert_eq!(sent, "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
-        assert_eq!((fake.writes(), fake.reads()), (vec!["differential.revision.edit summary".to_string()], vec![]));
+        assert_eq!(
+            sent,
+            "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+        );
+        assert_eq!(
+            (fake.writes(), fake.reads()),
+            (
+                vec!["differential.revision.edit summary".to_string()],
+                vec![]
+            )
+        );
         let r = &fake.revisions[&13];
-        assert_eq!((r.title.as_str(), r.summary.as_str(), r.status.as_str()), ("Someone's title", "New.", "accepted"));
+        assert_eq!(
+            (r.title.as_str(), r.summary.as_str(), r.status.as_str()),
+            ("Someone's title", "New.", "accepted")
+        );
         // Nothing stored of what was sent: D13 as it was fetched.
         let d = Db::load(&db).unwrap();
-        assert_eq!(d.revision_state(&link(13)).map(|(s, _)| (s.summary.clone(), s.status.clone())), Some((String::new(), "needs-review".to_string())));
+        assert_eq!(
+            d.revision_state(&link(13))
+                .map(|(s, _)| (s.summary.clone(), s.status.clone())),
+            Some((String::new(), "needs-review".to_string()))
+        );
     }
 
     #[test]
     fn a_failure_partway_says_what_was_done_and_what_was_not() {
         let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", "Bug 3 - three"]);
-        let mut fake = Fake { refuse: vec!["edit:title"], ..Default::default() };
+        let mut fake = Fake {
+            refuse: vec!["edit:title"],
+            ..Default::default()
+        };
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The diff of patch 3 was made on Phabricator, but no revision was made of it: differential.revision.edit: refused.");
-        assert_eq!(message_of(&db, 2), "Bug 3 - three", "no link: there is no revision");
-        let mut fake = Fake { refuse: vec!["differential.setdiffproperty"], ..Default::default() };
+        assert_eq!(
+            sent.unwrap(),
+            "The diff of patch 3 was made on Phabricator, but no revision was made of it: differential.revision.edit: refused."
+        );
+        assert_eq!(
+            message_of(&db, 2),
+            "Bug 3 - three",
+            "no link: there is no revision"
+        );
+        let mut fake = Fake {
+            refuse: vec!["differential.setdiffproperty"],
+            ..Default::default()
+        };
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The diff of patch 3 was made on Phabricator, but its commit's author and message were not set, so no revision was made of it: differential.setdiffproperty: refused.");
-        assert_eq!(fake.writes(), ["differential.creatediff", "differential.setdiffproperty"]);
+        assert_eq!(
+            sent.unwrap(),
+            "The diff of patch 3 was made on Phabricator, but its commit's author and message were not set, so no revision was made of it: differential.setdiffproperty: refused."
+        );
+        assert_eq!(
+            fake.writes(),
+            ["differential.creatediff", "differential.setdiffproperty"]
+        );
         // Phabricator refuses the diff: nothing changed there.
-        let mut fake = Fake { refuse: vec!["differential.creatediff"], ..Default::default() };
+        let mut fake = Fake {
+            refuse: vec!["differential.creatediff"],
+            ..Default::default()
+        };
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "Phabricator refused the diff of patch 3, so nothing changed there: differential.creatediff: refused.");
+        assert_eq!(
+            sent.unwrap(),
+            "Phabricator refused the diff of patch 3, so nothing changed there: differential.creatediff: refused."
+        );
         // A revision in work: its one edit refused, the diff made, nothing
         // of the revision changed, its title, summary and parent with it.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13"),
+        ]);
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
-        let mut fake = Fake { refuse: vec!["edit:update"], ..Default::default() }.with(12, "needs-review", "", "Bug 2 - two").with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
+        let mut fake = Fake {
+            refuse: vec!["edit:update"],
+            ..Default::default()
+        }
+        .with(12, "needs-review", "", "Bug 2 - two")
+        .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The new diff of patch 3 was made on Phabricator, but the edit of D13 that takes it failed, so nothing of D13 changed: differential.revision.edit: refused.");
-        assert_eq!(fake.writes(), ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit summary,update,parents.set"]);
+        assert_eq!(
+            sent.unwrap(),
+            "The new diff of patch 3 was made on Phabricator, but the edit of D13 that takes it failed, so nothing of D13 changed: differential.revision.edit: refused."
+        );
+        assert_eq!(
+            fake.writes(),
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit summary,update,parents.set"
+            ]
+        );
         let r = &fake.revisions[&13];
-        assert_eq!((r.diffs.len(), r.summary.as_str(), r.parents.is_empty()), (1, "", true));
+        assert_eq!(
+            (r.diffs.len(), r.summary.as_str(), r.parents.is_empty()),
+            (1, "", true)
+        );
         // That edit made, Changes Planned again refused: said after what was
         // done.
         fake.refuse = vec!["edit:plan-changes"];
@@ -2975,10 +4318,26 @@ mod tests {
         assert_eq!(fake.revisions[&13].status, "needs-review");
         // No new diff: the edit of the title and summary refused, nothing of
         // the revision changed.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13")]);
-        let mut fake = Fake { refuse: vec!["edit:summary"], ..Default::default() }.with(13, "changes-planned", &diff_of(&db, 2), "WIP: Bug 3 - three");
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13"),
+        ]);
+        let mut fake = Fake {
+            refuse: vec!["edit:summary"],
+            ..Default::default()
+        }
+        .with(
+            13,
+            "changes-planned",
+            &diff_of(&db, 2),
+            "WIP: Bug 3 - three",
+        );
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The edit of D13 failed, so nothing of D13 changed: differential.revision.edit: refused.");
+        assert_eq!(
+            sent.unwrap(),
+            "The edit of D13 failed, so nothing of D13 changed: differential.revision.edit: refused."
+        );
         // The patch changed since what is sent was worked out: nothing sent,
         // nothing read.
         let p = prepared(&db, 2, &mut fake).unwrap();
@@ -3005,35 +4364,63 @@ mod tests {
     }
 
     #[test]
-    fn a_submit_that_changed_its_revision_is_remembered_and_one_that_changed_nothing_of_it_is_not() {
+    fn a_submit_that_changed_its_revision_is_remembered_and_one_that_changed_nothing_of_it_is_not()
+    {
         // A new revision: made, remembered by the link its patch names now,
         // as of the send, until a fetch reads it.
         let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", "Bug 3 - three"]);
         let mut fake = Fake::default();
         let before = crate::db::now();
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().ends_with("Nothing of D200 is fetched from Phabricator yet."));
+        assert!(
+            sent.unwrap()
+                .ends_with("Nothing of D200 is fetched from Phabricator yet.")
+        );
         assert_eq!(submits(&db), [link(200)]);
-        assert_eq!(crate::phab::revision_of(&message_of(&db, 2)).map(|(_, l)| l), Some(link(200)));
-        assert!(Db::load(&db).unwrap().submitted_unread(&link(200)).is_some_and(|t| t >= before && t <= crate::db::now()));
+        assert_eq!(
+            crate::phab::revision_of(&message_of(&db, 2)).map(|(_, l)| l),
+            Some(link(200))
+        );
+        assert!(
+            Db::load(&db)
+                .unwrap()
+                .submitted_unread(&link(200))
+                .is_some_and(|t| t >= before && t <= crate::db::now())
+        );
         fetch(&db, &mut fake);
         assert_eq!(Db::load(&db).unwrap().submitted_unread(&link(200)), None);
         assert_eq!(submits(&db), [link(200)], "no record taken out");
         // Its diff made, but no revision of it: nothing remembered.
         let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", "Bug 3 - three"]);
-        let mut fake = Fake { refuse: vec!["edit:title"], ..Default::default() };
+        let mut fake = Fake {
+            refuse: vec!["edit:title"],
+            ..Default::default()
+        };
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().starts_with("The diff of patch 3 was made on Phabricator, but no revision was made of it"));
+        assert!(sent.unwrap().starts_with(
+            "The diff of patch 3 was made on Phabricator, but no revision was made of it"
+        ));
         assert!(submits(&db).is_empty());
         // A revision in Changes Planned taking a new diff: its diff refused,
         // then the edit that takes it refused, nothing of D13 changed, and
         // nothing remembered.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
-        let mut fake = Fake { refuse: vec!["differential.creatediff"], ..Default::default() }.with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
+        let mut fake = Fake {
+            refuse: vec!["differential.creatediff"],
+            ..Default::default()
+        }
+        .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().starts_with("Phabricator refused the diff of patch 3"));
+        assert!(
+            sent.unwrap()
+                .starts_with("Phabricator refused the diff of patch 3")
+        );
         fake.refuse = vec!["edit:update"];
         let (_, sent) = submit(&db, 2, &mut fake);
         assert!(sent.unwrap().starts_with("The new diff of patch 3 was made on Phabricator, but the edit of D13 that takes it failed"));
@@ -3044,7 +4431,10 @@ mod tests {
         // bottom line ending as ever.
         fake.refuse = vec!["edit:plan-changes"];
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().contains("But D13 was not put back in Changes Planned"));
+        assert!(
+            sent.unwrap()
+                .contains("But D13 was not put back in Changes Planned")
+        );
         assert_eq!(submits(&db), [link(13)]);
         fake.refuse.clear();
         let (_, sent) = submit(&db, 2, &mut fake);
@@ -3057,49 +4447,88 @@ mod tests {
         let p = prepared(&db, 2, &mut fake).unwrap();
         assert!(p.nothing() && p.submitted.is_none(), "{p:?}");
         let sent = send_with(&db, &p, None, &mut |m, v| fake.call(m, v));
-        assert!(sent.starts_with("D13 keeps its diff, title and summary."), "{sent}");
+        assert!(
+            sent.starts_with("D13 keeps its diff, title and summary."),
+            "{sent}"
+        );
         assert_eq!(submits(&db).len(), 2);
         assert!(Db::load(&db).unwrap().submitted_unread(&link(13)).is_none());
         // A revision in review getting its title and summary alone: its one
         // edit refused, nothing remembered; made, remembered.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13")]);
-        let mut fake = Fake { refuse: vec!["edit:summary"], ..Default::default() }.with(13, "needs-review", &diff_of(&db, 2), "Bug 3 - three");
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\nNew.\n\n{LINK}/D13"),
+        ]);
+        let mut fake = Fake {
+            refuse: vec!["edit:summary"],
+            ..Default::default()
+        }
+        .with(13, "needs-review", &diff_of(&db, 2), "Bug 3 - three");
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The edit of D13 failed, so nothing of D13 changed: differential.revision.edit: refused.");
+        assert_eq!(
+            sent.unwrap(),
+            "The edit of D13 failed, so nothing of D13 changed: differential.revision.edit: refused."
+        );
         assert!(submits(&db).is_empty());
         fake.refuse.clear();
         let (ready, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit.");
+        assert_eq!(
+            sent.unwrap(),
+            "D13 has the title and summary of patch 3 now. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
+        );
         assert_eq!(submits(&db), [link(13)]);
         // The next review of it says so, and that is all a submit changes of
         // what it works out.
         assert_eq!(ready.unwrap().submitted, None);
         let again = prepared(&db, 2, &mut fake).unwrap();
-        assert_eq!(again.submitted, Db::load(&db).unwrap().submitted_unread(&link(13)));
+        assert_eq!(
+            again.submitted,
+            Db::load(&db).unwrap().submitted_unread(&link(13))
+        );
         assert!(again.submitted.is_some());
         // The patch changed since what is sent was worked out: nothing sent,
         // nothing remembered.
         new_code(&db, 2, &diff_of(&db, 2).replace("+LINE 20", "+Line twenty"));
         let sent = send_with(&db, &again, None, &mut |m, v| fake.call(m, v));
-        assert!(sent.starts_with("Patch 3 changed since what is sent was read, so nothing was sent."), "{sent}");
+        assert!(
+            sent.starts_with("Patch 3 changed since what is sent was read, so nothing was sent."),
+            "{sent}"
+        );
         assert_eq!(submits(&db), [link(13)]);
     }
 
     #[test]
     fn the_parent_is_the_revision_of_the_patch_below_when_it_is_open() {
-        let (_tmp, db, _r) = stack([&format!("Bug 1 - one\n\n{LINK}/D11"), &format!("Bug 2 - two\n\n{LINK}/D12"), "Bug 3 - three"]);
+        let (_tmp, db, _r) = stack([
+            &format!("Bug 1 - one\n\n{LINK}/D11"),
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            "Bug 3 - three",
+        ]);
         // The bottom patch gets none, and nothing is asked of it.
-        let mut fake = Fake::default().with(11, "changes-planned", &diff_of(&db, 0), "WIP: Bug 1 - one");
+        let mut fake =
+            Fake::default().with(11, "changes-planned", &diff_of(&db, 0), "WIP: Bug 1 - one");
         let (ready, _) = submit(&db, 0, &mut fake);
-        assert_eq!(ready.unwrap().said()[1], "Patch 1 is at the bottom of the stack, so D11 gets no parent.");
+        assert_eq!(
+            ready.unwrap().said()[1],
+            "Patch 1 is at the bottom of the stack, so D11 gets no parent."
+        );
         assert!(!fake.writes().iter().any(|w| w.contains("parents")));
         // Its parent is D11 already: none is sent. D11 stored already, D12
         // alone fetched.
-        let mut fake = Fake::default().with(11, "needs-review", "", "Bug 1").with(12, "changes-planned", &diff_of(&db, 1), "WIP: Bug 2 - two");
+        let mut fake = Fake::default().with(11, "needs-review", "", "Bug 1").with(
+            12,
+            "changes-planned",
+            &diff_of(&db, 1),
+            "WIP: Bug 2 - two",
+        );
         fake.revisions.get_mut(&12).unwrap().parents = vec!["PHID-DREV-11".into()];
         let (ready, _) = submit(&db, 1, &mut fake);
         let p = ready.unwrap();
-        assert_eq!((p.said()[1].as_str(), p.nothing()), ("Its parent is D11, the revision of patch 1, already.", true));
+        assert_eq!(
+            (p.said()[1].as_str(), p.nothing()),
+            ("Its parent is D11, the revision of patch 1, already.", true)
+        );
         assert_eq!(fake.calls[0].1, json!({"constraints": {"ids": [12]}}));
         assert!(fake.writes().is_empty());
         // Another parent, once fetched: set to D11, in the one edit; refused,
@@ -3109,39 +4538,71 @@ mod tests {
         fake.refuse = vec!["edit:parents.set"];
         fake.calls.clear();
         let (ready, sent) = submit(&db, 1, &mut fake);
-        assert_eq!(ready.unwrap().parents_now, ["PHID-DREV-99"], "not found: its PHID");
+        assert_eq!(
+            ready.unwrap().parents_now,
+            ["PHID-DREV-99"],
+            "not found: its PHID"
+        );
         assert_eq!(fake.writes(), ["differential.revision.edit parents.set"]);
-        assert_eq!(sent.unwrap(), "The edit of D12 failed, so nothing of D12 changed: differential.revision.edit: refused.");
+        assert_eq!(
+            sent.unwrap(),
+            "The edit of D12 failed, so nothing of D12 changed: differential.revision.edit: refused."
+        );
         // An abandoned revision below, once fetched: none, its parents left
         // as they are, its status said as the Phabricator line says it.
         fake.revisions.get_mut(&11).unwrap().status = "abandoned".into();
         fetch(&db, &mut fake);
         fake.refuse.clear();
         let (ready, _) = submit(&db, 1, &mut fake);
-        assert_eq!(ready.unwrap().said()[1], "D11, the revision of patch 1, is Abandoned, so the parents of D12 are left as they are.");
+        assert_eq!(
+            ready.unwrap().said()[1],
+            "D11, the revision of patch 1, is Abandoned, so the parents of D12 are left as they are."
+        );
         // A landed one: set as the parent, as an open one is.
         fake.revisions.get_mut(&11).unwrap().status = "published".into();
         fetch(&db, &mut fake);
         let (ready, _) = submit(&db, 1, &mut fake);
-        assert_eq!(ready.unwrap().said()[1], "Its parent is set to D11, the revision of patch 1.");
+        assert_eq!(
+            ready.unwrap().said()[1],
+            "Its parent is set to D11, the revision of patch 1."
+        );
     }
 
     #[test]
-    fn the_parent_s_rule_reads_the_revision_below_only_where_it_decides_and_gives_back_what_could_not_be_said() {
-        let unread = |_: &str, _: &str| -> Result<Below, ()> { panic!("the revision below is not read") };
+    fn the_parent_s_rule_reads_the_revision_below_only_where_it_decides_and_gives_back_what_could_not_be_said()
+     {
+        let unread =
+            |_: &str, _: &str| -> Result<Below, ()> { panic!("the revision below is not read") };
         // The bottom patch, and one on a patch with no revision: none, the
         // revision below never read.
-        let (_tmp, db, _r) = stack([&format!("Bug 1 - one\n\n{LINK}/D11"), "Bug 2 - two", &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            &format!("Bug 1 - one\n\n{LINK}/D11"),
+            "Bug 2 - two",
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let d = Db::load(&db).unwrap();
         let s = d.stack("s").unwrap();
         let on_d9 = ["PHID-DREV-9".to_string()];
         let none: &[String] = &[];
-        let bottom = "Patch 1 is at the bottom of the stack, so the parents of D11 are left as they are.";
-        assert_eq!(parent_with(&d, s, 0, Some(("D11", &on_d9[..])), unread), Ok(Parent::Nothing(bottom.into())));
-        assert_eq!(parent_with(&d, s, 2, Some(("D13", none)), unread), Ok(Parent::Nothing("Patch 2 has no revision, so D13 gets no parent.".into())));
+        let bottom =
+            "Patch 1 is at the bottom of the stack, so the parents of D11 are left as they are.";
+        assert_eq!(
+            parent_with(&d, s, 0, Some(("D11", &on_d9[..])), unread),
+            Ok(Parent::Nothing(bottom.into()))
+        );
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D13", none)), unread),
+            Ok(Parent::Nothing(
+                "Patch 2 has no revision, so D13 gets no parent.".into()
+            ))
+        );
         // On a patch naming a revision: that read by its D123 and its link;
         // not known, given back.
-        let (_tmp, db, _r) = stack([&format!("Bug 1 - one\n\n{LINK}/D11"), &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            &format!("Bug 1 - one\n\n{LINK}/D11"),
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let d = Db::load(&db).unwrap();
         let s = d.stack("s").unwrap();
         let mut asked = Vec::new();
@@ -3149,48 +4610,137 @@ mod tests {
             asked.push((id.to_string(), link.to_string()));
             Err::<Below, ()>(())
         });
-        assert_eq!((read, asked), (Err(()), vec![("D12".to_string(), "https://phabricator.example.com/D12".to_string())]));
+        assert_eq!(
+            (read, asked),
+            (
+                Err(()),
+                vec![(
+                    "D12".to_string(),
+                    "https://phabricator.example.com/D12".to_string()
+                )]
+            )
+        );
         // Read: open, the parent already, or set in place of the parents it
         // has; closed, missing or not read, none, said as a submit says it.
         let below = |b: Below| move |_: &str, _: &str| Ok::<Below, ()>(b);
-        let open = Below::Found { phid: "PHID-DREV-12".into(), status: crate::phab::Status::NeedsReview };
+        let open = Below::Found {
+            phid: "PHID-DREV-12".into(),
+            status: crate::phab::Status::NeedsReview,
+        };
         let on_d12 = ["PHID-DREV-12".to_string()];
-        assert_eq!(parent_with(&d, s, 2, Some(("D13", &on_d12[..])), below(open.clone())), Ok(Parent::Already { id: "D12".into(), below: 2 }));
-        let set = Parent::Set { id: "D12".into(), phid: "PHID-DREV-12".into(), below: 2 };
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D13", &on_d12[..])), below(open.clone())),
+            Ok(Parent::Already {
+                id: "D12".into(),
+                below: 2
+            })
+        );
+        let set = Parent::Set {
+            id: "D12".into(),
+            phid: "PHID-DREV-12".into(),
+            below: 2,
+        };
         for now in [Some(("D13", &on_d9[..])), Some(("D13", none)), None] {
-            assert_eq!(parent_with(&d, s, 2, now, below(open.clone())), Ok(set.clone()), "{now:?}");
+            assert_eq!(
+                parent_with(&d, s, 2, now, below(open.clone())),
+                Ok(set.clone()),
+                "{now:?}"
+            );
         }
-        let abandoned = Below::Found { phid: "PHID-DREV-12".into(), status: crate::phab::Status::Abandoned };
-        assert_eq!(parent_with(&d, s, 2, Some(("D13", none)), below(abandoned)), Ok(Parent::Nothing("D12, the revision of patch 2, is Abandoned, so D13 gets no parent.".into())));
-        let landed = Below::Found { phid: "PHID-DREV-12".into(), status: crate::phab::Status::Published };
+        let abandoned = Below::Found {
+            phid: "PHID-DREV-12".into(),
+            status: crate::phab::Status::Abandoned,
+        };
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D13", none)), below(abandoned)),
+            Ok(Parent::Nothing(
+                "D12, the revision of patch 2, is Abandoned, so D13 gets no parent.".into()
+            ))
+        );
+        let landed = Below::Found {
+            phid: "PHID-DREV-12".into(),
+            status: crate::phab::Status::Published,
+        };
         for now in [Some(("D13", &on_d9[..])), Some(("D13", none)), None] {
-            assert_eq!(parent_with(&d, s, 2, now, below(landed.clone())), Ok(set.clone()), "{now:?}");
+            assert_eq!(
+                parent_with(&d, s, 2, now, below(landed.clone())),
+                Ok(set.clone()),
+                "{now:?}"
+            );
         }
-        assert_eq!(parent_with(&d, s, 2, Some(("D13", &on_d12[..])), below(landed)), Ok(Parent::Already { id: "D12".into(), below: 2 }));
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D13", &on_d12[..])), below(landed)),
+            Ok(Parent::Already {
+                id: "D12".into(),
+                below: 2
+            })
+        );
         let missing = "Phabricator has no D12, the revision of patch 2, so the parents of D13 are left as they are.";
-        assert_eq!(parent_with(&d, s, 2, Some(("D13", &on_d9[..])), below(Below::Missing)), Ok(Parent::Nothing(missing.into())));
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D13", &on_d9[..])), below(Below::Missing)),
+            Ok(Parent::Nothing(missing.into()))
+        );
         let refused = "The revision of patch 2, D12, could not be read, so the new revision gets no parent: refused.";
-        assert_eq!(parent_with(&d, s, 2, None, below(Below::Unread("refused".into()))), Ok(Parent::Nothing(refused.into())));
+        assert_eq!(
+            parent_with(&d, s, 2, None, below(Below::Unread("refused".into()))),
+            Ok(Parent::Nothing(refused.into()))
+        );
         // Naming the same revision: none, nothing read.
-        assert_eq!(parent_with(&d, s, 2, Some(("D12", none)), unread), Ok(Parent::Nothing("Patch 2 names D12 too, so D12 gets no parent.".into())));
+        assert_eq!(
+            parent_with(&d, s, 2, Some(("D12", none)), unread),
+            Ok(Parent::Nothing(
+                "Patch 2 names D12 too, so D12 gets no parent.".into()
+            ))
+        );
         // What is stored of the revision below, as the submit and the
         // Phabricator line read it: nothing, not on Phabricator, or found,
         // its status by the line's name for it.
         assert_eq!(Below::stored(&d, &link(12)), None);
         Db::edit(&db, |d| {
-            d.store_revision(&link(11), "D11", Some(crate::db::State { missing: true, ..Default::default() }), None)?;
-            d.store_revision(&link(12), "D12", Some(crate::db::State { status: "published".into(), phid: "PHID-DREV-12".into(), ..Default::default() }), None).map(|_| ())
+            d.store_revision(
+                &link(11),
+                "D11",
+                Some(crate::db::State {
+                    missing: true,
+                    ..Default::default()
+                }),
+                None,
+            )?;
+            d.store_revision(
+                &link(12),
+                "D12",
+                Some(crate::db::State {
+                    status: "published".into(),
+                    phid: "PHID-DREV-12".into(),
+                    ..Default::default()
+                }),
+                None,
+            )
+            .map(|_| ())
         })
         .unwrap();
         let d = Db::load(&db).unwrap();
-        assert_eq!((Below::stored(&d, &link(11)), Below::stored(&d, &link(12))), (Some(Below::Missing), Some(Below::Found { phid: "PHID-DREV-12".into(), status: crate::phab::Status::Published })));
+        assert_eq!(
+            (Below::stored(&d, &link(11)), Below::stored(&d, &link(12))),
+            (
+                Some(Below::Missing),
+                Some(Below::Found {
+                    phid: "PHID-DREV-12".into(),
+                    status: crate::phab::Status::Published
+                })
+            )
+        );
     }
 
     #[test]
     fn a_submit_in_work_asks_nothing_of_reviewers_whatever_the_title_names() {
         // The title names some, asked and given, a group and one blocking;
         // the revision has the title as moz-phab writes it, and one reviewer.
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", &format!("Bug 3 - three r=alice,bob! r?#build\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            &format!("Bug 3 - three r=alice,bob! r?#build\n\n{LINK}/D13"),
+        ]);
         let title = "WIP: Bug 3 - three r?#build r=alice,bob!";
         let mut fake = Fake::default().with(13, "changes-planned", &diff_of(&db, 2), title);
         let (ready, _) = submit(&db, 2, &mut fake);
@@ -3202,7 +4752,10 @@ mod tests {
         // nor set nor read.
         Db::edit(&db, |d| {
             let old = d.patch(&d.stack("s")?.patches[2]).clone();
-            let draft = crate::mbox::Draft { diff: old.diff.replace("+LINE 20", "+Line twenty"), ..crate::mbox::Draft::from(&old) };
+            let draft = crate::mbox::Draft {
+                diff: old.diff.replace("+LINE 20", "+Line twenty"),
+                ..crate::mbox::Draft::from(&old)
+            };
             crate::ops::replace(d, "s", 2, draft, "edit").map(|_| ())
         })
         .unwrap();
@@ -3212,8 +4765,18 @@ mod tests {
             "D13 has the new diff of patch 3 now. D13 stays Changes Planned. Patch 2 has no revision, so D13 gets no parent. What is shown of D13 was fetched before this submit."
         );
         assert!(fake.of_reviewers().is_empty(), "{:?}", fake.of_reviewers());
-        let search = fake.calls.iter().find(|(m, _)| m == "differential.revision.search").unwrap().1.clone();
-        assert_eq!(search, json!({"constraints": {"ids": [13]}}), "its reviewers not asked for");
+        let search = fake
+            .calls
+            .iter()
+            .find(|(m, _)| m == "differential.revision.search")
+            .unwrap()
+            .1
+            .clone();
+        assert_eq!(
+            search,
+            json!({"constraints": {"ids": [13]}}),
+            "its reviewers not asked for"
+        );
     }
 
     #[test]
@@ -3231,40 +4794,70 @@ mod tests {
             }),
             refs: vec!["refs/heads/main".into()],
         };
-        let names = |ours: Option<&str>, theirs: &str| Mark::Revision { theirs: theirs.into(), ours: ours.map(String::from) };
+        let names = |ours: Option<&str>, theirs: &str| Mark::Revision {
+            theirs: theirs.into(),
+            ours: ours.map(String::from),
+        };
         assert_eq!(
             held_by_head(&head(names(None, "D34"), 2), 2).as_deref(),
-            Some("Patch 3 names no revision in the stack and D34 in your workspace's commit: give the patch D34 first, with Reconcile with HEAD on its menu, so that no second revision is made.")
+            Some(
+                "Patch 3 names no revision in the stack and D34 in your workspace's commit: give the patch D34 first, with Reconcile with HEAD on its menu, so that no second revision is made."
+            )
         );
         assert_eq!(
             held_by_head(&head(names(Some("D13"), "D34"), 2), 2).as_deref(),
-            Some("Patch 3 names D13 in the stack and D34 in your workspace's commit: make the patch and its commit name the same revision first, the patch with Reconcile with HEAD on its menu or the commit in your checkout, so that its diff goes to the revision you keep.")
+            Some(
+                "Patch 3 names D13 in the stack and D34 in your workspace's commit: make the patch and its commit name the same revision first, the patch with Reconcile with HEAD on its menu or the commit in your checkout, so that its diff goes to the revision you keep."
+            )
         );
         // Its commit's message other than the patch's, the patch alone
         // naming a revision or not; another patch of the stack; HEAD
         // elsewhere: not held back.
         assert_eq!(held_by_head(&head(Mark::Message, 2), 2), None);
         assert_eq!(held_by_head(&head(names(None, "D34"), 2), 0), None);
-        let elsewhere = Head { at: At::Elsewhere, ..head(names(None, "D34"), 2) };
+        let elsewhere = Head {
+            at: At::Elsewhere,
+            ..head(names(None, "D34"), 2)
+        };
         assert_eq!(held_by_head(&elsewhere, 2), None);
     }
 
     #[test]
     fn a_refused_parent_refuses_the_one_edit_and_the_new_diff_made_is_said() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", &format!("Bug 2 - two\n\n{LINK}/D12"), &format!("Bug 3 - three\n\n{LINK}/D13")]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            &format!("Bug 2 - two\n\n{LINK}/D12"),
+            &format!("Bug 3 - three\n\n{LINK}/D13"),
+        ]);
         let earlier = diff_of(&db, 2);
         new_code(&db, 2, &earlier.replace("+LINE 20", "+Line twenty"));
-        let mut fake = Fake { refuse: vec!["edit:parents.set"], ..Default::default() }
-            .with(12, "needs-review", "", "Bug 2 - two")
-            .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
+        let mut fake = Fake {
+            refuse: vec!["edit:parents.set"],
+            ..Default::default()
+        }
+        .with(12, "needs-review", "", "Bug 2 - two")
+        .with(13, "changes-planned", &earlier, "WIP: Bug 3 - three");
         let (_, sent) = submit(&db, 2, &mut fake);
         // The parent in the edit that gives D13 the diff, as moz-phab's
         // edit_revision puts it: refused, all of it is, and nothing is put
         // back in Changes Planned, as nothing moved D13 out of it.
-        assert_eq!(sent.unwrap(), "The new diff of patch 3 was made on Phabricator, but the edit of D13 that takes it failed, so nothing of D13 changed: differential.revision.edit: refused.");
-        assert_eq!(fake.writes(), ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit update,parents.set"]);
+        assert_eq!(
+            sent.unwrap(),
+            "The new diff of patch 3 was made on Phabricator, but the edit of D13 that takes it failed, so nothing of D13 changed: differential.revision.edit: refused."
+        );
+        assert_eq!(
+            fake.writes(),
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit update,parents.set"
+            ]
+        );
         let r = &fake.revisions[&13];
-        assert_eq!((r.diffs.len(), r.status.as_str(), r.parents.is_empty()), (1, "changes-planned", true));
+        assert_eq!(
+            (r.diffs.len(), r.status.as_str(), r.parents.is_empty()),
+            (1, "changes-planned", true)
+        );
         // Taken: the diff and the parent in that one edit, then Changes
         // Planned again, in one of its own.
         fake.refuse.clear();
@@ -3276,19 +4869,47 @@ mod tests {
         );
         assert_eq!(
             fake.writes(),
-            ["differential.creatediff", "differential.setdiffproperty", "differential.revision.edit update,parents.set", "differential.revision.edit plan-changes"]
+            [
+                "differential.creatediff",
+                "differential.setdiffproperty",
+                "differential.revision.edit update,parents.set",
+                "differential.revision.edit plan-changes"
+            ]
         );
         let r = &fake.revisions[&13];
-        assert_eq!((r.diffs.len(), r.status.as_str(), r.parents.clone()), (2, "changes-planned", vec!["PHID-DREV-12".to_string()]));
+        assert_eq!(
+            (r.diffs.len(), r.status.as_str(), r.parents.clone()),
+            (2, "changes-planned", vec!["PHID-DREV-12".to_string()])
+        );
     }
 
     /// What the last setdiffproperty said of its commit, by the commit, and
     /// the last creatediff.
     fn last_commit(fake: &Fake) -> (String, Value, Value) {
-        let property = fake.calls.iter().rev().find(|(m, _)| m == "differential.setdiffproperty").unwrap().1.clone();
+        let property = fake
+            .calls
+            .iter()
+            .rev()
+            .find(|(m, _)| m == "differential.setdiffproperty")
+            .unwrap()
+            .1
+            .clone();
         let data: Value = serde_json::from_str(property["data"].as_str().unwrap()).unwrap();
-        let (key, commit) = data.as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
-        let diff = fake.calls.iter().rev().find(|(m, _)| m == "differential.creatediff").unwrap().1.clone();
+        let (key, commit) = data
+            .as_object()
+            .unwrap()
+            .iter()
+            .next()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .unwrap();
+        let diff = fake
+            .calls
+            .iter()
+            .rev()
+            .find(|(m, _)| m == "differential.creatediff")
+            .unwrap()
+            .1
+            .clone();
         (key, commit, diff)
     }
 
@@ -3301,11 +4922,31 @@ mod tests {
         let id = Db::load(&db).unwrap().stack("s").unwrap().patches[2].clone();
         let mut fake = Fake::default();
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().starts_with("Patch 3 is D200 on Phabricator now"));
+        assert!(
+            sent.unwrap()
+                .starts_with("Patch 3 is D200 on Phabricator now")
+        );
         let (key, commit, diff) = last_commit(&fake);
-        assert_eq!((key.as_str(), commit["commit"].as_str(), commit["tree"].as_str()), (id.as_str(), Some(id.as_str()), Some(sha("HEAD^{tree}").as_str())));
+        assert_eq!(
+            (
+                key.as_str(),
+                commit["commit"].as_str(),
+                commit["tree"].as_str()
+            ),
+            (
+                id.as_str(),
+                Some(id.as_str()),
+                Some(sha("HEAD^{tree}").as_str())
+            )
+        );
         assert_eq!(commit["parents"], json!([sha("HEAD~3")]));
-        assert_eq!((diff["sourceControlBaseRevision"].as_str(), diff["changes"][0]["commitHash"].as_str()), (Some(sha("HEAD~3").as_str()), Some(id.as_str())));
+        assert_eq!(
+            (
+                diff["sourceControlBaseRevision"].as_str(),
+                diff["changes"][0]["commitHash"].as_str()
+            ),
+            (Some(sha("HEAD~3").as_str()), Some(id.as_str()))
+        );
         assert!(commit.get("rev").is_none(), "git's: no rev");
         // HEAD on the stack, the patches its commits: the commit is the
         // workspace's, on the commit below it; the bottom patch's on the base.
@@ -3313,16 +4954,34 @@ mod tests {
         let sha = |rev: &str| git_ok(&r, &["rev-parse", rev]).trim().to_string();
         let mut fake = Fake::default();
         let (_, sent) = submit_in(&db, 2, Some(&r), &mut fake);
-        assert!(sent.unwrap().starts_with("Patch 3 is D200 on Phabricator now"));
+        assert!(
+            sent.unwrap()
+                .starts_with("Patch 3 is D200 on Phabricator now")
+        );
         let (key, commit, diff) = last_commit(&fake);
         let said = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        assert_eq!((key, said(&commit["commit"]), said(&commit["tree"])), (sha("HEAD"), sha("HEAD"), sha("HEAD^{tree}")));
+        assert_eq!(
+            (key, said(&commit["commit"]), said(&commit["tree"])),
+            (sha("HEAD"), sha("HEAD"), sha("HEAD^{tree}"))
+        );
         assert_eq!(commit["parents"], json!([sha("HEAD~1")]));
-        assert_eq!((said(&diff["sourceControlBaseRevision"]), said(&diff["changes"][0]["commitHash"])), (sha("HEAD~1"), sha("HEAD")));
+        assert_eq!(
+            (
+                said(&diff["sourceControlBaseRevision"]),
+                said(&diff["changes"][0]["commitHash"])
+            ),
+            (sha("HEAD~1"), sha("HEAD"))
+        );
         let (_, sent) = submit_in(&db, 0, Some(&r), &mut fake);
-        assert!(sent.unwrap().starts_with("Patch 1 is D201 on Phabricator now"));
+        assert!(
+            sent.unwrap()
+                .starts_with("Patch 1 is D201 on Phabricator now")
+        );
         let (_, commit, _) = last_commit(&fake);
-        assert_eq!((said(&commit["commit"]), said(&commit["tree"])), (sha("HEAD~2"), sha("HEAD~2^{tree}")));
+        assert_eq!(
+            (said(&commit["commit"]), said(&commit["tree"])),
+            (sha("HEAD~2"), sha("HEAD~2^{tree}"))
+        );
         assert_eq!(commit["parents"], json!([sha("HEAD~3")]));
     }
 
@@ -3331,9 +4990,19 @@ mod tests {
         // As the user's Phabricator refused one: the stand-in does too.
         let mut fake = Fake::default();
         let data = json!({"c": {"commit": "c", "parents": ["b"]}}).to_string();
-        fake.call("differential.setdiffproperty", json!({"diff_id": 7, "name": "local:commits", "data": data})).unwrap();
-        let refused = fake.call("differential.revision.edit", json!({"transactions": [{"type": "update", "value": "PHID-DIFF-7"}]}));
-        assert_eq!(refused, Err("differential.revision.edit: Undefined array key \"tree\"".to_string()));
+        fake.call(
+            "differential.setdiffproperty",
+            json!({"diff_id": 7, "name": "local:commits", "data": data}),
+        )
+        .unwrap();
+        let refused = fake.call(
+            "differential.revision.edit",
+            json!({"transactions": [{"type": "update", "value": "PHID-DIFF-7"}]}),
+        );
+        assert_eq!(
+            refused,
+            Err("differential.revision.edit: Undefined array key \"tree\"".to_string())
+        );
         assert!(fake.revisions.is_empty());
     }
 
@@ -3341,7 +5010,10 @@ mod tests {
     fn a_new_revision_s_trailer_goes_where_moz_phab_puts_one() {
         let line = "Differential Revision: https://p.example/D9";
         assert_eq!(with_link("Bug 1 - x", line), format!("Bug 1 - x\n\n{line}"));
-        assert_eq!(with_link("Bug 1 - x\n\nWhy.\n", line), format!("Bug 1 - x\n\nWhy.\n\n{line}"));
+        assert_eq!(
+            with_link("Bug 1 - x\n\nWhy.\n", line),
+            format!("Bug 1 - x\n\nWhy.\n\n{line}")
+        );
         let signed = "Bug 1 - x\n\nWhy.\n\nReviewed-by: ann\nAcked-by: bo";
         assert_eq!(with_link(signed, line), format!("{signed}\n{line}"));
         // A last paragraph that is not trailers alone.
@@ -3351,25 +5023,48 @@ mod tests {
 
     #[test]
     fn a_submit_after_one_that_failed_partway_makes_a_new_diff_and_the_revision() {
-        let (_tmp, db, _r) = stack(["Bug 1 - one", "Bug 2 - two", "Bug 3 - three\n\nWhy.\n\nReviewed-by: ann"]);
+        let (_tmp, db, _r) = stack([
+            "Bug 1 - one",
+            "Bug 2 - two",
+            "Bug 3 - three\n\nWhy.\n\nReviewed-by: ann",
+        ]);
         // The revision refused, the diff made: no revision, nor link.
-        let mut fake = Fake { refuse: vec!["edit:title"], ..Default::default() };
+        let mut fake = Fake {
+            refuse: vec!["edit:title"],
+            ..Default::default()
+        };
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert_eq!(sent.unwrap(), "The diff of patch 3 was made on Phabricator, but no revision was made of it: differential.revision.edit: refused.");
+        assert_eq!(
+            sent.unwrap(),
+            "The diff of patch 3 was made on Phabricator, but no revision was made of it: differential.revision.edit: refused."
+        );
         assert!(crate::phab::revision_of(&message_of(&db, 2)).is_none());
         // Submitted again: a diff of its own, and the revision of it; the
         // trailer after the paragraph of trailers the message ends with.
         fake.refuse.clear();
         let (_, sent) = submit(&db, 2, &mut fake);
-        assert!(sent.unwrap().starts_with("Patch 3 is D200 on Phabricator now, in Changes Planned."));
+        assert!(
+            sent.unwrap()
+                .starts_with("Patch 3 is D200 on Phabricator now, in Changes Planned.")
+        );
         let made: Vec<u64> = fake.diffs.keys().copied().filter(|d| *d >= 2000).collect();
-        assert_eq!((made.len(), fake.revisions[&200].diffs.clone()), (2, vec![made[1]]), "a new diff");
-        assert_eq!(message_of(&db, 2), format!("Bug 3 - three\n\nWhy.\n\nReviewed-by: ann\n{LINK}/D200"));
+        assert_eq!(
+            (made.len(), fake.revisions[&200].diffs.clone()),
+            (2, vec![made[1]]),
+            "a new diff"
+        );
+        assert_eq!(
+            message_of(&db, 2),
+            format!("Bug 3 - three\n\nWhy.\n\nReviewed-by: ann\n{LINK}/D200")
+        );
     }
 
     #[test]
     fn the_hunks_left_out_of_the_code_are_said_by_how_many_of_all_they_are() {
-        let left = |k: usize, of: usize| LeftOut { hunks: vec![String::new(); k], of };
+        let left = |k: usize, of: usize| LeftOut {
+            hunks: vec![String::new(); k],
+            of,
+        };
         assert_eq!(
             left(1, 5).said("the latest diff of D12", 3),
             "1 of the 5 hunks of the latest diff of D12 does not apply on the patches below patch 3: the code leaves it out, and it is shown after the code, as Phabricator has it."

@@ -43,7 +43,11 @@ impl App {
             (Screen::Main, Focus::Diff) => Scope::Patch,
             _ => Scope::All,
         };
-        let shown: Vec<(String, String)> = self.shown_notes().into_iter().map(|n| (n.change, n.id)).collect();
+        let shown: Vec<(String, String)> = self
+            .shown_notes()
+            .into_iter()
+            .map(|n| (n.change, n.id))
+            .collect();
         let (busy, held) = (self.busy(), self.held_replies());
         let filtered: Vec<(String, String)> = self
             .db
@@ -74,7 +78,9 @@ impl App {
     /// from the screen, what it found before gone.
     fn search_again(&mut self) {
         let (path, stack) = (self.path.clone(), self.stack.clone());
-        let Some(s) = self.searching.as_mut() else { return };
+        let Some(s) = self.searching.as_mut() else {
+            return;
+        };
         s.generation += 1;
         s.wanted.store(s.generation, Ordering::Relaxed);
         s.found.clear();
@@ -101,8 +107,13 @@ impl App {
     /// What the search found since it was last looked at, added to what it
     /// had found.
     pub(super) fn poll_search(&mut self) {
-        let Some(s) = self.searching.as_mut() else { return };
-        let got: Vec<Sent> = s.rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
+        let Some(s) = self.searching.as_mut() else {
+            return;
+        };
+        let got: Vec<Sent> =
+            s.rx.as_ref()
+                .map(|rx| rx.try_iter().collect())
+                .unwrap_or_default();
         for (g, f) in got {
             if g != s.generation {
                 continue;
@@ -121,7 +132,9 @@ impl App {
         let typed = s.text.to_lowercase();
         self.searches
             .iter()
-            .find(|p| p.to_lowercase().starts_with(&typed) && p.chars().count() > s.text.chars().count())
+            .find(|p| {
+                p.to_lowercase().starts_with(&typed) && p.chars().count() > s.text.chars().count()
+            })
             .cloned()
     }
 
@@ -214,7 +227,14 @@ impl App {
     /// The match picked gone to: its comment, its patch at its line, its
     /// record of the history.
     fn go_to_found(&mut self) {
-        let Some(f) = self.searching.as_ref().and_then(|s| s.found.get(s.sel)).cloned() else { return };
+        let Some(f) = self
+            .searching
+            .as_ref()
+            .and_then(|s| s.found.get(s.sel))
+            .cloned()
+        else {
+            return;
+        };
         self.leave_search();
         match f.place {
             Place::Comment { change, id, .. } => {
@@ -227,7 +247,9 @@ impl App {
             }
             Place::Message { change, line } => self.go_to_patch_want(&change, Want::Msg(line)),
             Place::Diff { change, at } => self.go_to_patch_want(&change, Want::Diff(at)),
-            Place::File { change, path, line } => self.go_to_patch_want(&change, Want::Near(path, line)),
+            Place::File { change, path, line } => {
+                self.go_to_patch_want(&change, Want::Near(path, line))
+            }
             Place::History { rev } => {
                 self.perform(Action::GoToHistory(rev));
             }
@@ -240,7 +262,10 @@ impl App {
         self.db
             .stacks()
             .iter()
-            .find(|s| stack_change(&s.name) == change || s.patches.iter().any(|p| self.db.patch(p).change == change))
+            .find(|s| {
+                stack_change(&s.name) == change
+                    || s.patches.iter().any(|p| self.db.patch(p).change == change)
+            })
             .map(|s| s.name.clone())
     }
 
@@ -274,14 +299,38 @@ impl App {
         let s = self.searching.as_mut()?;
         let button = format!(" ‹ {} › ", s.scope.name());
         let bx = button.chars().count().min(list_w);
-        put(buf, list, 0, 0, bx, &button, color::header().add_modifier(Modifier::REVERSED));
+        put(
+            buf,
+            list,
+            0,
+            0,
+            bx,
+            &button,
+            color::header().add_modifier(Modifier::REVERSED),
+        );
         spot_in(&self.spots, list, (0, 0, bx, 1), Spot::SearchScope);
         let typed = format!(" {}", s.text);
         let cx = (bx + typed.chars().count()).min(list_w.saturating_sub(1));
-        put(buf, list, bx, 0, list_w - bx, &fit(&typed, list_w - bx), Style::new());
+        put(
+            buf,
+            list,
+            bx,
+            0,
+            list_w - bx,
+            &fit(&typed, list_w - bx),
+            Style::new(),
+        );
         if let Some(sug) = &suggestion {
             let rest: String = sug.chars().skip(s.text.chars().count()).collect();
-            put(buf, list, cx, 0, list_w.saturating_sub(cx), &rest, color::dim());
+            put(
+                buf,
+                list,
+                cx,
+                0,
+                list_w.saturating_sub(cx),
+                &rest,
+                color::dim(),
+            );
         }
         let rows = h - 2;
         if let Some(n) = turned {
@@ -297,12 +346,35 @@ impl App {
         // More found than the list has room for: its scroll bar beside them,
         // in the line on its right, else, the list alone on the screen, in
         // its last column.
-        let shown = Shown { top: s.top, rows, all: s.found.len() };
+        let shown = Shown {
+            top: s.top,
+            rows,
+            all: s.found.len(),
+        };
         let tw = self.pane_bar(Wheeled::Found, list, buf.area, (1, rows), shown);
         let s = self.searching.as_ref()?;
-        for (y, (i, f)) in s.found.iter().enumerate().skip(s.top).take(rows).enumerate() {
-            let st = if i == s.sel { on_cursor(Style::new()) } else { Style::new() };
-            put(buf, list, 0, y + 1, tw, &fit(&format!(" {} · {}", f.at, f.line), tw), st);
+        for (y, (i, f)) in s
+            .found
+            .iter()
+            .enumerate()
+            .skip(s.top)
+            .take(rows)
+            .enumerate()
+        {
+            let st = if i == s.sel {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
+            put(
+                buf,
+                list,
+                0,
+                y + 1,
+                tw,
+                &fit(&format!(" {} · {}", f.at, f.line), tw),
+                st,
+            );
             spot_in(&self.spots, list, (0, y + 1, list_w, 1), Spot::Found(i));
         }
         let n = s.found.len();
@@ -313,12 +385,25 @@ impl App {
             (false, n, true) => format!(" {n} found"),
             (false, n, false) => format!(" {n} found · looking…"),
         };
-        put(buf, list, 0, h - 1, list_w, &fit(&said, list_w), color::dim());
+        put(
+            buf,
+            list,
+            0,
+            h - 1,
+            list_w,
+            &fit(&said, list_w),
+            color::dim(),
+        );
         if w >= 60 {
             for y in 0..body.height {
                 buf.set_string(body.x + list_w as u16, body.y + y, "│", color::meta());
             }
-            let main = Rect::new(body.x + (list_w + 1) as u16, body.y, (w - list_w - 1) as u16, body.height);
+            let main = Rect::new(
+                body.x + (list_w + 1) as u16,
+                body.y,
+                (w - list_w - 1) as u16,
+                body.height,
+            );
             self.draw_found(buf, main);
         }
         Some((body.x + cx as u16, body.y))
@@ -331,7 +416,15 @@ impl App {
         let Some(s) = &self.searching else { return };
         let Some(f) = s.found.get(s.sel) else { return };
         let (w, h) = (area.width as usize, area.height as usize);
-        put(buf, area, 0, 0, w, &fit(&format!(" {}", f.at), w), color::header());
+        put(
+            buf,
+            area,
+            0,
+            0,
+            w,
+            &fit(&format!(" {}", f.at), w),
+            color::header(),
+        );
         let mut lines: Vec<Vec<(String, Style)>> = Vec::new();
         let mut at = 0;
         match &f.place {
@@ -342,12 +435,18 @@ impl App {
                         if no == *line {
                             at = k;
                         }
-                        lines.push(vec![(format!("{no:>5} "), color::meta()), (l.clone(), Style::new())]);
+                        lines.push(vec![
+                            (format!("{no:>5} "), color::meta()),
+                            (l.clone(), Style::new()),
+                        ]);
                     }
                 }
             }
             Place::History { rev } => {
-                for (k, l) in crate::history::about(&self.db, &self.stack, *rev).into_iter().enumerate() {
+                for (k, l) in crate::history::about(&self.db, &self.stack, *rev)
+                    .into_iter()
+                    .enumerate()
+                {
                     if at == 0 && l.trim() == f.line {
                         at = k;
                     }
@@ -355,7 +454,9 @@ impl App {
                 }
             }
             Place::Comment { change, id, turn } => {
-                let Some(n) = self.db.note(change, id) else { return };
+                let Some(n) = self.db.note(change, id) else {
+                    return;
+                };
                 let deco = Deco {
                     pointed: self.pointed_of([n]),
                     ..Default::default()
@@ -365,9 +466,21 @@ impl App {
                     let titles: Vec<String> = self
                         .db
                         .stack(&name)
-                        .map(|s| s.patches.iter().map(|id| self.db.patch(id).title().to_string()).collect())
+                        .map(|s| {
+                            s.patches
+                                .iter()
+                                .map(|id| self.db.patch(id).title().to_string())
+                                .collect()
+                        })
                         .unwrap_or_default();
-                    stack_rows(&format!("the stack {name}"), &titles, &[n], w, &deco, self.head_here().map(|h| h.commit.as_str()))
+                    stack_rows(
+                        &format!("the stack {name}"),
+                        &titles,
+                        &[n],
+                        w,
+                        &deco,
+                        self.head_here().map(|h| h.commit.as_str()),
+                    )
                 } else {
                     match self.patch_of(change) {
                         Some(p) => patch_rows(p, &[n], w, &deco),
@@ -382,12 +495,20 @@ impl App {
                 lines = rows.iter().map(|r| row_parts(r, false)).collect();
             }
             Place::Message { change, line } | Place::Diff { change, at: line } => {
-                let Some(p) = self.patch_of(change) else { return };
+                let Some(p) = self.patch_of(change) else {
+                    return;
+                };
                 let rows = patch_rows(p, &[], w, &Deco::default());
                 let message = matches!(f.place, Place::Message { .. });
                 at = rows
                     .iter()
-                    .position(|r| if message { r.msg_at == Some(*line) } else { r.diff_at == Some(*line) })
+                    .position(|r| {
+                        if message {
+                            r.msg_at == Some(*line)
+                        } else {
+                            r.diff_at == Some(*line)
+                        }
+                    })
                     .unwrap_or(0);
                 lines = rows.iter().map(|r| row_parts(r, false)).collect();
             }
@@ -415,7 +536,9 @@ fn lit(buf: &mut Buffer, area: Rect, y: usize, text: &str, q: &str) {
     while i + qc.len() <= tc.len() {
         if tc[i..i + qc.len()] == qc[..] {
             for x in i..(i + qc.len()).min(area.width as usize) {
-                buf[(area.x + x as u16, area.y + y as u16)].modifier.insert(Modifier::REVERSED);
+                buf[(area.x + x as u16, area.y + y as u16)]
+                    .modifier
+                    .insert(Modifier::REVERSED);
             }
             i += qc.len();
         } else {

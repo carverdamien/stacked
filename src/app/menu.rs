@@ -123,47 +123,62 @@ impl Menu {
         let busy = self.busy();
         let frame = egui::Frame::side_top_panel(&ctx.style()).fill(super::BG);
         // Each window's bar its own, as egui keeps a panel by its id.
-        egui::TopBottomPanel::top(egui::Id::new(("StackED's menu bar", ctx.viewport_id()))).frame(frame).show(ctx, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-                let (_, file) = MenuButton::from_button(button("File")).ui(ui, |ui| {
-                    // As it opens: Open Recent read again from the state kept.
-                    if !bar.open {
-                        bar.recent = self.file.recent();
-                        bar.open = true;
-                    }
-                    for r in &FILE {
-                        match r {
-                            Row::Item(item, title) => {
-                                let enabled = !busy || !matches!(item, Item::New | Item::Open);
-                                if ui.add_enabled(enabled, button(*title)).clicked() {
-                                    picked = Some(item.clone());
+        egui::TopBottomPanel::top(egui::Id::new(("StackED's menu bar", ctx.viewport_id())))
+            .frame(frame)
+            .show(ctx, |ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
+                    let (_, file) = MenuButton::from_button(button("File")).ui(ui, |ui| {
+                        // As it opens: Open Recent read again from the state kept.
+                        if !bar.open {
+                            bar.recent = self.file.recent();
+                            bar.open = true;
+                        }
+                        for r in &FILE {
+                            match r {
+                                Row::Item(item, title) => {
+                                    let enabled = !busy || !matches!(item, Item::New | Item::Open);
+                                    if ui.add_enabled(enabled, button(*title)).clicked() {
+                                        picked = Some(item.clone());
+                                    }
+                                }
+                                Row::Recent => {
+                                    let open_recent = button("Open Recent")
+                                        .right_text(SubMenuButton::RIGHT_ARROW);
+                                    SubMenuButton::from_button(open_recent).ui(ui, |ui| {
+                                        for (db, title) in
+                                            bar.recent.iter().zip(titles(&bar.recent))
+                                        {
+                                            if ui
+                                                .add_enabled(!busy, button(title))
+                                                .on_hover_text(db.display().to_string())
+                                                .clicked()
+                                            {
+                                                picked = Some(Item::Recent(db.clone()));
+                                            }
+                                        }
+                                        if !bar.recent.is_empty() {
+                                            ui.separator();
+                                        }
+                                        if ui
+                                            .add_enabled(
+                                                !bar.recent.is_empty(),
+                                                button("Clear Menu"),
+                                            )
+                                            .clicked()
+                                        {
+                                            picked = Some(Item::Clear);
+                                        }
+                                    });
+                                }
+                                Row::Separator => {
+                                    ui.separator();
                                 }
                             }
-                            Row::Recent => {
-                                let open_recent = button("Open Recent").right_text(SubMenuButton::RIGHT_ARROW);
-                                SubMenuButton::from_button(open_recent).ui(ui, |ui| {
-                                    for (db, title) in bar.recent.iter().zip(titles(&bar.recent)) {
-                                        if ui.add_enabled(!busy, button(title)).on_hover_text(db.display().to_string()).clicked() {
-                                            picked = Some(Item::Recent(db.clone()));
-                                        }
-                                    }
-                                    if !bar.recent.is_empty() {
-                                        ui.separator();
-                                    }
-                                    if ui.add_enabled(!bar.recent.is_empty(), button("Clear Menu")).clicked() {
-                                        picked = Some(Item::Clear);
-                                    }
-                                });
-                            }
-                            Row::Separator => {
-                                ui.separator();
-                            }
                         }
-                    }
+                    });
+                    bar.open = file.is_some();
                 });
-                bar.open = file.is_some();
             });
-        });
         picked
     }
 
@@ -230,7 +245,9 @@ mod tests {
     /// Where the text `said` was painted in `out`, the middle of it.
     fn at(out: &egui::FullOutput, said: &str) -> Option<egui::Pos2> {
         out.shapes.iter().find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == said => Some(t.pos + t.galley.rect.center().to_vec2()),
+            egui::Shape::Text(t) if t.galley.text() == said => {
+                Some(t.pos + t.galley.rect.center().to_vec2())
+            }
             _ => None,
         })
     }
@@ -249,9 +266,17 @@ mod tests {
     /// A pass of a window of 800 by 600 holding only the bar, `events` done
     /// in it: what it painted, the item picked, and the events left to the
     /// rest of the window, which is the editor's.
-    fn pass(ctx: &egui::Context, menu: &Menu, bar: &mut Bar, events: Vec<egui::Event>) -> (egui::FullOutput, Option<Item>, Vec<egui::Event>) {
+    fn pass(
+        ctx: &egui::Context,
+        menu: &Menu,
+        bar: &mut Bar,
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, Option<Item>, Vec<egui::Event>) {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
             events,
             ..Default::default()
         };
@@ -290,19 +315,44 @@ mod tests {
 
     /// The bar of a window set on the state file `state`, its dialogs
     /// answered by `answers`: and what it opens.
-    fn menu(state: &std::path::Path, answers: Arc<Answers>) -> (Arc<Menu>, mpsc::Receiver<Opened>, Arc<AtomicUsize>) {
+    fn menu(
+        state: &std::path::Path,
+        answers: Arc<Answers>,
+    ) -> (Arc<Menu>, mpsc::Receiver<Opened>, Arc<AtomicUsize>) {
         let (to, from) = mpsc::channel::<Opened>();
         let woken = Arc::new(AtomicUsize::new(0));
         let woke = woken.clone();
         let wake = move || {
             woke.fetch_add(1, Ordering::Relaxed);
         };
-        (Menu::new(Arc::new(File::new(to, Box::new(wake), state.to_path_buf())), answers), from, woken)
+        (
+            Menu::new(
+                Arc::new(File::new(to, Box::new(wake), state.to_path_buf())),
+                answers,
+            ),
+            from,
+            woken,
+        )
     }
 
     #[test]
     fn the_file_menu_is_the_only_one_and_has_no_shortcut_on_either_system() {
-        assert_eq!(rows(), [("File", ["New…", "Open…", "Open Recent ⏵", "—", "Close Window", "Quit StackED"].map(String::from).to_vec())]);
+        assert_eq!(
+            rows(),
+            [(
+                "File",
+                [
+                    "New…",
+                    "Open…",
+                    "Open Recent ⏵",
+                    "—",
+                    "Close Window",
+                    "Quit StackED"
+                ]
+                .map(String::from)
+                .to_vec()
+            )]
+        );
         let tmp = tempfile::tempdir().unwrap();
         let (menu, _, _) = menu(&tmp.path().join("state.json"), Arc::default());
         for os in [OperatingSystem::Mac, OperatingSystem::Nix] {
@@ -317,7 +367,19 @@ mod tests {
             // it.
             pass(&ctx, &menu, &mut bar, click(at(&out, "File").unwrap()));
             let (out, _, _) = pass(&ctx, &menu, &mut bar, vec![]);
-            assert_eq!(texts(&out), ["File", "New…", "Open…", "Open Recent", "⏵", "Close Window", "Quit StackED"], "{os:?}");
+            assert_eq!(
+                texts(&out),
+                [
+                    "File",
+                    "New…",
+                    "Open…",
+                    "Open Recent",
+                    "⏵",
+                    "Close Window",
+                    "Quit StackED"
+                ],
+                "{os:?}"
+            );
         }
     }
 
@@ -339,7 +401,11 @@ mod tests {
             let started = Instant::now();
             let mut got = Vec::new();
             while got.len() < n && started.elapsed() < Duration::from_secs(20) {
-                got.extend(from.recv_timeout(Duration::from_millis(100)).ok().map(|o| o.path));
+                got.extend(
+                    from.recv_timeout(Duration::from_millis(100))
+                        .ok()
+                        .map(|o| o.path),
+                );
             }
             got
         };
@@ -361,7 +427,10 @@ mod tests {
         for (os, modifiers) in [
             (OperatingSystem::Nix, Modifiers::CTRL | Modifiers::COMMAND),
             (OperatingSystem::Mac, Modifiers::CTRL),
-            (OperatingSystem::Mac, Modifiers::MAC_CMD | Modifiers::COMMAND),
+            (
+                OperatingSystem::Mac,
+                Modifiers::MAC_CMD | Modifiers::COMMAND,
+            ),
         ] {
             ctx.set_os(os);
             // Each pressed then let go, so that egui takes none for a repeat.
@@ -380,7 +449,12 @@ mod tests {
                 .collect();
             let (out, picked, left) = pass(&ctx, &menu, &mut bar, keys.clone());
             assert_eq!((picked, left), (None, keys), "{os:?}");
-            assert!(out.viewport_output[&egui::ViewportId::ROOT].commands.is_empty(), "{os:?}");
+            assert!(
+                out.viewport_output[&egui::ViewportId::ROOT]
+                    .commands
+                    .is_empty(),
+                "{os:?}"
+            );
         }
         // Tab, then Enter and Space: none of its buttons takes the focus, nor
         // is clicked, as these keys are the editor's.
@@ -399,7 +473,13 @@ mod tests {
         let (_, picked, _) = pass(&ctx, &menu, &mut bar, click(at(&out, "Open…").unwrap()));
         assert_eq!(picked, Some(Item::Open));
         assert_eq!(opened(1), std::slice::from_ref(&b));
-        assert_eq!((woken.load(Ordering::Relaxed), answers.asked.load(Ordering::Relaxed)), (1, 1));
+        assert_eq!(
+            (
+                woken.load(Ordering::Relaxed),
+                answers.asked.load(Ordering::Relaxed)
+            ),
+            (1, 1)
+        );
         idle();
         // Open Recent, read as the File menu opens: the database opened last,
         // then a, then Clear Menu; a, clicked, opened.
@@ -408,15 +488,28 @@ mod tests {
         pass(&ctx, &menu, &mut bar, click(at(&out, "File").unwrap()));
         let (out, _, _) = pass(&ctx, &menu, &mut bar, vec![]);
         let recent = at(&out, "Open Recent").unwrap();
-        pass(&ctx, &menu, &mut bar, vec![egui::Event::PointerMoved(recent)]);
-        let (out, _, _) = pass(&ctx, &menu, &mut bar, vec![egui::Event::PointerMoved(recent + egui::vec2(1.0, 0.0))]);
+        pass(
+            &ctx,
+            &menu,
+            &mut bar,
+            vec![egui::Event::PointerMoved(recent)],
+        );
+        let (out, _, _) = pass(
+            &ctx,
+            &menu,
+            &mut bar,
+            vec![egui::Event::PointerMoved(recent + egui::vec2(1.0, 0.0))],
+        );
         let shown = texts(&out);
         let (first, second, clear) = (
             shown.iter().position(|t| t == "b.jsonl"),
             shown.iter().position(|t| t == "a.jsonl"),
             shown.iter().position(|t| t == "Clear Menu"),
         );
-        assert!(first < second && second < clear && first.is_some(), "{shown:?}");
+        assert!(
+            first < second && second < clear && first.is_some(),
+            "{shown:?}"
+        );
         let (_, picked, _) = pass(&ctx, &menu, &mut bar, click(at(&out, "a.jsonl").unwrap()));
         assert_eq!(picked, Some(Item::Recent(a.clone())));
         assert_eq!(opened(1), std::slice::from_ref(&a));
@@ -429,9 +522,18 @@ mod tests {
         let (out, _, _) = pass(&ctx, &menu, &mut bar, vec![]);
         pass(&ctx, &menu, &mut bar, click(at(&out, "File").unwrap()));
         let (out, _, _) = pass(&ctx, &menu, &mut bar, vec![]);
-        let (out, picked, _) = pass(&ctx, &menu, &mut bar, click(at(&out, "Close Window").unwrap()));
+        let (out, picked, _) = pass(
+            &ctx,
+            &menu,
+            &mut bar,
+            click(at(&out, "Close Window").unwrap()),
+        );
         assert_eq!(picked, Some(Item::Close));
-        assert!(out.viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::Close));
+        assert!(
+            out.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+        );
         assert!(!menu.quitting());
         menu.act(&ctx, Item::Quit);
         assert!(menu.quitting());

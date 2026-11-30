@@ -39,9 +39,12 @@ pub(super) fn landed_how(r: &crate::db::Run, room: usize) -> String {
     }
     if crate::reconcile::is(r) {
         let job = r.reconcile.as_deref();
-        let (takes, adds) = job.map_or((true, false), |j| (!j.takes.is_empty(), !j.adds.is_empty()));
+        let (takes, adds) =
+            job.map_or((true, false), |j| (!j.takes.is_empty(), !j.adds.is_empty()));
         return match (takes, adds) {
-            (true, true) => ", reconciled with HEAD: its commits' messages, and its commits on top of the stack",
+            (true, true) => {
+                ", reconciled with HEAD: its commits' messages, and its commits on top of the stack"
+            }
             (false, true) => ", reconciled with HEAD: its commits on top of the stack",
             _ => ", reconciled with HEAD: its commits' messages",
         }
@@ -88,7 +91,11 @@ fn comment_of(db: &crate::db::Db, name: &str, n: &Note) -> String {
     if n.on_stack() {
         return "the stack's comment".into();
     }
-    match db.stack(name).ok().and_then(|s| s.patches.iter().position(|id| db.patch(id).change == n.change)) {
+    match db.stack(name).ok().and_then(|s| {
+        s.patches
+            .iter()
+            .position(|id| db.patch(id).change == n.change)
+    }) {
         Some(k) => format!("patch {}'s comment", k + 1),
         None => "the comment on a patch no longer in the stack".into(),
     }
@@ -101,7 +108,9 @@ pub(super) fn edits_after_said(db: &crate::db::Db, name: &str, id: &str) -> Opti
     match ask::edits_after(db, name, id) {
         0 => None,
         1 => Some("The edit asked after it no longer waits for it.".into()),
-        k => Some(format!("The {k} edits asked after it no longer wait for it.")),
+        k => Some(format!(
+            "The {k} edits asked after it no longer wait for it."
+        )),
     }
 }
 
@@ -146,7 +155,11 @@ impl App {
     /// it.
     #[cfg(feature = "moz-phab")]
     pub(super) fn pulling(&self, run: &str) -> Option<&crate::review::Pulling> {
-        self.bg.pull.as_ref().filter(|(id, _)| *id == run).map(|(_, p)| p)
+        self.bg
+            .pull
+            .as_ref()
+            .filter(|(id, _)| *id == run)
+            .map(|(_, p)| p)
     }
 
     /// What the banner lists, section by section: what landed and changes
@@ -163,25 +176,45 @@ impl App {
                 out.extend(
                     landed
                         .iter()
-                        .filter(|id| self.banner_section(&BannerLine::Landed((*id).clone())) == 1 + usize::from(edits))
-                        .filter(|id| self.db.run(id).is_some_and(|r| ask::guessing(&self.db, r).is_some()) == later)
+                        .filter(|id| {
+                            self.banner_section(&BannerLine::Landed((*id).clone()))
+                                == 1 + usize::from(edits)
+                        })
+                        .filter(|id| {
+                            self.db
+                                .run(id)
+                                .is_some_and(|r| ask::guessing(&self.db, r).is_some())
+                                == later
+                        })
                         .map(|id| BannerLine::Landed(id.clone())),
                 );
             }
         }
         // The stack's reconcile with HEAD waiting its turn, among the edits;
         // and its pull from Phabricator, from when it is asked.
-        out.extend(crate::reconcile::pending(&self.db, &self.stack).filter(|r| r.state == crate::db::RunState::Started).map(|r| BannerLine::Reconcile(r.id.clone())));
+        out.extend(
+            crate::reconcile::pending(&self.db, &self.stack)
+                .filter(|r| r.state == crate::db::RunState::Started)
+                .map(|r| BannerLine::Reconcile(r.id.clone())),
+        );
         #[cfg(feature = "moz-phab")]
-        out.extend(crate::review::pending(&self.db, &self.stack).map(|r| BannerLine::Pull(r.id.clone())));
+        out.extend(
+            crate::review::pending(&self.db, &self.stack).map(|r| BannerLine::Pull(r.id.clone())),
+        );
         // The stack's lint job, waiting or running.
-        out.extend(crate::lint::pending(&self.db, &self.stack).map(|r| BannerLine::Lint(r.id.clone())));
+        out.extend(
+            crate::lint::pending(&self.db, &self.stack).map(|r| BannerLine::Lint(r.id.clone())),
+        );
         // The try pushes of the stack under way, the first started first.
         #[cfg(feature = "try-push")]
         out.extend(self.pushes().into_iter().map(BannerLine::Push));
         // The submits read, ready to send, the first read first.
         #[cfg(feature = "moz-phab")]
-        out.extend(self.submits.iter().map(|(p, _)| BannerLine::Submit(p.stack.clone(), p.change.clone())));
+        out.extend(
+            self.submits
+                .iter()
+                .map(|(p, _)| BannerLine::Submit(p.stack.clone(), p.change.clone())),
+        );
         if self.batched_count() > 0 {
             out.push(BannerLine::Batch);
         }
@@ -205,14 +238,24 @@ impl App {
     /// shown (`pulled_away`), the first landed first.
     fn landed_runs(&self) -> Vec<String> {
         let mut out = self.queue();
-        out.extend(self.pulled_away.iter().filter(|id| self.db.run(id).is_some_and(|r| r.stack != self.stack)).cloned());
+        out.extend(
+            self.pulled_away
+                .iter()
+                .filter(|id| self.db.run(id).is_some_and(|r| r.stack != self.stack))
+                .cloned(),
+        );
         out
     }
 
     /// The work of run `run` reviewed, from the banner or a menu: on its
     /// stack, shown first if another is.
     pub(super) fn review_landed(&mut self, run: &str, part: Option<crate::held::Part>) {
-        if let Some(name) = self.db.run(run).map(|r| r.stack.clone()).filter(|n| *n != self.stack) {
+        if let Some(name) = self
+            .db
+            .run(run)
+            .map(|r| r.stack.clone())
+            .filter(|n| *n != self.stack)
+        {
             self.switch_stack(&name);
         }
         self.open_review(run, part);
@@ -224,7 +267,8 @@ impl App {
     /// as the banner is drawn.
     pub(super) fn prune_waiting(&mut self) {
         let db = &self.db;
-        self.pulled_away.retain(|id| db.run(id).is_some_and(|r| crate::held::waiting(db, r)));
+        self.pulled_away
+            .retain(|id| db.run(id).is_some_and(|r| crate::held::waiting(db, r)));
         #[cfg(feature = "moz-phab")]
         self.prune_submits();
     }
@@ -244,7 +288,9 @@ impl App {
     /// 3, the batch and the comments.
     fn banner_section(&self, l: &BannerLine) -> usize {
         match l {
-            BannerLine::Landed(id) => 1 + usize::from(self.work(id).is_some_and(|(_, h)| h.stack.is_some())),
+            BannerLine::Landed(id) => {
+                1 + usize::from(self.work(id).is_some_and(|(_, h)| h.stack.is_some()))
+            }
             #[cfg(feature = "try-push")]
             BannerLine::Push(_) => 4,
             BannerLine::Lint(_) => 5,
@@ -261,7 +307,11 @@ impl App {
     /// the banner's head: `lints patch 2 of 5`, `waits its turn to lint the
     /// stack`.
     fn lint_progress(&self, run: &str) -> String {
-        self.db.run(run).and_then(|r| r.lint.as_deref()).map(crate::lint::Job::said).unwrap_or_default()
+        self.db
+            .run(run)
+            .and_then(|r| r.lint.as_deref())
+            .map(crate::lint::Job::said)
+            .unwrap_or_default()
     }
 
     /// What the stack's reconcile with HEAD, waiting its turn, waits for,
@@ -273,7 +323,9 @@ impl App {
     /// As `reconcile_waits`, of stack `name`'s reconcile.
     pub(super) fn reconcile_waits_of(&self, name: &str) -> String {
         let on = crate::ask::reconcile_waits_on(&self.db, name).unwrap_or_else(|| "next".into());
-        format!("Reconcile with HEAD waits its turn: stacked makes it {on}, and it then waits for your review")
+        format!(
+            "Reconcile with HEAD waits its turn: stacked makes it {on}, and it then waits for your review"
+        )
     }
 
     // -- what waits its turn, taken out of the queue ------------------------ //
@@ -281,13 +333,19 @@ impl App {
     /// The item that drops the stack's reconcile with HEAD waiting its
     /// turn, asking first, if one waits.
     pub(super) fn reconcile_drop_item(&self) -> Option<Item> {
-        let r = crate::reconcile::pending(&self.db, &self.stack).filter(|r| r.state == RunState::Started)?;
-        Some(Item::new("Drop the waiting reconcile with HEAD…", Action::AskDropReconcile(r.id.clone())))
+        let r = crate::reconcile::pending(&self.db, &self.stack)
+            .filter(|r| r.state == RunState::Started)?;
+        Some(Item::new(
+            "Drop the waiting reconcile with HEAD…",
+            Action::AskDropReconcile(r.id.clone()),
+        ))
     }
 
     /// Reconcile `run`, if it waits its turn.
     fn reconcile_waiting(&self, run: &str) -> Option<&crate::db::Run> {
-        self.db.run(run).filter(|r| crate::reconcile::is(r) && r.state == RunState::Started)
+        self.db
+            .run(run)
+            .filter(|r| crate::reconcile::is(r) && r.state == RunState::Started)
     }
 
     /// The menu of reconcile `run` waiting its turn, which Enter on its line
@@ -295,7 +353,10 @@ impl App {
     /// drop. None once it no longer waits.
     pub(super) fn reconcile_menu(&self, run: &str) -> Option<Menu> {
         let r = self.reconcile_waiting(run)?;
-        let items = vec![Item::new("Drop the waiting reconcile with HEAD…", Action::AskDropReconcile(run.into()))];
+        let items = vec![Item::new(
+            "Drop the waiting reconcile with HEAD…",
+            Action::AskDropReconcile(run.into()),
+        )];
         let mut m = Menu::new("reconcile with HEAD, waiting its turn", items, None);
         m.note = Some(format!("{}.", self.reconcile_waits_of(&r.stack)));
         Some(m)
@@ -309,7 +370,12 @@ impl App {
         let mut said = vec!["It is taken off the queue: nothing is taken from HEAD, nothing changes in the stack, and the marks stay.".to_string()];
         said.extend(edits_after_said(&self.db, &r.stack, run));
         let yes = Item::new("Drop it", Action::DropReconcile(run.into()));
-        let mut m = Menu::ask("drop the reconcile with HEAD that waits its turn? Nothing was changed yet", yes, "Keep it", true);
+        let mut m = Menu::ask(
+            "drop the reconcile with HEAD that waits its turn? Nothing was changed yet",
+            yes,
+            "Keep it",
+            true,
+        );
         m.note = Some(said.join("\n"));
         Some(m)
     }
@@ -339,7 +405,11 @@ impl App {
     pub(super) fn unsend_ask(&self, change: &str, id: &str) -> Option<Menu> {
         let n = self.db.note(change, id)?;
         let q = n.queued.as_ref().filter(|q| !q.batched())?;
-        let title = format!("take the {} on {} out of the queue? The comment stays open", ask_said(q), comment_of(&self.db, &self.stack, n));
+        let title = format!(
+            "take the {} on {} out of the queue? The comment stays open",
+            ask_said(q),
+            comment_of(&self.db, &self.stack, n)
+        );
         let note = match (q.on.is_some(), ask::asked_with(&self.db, &self.stack, &q.batch, change, id)) {
             // A follow-up asked from a review: the work waits for your
             // review all the same.
@@ -375,26 +445,46 @@ impl App {
         self.reload();
         match taken {
             Ok(Some(q)) => {
-                let of = self.db.note(change, id).map_or_else(|| "the comment".to_string(), |n| comment_of(&self.db, &self.stack, n));
-                let alone = q.on.is_some() && ask::asked_with(&self.db, &self.stack, &q.batch, change, id) == 0;
+                let of = self.db.note(change, id).map_or_else(
+                    || "the comment".to_string(),
+                    |n| comment_of(&self.db, &self.stack, n),
+                );
+                let alone = q.on.is_some()
+                    && ask::asked_with(&self.db, &self.stack, &q.batch, change, id) == 0;
                 let then = match (q.follow, alone) {
                     (true, _) => "the follow-up you asked from the review does not ask about it",
                     (false, true) => "nothing goes back to the agent with the work you sent back",
                     (false, false) => "is not sent",
                 };
-                self.status = format!("the {} on {of} is taken out of the queue: the comment stays open, and {then}", ask_said(&q));
+                self.status = format!(
+                    "the {} on {of} is taken out of the queue: the comment stays open, and {then}",
+                    ask_said(&q)
+                );
                 // Written again, its line moved among the banner's comments,
                 // the most recently updated first: the cursor goes with it.
                 let line = BannerLine::Comment(change.to_string(), id.to_string());
-                if let Some(k) = self.banner_lines().iter().position(|l| *l == line).filter(|_| self.on_banner) {
+                if let Some(k) = self
+                    .banner_lines()
+                    .iter()
+                    .position(|l| *l == line)
+                    .filter(|_| self.on_banner)
+                {
                     self.banner_sel = k;
                 }
                 self.launch();
             }
-            Ok(None) if self.busy().contains_key(&(change.to_string(), id.to_string())) => {
-                self.status = "the agent's turn came for this comment meanwhile: the agent works on it now".into();
+            Ok(None)
+                if self
+                    .busy()
+                    .contains_key(&(change.to_string(), id.to_string())) =>
+            {
+                self.status =
+                    "the agent's turn came for this comment meanwhile: the agent works on it now"
+                        .into();
             }
-            Ok(None) => self.status = "this comment no longer waits its turn in the agent's queue".into(),
+            Ok(None) => {
+                self.status = "this comment no longer waits its turn in the agent's queue".into()
+            }
             Err(e) => self.status = e.0,
         }
     }
@@ -406,7 +496,9 @@ impl App {
         self.db
             .live_runs()
             .into_iter()
-            .filter(|r| r.stack == self.stack && r.state == crate::db::RunState::Started && r.push.is_some())
+            .filter(|r| {
+                r.stack == self.stack && r.state == crate::db::RunState::Started && r.push.is_some()
+            })
             .map(|r| r.id.clone())
             .collect()
     }
@@ -415,8 +507,12 @@ impl App {
     /// head: what mach does, then Lando's state of it, then its tasks.
     #[cfg(feature = "try-push")]
     fn push_progress(&self, run: &str) -> String {
-        let Some(p) = self.db.run(run).and_then(|r| r.push.as_ref()) else { return String::new() };
-        crate::try_push::state_said(p).trim_start_matches("try push: ").to_string()
+        let Some(p) = self.db.run(run).and_then(|r| r.push.as_ref()) else {
+            return String::new();
+        };
+        crate::try_push::state_said(p)
+            .trim_start_matches("try push: ")
+            .to_string()
     }
 
     /// The rows of the banner, open, for `lines`: each line, by its place,
@@ -440,12 +536,29 @@ impl App {
     /// None when there is none of it.
     pub(super) fn banner(&self) -> Option<String> {
         let lines = self.banner_lines();
-        let landed = lines.iter().filter(|l| matches!(l, BannerLine::Landed(_))).count();
-        let open = lines.iter().filter(|l| matches!(l, BannerLine::Comment(..))).count();
+        let landed = lines
+            .iter()
+            .filter(|l| matches!(l, BannerLine::Landed(_)))
+            .count();
+        let open = lines
+            .iter()
+            .filter(|l| matches!(l, BannerLine::Comment(..)))
+            .count();
         let batched = self.batched_count();
-        let going = self.db.live_runs().into_iter().filter(|r| r.stack == self.stack && r.ask.is_some() && ask::busy(r)).count();
+        let going = self
+            .db
+            .live_runs()
+            .into_iter()
+            .filter(|r| r.stack == self.stack && r.ask.is_some() && ask::busy(r))
+            .count();
         let ready = self.ready();
-        let of = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let of = |n: usize, one: &str, many: &str| {
+            if n == 1 {
+                format!("1 {one}")
+            } else {
+                format!("{n} {many}")
+            }
+        };
         let mut said = Vec::new();
         if landed > 0 {
             // The asks' work, your edits by hand and the reviews pulled,
@@ -453,11 +566,19 @@ impl App {
             let kind = |is: fn(&crate::db::Run) -> bool| {
                 lines.iter().filter(|l| matches!(l, BannerLine::Landed(run) if self.db.run(run).is_some_and(is))).count()
             };
-            let (pulls, hands, lints) = (kind(crate::held::pulled), kind(crate::held::by_hand), kind(crate::held::linted));
+            let (pulls, hands, lints) = (
+                kind(crate::held::pulled),
+                kind(crate::held::by_hand),
+                kind(crate::held::linted),
+            );
             let reconciles = kind(crate::reconcile::is);
             let mut kinds = Vec::new();
             for (n, one, many) in [
-                (landed - pulls - hands - lints - reconciles, "landed ask", "landed asks"),
+                (
+                    landed - pulls - hands - lints - reconciles,
+                    "landed ask",
+                    "landed asks",
+                ),
                 (hands, "edit by hand", "edits by hand"),
                 (lints, "lint of the stack", "lints of the stack"),
                 (reconciles, "reconcile with HEAD", "reconciles with HEAD"),
@@ -468,21 +589,34 @@ impl App {
                 }
             }
             let what = and(&kinds);
-            let mut head = format!("{what} {} for your review", if landed == 1 { "waits" } else { "wait" });
+            let mut head = format!(
+                "{what} {} for your review",
+                if landed == 1 { "waits" } else { "wait" }
+            );
             // Gone on from an edit under review, guessing: reviewed after it.
             let later = lines
                 .iter()
                 .filter(|l| matches!(l, BannerLine::Landed(run) if self.db.run(run).is_some_and(|r| ask::guessing(&self.db, r).is_some())))
                 .count();
             if later > 0 {
-                head += &format!(", {later} of {} after an edit under review", if landed == 1 { "it" } else { "them" });
+                head += &format!(
+                    ", {later} of {} after an edit under review",
+                    if landed == 1 { "it" } else { "them" }
+                );
             }
             let next = lines.iter().find_map(|l| match l {
-                BannerLine::Landed(run) => self.work(run).filter(|(r, _)| ask::guessing(&self.db, r).is_none()),
+                BannerLine::Landed(run) => self
+                    .work(run)
+                    .filter(|(r, _)| ask::guessing(&self.db, r).is_none()),
                 _ => None,
             });
             if let Some((r, _)) = next {
-                head += &format!(" · the next: {}{}{}", crate::held::left(&self.db, r), landed_how(r, usize::MAX), self.landed_on(r));
+                head += &format!(
+                    " · the next: {}{}{}",
+                    crate::held::left(&self.db, r),
+                    landed_how(r, usize::MAX),
+                    self.landed_on(r)
+                );
             }
             said.push(head);
         }
@@ -495,7 +629,10 @@ impl App {
             Some((run, crate::review::Phase::Reading)) => {
                 said.push(match self.pulling(run) {
                     Some(p) => format!("{}…", p.said()),
-                    None => format!("the pull from Phabricator {}", crate::review::Phase::Reading.said()),
+                    None => format!(
+                        "the pull from Phabricator {}",
+                        crate::review::Phase::Reading.said()
+                    ),
                 });
                 true
             }
@@ -523,13 +660,17 @@ impl App {
         if let Some(r) = lint {
             said.push(format!("the linter {}", self.lint_progress(&r.id)));
         }
-        let linting = usize::from(lint.and_then(|r| r.lint.as_deref()).is_some_and(|j| j.step == crate::lint::Step::Running));
+        let linting = usize::from(
+            lint.and_then(|r| r.lint.as_deref())
+                .is_some_and(|j| j.step == crate::lint::Step::Running),
+        );
         // The reconcile with HEAD waiting its turn; the pull.
         if lines.iter().any(|l| matches!(l, BannerLine::Reconcile(_))) {
             said.push("Reconcile with HEAD waits its turn".into());
         }
         #[cfg(feature = "moz-phab")]
-        if let Some((_, p @ (crate::review::Phase::Waiting | crate::review::Phase::Making))) = &pull {
+        if let Some((_, p @ (crate::review::Phase::Waiting | crate::review::Phase::Making))) = &pull
+        {
             said.push(format!("the pull from Phabricator {}", p.said()));
         }
         // The submits read, ready to send.
@@ -538,7 +679,11 @@ impl App {
         #[cfg(not(feature = "moz-phab"))]
         let submits = 0;
         if submits > 0 {
-            said.push(if submits == 1 { "1 submit is ready to send".to_string() } else { format!("{submits} submits are ready to send") });
+            said.push(if submits == 1 {
+                "1 submit is ready to send".to_string()
+            } else {
+                format!("{submits} submits are ready to send")
+            });
         }
         if batched > 0 {
             said.push(of(batched, "batched ask", "batched asks"));
@@ -547,7 +692,11 @@ impl App {
             said.push(format!("the agent works on {}", of(going, "ask", "asks")));
         }
         if ready > 0 {
-            said.push(if ready == 1 { "1 comment waits its turn".to_string() } else { format!("{ready} comments wait their turn") });
+            said.push(if ready == 1 {
+                "1 comment waits its turn".to_string()
+            } else {
+                format!("{ready} comments wait their turn")
+            });
         }
         if open > 0 {
             said.push(of(open, "open comment", "open comments"));
@@ -580,10 +729,18 @@ impl App {
     /// to go to, and, waiting its turn, to take back from the queue.
     pub(super) fn banner_items(&self, items: &mut Vec<Item>) {
         for id in self.landed_runs() {
-            let Some((r, _)) = self.work(&id) else { continue };
+            let Some((r, _)) = self.work(&id) else {
+                continue;
+            };
             let first = ask::guessing(&self.db, r).is_none();
             let left = crate::held::left(&self.db, r);
-            items.push(Item::new(format!("Review {left}{}{}", landed_how(r, 40), self.landed_on(r)), Action::Review(id.clone(), None)).when(first));
+            items.push(
+                Item::new(
+                    format!("Review {left}{}{}", landed_how(r, 40), self.landed_on(r)),
+                    Action::Review(id.clone(), None),
+                )
+                .when(first),
+            );
         }
         items.extend(self.reconcile_drop_item());
         #[cfg(feature = "moz-phab")]
@@ -592,14 +749,27 @@ impl App {
         #[cfg(feature = "moz-phab")]
         for (p, _) in &self.submits {
             let n = p.number();
-            let on = if p.stack != self.stack { format!(" of stack {}", p.stack) } else { String::new() };
-            items.push(Item::new(format!("See what the submit of patch {n}{on} sends…"), Action::OpenSubmit(p.stack.clone(), p.change.clone())));
-            items.push(Item::new(format!("Reject sending patch {n}{on} to Phabricator"), Action::DropSubmit(p.stack.clone(), p.change.clone())));
+            let on = if p.stack != self.stack {
+                format!(" of stack {}", p.stack)
+            } else {
+                String::new()
+            };
+            items.push(Item::new(
+                format!("See what the submit of patch {n}{on} sends…"),
+                Action::OpenSubmit(p.stack.clone(), p.change.clone()),
+            ));
+            items.push(Item::new(
+                format!("Reject sending patch {n}{on} to Phabricator"),
+                Action::DropSubmit(p.stack.clone(), p.change.clone()),
+            ));
         }
         // The stack's lint job: what the linter writes, as Enter on its line
         // shows it; the linter stopped, or the job dropped.
         if let Some(r) = crate::lint::pending(&self.db, &self.stack) {
-            items.push(Item::new("Read what the linter writes", Action::Transcript(r.id.clone())));
+            items.push(Item::new(
+                "Read what the linter writes",
+                Action::Transcript(r.id.clone()),
+            ));
             items.extend(self.lint_stop_item(&r.id));
         }
         let batch = self.batch_items();
@@ -619,13 +789,21 @@ impl App {
             items.push(Item::line());
         }
         for (change, id) in comments {
-            let Some(n) = self.db.note(&change, &id) else { continue };
+            let Some(n) = self.db.note(&change, &id) else {
+                continue;
+            };
             let said = self.comment_said(n);
             let waiting = n.queued.as_ref().is_some_and(|q| !q.batched());
-            items.push(Item::new(format!("Go to {said}"), Action::GoToComment(change.clone(), id.clone())));
+            items.push(Item::new(
+                format!("Go to {said}"),
+                Action::GoToComment(change.clone(), id.clone()),
+            ));
             // Waiting its turn: taken back, once asked, the comment open.
             if waiting {
-                items.push(Item::new(format!("Take back the ask on {said}…"), Action::AskUnsend(change, id)));
+                items.push(Item::new(
+                    format!("Take back the ask on {said}…"),
+                    Action::AskUnsend(change, id),
+                ));
             }
         }
     }
@@ -640,37 +818,91 @@ impl App {
         let w = self.read_only().is_none();
         let mut out = Vec::new();
         let count = |way: Way| ask::batched(&self.db, &self.stack, way).len();
-        let model = |way: Way| self.model_choices(ask::batched_model(&self.db, &self.stack, way).as_deref());
-        let effort = |way: Way| self.effort_choices(ask::batched_effort(&self.db, &self.stack, way));
+        let model = |way: Way| {
+            self.model_choices(ask::batched_model(&self.db, &self.stack, way).as_deref())
+        };
+        let effort =
+            |way: Way| self.effort_choices(ask::batched_effort(&self.db, &self.stack, way));
         let (edits, answers, tests) = (count(Way::Change), count(Way::Answer), count(Way::Test));
         if edits > 0 {
             let label = format!("Send {edits} edit{} to a single agent", plural(edits));
-            out.push(Item::new(label, Action::SendBatch(Way::Change, false)).when(w).with(model(Way::Change)).with(effort(Way::Change)));
+            out.push(
+                Item::new(label, Action::SendBatch(Way::Change, false))
+                    .when(w)
+                    .with(model(Way::Change))
+                    .with(effort(Way::Change)),
+            );
         }
         let experiments = count(Way::Experiment);
         if experiments > 0 {
-            let label = format!("Send {experiments} experiment{} to a single agent", plural(experiments));
-            out.push(Item::new(label, Action::SendBatch(Way::Experiment, false)).when(w).with(model(Way::Experiment)).with(effort(Way::Experiment)));
+            let label = format!(
+                "Send {experiments} experiment{} to a single agent",
+                plural(experiments)
+            );
+            out.push(
+                Item::new(label, Action::SendBatch(Way::Experiment, false))
+                    .when(w)
+                    .with(model(Way::Experiment))
+                    .with(effort(Way::Experiment)),
+            );
         }
         if answers > 0 {
             let list = vec![
-                Choice::new("single", "a single agent", "one agent answers them all, in one ask", Some(Action::SendBatch(Way::Answer, false))),
-                Choice::new("fan", "fan out", "each goes to an agent of its own, all at once", Some(Action::SendBatch(Way::Answer, true))),
+                Choice::new(
+                    "single",
+                    "a single agent",
+                    "one agent answers them all, in one ask",
+                    Some(Action::SendBatch(Way::Answer, false)),
+                ),
+                Choice::new(
+                    "fan",
+                    "fan out",
+                    "each goes to an agent of its own, all at once",
+                    Some(Action::SendBatch(Way::Answer, true)),
+                ),
             ];
-            let choices = Choices::new("answers", "to whom", list, self.db.choice(&self.stack, "answers"));
+            let choices = Choices::new(
+                "answers",
+                "to whom",
+                list,
+                self.db.choice(&self.stack, "answers"),
+            );
             let label = format!("Send {answers} answer{} only to", plural(answers));
-            out.push(Item::new(label, Action::SendBatch(Way::Answer, false)).when(w).with(choices).with(model(Way::Answer)).with(effort(Way::Answer)));
+            out.push(
+                Item::new(label, Action::SendBatch(Way::Answer, false))
+                    .when(w)
+                    .with(choices)
+                    .with(model(Way::Answer))
+                    .with(effort(Way::Answer)),
+            );
         }
         if tests > 0 {
-            let label = format!("Send {tests} build{} and test{}, each on its own", plural(tests), plural(tests));
-            out.push(Item::new(label, Action::SendBatch(Way::Test, true)).when(w).with(model(Way::Test)).with(effort(Way::Test)));
+            let label = format!(
+                "Send {tests} build{} and test{}, each on its own",
+                plural(tests),
+                plural(tests)
+            );
+            out.push(
+                Item::new(label, Action::SendBatch(Way::Test, true))
+                    .when(w)
+                    .with(model(Way::Test))
+                    .with(effort(Way::Test)),
+            );
         }
         #[cfg(feature = "try-push")]
         {
             let tries = count(Way::Try);
             if tries > 0 {
-                let label = format!("Send {tries} try push{}, each on its own", if tries == 1 { "" } else { "es" });
-                out.push(Item::new(label, Action::SendBatch(Way::Try, true)).when(w).with(model(Way::Try)).with(effort(Way::Try)));
+                let label = format!(
+                    "Send {tries} try push{}, each on its own",
+                    if tries == 1 { "" } else { "es" }
+                );
+                out.push(
+                    Item::new(label, Action::SendBatch(Way::Try, true))
+                        .when(w)
+                        .with(model(Way::Try))
+                        .with(effort(Way::Try)),
+                );
             }
         }
         #[cfg(feature = "moz-phab")]
@@ -678,7 +910,12 @@ impl App {
             let bugs = count(Way::Bug);
             if bugs > 0 {
                 let label = format!("Send {bugs} bug{} to draft, each on its own", plural(bugs));
-                out.push(Item::new(label, Action::SendBatch(Way::Bug, true)).when(w).with(model(Way::Bug)).with(effort(Way::Bug)));
+                out.push(
+                    Item::new(label, Action::SendBatch(Way::Bug, true))
+                        .when(w)
+                        .with(model(Way::Bug))
+                        .with(effort(Way::Bug)),
+                );
             }
         }
         let asks = self.asks_list();
@@ -688,7 +925,10 @@ impl App {
         for n in asks {
             let batched = n.queued.as_ref().filter(|q| q.batched());
             let how = batched.map_or(String::new(), |q| format!(" · {}", q.said()));
-            let item = Item::new(format!("{}{how}", self.comment_said(n)), Action::Toggle(n.change.clone(), n.id.clone()));
+            let item = Item::new(
+                format!("{}{how}", self.comment_said(n)),
+                Action::Toggle(n.change.clone(), n.id.clone()),
+            );
             out.push(item.when(w).checked(batched.is_some()));
         }
         out
@@ -705,7 +945,8 @@ impl App {
             .into_iter()
             .filter(|n| {
                 let key = (n.change.clone(), n.id.clone());
-                n.queued.as_ref().is_some_and(|q| q.batched()) || (ask::sendable(n) && !busy.contains_key(&key) && !held.contains_key(&key))
+                n.queued.as_ref().is_some_and(|q| q.batched())
+                    || (ask::sendable(n) && !busy.contains_key(&key) && !held.contains_key(&key))
             })
             .map(|n| (self.db.note_first(&n.change, &n.id).unwrap_or(0), n))
             .collect();
@@ -742,7 +983,11 @@ impl App {
 
     /// A comment in a line: where it is, and its first words.
     fn comment_said(&self, n: &Note) -> String {
-        format!("{} · \"{}\"", where_on(&self.db, &self.stack, n), short(&first_words(&n.text), 40))
+        format!(
+            "{} · \"{}\"",
+            where_on(&self.db, &self.stack, n),
+            short(&first_words(&n.text), 40)
+        )
     }
 
     /// What line `l` of the banner, open, says: what landed, to review; a
@@ -753,9 +998,19 @@ impl App {
             BannerLine::Landed(run) => match self.work(run) {
                 // Gone on from the work above it, guessing: reviewed after it.
                 Some((r, _)) if ask::guessing(&self.db, r).is_some() => {
-                    format!("   ◌ {}{}{} · after the edit under review, which you review first", crate::held::left(&self.db, r), landed_how(r, 40), self.landed_on(r))
+                    format!(
+                        "   ◌ {}{}{} · after the edit under review, which you review first",
+                        crate::held::left(&self.db, r),
+                        landed_how(r, 40),
+                        self.landed_on(r)
+                    )
                 }
-                Some((r, _)) => format!("   ⟳ Review {}{}{}", crate::held::left(&self.db, r), landed_how(r, 40), self.landed_on(r)),
+                Some((r, _)) => format!(
+                    "   ⟳ Review {}{}{}",
+                    crate::held::left(&self.db, r),
+                    landed_how(r, 40),
+                    self.landed_on(r)
+                ),
                 None => format!("   ⟳ Review {run}"),
             },
             #[cfg(feature = "try-push")]
@@ -771,18 +1026,30 @@ impl App {
             // The stack's lint job: where it is, then, running, the last line
             // of its stream.
             BannerLine::Lint(run) => {
-                let Some(r) = self.db.run(run) else { return String::new() };
-                let running = r.lint.as_deref().is_some_and(|j| j.step == crate::lint::Step::Running);
+                let Some(r) = self.db.run(run) else {
+                    return String::new();
+                };
+                let running = r
+                    .lint
+                    .as_deref()
+                    .is_some_and(|j| j.step == crate::lint::Step::Running);
                 let mark = if running { "●" } else { "◌" };
                 let doing = ask::tail(&self.db, run, 1)
                     .pop()
                     .map(|l| l.trim().to_string())
                     .filter(|l| running && !l.is_empty())
                     .map_or(String::new(), |l| format!(" · {l}"));
-                format!("   {mark} The linter {} ({}){doing}", self.lint_progress(run), r.request)
+                format!(
+                    "   {mark} The linter {} ({}){doing}",
+                    self.lint_progress(run),
+                    r.request
+                )
             }
             BannerLine::Reconcile(run) => {
-                let of = self.db.run(run).map_or(String::new(), |r| r.request.clone());
+                let of = self
+                    .db
+                    .run(run)
+                    .map_or(String::new(), |r| r.request.clone());
                 format!("   ◌ Reconcile with HEAD, waiting its turn: {of}")
             }
             // The stack's pull: where it is, and what it was asked; as it
@@ -790,14 +1057,19 @@ impl App {
             #[cfg(feature = "moz-phab")]
             BannerLine::Pull(run) => {
                 use crate::review::Phase;
-                let Some(r) = self.db.run(run) else { return String::new() };
+                let Some(r) = self.db.run(run) else {
+                    return String::new();
+                };
                 let phase = self.phase_of(run);
                 let mark = match phase {
                     Some(Phase::Reading) => "⇣",
                     Some(Phase::Making) => "●",
                     _ => "◌",
                 };
-                let at = match (phase, self.pulling(run).and_then(crate::review::Pulling::reads)) {
+                let at = match (
+                    phase,
+                    self.pulling(run).and_then(crate::review::Pulling::reads),
+                ) {
                     (Some(Phase::Reading), Some(reads)) => format!("reading {reads}"),
                     (Some(p), _) => p.at().to_string(),
                     (None, _) => Phase::Waiting.at().to_string(),
@@ -807,17 +1079,27 @@ impl App {
             // A submit read: what it sends, and how long ago what it shows
             // was fetched.
             #[cfg(feature = "moz-phab")]
-            BannerLine::Submit(name, change) => match self.submits.iter().find(|(p, _)| p.stack == *name && p.change == *change) {
+            BannerLine::Submit(name, change) => match self
+                .submits
+                .iter()
+                .find(|(p, _)| p.stack == *name && p.change == *change)
+            {
                 Some((p, read)) => format!("   ⇡ {}", self.submit_said(p, *read)),
                 None => String::new(),
             },
             BannerLine::Batch => format!("   ◇ Send the batch… {}", self.batch_said()),
             BannerLine::Comment(change, id) => {
-                let Some(n) = self.db.note(change, id) else { return String::new() };
+                let Some(n) = self.db.note(change, id) else {
+                    return String::new();
+                };
                 let (busy, held) = (self.busy(), self.held_replies());
                 let mark = self.note_mark(n, &busy, &held);
                 let state = note_state(&self.db, &self.stack, n, &busy);
-                let state = if state.is_empty() { String::new() } else { format!(" · {state}") };
+                let state = if state.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {state}")
+                };
                 // With the agent: what it does now, the last line it wrote,
                 // or the command run to start it.
                 let doing = busy
@@ -857,7 +1139,11 @@ impl App {
                 // The whole menu, on what sends the batch.
                 Some(BannerLine::Batch) => {
                     let mut m = self.main_menu();
-                    if let Some(k) = m.items.iter().position(|i| matches!(i.action, Action::SendBatch(..))) {
+                    if let Some(k) = m
+                        .items
+                        .iter()
+                        .position(|i| matches!(i.action, Action::SendBatch(..)))
+                    {
                         m.sel = k;
                     }
                     self.mode = Mode::Menu(m);
@@ -923,7 +1209,14 @@ impl App {
     /// row for each of `lines` under its section's title, as many as `room`
     /// holds, the one picked marked and in sight, its title too where it
     /// can be.
-    pub(super) fn draw_banner(&mut self, buf: &mut Buffer, area: Rect, text: &str, lines: &[BannerLine], room: usize) {
+    pub(super) fn draw_banner(
+        &mut self,
+        buf: &mut Buffer,
+        area: Rect,
+        text: &str,
+        lines: &[BannerLine],
+        room: usize,
+    ) {
         let w = area.width as usize;
         put(buf, area, 0, 1, w, &fit(text, w), color::header());
         spot_in(&self.spots, area, (0, 1, w, 1), Spot::Banner);
@@ -932,8 +1225,15 @@ impl App {
         }
         self.banner_sel = self.banner_sel.min(lines.len() - 1);
         let rows = self.banner_rows(lines);
-        let at = rows.iter().position(|&(i, _)| i == Some(self.banner_sel)).unwrap_or(0);
-        let titled = if at > 0 && rows[at - 1].0.is_none() { at - 1 } else { at };
+        let at = rows
+            .iter()
+            .position(|&(i, _)| i == Some(self.banner_sel))
+            .unwrap_or(0);
+        let titled = if at > 0 && rows[at - 1].0.is_none() {
+            at - 1
+        } else {
+            at
+        };
         // Open, over its line and its rows, the wheel scrolls it: by the
         // lines it turned, as far as its last row on the bottom one; and
         // since, until a key, it stays where the wheel left it, the line
@@ -951,7 +1251,11 @@ impl App {
         }
         // More rows than it has room for: its scroll bar beside them, in the
         // screen's last column, which they then leave to it.
-        let shown = Shown { top: self.banner_top, rows: room, all: rows.len() };
+        let shown = Shown {
+            top: self.banner_top,
+            rows: room,
+            all: rows.len(),
+        };
         let tw = self.pane_bar(Wheeled::Banner, area, area, (2, room), shown);
         for (y, &(i, k)) in rows.iter().skip(self.banner_top).take(room).enumerate() {
             let Some(i) = i else {
@@ -966,8 +1270,20 @@ impl App {
                 put(buf, area, 0, 2 + y, tw, &fit(title, tw), color::file());
                 continue;
             };
-            let st = if i == self.banner_sel { on_cursor(Style::new()) } else { Style::new() };
-            put(buf, area, 0, 2 + y, tw, &fit(&self.banner_line(&lines[i]), tw), st);
+            let st = if i == self.banner_sel {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
+            put(
+                buf,
+                area,
+                0,
+                2 + y,
+                tw,
+                &fit(&self.banner_line(&lines[i]), tw),
+                st,
+            );
             spot_in(&self.spots, area, (0, 2 + y, w, 1), Spot::BannerLine(i));
         }
     }

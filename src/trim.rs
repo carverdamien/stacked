@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
-use crate::db::{Db, Error, Head, Mark, Note, Record, Result, Run, RunState, Stack, VERSION, err, now};
+use crate::db::{
+    Db, Error, Head, Mark, Note, Record, Result, Run, RunState, Stack, VERSION, err, now,
+};
 
 /// What a trim made.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,7 +45,11 @@ impl Trimmed {
             self.records,
             self.was,
             self.from,
-            if self.stacks.is_empty() { "none".to_string() } else { self.stacks.join(", ") }
+            if self.stacks.is_empty() {
+                "none".to_string()
+            } else {
+                self.stacks.join(", ")
+            }
         );
         if self.broken > 0 {
             said += &format!("; {} lines that could not be read left out", self.broken);
@@ -91,7 +97,12 @@ fn named(rec: &Record) -> Vec<usize> {
         Record::Head(h) => h.rev.into_iter().collect(),
         Record::Run(r) => {
             let mut out: Vec<usize> = r.rev.into_iter().collect();
-            if let Some(from) = r.ask.as_ref().and_then(|a| a.get("from")).and_then(|f| f.as_u64()) {
+            if let Some(from) = r
+                .ask
+                .as_ref()
+                .and_then(|a| a.get("from"))
+                .and_then(|f| f.as_u64())
+            {
                 out.push(from as usize);
             }
             // A try push: the stack it pushes.
@@ -109,12 +120,26 @@ fn named(rec: &Record) -> Vec<usize> {
 /// The patches a run's ask names: the one it changes, the commits it made.
 fn run_patches(r: &Run) -> Vec<String> {
     // Those of its change waiting for review.
-    let mut out: Vec<String> = r.held.iter().flat_map(|h| h.stack.iter()).flat_map(|c| c.patches.clone()).collect();
+    let mut out: Vec<String> = r
+        .held
+        .iter()
+        .flat_map(|h| h.stack.iter())
+        .flat_map(|c| c.patches.clone())
+        .collect();
     let Some(a) = &r.ask else { return out };
-    if let Some(id) = a.get("patch").and_then(|p| p.get(0)).and_then(|p| p.as_str()) {
+    if let Some(id) = a
+        .get("patch")
+        .and_then(|p| p.get(0))
+        .and_then(|p| p.as_str())
+    {
         out.push(id.to_string());
     }
-    for c in a.get("commits").and_then(|c| c.as_array()).into_iter().flatten() {
+    for c in a
+        .get("commits")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
         if let Some(id) = c.get(1).and_then(|p| p.as_str()) {
             out.push(id.to_string());
         }
@@ -151,7 +176,10 @@ fn run_now(r: &Run, new: &New) -> Run {
 /// one) to keep only what is there now.
 pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     if dst.exists() {
-        return err(format!("{} is there already: a trim writes a new file", dst.display()));
+        return err(format!(
+            "{} is there already: a trim writes a new file",
+            dst.display()
+        ));
     }
     // Read under its lock, shared, as every read of a database: its last
     // record whole.
@@ -163,11 +191,16 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     let len = all.end_rev();
     let from = from.unwrap_or(len + 1);
     if from < 1 || from > len + 1 {
-        return err(format!("@{from} is not a rev of {} (its last is @{len})", src.display()));
+        return err(format!(
+            "@{from} is not a rev of {} (its last is @{len})",
+            src.display()
+        ));
     }
     // The state just before `from`: the file read up to the end of the
     // record before it (checkpoints' lines take no rev).
-    let cut = all.end_of(from - 1).map_or(0, |end| (end as usize).min(bytes.len()));
+    let cut = all
+        .end_of(from - 1)
+        .map_or(0, |end| (end as usize).min(bytes.len()));
     let before = Db::from_bytes(src, &bytes[..cut])?;
     let later = &all.records()[from - 1..];
 
@@ -193,7 +226,11 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     let mut wanted: BTreeSet<usize> = later.iter().flat_map(named).filter(|&r| r < from).collect();
     for id in &kept_runs {
         if let Some(r) = before.run(id) {
-            wanted.extend(named(&Record::Run(r.clone())).into_iter().filter(|&r| r < from));
+            wanted.extend(
+                named(&Record::Run(r.clone()))
+                    .into_iter()
+                    .filter(|&r| r < from),
+            );
         }
     }
     let heads: BTreeMap<String, Option<usize>> = before
@@ -202,7 +239,11 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
         .map(|n| (n.to_string(), before.head(n).map(|(r, _)| r)))
         .collect();
     let mut nodes: BTreeSet<usize> = heads.values().flatten().copied().collect();
-    nodes.extend(wanted.iter().filter(|&&r| matches!(before.rev(r), Some(Record::Stack(_)))));
+    nodes.extend(
+        wanted
+            .iter()
+            .filter(|&&r| matches!(before.rev(r), Some(Record::Stack(_)))),
+    );
 
     let mut new = New {
         records: vec![Record::Stacked { version: VERSION }],
@@ -232,7 +273,9 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
         last_of.insert(s.name.clone(), old);
     }
     for (name, head) in &heads {
-        let Some(&last) = last_of.get(name) else { continue };
+        let Some(&last) = last_of.get(name) else {
+            continue;
+        };
         if *head != Some(last) {
             new.push(
                 Record::Head(Head {
@@ -262,7 +305,12 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
         }
     }
     let mut notes: Vec<&Note> = changes.iter().flat_map(|c| before.notes(c)).collect();
-    notes.sort_by_key(|n| before.note_history(&n.change, &n.id).last().map_or(0, |(r, _)| *r));
+    notes.sort_by_key(|n| {
+        before
+            .note_history(&n.change, &n.id)
+            .last()
+            .map_or(0, |(r, _)| *r)
+    });
     for n in notes {
         new.push(Record::Comment(n.clone()), None);
         // Collapsed, it stays so.
@@ -350,7 +398,13 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     // after every read, so that what is stored of it stays read before that
     // submit. A submit a read came after says nothing more, and is left out.
     for (link, time) in before.submitted_all_unread() {
-        new.push(Record::Submitted { link: link.to_string(), time }, None);
+        new.push(
+            Record::Submitted {
+                link: link.to_string(),
+                time,
+            },
+            None,
+        );
     }
     // Each worktree kept for you, as it stands.
     for (worktree, run) in before.git_worktree_locked_cache() {
@@ -418,47 +472,53 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
     let mut broken = 0;
     for (k, rec) in later.iter().enumerate() {
         let old = from + k;
-        let rec = match rec {
-            Record::Stacked { .. } => continue,
-            Record::Broken => {
-                broken += 1;
-                continue;
-            }
-            Record::Patch(p) => {
-                if !new.patches.insert(p.id.clone()) {
+        let rec =
+            match rec {
+                Record::Stacked { .. } => continue,
+                Record::Broken => {
+                    broken += 1;
                     continue;
                 }
-                Record::Patch(p.clone())
-            }
-            Record::Stack(s) => {
-                new.patches(&all, &s.patches);
-                Record::Stack(Stack {
-                    parent: s.parent.and_then(|p| new.rev(p)),
-                    ..s.clone()
-                })
-            }
-            Record::Head(h) => Record::Head(Head {
-                rev: match h.rev {
-                    Some(r) => Some(new.rev(r).ok_or_else(|| Error(format!("@{old} names @{r}, which is not kept")))?),
-                    None => None,
+                Record::Patch(p) => {
+                    if !new.patches.insert(p.id.clone()) {
+                        continue;
+                    }
+                    Record::Patch(p.clone())
+                }
+                Record::Stack(s) => {
+                    new.patches(&all, &s.patches);
+                    Record::Stack(Stack {
+                        parent: s.parent.and_then(|p| new.rev(p)),
+                        ..s.clone()
+                    })
+                }
+                Record::Head(h) => Record::Head(Head {
+                    rev: match h.rev {
+                        Some(r) => Some(new.rev(r).ok_or_else(|| {
+                            Error(format!("@{old} names @{r}, which is not kept"))
+                        })?),
+                        None => None,
+                    },
+                    ..h.clone()
+                }),
+                Record::Run(r) => {
+                    new.patches(&all, &run_patches(r));
+                    Record::Run(run_now(r, &new))
+                }
+                Record::Read(m) => match m.undo {
+                    Some(u) => match new.rev(u) {
+                        Some(to) => Record::Read(Mark {
+                            undo: Some(to),
+                            ..m.clone()
+                        }),
+                        // A mark left out is taken back already.
+                        None => continue,
+                    },
+                    None => Record::Read(m.clone()),
                 },
-                ..h.clone()
-            }),
-            Record::Run(r) => {
-                new.patches(&all, &run_patches(r));
-                Record::Run(run_now(r, &new))
-            }
-            Record::Read(m) => match m.undo {
-                Some(u) => match new.rev(u) {
-                    Some(to) => Record::Read(Mark { undo: Some(to), ..m.clone() }),
-                    // A mark left out is taken back already.
-                    None => continue,
-                },
-                None => Record::Read(m.clone()),
-            },
-            Record::Event { run, .. } if !kept_runs.contains(run) => continue,
-            other => other.clone(),
-        };
+                Record::Event { run, .. } if !kept_runs.contains(run) => continue,
+                other => other.clone(),
+            };
         new.push(rec, Some(old));
     }
 
@@ -487,7 +547,9 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
         }
         let mut names = Vec::new();
         for s in all.stacks() {
-            let ok = made.stack(&s.name).is_ok_and(|m| m.patches == s.patches && m.base == s.base);
+            let ok = made
+                .stack(&s.name)
+                .is_ok_and(|m| m.patches == s.patches && m.base == s.base);
             if !ok {
                 return err(format!("{} is not as it was", s.name));
             }
@@ -508,7 +570,11 @@ pub fn trim(src: &Path, dst: &Path, from: Option<usize>) -> Result<Trimmed> {
         }),
         Err(e) => {
             let _ = std::fs::remove_file(dst);
-            err(format!("trimming {} failed: {}; nothing written", src.display(), e.0))
+            err(format!(
+                "trimming {} failed: {}; nothing written",
+                src.display(),
+                e.0
+            ))
         }
     }
 }

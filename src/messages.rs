@@ -76,7 +76,12 @@ pub(crate) fn sections(lines: &[&str]) -> Vec<(Range<usize>, bool)> {
         }
     }
     let empty = |i: usize| !fenced[i] && lines[i].trim().is_empty();
-    let code = |i: usize| fenced[i] || lines[i].starts_with('\t') || lines[i].starts_with("    ") || lines[i].trim_start().starts_with("$ ");
+    let code = |i: usize| {
+        fenced[i]
+            || lines[i].starts_with('\t')
+            || lines[i].starts_with("    ")
+            || lines[i].trim_start().starts_with("$ ")
+    };
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -148,7 +153,11 @@ fn read(m: &str) -> Read<'_> {
     for (k, (range, code)) in sections(&lines).into_iter().enumerate() {
         // The break before it, on the first empty line after the last.
         let brk = (k > 0).then(|| {
-            let first = (0..range.start).rev().take_while(|&i| lines[i].trim().is_empty()).last().unwrap_or(range.start);
+            let first = (0..range.start)
+                .rev()
+                .take_while(|&i| lines[i].trim().is_empty())
+                .last()
+                .unwrap_or(range.start);
             out.push((Token::Break, (first, 0, 0)));
             out.len() - 1
         });
@@ -294,13 +303,26 @@ fn runs(a: &Read, b: &Read, to: &[Option<usize>]) -> Vec<Run> {
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (k, s) in sa.iter().enumerate() {
         let other = match s {
-            Segment::Section(_, t) => t.clone().next().and_then(|x| to[x]).map(|y| of[y]).filter(|&j| match &sb[j] {
-                Segment::Section(_, u) => u.len() == t.len() && t.clone().zip(u.clone()).all(|(x, y)| to[x] == Some(y)),
-                Segment::Gap(..) => false,
-            }),
+            Segment::Section(_, t) => {
+                t.clone()
+                    .next()
+                    .and_then(|x| to[x])
+                    .map(|y| of[y])
+                    .filter(|&j| match &sb[j] {
+                        Segment::Section(_, u) => {
+                            u.len() == t.len()
+                                && t.clone().zip(u.clone()).all(|(x, y)| to[x] == Some(y))
+                        }
+                        Segment::Gap(..) => false,
+                    })
+            }
             Segment::Gap(_, Some(x)) => to[*x].map(|y| of[y]),
-            Segment::Gap(l, None) if l.start == 0 => matches!(sb.first(), Some(Segment::Gap(m, None)) if m.start == 0).then_some(0),
-            Segment::Gap(_, None) => matches!(sb.last(), Some(Segment::Gap(_, None))).then(|| sb.len() - 1),
+            Segment::Gap(l, None) if l.start == 0 => {
+                matches!(sb.first(), Some(Segment::Gap(m, None)) if m.start == 0).then_some(0)
+            }
+            Segment::Gap(_, None) => {
+                matches!(sb.last(), Some(Segment::Gap(_, None))).then(|| sb.len() - 1)
+            }
         };
         // In order in both, as the tokens are.
         if let Some(j) = other
@@ -314,9 +336,16 @@ fn runs(a: &Read, b: &Read, to: &[Option<usize>]) -> Vec<Run> {
     let mut out = Vec::new();
     let (mut i, mut j) = (0, 0);
     for (p, q) in pairs.into_iter().chain([(sa.len(), sb.len())]) {
-        let (ours, theirs) = (at(&sa, i, na)..at(&sa, p, na), at(&sb, j, nb)..at(&sb, q, nb));
+        let (ours, theirs) = (
+            at(&sa, i, na)..at(&sa, p, na),
+            at(&sb, j, nb)..at(&sb, q, nb),
+        );
         if !ours.is_empty() || !theirs.is_empty() {
-            out.push(Run { ours, theirs, same: false });
+            out.push(Run {
+                ours,
+                theirs,
+                same: false,
+            });
         }
         if let (Some(x), Some(y)) = (sa.get(p), sb.get(q)) {
             out.push(Run {
@@ -356,7 +385,13 @@ pub fn sections_said(m: &str) -> Vec<(Range<usize>, String)> {
 /// `lines` as marked: the tokens `marks` says are its own, of `tokens`. Of
 /// two words of prose in a line, both its own, the gap between them too.
 fn marked(lines: &[&str], tokens: &[(Token, At)], marks: &[bool]) -> Vec<Marked> {
-    let mut out: Vec<Marked> = lines.iter().map(|l| Marked { text: l.to_string(), ..Default::default() }).collect();
+    let mut out: Vec<Marked> = lines
+        .iter()
+        .map(|l| Marked {
+            text: l.to_string(),
+            ..Default::default()
+        })
+        .collect();
     for (k, ((t, (line, from, to)), &own)) in tokens.iter().zip(marks).enumerate() {
         if !own {
             continue;
@@ -413,13 +448,17 @@ mod tests {
     /// The words marked in a line, as they read.
     fn said(l: &Marked) -> Vec<String> {
         let chars: Vec<char> = l.text.chars().collect();
-        l.words.iter().map(|&(s, e)| chars[s..e].iter().collect()).collect()
+        l.words
+            .iter()
+            .map(|&(s, e)| chars[s..e].iter().collect())
+            .collect()
     }
 
     #[test]
     fn a_paragraph_wrapped_otherwise_is_the_same_in_both() {
         let ours = "Bug 1 - two\n\nThe parser reads the whole file\nbefore it checks the header.";
-        let theirs = "Bug 1 - two\n\nThe parser reads the whole\nfile before it checks\nthe   header.";
+        let theirs =
+            "Bug 1 - two\n\nThe parser reads the whole\nfile before it checks\nthe   header.";
         assert_eq!(marks(ours, theirs), (vec![], vec![]));
         // Each keeps its own lines.
         let (a, b) = compare(ours, theirs);
@@ -430,13 +469,22 @@ mod tests {
     #[test]
     fn a_word_changed_is_marked_in_each_and_the_gap_between_two_words_marked_too() {
         let (a, b) = compare("Bug 1 - the cat sat down", "Bug 1 - the dog sat down");
-        assert_eq!((said(&a[0]), said(&b[0])), (vec!["cat".to_string()], vec!["dog".to_string()]));
+        assert_eq!(
+            (said(&a[0]), said(&b[0])),
+            (vec!["cat".to_string()], vec!["dog".to_string()])
+        );
         // Two words in a row: one stretch, the gap between them with them.
         let (a, b) = compare("Bug 1 - the big cat sat", "Bug 1 - the sat");
-        assert_eq!((said(&a[0]), said(&b[0])), (vec!["big cat".to_string()], vec![]));
+        assert_eq!(
+            (said(&a[0]), said(&b[0])),
+            (vec!["big cat".to_string()], vec![])
+        );
         // Words of two lines: each line's own.
         let (a, _) = compare("Bug 1\n\nbig\ncat sat", "Bug 1\n\nsat");
-        assert_eq!((said(&a[2]), said(&a[3])), (vec!["big".to_string()], vec!["cat".to_string()]));
+        assert_eq!(
+            (said(&a[2]), said(&a[3])),
+            (vec!["big".to_string()], vec!["cat".to_string()])
+        );
     }
 
     #[test]
@@ -447,19 +495,32 @@ mod tests {
         assert_eq!(marks(split, joined), (vec![(3, vec![], true)], vec![]));
         assert_eq!(marks(joined, split), (vec![], vec![(3, vec![], true)]));
         // More empty lines than one between them: one break all the same.
-        assert_eq!(marks(split, "Bug 1 - two\n\n\n\nFirst this.\n\nThen that."), (vec![], vec![]));
+        assert_eq!(
+            marks(split, "Bug 1 - two\n\n\n\nFirst this.\n\nThen that."),
+            (vec![], vec![])
+        );
     }
 
     #[test]
     fn white_space_that_ends_a_line_is_not_read_in_prose_nor_in_code() {
-        assert_eq!(marks("Bug 1 - two  \n\nBecause.\t\n", "Bug 1 - two\n\nBecause."), (vec![], vec![]));
+        assert_eq!(
+            marks("Bug 1 - two  \n\nBecause.\t\n", "Bug 1 - two\n\nBecause."),
+            (vec![], vec![])
+        );
         let code = "Bug 1\n\n    let x = 1;   \n    let y = 2;";
-        assert_eq!(marks(code, "Bug 1\n\n    let x = 1;\n    let y = 2;"), (vec![], vec![]));
+        assert_eq!(
+            marks(code, "Bug 1\n\n    let x = 1;\n    let y = 2;"),
+            (vec![], vec![])
+        );
     }
 
     #[test]
     fn the_trailer_naming_the_revision_is_a_line_as_any_other() {
-        let with = |d: &str| format!("Bug 1 - two\n\nBecause.\n\nDifferential Revision: https://phabricator.services.mozilla.com/{d}");
+        let with = |d: &str| {
+            format!(
+                "Bug 1 - two\n\nBecause.\n\nDifferential Revision: https://phabricator.services.mozilla.com/{d}"
+            )
+        };
         // Another revision: its link alone.
         let (a, b) = compare(&with("D1"), &with("D2"));
         let link = |d: &str| vec![format!("https://phabricator.services.mozilla.com/{d}")];
@@ -483,21 +544,30 @@ mod tests {
         assert_eq!(b[5].words, [(0, 2)]);
         // The prose over it, wrapped otherwise, is still the same.
         let (a, b) = compare(&one.replace("Build it so:", "Build\nit so:"), one);
-        assert!(a[2].words.is_empty() && a[3].words.is_empty() && b[2].words.is_empty(), "{a:?}\n{b:?}");
+        assert!(
+            a[2].words.is_empty() && a[3].words.is_empty() && b[2].words.is_empty(),
+            "{a:?}\n{b:?}"
+        );
     }
 
     #[test]
     fn a_fenced_block_is_one_section_of_code_its_empty_lines_and_all() {
         let m = "Bug 1 - two\n\nRun:\n\n```\nfn a() {}\n\nfn b() {}\n```\n\nThen.";
         let lines: Vec<&str> = m.lines().collect();
-        assert_eq!(sections(&lines), [(0..1, false), (2..3, false), (4..9, true), (10..11, false)]);
+        assert_eq!(
+            sections(&lines),
+            [(0..1, false), (2..3, false), (4..9, true), (10..11, false)]
+        );
         // Unclosed, it goes on to the end; ~~~ fences as ``` do.
         let lines: Vec<&str> = "Bug 1\n\n~~~\na\n\n```\nb".lines().collect();
         assert_eq!(sections(&lines), [(0..1, false), (2..7, true)]);
         // The empty line inside it is a line of code: taken out, the block
         // is not the same.
         let (a, _) = compare(m, &m.replace("fn a() {}\n\nfn b()", "fn a() {}\nfn b()"));
-        assert!(a.iter().any(|l| l.broken) && a.iter().all(|l| l.words.is_empty()), "{a:?}");
+        assert!(
+            a.iter().any(|l| l.broken) && a.iter().all(|l| l.words.is_empty()),
+            "{a:?}"
+        );
     }
 
     #[test]
@@ -509,7 +579,10 @@ mod tests {
         // wrapped so would be.
         let other = "Bug 1 - two\n\nTo see it,\nrun\n    $ make check\nand read what it says.";
         let (a, b) = compare(m, other);
-        assert!(a[2].words == [(10, 11)] && b[2].broken && b[3].words.is_empty(), "{a:?}\n{b:?}");
+        assert!(
+            a[2].words == [(10, 11)] && b[2].broken && b[3].words.is_empty(),
+            "{a:?}\n{b:?}"
+        );
         // A tab, or a prompt alone, makes it code too.
         for line in ["\tmake check", "$ make check", "  $ make check"] {
             let lines = ["Run", line, "now"];
@@ -521,22 +594,38 @@ mod tests {
     #[test]
     fn white_space_within_a_line_of_code_counts() {
         let (a, b) = compare("Bug 1\n\n    let x = 1;", "Bug 1\n\n    let x  = 1;");
-        assert_eq!((a[2].words.clone(), b[2].words.clone()), (vec![(9, 10)], vec![(9, 11)]));
+        assert_eq!(
+            (a[2].words.clone(), b[2].words.clone()),
+            (vec![(9, 10)], vec![(9, 11)])
+        );
         // Its indent too.
         let (a, b) = compare("Bug 1\n\n    let x = 1;", "Bug 1\n\n      let x = 1;");
-        assert_eq!((a[2].words.clone(), b[2].words.clone()), (vec![(0, 4)], vec![(0, 6)]));
+        assert_eq!(
+            (a[2].words.clone(), b[2].words.clone()),
+            (vec![(0, 4)], vec![(0, 6)])
+        );
     }
 
     #[test]
     fn a_section_of_code_in_one_and_prose_in_the_other_is_not_the_same() {
         let (a, b) = compare("Bug 1\n\nmake check", "Bug 1\n\n    make check");
-        assert_eq!((said(&a[2]), said(&b[2])), (vec!["make check".to_string()], vec!["    make check".to_string()]));
+        assert_eq!(
+            (said(&a[2]), said(&b[2])),
+            (
+                vec!["make check".to_string()],
+                vec!["    make check".to_string()]
+            )
+        );
     }
 
     /// The runs of a diff, each as its lines in ours and in theirs, and
     /// whether it is the same in both.
     fn runs_of(ours: &str, theirs: &str) -> Vec<(Range<usize>, Range<usize>, bool)> {
-        diff(ours, theirs).runs.into_iter().map(|r| (r.ours, r.theirs, r.same)).collect()
+        diff(ours, theirs)
+            .runs
+            .into_iter()
+            .map(|r| (r.ours, r.theirs, r.same))
+            .collect()
     }
 
     #[test]
@@ -545,11 +634,28 @@ mod tests {
         let theirs = "Bug 1 - two\n\nThe parser reads the whole\nfile before it checks\nthe   header.  \n\nThat is all.";
         // The title, the empty line under it, the paragraph, the empty line
         // after it, the last: each the same.
-        assert_eq!(runs_of(ours, theirs), [(0..1, 0..1, true), (1..2, 1..2, true), (2..4, 2..5, true), (4..5, 5..6, true), (5..6, 6..7, true)]);
+        assert_eq!(
+            runs_of(ours, theirs),
+            [
+                (0..1, 0..1, true),
+                (1..2, 1..2, true),
+                (2..4, 2..5, true),
+                (4..5, 5..6, true),
+                (5..6, 6..7, true)
+            ]
+        );
         // The same message: the same runs, line for line.
-        assert!(runs_of(ours, ours).iter().all(|(a, b, same)| a == b && *same));
+        assert!(
+            runs_of(ours, ours)
+                .iter()
+                .all(|(a, b, same)| a == b && *same)
+        );
         // More empty lines between two paragraphs: the same break.
-        assert!(runs_of(ours, &ours.replace("header.\n\n", "header.\n\n\n")).iter().all(|r| r.2));
+        assert!(
+            runs_of(ours, &ours.replace("header.\n\n", "header.\n\n\n"))
+                .iter()
+                .all(|r| r.2)
+        );
     }
 
     #[test]
@@ -557,11 +663,27 @@ mod tests {
         let ours = "Bug 1 - two\n\nThe parser reads the whole file\nbefore it checks the header.\n\nThat is all.";
         let theirs = "Bug 1 - two\n\nThe parser reads the entire\nfile before it checks\nthe header.\n\nThat is all.";
         let d = diff(ours, theirs);
-        let runs: Vec<_> = d.runs.iter().map(|r| (r.ours.clone(), r.theirs.clone(), r.same)).collect();
-        assert_eq!(runs, [(0..1, 0..1, true), (1..2, 1..2, true), (2..4, 2..5, false), (4..5, 5..6, true), (5..6, 6..7, true)]);
+        let runs: Vec<_> = d
+            .runs
+            .iter()
+            .map(|r| (r.ours.clone(), r.theirs.clone(), r.same))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                (0..1, 0..1, true),
+                (1..2, 1..2, true),
+                (2..4, 2..5, false),
+                (4..5, 5..6, true),
+                (5..6, 6..7, true)
+            ]
+        );
         // Only the word changed is marked: the others are in both.
         let marked = |m: &[Marked]| m.iter().flat_map(said).collect::<Vec<_>>();
-        assert_eq!((marked(&d.ours), marked(&d.theirs)), (vec!["whole".to_string()], vec!["entire".to_string()]));
+        assert_eq!(
+            (marked(&d.ours), marked(&d.theirs)),
+            (vec!["whole".to_string()], vec!["entire".to_string()])
+        );
     }
 
     #[test]
@@ -569,22 +691,52 @@ mod tests {
         // Split: the two lines and the break between them, against the one.
         let split = "Bug 1 - two\n\nFirst this.\n\nThen that.";
         let joined = "Bug 1 - two\n\nFirst this. Then that.";
-        assert_eq!(runs_of(split, joined), [(0..1, 0..1, true), (1..2, 1..2, true), (2..5, 2..3, false)]);
+        assert_eq!(
+            runs_of(split, joined),
+            [(0..1, 0..1, true), (1..2, 1..2, true), (2..5, 2..3, false)]
+        );
         // A paragraph put in at the end: its line, and the break before it.
-        let trailed = format!("{joined}\n\nDifferential Revision: https://phabricator.services.mozilla.com/D1");
-        assert_eq!(runs_of(joined, &trailed), [(0..1, 0..1, true), (1..2, 1..2, true), (2..3, 2..3, true), (3..3, 3..5, false)]);
-        assert_eq!(runs_of(&trailed, joined), [(0..1, 0..1, true), (1..2, 1..2, true), (2..3, 2..3, true), (3..5, 3..3, false)]);
+        let trailed = format!(
+            "{joined}\n\nDifferential Revision: https://phabricator.services.mozilla.com/D1"
+        );
+        assert_eq!(
+            runs_of(joined, &trailed),
+            [
+                (0..1, 0..1, true),
+                (1..2, 1..2, true),
+                (2..3, 2..3, true),
+                (3..3, 3..5, false)
+            ]
+        );
+        assert_eq!(
+            runs_of(&trailed, joined),
+            [
+                (0..1, 0..1, true),
+                (1..2, 1..2, true),
+                (2..3, 2..3, true),
+                (3..5, 3..3, false)
+            ]
+        );
         // A command wrapped otherwise: code, not the same.
         let one = "Bug 1 - build\n\n$ ./mach build --foo";
         let two = "Bug 1 - build\n\n$ ./mach build\n  --foo";
-        assert_eq!(runs_of(one, two), [(0..1, 0..1, true), (1..2, 1..2, true), (2..3, 2..4, false)]);
+        assert_eq!(
+            runs_of(one, two),
+            [(0..1, 0..1, true), (1..2, 1..2, true), (2..3, 2..4, false)]
+        );
     }
 
     #[test]
     fn empty_lines_before_every_section_or_after_are_the_same_as_the_other_s_there() {
-        assert_eq!(runs_of("\nBug 1\n\n", "\n\nBug 1\n\n\n"), [(0..1, 0..2, true), (1..2, 2..3, true), (2..3, 3..5, true)]);
+        assert_eq!(
+            runs_of("\nBug 1\n\n", "\n\nBug 1\n\n\n"),
+            [(0..1, 0..2, true), (1..2, 2..3, true), (2..3, 3..5, true)]
+        );
         // Only one has some: they differ.
-        assert_eq!(runs_of("Bug 1\n\n", "Bug 1"), [(0..1, 0..1, true), (1..2, 1..1, false)]);
+        assert_eq!(
+            runs_of("Bug 1\n\n", "Bug 1"),
+            [(0..1, 0..1, true), (1..2, 1..1, false)]
+        );
         // Nothing in either.
         assert_eq!(runs_of("", ""), []);
         assert_eq!(runs_of("", "Bug 1"), [(0..0, 0..1, false)]);
@@ -592,16 +744,39 @@ mod tests {
 
     #[test]
     fn what_a_section_says_is_its_words_however_it_wraps_them() {
-        let said = |m: &str| sections_said(m).into_iter().map(|(_, s)| s).collect::<Vec<_>>();
-        let wrapped = said("Bug 1 - two\n\nThe parser reads the whole file\nbefore it checks the header.");
-        assert_eq!(wrapped, said("Bug 1 - two\n\nThe parser reads the whole\nfile before   it checks\nthe header.  "));
-        assert_ne!(wrapped, said("Bug 1 - two\n\nThe parser reads the entire file\nbefore it checks the header."));
+        let said = |m: &str| {
+            sections_said(m)
+                .into_iter()
+                .map(|(_, s)| s)
+                .collect::<Vec<_>>()
+        };
+        let wrapped =
+            said("Bug 1 - two\n\nThe parser reads the whole file\nbefore it checks the header.");
+        assert_eq!(
+            wrapped,
+            said(
+                "Bug 1 - two\n\nThe parser reads the whole\nfile before   it checks\nthe header.  "
+            )
+        );
+        assert_ne!(
+            wrapped,
+            said("Bug 1 - two\n\nThe parser reads the entire file\nbefore it checks the header.")
+        );
         // Its lines, from 0.
-        let lines: Vec<Range<usize>> = sections_said("Bug 1\n\nA\nB\n\n\nC").into_iter().map(|(l, _)| l).collect();
+        let lines: Vec<Range<usize>> = sections_said("Bug 1\n\nA\nB\n\n\nC")
+            .into_iter()
+            .map(|(l, _)| l)
+            .collect();
         assert_eq!(lines, [0..1, 2..4, 6..7]);
         // Code, line by line; prose and code never the same.
-        assert_ne!(said("Bug 1\n\n$ ./mach build --foo"), said("Bug 1\n\n$ ./mach build\n  --foo"));
+        assert_ne!(
+            said("Bug 1\n\n$ ./mach build --foo"),
+            said("Bug 1\n\n$ ./mach build\n  --foo")
+        );
         assert_ne!(said("Bug 1\n\nmake check"), said("Bug 1\n\n    make check"));
-        assert_eq!(said("Bug 1\n\n    let x = 1;   "), said("Bug 1\n\n    let x = 1;"));
+        assert_eq!(
+            said("Bug 1\n\n    let x = 1;   "),
+            said("Bug 1\n\n    let x = 1;")
+        );
     }
 }

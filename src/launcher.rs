@@ -36,10 +36,10 @@ pub struct Made {
     pub said: String,
 }
 
-#[cfg(target_os = "macos")]
-use mac as this;
 #[cfg(not(target_os = "macos"))]
 use desktop as this;
+#[cfg(target_os = "macos")]
+use mac as this;
 
 /// `stacked app --bundle [DIR]`: StackED made an app of this system's, in
 /// `dir` if given, else where the system keeps the user's apps.
@@ -85,7 +85,10 @@ fn run(program: &str, args: &[&OsStr]) -> Result<()> {
         .map_err(|e| Error(format!("{program}: {e}")))?;
     match out.status.success() {
         true => Ok(()),
-        false => Err(Error(format!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim()))),
+        false => Err(Error(format!(
+            "{program}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))),
     }
 }
 
@@ -98,10 +101,12 @@ fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let mut part = path.as_os_str().to_owned();
     part.push(format!(".{}", std::process::id()));
-    std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, path)).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        at(e)
-    })
+    std::fs::write(&part, bytes)
+        .and_then(|_| std::fs::rename(&part, path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            at(e)
+        })
 }
 
 /// StackED.app, as macOS opens an app: from the Dock or the Finder.
@@ -152,7 +157,10 @@ pub mod mac {
             ("CFBundlePackageType", "APPL"),
             ("CFBundleShortVersionString", version),
             ("CFBundleVersion", version),
-            ("LSApplicationCategoryType", "public.app-category.developer-tools"),
+            (
+                "LSApplicationCategoryType",
+                "public.app-category.developer-tools",
+            ),
         ];
         let mut out = String::from(concat!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
@@ -179,9 +187,13 @@ pub mod mac {
             )));
         }
         if app.exists() {
-            let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
+            let plist =
+                std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
             if !plist.contains(&format!("<string>{ID}</string>")) {
-                return Err(Error(format!("{} is there, and is not StackED: nothing changed", app.display())));
+                return Err(Error(format!(
+                    "{} is there, and is not StackED: nothing changed",
+                    app.display()
+                )));
             }
             std::fs::remove_dir_all(&app).map_err(|e| at(e, &app))?;
         }
@@ -198,22 +210,45 @@ pub mod mac {
         let mut drawn: HashMap<u32, Vec<u8>> = HashMap::new();
         for (name, size) in PICTURES {
             if let Entry::Vacant(e) = drawn.entry(size) {
-                e.insert(crate::icon::data(size).to_png_bytes().map_err(|e| Error(format!("the icon: {e}")))?);
+                e.insert(
+                    crate::icon::data(size)
+                        .to_png_bytes()
+                        .map_err(|e| Error(format!("the icon: {e}")))?,
+                );
             }
             let file = pictures.join(format!("icon_{name}.png"));
             std::fs::write(&file, &drawn[&size]).map_err(|e| at(e, &file))?;
         }
         let icon = contents.join("Resources/StackED.icns");
-        run("iconutil", &[OsStr::new("-c"), "icns".as_ref(), pictures.as_os_str(), "-o".as_ref(), icon.as_os_str()])?;
+        run(
+            "iconutil",
+            &[
+                OsStr::new("-c"),
+                "icns".as_ref(),
+                pictures.as_os_str(),
+                "-o".as_ref(),
+                icon.as_os_str(),
+            ],
+        )?;
         std::fs::remove_dir_all(&pictures).map_err(|e| at(e, &pictures))?;
-        run("codesign", &[OsStr::new("--force"), "--sign".as_ref(), "-".as_ref(), app.as_os_str()])?;
+        run(
+            "codesign",
+            &[
+                OsStr::new("--force"),
+                "--sign".as_ref(),
+                "-".as_ref(),
+                app.as_os_str(),
+            ],
+        )?;
         Ok(app)
     }
 
     /// `stacked app --bundle [DIR]` on macOS: StackED.app made in `dir`,
     /// else in ~/Applications, the folder made if need be.
     pub fn made(dir: Option<PathBuf>) -> Result<Made> {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
         let dir = dir.unwrap_or_else(|| home.join("Applications"));
         std::fs::create_dir_all(&dir).map_err(|e| Error(format!("{}: {e}", dir.display())))?;
         let app = make(&dir)?;
@@ -229,7 +264,11 @@ pub mod mac {
     /// the `-psn_…` some versions of macOS give an app).
     pub fn opened(exe: &Path, args: &[String]) -> bool {
         let bundled = exe.parent().is_some_and(|d| d.ends_with("Contents/MacOS"))
-            && exe.ancestors().nth(3).and_then(Path::extension).is_some_and(|e| e == "app");
+            && exe
+                .ancestors()
+                .nth(3)
+                .and_then(Path::extension)
+                .is_some_and(|e| e == "app");
         bundled && args.iter().skip(1).all(|a| a.starts_with("-psn_"))
     }
 
@@ -239,7 +278,9 @@ pub mod mac {
     /// of its own, as it runs any `.command` file. No AppleScript, so macOS
     /// asks for no permission to control Terminal.
     pub fn terminal(command: &str) -> Result<()> {
-        crate::bundle::in_terminal(command, "command", &|script| run("open", &[OsStr::new("-a"), OsStr::new("Terminal"), script]))
+        crate::bundle::in_terminal(command, "command", &|script| {
+            run("open", &[OsStr::new("-a"), OsStr::new("Terminal"), script])
+        })
     }
 }
 
@@ -322,9 +363,16 @@ pub mod desktop {
 
     /// `path` as text, if a launcher can hold it.
     fn path_text(path: &Path) -> Result<&str> {
-        let s = path.to_str().ok_or_else(|| Error(format!("{}: a launcher holds only paths of UTF-8", path.display())))?;
+        let s = path.to_str().ok_or_else(|| {
+            Error(format!(
+                "{}: a launcher holds only paths of UTF-8",
+                path.display()
+            ))
+        })?;
         if s.chars().any(char::is_control) {
-            return Err(Error(format!("{s:?}: a launcher holds no path with a line's end or a tab in it")));
+            return Err(Error(format!(
+                "{s:?}: a launcher holds no path with a line's end or a tab in it"
+            )));
         }
         Ok(s)
     }
@@ -355,7 +403,8 @@ pub mod desktop {
     /// Whether `text`, a launcher's file, is StackED's: it runs a stacked as
     /// the launcher does.
     fn ours(text: &str) -> bool {
-        text.lines().any(|l| l.starts_with("Exec=") && l.ends_with(&format!(" {}", ARGS.join(" "))))
+        text.lines()
+            .any(|l| l.starts_with("Exec=") && l.ends_with(&format!(" {}", ARGS.join(" "))))
     }
 
     /// StackED's launcher made in the data folder `data`, for the stacked at
@@ -367,14 +416,22 @@ pub mod desktop {
         if let Ok(text) = std::fs::read_to_string(&file)
             && !ours(&text)
         {
-            return Err(Error(format!("{} is there, and is not StackED's launcher: nothing changed", file.display())));
+            return Err(Error(format!(
+                "{} is there, and is not StackED's launcher: nothing changed",
+                file.display()
+            )));
         }
         if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
-            return Err(Error(format!("{} is there, and is not StackED's launcher: nothing changed", file.display())));
+            return Err(Error(format!(
+                "{} is there, and is not StackED's launcher: nothing changed",
+                file.display()
+            )));
         }
         let text = entry(exe)?;
         for size in SIZES {
-            let png = crate::icon::data(size).to_png_bytes().map_err(|e| Error(format!("the icon: {e}")))?;
+            let png = crate::icon::data(size)
+                .to_png_bytes()
+                .map_err(|e| Error(format!("the icon: {e}")))?;
             write_whole(&icon_file(data, size), &png)?;
         }
         write_whole(&file, text.as_bytes())?;
@@ -435,8 +492,7 @@ pub mod desktop {
 
     /// What is said when no terminal is found to run `$EDITOR` in, after
     /// the editor's name.
-    pub const NO_TERMINAL: &str =
-        "did not run: no terminal was found to run it in (set $TERMINAL to your terminal's program, or name an editor with a window of its own in the settings); nothing changed";
+    pub const NO_TERMINAL: &str = "did not run: no terminal was found to run it in (set $TERMINAL to your terminal's program, or name an editor with a window of its own in the settings); nothing changed";
 
     /// Whether `path` is a program to run.
     fn runs(path: &Path) -> bool {
@@ -448,18 +504,29 @@ pub mod desktop {
     /// its program, then `-e`, unless it is one of `TERMINALS`, which says
     /// what goes there); else the first of `TERMINALS` there is.
     pub fn find(terminal: Option<OsString>, path: Option<OsString>) -> Option<Terminal> {
-        let dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        let dirs: Vec<PathBuf> = path
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
         let find = |name: &str| match name.contains('/') {
             true => Some(PathBuf::from(name)).filter(|p| runs(p)),
             false => dirs.iter().map(|d| d.join(name)).find(|p| runs(p)),
         };
-        let args = |name: &OsStr| TERMINALS.iter().find(|(n, _)| OsStr::new(n) == name).map_or(&["-e"][..], |(_, a)| *a);
+        let args = |name: &OsStr| {
+            TERMINALS
+                .iter()
+                .find(|(n, _)| OsStr::new(n) == name)
+                .map_or(&["-e"][..], |(_, a)| *a)
+        };
         if let Some(named) = terminal.filter(|t| !t.is_empty()) {
             let named = named.to_string_lossy().into_owned();
             let mut words = named.split_whitespace();
             if let Some(program) = words.next().and_then(find) {
                 let mut own: Vec<String> = words.map(String::from).collect();
-                own.extend(args(program.file_name().unwrap_or_default()).iter().map(|a| a.to_string()));
+                own.extend(
+                    args(program.file_name().unwrap_or_default())
+                        .iter()
+                        .map(|a| a.to_string()),
+                );
                 return Some(Terminal { program, args: own });
             }
         }
@@ -479,28 +546,49 @@ pub mod desktop {
         /// it runs, or has had its server open the window, and is waited for
         /// away from here.
         pub fn run(&self, script: &OsStr) -> Result<()> {
-            let name = self.program.file_name().unwrap_or(self.program.as_os_str()).to_string_lossy().into_owned();
+            let name = self
+                .program
+                .file_name()
+                .unwrap_or(self.program.as_os_str())
+                .to_string_lossy()
+                .into_owned();
             let mut c = Command::new(&self.program);
             // sh reads the script, rather than the terminal running it: a
             // file just written may not be run while a process forked
             // meanwhile still holds it open.
-            c.args(&self.args).arg("/bin/sh").arg(script).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            c.args(&self.args)
+                .arg("/bin/sh")
+                .arg(script)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
             std::os::unix::process::CommandExt::process_group(&mut c, 0);
-            let mut child = crate::bundle::spawn(&mut c).map_err(|e| Error(format!("did not run: {name} did not start: {e}; nothing changed")))?;
+            let mut child = crate::bundle::spawn(&mut c).map_err(|e| {
+                Error(format!(
+                    "did not run: {name} did not start: {e}; nothing changed"
+                ))
+            })?;
             let started = Instant::now();
             loop {
                 match child.try_wait() {
                     Ok(Some(s)) if s.success() => return Ok(()),
                     Ok(Some(s)) => {
-                        let how = s.code().map_or_else(|| "was stopped".to_string(), |code| format!("failed, exiting with {code}"));
+                        let how = s.code().map_or_else(
+                            || "was stopped".to_string(),
+                            |code| format!("failed, exiting with {code}"),
+                        );
                         return Err(Error(format!("did not run: {name} {how}; nothing changed")));
                     }
-                    Ok(None) if started.elapsed() < Duration::from_millis(500) => std::thread::sleep(Duration::from_millis(20)),
+                    Ok(None) if started.elapsed() < Duration::from_millis(500) => {
+                        std::thread::sleep(Duration::from_millis(20))
+                    }
                     Ok(None) => {
                         std::thread::spawn(move || child.wait());
                         return Ok(());
                     }
-                    Err(e) => return Err(Error(format!("did not run: {name}: {e}; nothing changed"))),
+                    Err(e) => {
+                        return Err(Error(format!("did not run: {name}: {e}; nothing changed")));
+                    }
                 }
             }
         }
@@ -510,7 +598,11 @@ pub mod desktop {
     /// (`$TERMINAL`) and `path` (`$PATH`) find: written in a script of its
     /// own, which removes itself as it runs (`bundle::in_terminal`). An
     /// error saying so if no terminal is found.
-    pub fn terminal_in(command: &str, terminal: Option<OsString>, path: Option<OsString>) -> Result<()> {
+    pub fn terminal_in(
+        command: &str,
+        terminal: Option<OsString>,
+        path: Option<OsString>,
+    ) -> Result<()> {
         let found = find(terminal, path).ok_or_else(|| Error(NO_TERMINAL.into()))?;
         crate::bundle::in_terminal(command, "sh", &|script| found.run(script))
     }
@@ -518,7 +610,11 @@ pub mod desktop {
     /// Runs `command`, for sh, in a window of this system's terminal: the
     /// one `$TERMINAL` names, else the first of `TERMINALS` on `$PATH`.
     pub fn terminal(command: &str) -> Result<()> {
-        terminal_in(command, std::env::var_os("TERMINAL"), std::env::var_os("PATH"))
+        terminal_in(
+            command,
+            std::env::var_os("TERMINAL"),
+            std::env::var_os("PATH"),
+        )
     }
 }
 
@@ -551,13 +647,37 @@ mod edit_keys {
     /// The Edit menu: Undo and Redo, a separator (`None`), then Cut, Copy,
     /// Paste and Select All.
     pub(super) const EDIT: [Option<Edit>; 7] = [
-        Some(Edit { title: "Undo", action: c"undo:", key: "z" }),
-        Some(Edit { title: "Redo", action: c"redo:", key: "Z" }),
+        Some(Edit {
+            title: "Undo",
+            action: c"undo:",
+            key: "z",
+        }),
+        Some(Edit {
+            title: "Redo",
+            action: c"redo:",
+            key: "Z",
+        }),
         None,
-        Some(Edit { title: "Cut", action: c"cut:", key: "x" }),
-        Some(Edit { title: "Copy", action: c"copy:", key: "c" }),
-        Some(Edit { title: "Paste", action: c"paste:", key: "v" }),
-        Some(Edit { title: "Select All", action: c"selectAll:", key: "a" }),
+        Some(Edit {
+            title: "Cut",
+            action: c"cut:",
+            key: "x",
+        }),
+        Some(Edit {
+            title: "Copy",
+            action: c"copy:",
+            key: "c",
+        }),
+        Some(Edit {
+            title: "Paste",
+            action: c"paste:",
+            key: "v",
+        }),
+        Some(Edit {
+            title: "Select All",
+            action: c"selectAll:",
+            key: "a",
+        }),
     ];
 
     /// The Edit menu on the menu bar, for as long as this is kept.
@@ -590,7 +710,14 @@ mod edit_keys {
                 menu.addItem(&it);
             }
             // SAFETY: no action, no key: the menu's title on the bar.
-            let item = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), ns_string!("Edit"), None, ns_string!("")) };
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    ns_string!("Edit"),
+                    None,
+                    ns_string!(""),
+                )
+            };
             item.setSubmenu(Some(&menu));
             bar.addItem(&item);
             Some(OnBar { bar, item })
@@ -622,19 +749,43 @@ mod tests {
         let exe = Path::new("/Users/me/Applications/StackED.app/Contents/MacOS/stacked");
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(mac::opened(exe, &args(&["stacked"])));
-        assert!(mac::opened(exe, &args(&["stacked", "-psn_0_1234"])), "as some versions of macOS open an app");
-        assert!(!mac::opened(exe, &args(&["stacked", "comments"])), "a command, from a terminal");
-        assert!(!mac::opened(Path::new("/Users/me/.cargo/bin/stacked"), &args(&["stacked"])));
-        assert!(!mac::opened(Path::new("/tmp/Contents/MacOS/stacked"), &args(&["stacked"])), "not in an app");
+        assert!(
+            mac::opened(exe, &args(&["stacked", "-psn_0_1234"])),
+            "as some versions of macOS open an app"
+        );
+        assert!(
+            !mac::opened(exe, &args(&["stacked", "comments"])),
+            "a command, from a terminal"
+        );
+        assert!(!mac::opened(
+            Path::new("/Users/me/.cargo/bin/stacked"),
+            &args(&["stacked"])
+        ));
+        assert!(
+            !mac::opened(
+                Path::new("/tmp/Contents/MacOS/stacked"),
+                &args(&["stacked"])
+            ),
+            "not in an app"
+        );
     }
 
     #[test]
     fn opened_from_the_launcher_is_stacked_given_what_the_launcher_gives() {
         let exe = Path::new("/home/me/.cargo/bin/stacked");
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(desktop::opened(exe, &args(&["stacked", "app", "--launched"])));
-        assert!(!desktop::opened(exe, &args(&["stacked", "app"])), "from a terminal");
-        assert!(!desktop::opened(exe, &args(&["stacked", "app", "--launched", "x.jsonl"])));
+        assert!(desktop::opened(
+            exe,
+            &args(&["stacked", "app", "--launched"])
+        ));
+        assert!(
+            !desktop::opened(exe, &args(&["stacked", "app"])),
+            "from a terminal"
+        );
+        assert!(!desktop::opened(
+            exe,
+            &args(&["stacked", "app", "--launched", "x.jsonl"])
+        ));
         assert!(!desktop::opened(exe, &args(&["stacked"])));
     }
 
@@ -675,8 +826,14 @@ mod tests {
         );
         // What the Exec line's quoting escapes, then the file's strings:
         // a quote, a backtick, a dollar, a backslash, a percent.
-        assert_eq!(desktop::exec_word(Path::new("/a b/\"q\"/`c`/$d/e\\f/50%")).unwrap(), r#""/a b/\\"q\\"/\\`c\\`/\\$d/e\\\\f/50%%""#);
-        assert!(desktop::exec_word(Path::new("/a\nb")).is_err(), "a line's end");
+        assert_eq!(
+            desktop::exec_word(Path::new("/a b/\"q\"/`c`/$d/e\\f/50%")).unwrap(),
+            r#""/a b/\\"q\\"/\\`c\\`/\\$d/e\\\\f/50%%""#
+        );
+        assert!(
+            desktop::exec_word(Path::new("/a\nb")).is_err(),
+            "a line's end"
+        );
     }
 
     #[test]
@@ -685,33 +842,71 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("share");
         // $XDG_DATA_HOME, else ~/.local/share; a relative one is not one.
-        let var = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into());
-        assert_eq!(desktop::data_home(var(&[("XDG_DATA_HOME", "/x/data"), ("HOME", "/h")])), Some(PathBuf::from("/x/data")));
-        assert_eq!(desktop::data_home(var(&[("XDG_DATA_HOME", "rel"), ("HOME", "/h")])), Some(PathBuf::from("/h/.local/share")));
-        assert_eq!(desktop::data_home(var(&[("XDG_DATA_HOME", ""), ("HOME", "/h")])), Some(PathBuf::from("/h/.local/share")));
+        let var = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into())
+        };
+        assert_eq!(
+            desktop::data_home(var(&[("XDG_DATA_HOME", "/x/data"), ("HOME", "/h")])),
+            Some(PathBuf::from("/x/data"))
+        );
+        assert_eq!(
+            desktop::data_home(var(&[("XDG_DATA_HOME", "rel"), ("HOME", "/h")])),
+            Some(PathBuf::from("/h/.local/share"))
+        );
+        assert_eq!(
+            desktop::data_home(var(&[("XDG_DATA_HOME", ""), ("HOME", "/h")])),
+            Some(PathBuf::from("/h/.local/share"))
+        );
         assert_eq!(desktop::data_home(var(&[])), None);
         let exe = Path::new("/opt/stacked/bin/stacked");
         let at = desktop::make(&data, exe).unwrap();
-        assert_eq!(at, data.join("applications/io.github.carverdamien.stacked.desktop"));
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), desktop::entry(exe).unwrap());
+        assert_eq!(
+            at,
+            data.join("applications/io.github.carverdamien.stacked.desktop")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            desktop::entry(exe).unwrap()
+        );
         // The icon at each size of the theme's, as the macOS one is drawn.
         for size in desktop::SIZES {
-            let png = std::fs::read(data.join(format!("icons/hicolor/{size}x{size}/apps/io.github.carverdamien.stacked.png"))).unwrap();
-            assert_eq!(png, crate::icon::data(size).to_png_bytes().unwrap(), "{size}");
+            let png = std::fs::read(data.join(format!(
+                "icons/hicolor/{size}x{size}/apps/io.github.carverdamien.stacked.png"
+            )))
+            .unwrap();
+            assert_eq!(
+                png,
+                crate::icon::data(size).to_png_bytes().unwrap(),
+                "{size}"
+            );
             // A PNG of that size: its header says so.
             assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
             assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), size);
         }
         // Made again, for another stacked: anew; nothing left beside it.
         desktop::make(&data, Path::new("/elsewhere/stacked")).unwrap();
-        assert!(std::fs::read_to_string(&at).unwrap().contains("Exec=\"/elsewhere/stacked\" app --launched"));
-        let names: Vec<String> = std::fs::read_dir(data.join("applications")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(
+            std::fs::read_to_string(&at)
+                .unwrap()
+                .contains("Exec=\"/elsewhere/stacked\" app --launched")
+        );
+        let names: Vec<String> = std::fs::read_dir(data.join("applications"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, ["io.github.carverdamien.stacked.desktop"]);
         // A file of its name that is not StackED's: left alone.
         std::fs::write(&at, "[Desktop Entry]\nExec=other\n").unwrap();
         let e = desktop::make(&data, exe).unwrap_err();
-        assert!(e.0.contains("is not StackED's launcher: nothing changed"), "{}", e.0);
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), "[Desktop Entry]\nExec=other\n");
+        assert!(
+            e.0.contains("is not StackED's launcher: nothing changed"),
+            "{}",
+            e.0
+        );
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            "[Desktop Entry]\nExec=other\n"
+        );
     }
 
     #[test]
@@ -737,19 +932,37 @@ mod tests {
             args: args.iter().map(|a| a.to_string()).collect(),
         };
         // None named: the first of the list there is.
-        assert_eq!(desktop::find(None, Some(path.clone())), Some(t(&konsole, &["-e"])));
+        assert_eq!(
+            desktop::find(None, Some(path.clone())),
+            Some(t(&konsole, &["-e"]))
+        );
         // $TERMINAL: its own words, then what that terminal takes before
         // the program, else -e.
-        assert_eq!(desktop::find(Some("kitty --single-instance".into()), Some(path.clone())), Some(t(&kitty, &["--single-instance"])));
+        assert_eq!(
+            desktop::find(Some("kitty --single-instance".into()), Some(path.clone())),
+            Some(t(&kitty, &["--single-instance"]))
+        );
         let other = program("c", "myterm");
-        assert_eq!(desktop::find(Some(other.clone().into()), Some(path.clone())), Some(t(&other, &["-e"])));
-        assert_eq!(desktop::find(Some("xterm".into()), Some(path.clone())), Some(t(&xterm, &["-e"])));
+        assert_eq!(
+            desktop::find(Some(other.clone().into()), Some(path.clone())),
+            Some(t(&other, &["-e"]))
+        );
+        assert_eq!(
+            desktop::find(Some("xterm".into()), Some(path.clone())),
+            Some(t(&xterm, &["-e"]))
+        );
         // One $TERMINAL names that is not there: the list's.
-        assert_eq!(desktop::find(Some("nowhere-term".into()), Some(path.clone())), Some(t(&konsole, &["-e"])));
+        assert_eq!(
+            desktop::find(Some("nowhere-term".into()), Some(path.clone())),
+            Some(t(&konsole, &["-e"]))
+        );
         // None at all.
         let empty = tmp.path().join("empty");
         std::fs::create_dir(&empty).unwrap();
-        assert_eq!(desktop::find(Some("nowhere-term".into()), Some(empty.into())), None);
+        assert_eq!(
+            desktop::find(Some("nowhere-term".into()), Some(empty.into())),
+            None
+        );
         assert_eq!(desktop::find(None, None), None);
     }
 
@@ -762,9 +975,12 @@ mod tests {
         let file = tmp.path().join("note.txt");
         std::fs::write(&file, "before\n").unwrap();
         // No terminal: said, and nothing run.
-        let e = crate::bundle::edit_in_window("printf 'after\\n' > \"$1\"", &file, tmp.path(), &|command| {
-            desktop::terminal_in(command, None, Some(bin.clone().into()))
-        })
+        let e = crate::bundle::edit_in_window(
+            "printf 'after\\n' > \"$1\"",
+            &file,
+            tmp.path(),
+            &|command| desktop::terminal_in(command, None, Some(bin.clone().into())),
+        )
         .unwrap_err();
         assert_eq!(e.0, desktop::NO_TERMINAL);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "before\n");
@@ -775,19 +991,31 @@ mod tests {
         let stand_in = bin.join("x-terminal-emulator");
         std::fs::write(&stand_in, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n[ \"$1\" = -e ] || exit 3\nshift\n\"$@\" &\n", log.display())).unwrap();
         std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
-        crate::bundle::edit_in_window("printf 'after\\n' > \"$1\"", &file, tmp.path(), &|command| {
-            desktop::terminal_in(command, None, Some(bin.clone().into()))
-        })
+        crate::bundle::edit_in_window(
+            "printf 'after\\n' > \"$1\"",
+            &file,
+            tmp.path(),
+            &|command| desktop::terminal_in(command, None, Some(bin.clone().into())),
+        )
         .unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "after\n");
         let ran = std::fs::read_to_string(&log).unwrap();
         let ran: Vec<&str> = ran.lines().collect();
         assert_eq!(ran[..2], ["-e", "/bin/sh"]);
-        assert!(ran[2].ends_with(".sh") && !Path::new(ran[2]).exists(), "the script, gone once run: {ran:?}");
+        assert!(
+            ran[2].ends_with(".sh") && !Path::new(ran[2]).exists(),
+            "the script, gone once run: {ran:?}"
+        );
         // A terminal that fails at once: said.
         std::fs::write(&stand_in, "#!/bin/sh\nexit 4\n").unwrap();
-        let e = crate::bundle::edit_in_window("true", &file, tmp.path(), &|command| desktop::terminal_in(command, None, Some(bin.clone().into()))).unwrap_err();
-        assert_eq!(e.0, "did not run: x-terminal-emulator failed, exiting with 4; nothing changed");
+        let e = crate::bundle::edit_in_window("true", &file, tmp.path(), &|command| {
+            desktop::terminal_in(command, None, Some(bin.clone().into()))
+        })
+        .unwrap_err();
+        assert_eq!(
+            e.0,
+            "did not run: x-terminal-emulator failed, exiting with 4; nothing changed"
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -799,19 +1027,35 @@ mod tests {
         let shown: Vec<String> = edit_keys::EDIT
             .iter()
             .map(|e| match e {
-                Some(e) if e.key.chars().all(|c| c.is_ascii_uppercase()) => format!("{} ⇧⌘{}", e.title, e.key),
+                Some(e) if e.key.chars().all(|c| c.is_ascii_uppercase()) => {
+                    format!("{} ⇧⌘{}", e.title, e.key)
+                }
                 Some(e) => format!("{} ⌘{}", e.title, e.key.to_uppercase()),
                 None => "—".into(),
             })
             .collect();
-        assert_eq!(shown, ["Undo ⌘Z", "Redo ⇧⌘Z", "—", "Cut ⌘X", "Copy ⌘C", "Paste ⌘V", "Select All ⌘A"]);
+        assert_eq!(
+            shown,
+            [
+                "Undo ⌘Z",
+                "Redo ⇧⌘Z",
+                "—",
+                "Cut ⌘X",
+                "Copy ⌘C",
+                "Paste ⌘V",
+                "Select All ⌘A"
+            ]
+        );
         // Each action is AppKit's: the text view that edits a field has it,
         // or the field's window, which undoes.
         let text = AnyClass::get(c"NSTextView").expect("AppKit's");
         let window = AnyClass::get(c"NSWindow").expect("AppKit's");
         for e in edit_keys::EDIT.iter().flatten() {
             let action = Sel::register(e.action);
-            assert!(text.instance_method(action).is_some() || window.instance_method(action).is_some(), "{action:?}");
+            assert!(
+                text.instance_method(action).is_some() || window.instance_method(action).is_some(),
+                "{action:?}"
+            );
         }
     }
 }

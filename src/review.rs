@@ -121,7 +121,11 @@ fn pulled_before(db: &Db, name: &str, change: &str) -> Before {
     let mut before = Before::default();
     let stack = stack_change(name);
     let from_here = |n: &Note| n.moved.as_ref().is_some_and(|m| m.change == change);
-    let moved: Vec<&Note> = db.notes(&stack).into_iter().filter(|n| from_here(n)).collect();
+    let moved: Vec<&Note> = db
+        .notes(&stack)
+        .into_iter()
+        .filter(|n| from_here(n))
+        .collect();
     for n in db.notes(change).into_iter().chain(moved.iter().copied()) {
         for r in &n.remote {
             before.filed.insert(r.clone(), place(n));
@@ -133,15 +137,26 @@ fn pulled_before(db: &Db, name: &str, change: &str) -> Before {
     // comments an open comment holds, moved with its lines to another patch
     // say, is not closed.
     let mut closed = db.deleted_notes(name, change);
-    closed.extend(db.deleted_notes(name, &stack).into_iter().filter(|(_, n)| from_here(n)));
+    closed.extend(
+        db.deleted_notes(name, &stack)
+            .into_iter()
+            .filter(|(_, n)| from_here(n)),
+    );
     closed.sort_by_key(|(rev, _)| *rev);
-    let open: HashSet<&str> = db.stack_notes(name).into_iter().flat_map(|n| n.remote.iter().map(String::as_str)).collect();
+    let open: HashSet<&str> = db
+        .stack_notes(name)
+        .into_iter()
+        .flat_map(|n| n.remote.iter().map(String::as_str))
+        .collect();
     let mut threads: HashMap<(String, String), usize> = HashMap::new();
     for (rev, n) in closed {
         if n.remote.is_empty() || n.remote.iter().any(|r| open.contains(r.as_str())) {
             continue;
         }
-        let origin = n.moved.as_ref().map_or_else(|| place(&n), |m| (m.change.clone(), m.id.clone()));
+        let origin = n
+            .moved
+            .as_ref()
+            .map_or_else(|| place(&n), |m| (m.change.clone(), m.id.clone()));
         let k = *threads.entry(origin).or_insert(before.shut.len());
         before.places.insert(place(&n), k);
         for r in &n.remote {
@@ -155,15 +170,28 @@ fn pulled_before(db: &Db, name: &str, change: &str) -> Before {
     }
     // The pulls whose review is still open: where each comment they hold
     // goes, on the patch or in a thread moved from it.
-    let ours: HashSet<(String, String)> = moved.iter().copied().map(place).chain(before.places.keys().cloned()).collect();
-    for r in db.live_runs().into_iter().filter(|r| crate::held::pulled(r) && crate::held::waiting(db, r)) {
+    let ours: HashSet<(String, String)> = moved
+        .iter()
+        .copied()
+        .map(place)
+        .chain(before.places.keys().cloned())
+        .collect();
+    for r in db
+        .live_runs()
+        .into_iter()
+        .filter(|r| crate::held::pulled(r) && crate::held::waiting(db, r))
+    {
         let Some(h) = r.held.as_ref() else { continue };
         for n in h.opened.iter().filter(|n| n.change == change) {
             for id in &n.remote {
                 before.waiting.insert(id.clone(), place(n));
             }
         }
-        for rp in h.replies.iter().filter(|rp| rp.change == change || ours.contains(&place_of(rp))) {
+        for rp in h
+            .replies
+            .iter()
+            .filter(|rp| rp.change == change || ours.contains(&place_of(rp)))
+        {
             if let Some(id) = &rp.remote {
                 before.waiting.insert(id.clone(), place_of(rp));
             }
@@ -190,17 +218,37 @@ pub fn not_pulled(db: &Db, name: &str, change: &str, comments: &[Remote]) -> (us
     let on_stack = db.notes(&stack);
     // Filed in a thread open: on the patch, or on the stack. A comment's id
     // is Phabricator's own, so none of another revision's is taken for it.
-    let filed: HashSet<&str> = db.notes(change).into_iter().chain(on_stack.iter().copied()).flat_map(|n| n.remote.iter().map(String::as_str)).collect();
+    let filed: HashSet<&str> = db
+        .notes(change)
+        .into_iter()
+        .chain(on_stack.iter().copied())
+        .flat_map(|n| n.remote.iter().map(String::as_str))
+        .collect();
     // Held by a pull whose review is open.
     let mut waiting: HashSet<&str> = HashSet::new();
-    for r in db.live_runs().into_iter().filter(|r| r.stack == name && crate::held::pulled(r) && crate::held::waiting(db, r)) {
+    for r in db
+        .live_runs()
+        .into_iter()
+        .filter(|r| r.stack == name && crate::held::pulled(r) && crate::held::waiting(db, r))
+    {
         let Some(h) = r.held.as_ref() else { continue };
-        waiting.extend(h.opened.iter().flat_map(|n| n.remote.iter().map(String::as_str)));
+        waiting.extend(
+            h.opened
+                .iter()
+                .flat_map(|n| n.remote.iter().map(String::as_str)),
+        );
         waiting.extend(h.replies.iter().filter_map(|rp| rp.remote.as_deref()));
     }
-    let versions = |c: &Remote| std::iter::once(c.phid.clone()).chain(c.earlier.iter().map(|v| v.phid.clone())).collect::<Vec<String>>();
+    let versions = |c: &Remote| {
+        std::iter::once(c.phid.clone())
+            .chain(c.earlier.iter().map(|v| v.phid.clone()))
+            .collect::<Vec<String>>()
+    };
     // The comment each version is of, to go up a thread to its first.
-    let of: HashMap<String, &Remote> = comments.iter().flat_map(|c| versions(c).into_iter().map(move |v| (v, c))).collect();
+    let of: HashMap<String, &Remote> = comments
+        .iter()
+        .flat_map(|c| versions(c).into_iter().map(move |v| (v, c)))
+        .collect();
     fn first<'a>(of: &HashMap<String, &'a Remote>, c: &'a Remote) -> &'a Remote {
         let mut at = c;
         for _ in 0..of.len() {
@@ -216,7 +264,11 @@ pub fn not_pulled(db: &Db, name: &str, change: &str, comments: &[Remote]) -> (us
     let closed = |c: &Remote| {
         versions(c).iter().any(|v| {
             let id = format!("phab:{v}");
-            let moved = on_stack.iter().any(|n| n.moved.as_ref().is_some_and(|m| m.change == change && m.id == id));
+            let moved = on_stack.iter().any(|n| {
+                n.moved
+                    .as_ref()
+                    .is_some_and(|m| m.change == change && m.id == id)
+            });
             db.note_rev(change, &id).is_some() && db.note(change, &id).is_none() && !moved
         })
     };
@@ -265,14 +317,21 @@ fn hold_on(db: &Db, name: &str, patches: &[Patch], pulled: &phab::Pulled) -> Res
         // its versions: a thread open, one closed since where it is, or where
         // a pull waiting for review holds it.
         let mut thread_of: HashMap<String, (String, String)> = before.waiting.clone();
-        thread_of.extend(before.closed.iter().map(|(r, &k)| (r.clone(), place(&before.shut[k].note))));
+        thread_of.extend(
+            before
+                .closed
+                .iter()
+                .map(|(r, &k)| (r.clone(), place(&before.shut[k].note))),
+        );
         thread_of.extend(before.filed.clone());
         // A comment held by one of its versions is in that thread by every
         // other too: a reply answers the version it saw, which need not be
         // the one held (the one a comment read with its suggested edit is
         // read from, say: `phab::comments_of`).
         for c in &rc.comments {
-            let versions: Vec<&String> = std::iter::once(&c.phid).chain(c.earlier.iter().map(|v| &v.phid)).collect();
+            let versions: Vec<&String> = std::iter::once(&c.phid)
+                .chain(c.earlier.iter().map(|v| &v.phid))
+                .collect();
             if let Some(at) = versions.iter().find_map(|v| thread_of.get(*v)).cloned() {
                 for v in versions {
                     thread_of.entry(v.clone()).or_insert_with(|| at.clone());
@@ -283,7 +342,9 @@ fn hold_on(db: &Db, name: &str, patches: &[Patch], pulled: &phab::Pulled) -> Res
         // place in what it holds.
         let mut opened: HashMap<String, usize> = HashMap::new();
         for c in &rc.comments {
-            let versions: Vec<&String> = std::iter::once(&c.phid).chain(c.earlier.iter().map(|v| &v.phid)).collect();
+            let versions: Vec<&String> = std::iter::once(&c.phid)
+                .chain(c.earlier.iter().map(|v| &v.phid))
+                .collect();
             let waits = versions.iter().any(|v| before.waiting.contains_key(*v));
             let filed = before.filed.contains_key(&c.phid) || before.closed.contains_key(&c.phid);
             if waits || filed || opened.contains_key(&c.phid) {
@@ -293,7 +354,9 @@ fn hold_on(db: &Db, name: &str, patches: &[Patch], pulled: &phab::Pulled) -> Res
             // with the reply as it was when closed.
             let reply = |at: &(String, String), was: Option<&String>| {
                 let closed = before.places.get(at).map(|&k| before.shut[k].clone());
-                let (change, id) = closed.as_ref().map_or_else(|| at.clone(), |t| place(&t.note));
+                let (change, id) = closed
+                    .as_ref()
+                    .map_or_else(|| at.clone(), |t| place(&t.note));
                 Reply {
                     change,
                     id,
@@ -307,11 +370,21 @@ fn hold_on(db: &Db, name: &str, patches: &[Patch], pulled: &phab::Pulled) -> Res
             };
             // Edited since it was filed, its thread open or closed since: as it
             // was last filed, its turn says.
-            let filed_as = c.earlier.iter().find_map(|v| before.filed.get(&v.phid).cloned().or_else(|| before.closed_at(&v.phid)).map(|at| (v, at)));
+            let filed_as = c.earlier.iter().find_map(|v| {
+                before
+                    .filed
+                    .get(&v.phid)
+                    .cloned()
+                    .or_else(|| before.closed_at(&v.phid))
+                    .map(|at| (v, at))
+            });
             if let Some((v, at)) = filed_as {
                 // The same version read again with its suggested edit, no
                 // one having edited it: said so, not as an edit.
-                let rp = Reply { anew: phab::anew(&c.phid, &v.phid), ..reply(&at, Some(&v.text)) };
+                let rp = Reply {
+                    anew: phab::anew(&c.phid, &v.phid),
+                    ..reply(&at, Some(&v.text))
+                };
                 thread_of.extend(versions.iter().map(|v| ((*v).clone(), place_of(&rp))));
                 held.replies.push(rp);
                 continue;
@@ -328,7 +401,11 @@ fn hold_on(db: &Db, name: &str, patches: &[Patch], pulled: &phab::Pulled) -> Res
                 held.replies.push(rp);
             } else {
                 held.opened.push(new_thread(&p, &lines, c));
-                opened.extend(versions.iter().map(|v| ((*v).clone(), held.opened.len() - 1)));
+                opened.extend(
+                    versions
+                        .iter()
+                        .map(|v| ((*v).clone(), held.opened.len() - 1)),
+                );
             }
         }
     }
@@ -361,14 +438,35 @@ fn new_thread(p: &crate::db::Patch, lines: &[crate::view::NoteLine], c: &Remote)
 /// Files the comments a pull read of `name`'s patches, on `revisions`
 /// revisions, `fetched`, as run `id`, a pull that brings no patch: what is
 /// new held in it, to review; or, `fetched` an error, the pull failed.
-pub fn file(db: &mut Db, name: &str, id: &str, revisions: usize, fetched: &std::result::Result<phab::Pulled, String>) -> Result<Run> {
-    let of = format!("{revisions} revision{}", if revisions == 1 { "" } else { "s" });
+pub fn file(
+    db: &mut Db,
+    name: &str,
+    id: &str,
+    revisions: usize,
+    fetched: &std::result::Result<phab::Pulled, String>,
+) -> Result<Run> {
+    let of = format!(
+        "{revisions} revision{}",
+        if revisions == 1 { "" } else { "s" }
+    );
     let (state, summary, held) = match fetched {
         Ok(pulled) => {
             let h = hold(db, name, pulled)?;
             let (new, edited, anew) = comments_counted(&h);
-            let summary = summary_of(&Brought { new, edited, anew, ..Default::default() }, &of);
-            (RunState::Done, summary, (new + edited + anew > 0).then(|| Held { at: now(), ..h }))
+            let summary = summary_of(
+                &Brought {
+                    new,
+                    edited,
+                    anew,
+                    ..Default::default()
+                },
+                &of,
+            );
+            (
+                RunState::Done,
+                summary,
+                (new + edited + anew > 0).then(|| Held { at: now(), ..h }),
+            )
         }
         Err(e) => (RunState::Failed, e.clone(), None),
     };
@@ -391,7 +489,11 @@ pub fn file(db: &mut Db, name: &str, id: &str, revisions: usize, fetched: &std::
 fn comments_counted(h: &Held) -> (usize, usize, usize) {
     let edited = h.replies.iter().filter(|rp| rp.is_edit()).count();
     let anew = h.replies.iter().filter(|rp| rp.is_anew()).count();
-    (h.opened.iter().map(|n| n.remote.len()).sum::<usize>() + h.replies.len() - edited - anew, edited, anew)
+    (
+        h.opened.iter().map(|n| n.remote.len()).sum::<usize>() + h.replies.len() - edited - anew,
+        edited,
+        anew,
+    )
 }
 
 /// What a pull brings, counted, as what came of it says it: new versions of
@@ -411,7 +513,11 @@ struct Brought {
 
 /// `n` of `one`, or of `many`.
 fn count(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 /// What came of a pull that read `of` (`3 revisions`, `D12`) and brought
@@ -434,13 +540,29 @@ fn summary_of(b: &Brought, of: &str) -> String {
     let total = b.versions + b.added + b.new + b.edited + b.anew;
     let mut out = match total {
         0 => return format!("nothing new from {of}"),
-        1 => format!("{} from {of}: it waits for your review", crate::submit::and(&what)),
-        _ => format!("{} from {of}: they wait for your review", crate::submit::and(&what)),
+        1 => format!(
+            "{} from {of}: it waits for your review",
+            crate::submit::and(&what)
+        ),
+        _ => format!(
+            "{} from {of}: they wait for your review",
+            crate::submit::and(&what)
+        ),
     };
     match b.marked.len() {
         0 => {}
-        1 => out += &format!("; {} no longer applies on the pulled versions: its conflicts are marked, to resolve", crate::head::patches_said(&b.marked)),
-        _ => out += &format!("; {} no longer apply on the pulled versions: their conflicts are marked, to resolve", crate::head::patches_said(&b.marked)),
+        1 => {
+            out += &format!(
+                "; {} no longer applies on the pulled versions: its conflicts are marked, to resolve",
+                crate::head::patches_said(&b.marked)
+            )
+        }
+        _ => {
+            out += &format!(
+                "; {} no longer apply on the pulled versions: their conflicts are marked, to resolve",
+                crate::head::patches_said(&b.marked)
+            )
+        }
     }
     out
 }
@@ -465,7 +587,9 @@ impl Pulling {
     pub fn said(&self) -> String {
         match self {
             Pulling::Starting => "pulling from Phabricator".into(),
-            Pulling::Reading { rev, at, of } => format!("pulling from Phabricator: {rev}, revision {at} of {of}"),
+            Pulling::Reading { rev, at, of } => {
+                format!("pulling from Phabricator: {rev}, revision {at} of {of}")
+            }
             Pulling::Alone(rev) => format!("pulling from Phabricator: {rev}"),
         }
     }
@@ -534,8 +658,12 @@ pub fn is(r: &Run) -> bool {
 fn asked_said(asked: &Asked, d: &str) -> String {
     match asked {
         Asked::Stack => "the stack's revisions, with their parents and those stacked on top".into(),
-        Asked::Patch { children: false, .. } => format!("{d}, with its parents"),
-        Asked::Patch { children: true, .. } | Asked::New(_) => format!("{d}, with its parents and the revisions stacked on it"),
+        Asked::Patch {
+            children: false, ..
+        } => format!("{d}, with its parents"),
+        Asked::Patch { children: true, .. } | Asked::New(_) => {
+            format!("{d}, with its parents and the revisions stacked on it")
+        }
     }
 }
 
@@ -579,7 +707,11 @@ impl Phase {
 /// process reading it there. One whose process is gone as it read was cut
 /// short: it holds nothing back, and lands as failed once seen (`orphans`).
 fn under_way(r: &Run) -> bool {
-    is(r) && r.state == RunState::Started && r.pull.as_ref().is_some_and(|j| j.reading.is_none_or(crate::ask::alive))
+    is(r)
+        && r.state == RunState::Started
+        && r.pull
+            .as_ref()
+            .is_some_and(|j| j.reading.is_none_or(crate::ask::alive))
 }
 
 /// Where pull `r` is, if it is under way (`under_way`).
@@ -595,7 +727,9 @@ pub fn phase(db: &Db, r: &Run) -> Option<Phase> {
 /// The pull of stack `name` under way, if one is: reading Phabricator,
 /// waiting its turn or being made. One at a time.
 pub fn pending<'a>(db: &'a Db, name: &str) -> Option<&'a Run> {
-    db.live_runs().into_iter().find(|r| r.stack == name && under_way(r))
+    db.live_runs()
+        .into_iter()
+        .find(|r| r.stack == name && under_way(r))
 }
 
 /// The pulls under way, the first asked first: each its run, its stack,
@@ -605,12 +739,19 @@ pub fn waiting(db: &Db) -> Vec<(String, String, bool)> {
     db.live_runs()
         .into_iter()
         .filter(|r| under_way(r))
-        .map(|r| (r.id.clone(), r.stack.clone(), r.pull.as_ref().is_some_and(|j| j.reading.is_some())))
+        .map(|r| {
+            (
+                r.id.clone(),
+                r.stack.clone(),
+                r.pull.as_ref().is_some_and(|j| j.reading.is_some()),
+            )
+        })
         .collect()
 }
 
 /// What refusing another pull of a stack whose pull waits its turn says.
-pub const ONE_AT_A_TIME: &str = "a pull from Phabricator of this stack waits its turn already: one at a time";
+pub const ONE_AT_A_TIME: &str =
+    "a pull from Phabricator of this stack waits its turn already: one at a time";
 
 /// Why stack `name` is not pulled now, if it is not: a pull of it is under
 /// way already, waiting its turn (`ONE_AT_A_TIME`), reading Phabricator or
@@ -618,13 +759,17 @@ pub const ONE_AT_A_TIME: &str = "a pull from Phabricator of this stack waits its
 pub fn not_now(db: &Db, name: &str) -> Option<String> {
     let r = pending(db, name)?;
     Some(match phase(db, r) {
-        Some(p @ (Phase::Reading | Phase::Making)) => format!("a pull from Phabricator of this stack {} already: one at a time", p.said()),
+        Some(p @ (Phase::Reading | Phase::Making)) => format!(
+            "a pull from Phabricator of this stack {} already: one at a time",
+            p.said()
+        ),
         _ => ONE_AT_A_TIME.to_string(),
     })
 }
 
 /// What a pull reading Phabricator does next, said after what it does.
-const THEN_READ: &str = "then it waits its turn, and what it brings waits for your review once it is made";
+const THEN_READ: &str =
+    "then it waits its turn, and what it brings waits for your review once it is made";
 
 /// What a pull being made brings, said after what it does.
 const THEN_MADE: &str = "what it brings then waits for your review";
@@ -649,7 +794,9 @@ pub fn under_way_said(db: &Db, r: &Run) -> Option<String> {
 /// made; its read cut short, its process gone, that it was.
 pub fn said(db: &Db, r: &Run) -> String {
     match phase(db, r) {
-        Some(Phase::Reading) => format!("the pull from Phabricator is reading Phabricator: {THEN_READ}"),
+        Some(Phase::Reading) => {
+            format!("the pull from Phabricator is reading Phabricator: {THEN_READ}")
+        }
         Some(Phase::Waiting) => format!(
             "the pull from Phabricator waits its turn: it is made {}, and what it brings then waits for your review",
             crate::ask::pull_waits_on(db, &r.stack).unwrap_or_default()
@@ -662,7 +809,10 @@ pub fn said(db: &Db, r: &Run) -> String {
 
 /// What refusing a pull says while reviews come from nowhere.
 fn nowhere(what: &str) -> Error {
-    Error(format!("{what} come from nowhere: reviews.source is \"none\" in {}", crate::config::path().display()))
+    Error(format!(
+        "{what} come from nowhere: reviews.source is \"none\" in {}",
+        crate::config::path().display()
+    ))
 }
 
 /// A pull asked, its run written, as it reads Phabricator (`ask`,
@@ -724,12 +874,21 @@ pub fn ask(db_path: &Path, name: &str, asked: Asked) -> Result<Reading> {
     let (wanted, up) = match &asked {
         Asked::Stack => (named.clone(), named.last().map(|(_, l)| l.clone())),
         Asked::Patch { change, children } => {
-            let p = s.patches.iter().map(|id| db.patch(id)).find(|p| p.change == *change);
-            let one: Vec<(String, String)> = p.and_then(|p| phab::revision_of(&p.message)).into_iter().collect();
+            let p = s
+                .patches
+                .iter()
+                .map(|id| db.patch(id))
+                .find(|p| p.change == *change);
+            let one: Vec<(String, String)> = p
+                .and_then(|p| phab::revision_of(&p.message))
+                .into_iter()
+                .collect();
             let up = one.first().filter(|_| *children).map(|(_, l)| l.clone());
             (one, up)
         }
-        Asked::New(_) => return err("a new stack is pulled from Phabricator with `stacked moz-phab import`"),
+        Asked::New(_) => {
+            return err("a new stack is pulled from Phabricator with `stacked moz-phab import`");
+        }
     };
     if wanted.is_empty() {
         return err(match asked {
@@ -741,10 +900,18 @@ pub fn ask(db_path: &Path, name: &str, asked: Asked) -> Result<Reading> {
     // waiting for your review that it would go on from makes it hold too.
     let mut held: Vec<String> = named.iter().map(|(_, l)| l.clone()).collect();
     if crate::ask::chained(&db, name)
-        && let Some(w) = crate::held::queue(&db, name).into_iter().rev().find(|r| r.held.as_ref().is_some_and(|h| h.stack.is_some()))
+        && let Some(w) = crate::held::queue(&db, name)
+            .into_iter()
+            .rev()
+            .find(|r| r.held.as_ref().is_some_and(|h| h.stack.is_some()))
         && let Ok(ws) = crate::ask::work_stack(&db, &w.id)
     {
-        held.extend(ws.patches.iter().filter_map(|id| phab::revision_of(&db.patch(id).message)).map(|(_, l)| l));
+        held.extend(
+            ws.patches
+                .iter()
+                .filter_map(|id| phab::revision_of(&db.patch(id).message))
+                .map(|(_, l)| l),
+        );
     }
     let d = wanted.first().map(|(d, _)| d.clone()).unwrap_or_default();
     let starting = match &asked {
@@ -754,7 +921,13 @@ pub fn ask(db_path: &Path, name: &str, asked: Asked) -> Result<Reading> {
     drop(db);
     let id = format!("pull-{}", crate::db::unique());
     let request = asked_said(&asked, &d);
-    let job = Job { asked, read: vec![], after: None, took: None, reading: Some(std::process::id()) };
+    let job = Job {
+        asked,
+        read: vec![],
+        after: None,
+        took: None,
+        reading: Some(std::process::id()),
+    };
     Db::edit(db_path, |db| {
         db.stack(name)?;
         if let Some(why) = not_now(db, name) {
@@ -771,7 +944,17 @@ pub fn ask(db_path: &Path, name: &str, asked: Asked) -> Result<Reading> {
         })
         .map(|_| ())
     })?;
-    Ok(Reading { run: id, stack: name.into(), wants: Wants { asked: wanted, held, up }, starting, new: None })
+    Ok(Reading {
+        run: id,
+        stack: name.into(),
+        wants: Wants {
+            asked: wanted,
+            held,
+            up,
+        },
+        starting,
+        new: None,
+    })
 }
 
 /// `stacked moz-phab import`, and the editor's `Pull from Phabricator…` with
@@ -781,7 +964,13 @@ pub fn ask(db_path: &Path, name: &str, asked: Asked) -> Result<Reading> {
 /// made or waiting its turn. A read that fails lands it as failed, what
 /// went wrong said, nothing of Phabricator stored, and the stack stays,
 /// empty, as a pull into it whose review is rejected leaves it.
-pub fn import(db_path: &Path, at: &Path, text: &str, name: Option<&str>, say: &mut dyn FnMut(Pulling)) -> Result<Run> {
+pub fn import(
+    db_path: &Path,
+    at: &Path,
+    text: &str,
+    name: Option<&str>,
+    say: &mut dyn FnMut(Pulling),
+) -> Result<Run> {
     let reading = ask_new(db_path, at, text, name)?;
     read(db_path, reading, say)
 }
@@ -804,7 +993,9 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
         return Err(nowhere("revisions"));
     }
     let Some((rev, link)) = phab::revision_named(text) else {
-        return err(format!("{text:?} names no revision: give D123, 123, or its link"));
+        return err(format!(
+            "{text:?} names no revision: give D123, 123, or its link"
+        ));
     };
     let db = Db::load(db_path)?;
     if let Some(n) = name
@@ -814,7 +1005,12 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
     }
     let link = match link {
         Some(l) => l,
-        None => format!("{}/{rev}", phabricator_at(at).ok_or_else(|| Error(format!("{rev} names no Phabricator: give its link, or set reviews.url")))?),
+        None => format!(
+            "{}/{rev}",
+            phabricator_at(at).ok_or_else(|| Error(format!(
+                "{rev} names no Phabricator: give its link, or set reviews.url"
+            )))?
+        ),
     };
     if let Some(why) = held_elsewhere(&db, &rev, &link) {
         return err(why);
@@ -826,7 +1022,13 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
     let id = format!("pull-{}", crate::db::unique());
     let asked = Asked::New(rev.clone());
     let request = asked_said(&asked, &rev);
-    let job = Job { asked, read: vec![], after: None, took: None, reading: Some(std::process::id()) };
+    let job = Job {
+        asked,
+        read: vec![],
+        after: None,
+        took: None,
+        reading: Some(std::process::id()),
+    };
     let made = Db::edit(db_path, |db| {
         let name = match name {
             Some(n) => n.trim().to_string(),
@@ -850,14 +1052,25 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
         })?;
         Ok(name)
     })?;
-    let wants = Wants { asked: vec![(rev.clone(), link.clone())], held: vec![], up: Some(link) };
-    Ok(Reading { run: id, stack: made, wants, starting: Pulling::Alone(rev.clone()), new: Some((rev, repo)) })
+    let wants = Wants {
+        asked: vec![(rev.clone(), link.clone())],
+        held: vec![],
+        up: Some(link),
+    };
+    Ok(Reading {
+        run: id,
+        stack: made,
+        wants,
+        starting: Pulling::Alone(rev.clone()),
+        new: Some((rev, repo)),
+    })
 }
 
 /// Whether pull run `r` reads Phabricator in this process: started, and its
 /// job naming this process as the one reading it.
 fn reads_here(r: &Run) -> bool {
-    r.state == RunState::Started && r.pull.as_ref().and_then(|j| j.reading) == Some(std::process::id())
+    r.state == RunState::Started
+        && r.pull.as_ref().and_then(|j| j.reading) == Some(std::process::id())
 }
 
 /// What the pull asked as `asked` (`ask`, `ask_new`) reads of Phabricator,
@@ -875,14 +1088,21 @@ fn reads_here(r: &Run) -> bool {
 pub fn read(db_path: &Path, asked: Reading, say: &mut dyn FnMut(Pulling)) -> Result<Run> {
     // Ended otherwise than by what came of it, a panic say: cut short at
     // once, not left reading while this process lives.
-    let mut ending = ReadEnding { db_path, id: &asked.run, armed: true };
+    let mut ending = ReadEnding {
+        db_path,
+        id: &asked.run,
+        armed: true,
+    };
     held_midway(db_path, &asked.run, Midway::Reading);
     let stored = read_and_store(db_path, &asked, say);
     ending.armed = false;
     match stored {
         Ok(true) => {
             crate::ask::launch(db_path)?;
-            Db::load(db_path)?.run(&asked.run).cloned().ok_or_else(|| Error(format!("run {} is gone", asked.run)))
+            Db::load(db_path)?
+                .run(&asked.run)
+                .cloned()
+                .ok_or_else(|| Error(format!("run {} is gone", asked.run)))
         }
         Ok(false) => landed_otherwise(db_path, &asked.run),
         Err(why) => match read_failed(db_path, &asked.run, &why.0)? {
@@ -914,17 +1134,32 @@ fn read_and_store(db_path: &Path, asked: &Reading, say: &mut dyn FnMut(Pulling))
     };
     drop(db);
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(&asked.run).cloned().filter(reads_here) else { return Ok(false) };
+        let Some(r) = db.run(&asked.run).cloned().filter(reads_here) else {
+            return Ok(false);
+        };
         if let Some((base, d)) = &on {
-            if let Some(why) = read.revisions.iter().find_map(|x| held_elsewhere(db, &x.d, &x.link)) {
+            if let Some(why) = read
+                .revisions
+                .iter()
+                .find_map(|x| held_elsewhere(db, &x.d, &x.link))
+            {
                 return err(why);
             }
             let s = db.stack(&asked.stack)?.clone();
-            let op = format!("pull from Phabricator: base {} ({d})", &base[..12.min(base.len())]);
+            let op = format!(
+                "pull from Phabricator: base {} ({d})",
+                &base[..12.min(base.len())]
+            );
             db.set_stack_on(&asked.stack, s.patches, Some(base.clone()), s.repo, &op)?;
         }
         phab::store_read(db, &read)?;
-        let pull = r.pull.as_deref().cloned().map(|j| Box::new(Job { read: read.revisions.clone(), reading: None, ..j }));
+        let pull = r.pull.as_deref().cloned().map(|j| {
+            Box::new(Job {
+                read: read.revisions.clone(),
+                reading: None,
+                ..j
+            })
+        });
         db.add_run(Run { pull, ..r })?;
         Ok(true)
     })
@@ -936,19 +1171,32 @@ fn read_and_store(db_path: &Path, asked: &Reading, say: &mut dyn FnMut(Pulling))
 /// have. Refused, said, when a stack holds a revision read, or the work
 /// waiting for your review on a stack adds it, or Phabricator has no `rev`.
 fn new_base(db: &Db, read: &PullRead, rev: &str, repo: &str) -> Result<(String, String)> {
-    if let Some(why) = read.revisions.iter().find_map(|r| held_elsewhere(db, &r.d, &r.link)) {
+    if let Some(why) = read
+        .revisions
+        .iter()
+        .find_map(|r| held_elsewhere(db, &r.d, &r.link))
+    {
         return err(why);
     }
     let Some(asked) = read.revisions.first() else {
         return err(format!("Phabricator has no revision {rev}"));
     };
     // The bottom one: the last parent the walk down found.
-    let bottom = read.revisions.iter().rev().find(|r| matches!(r.reached, Reached::Parent(_))).unwrap_or(asked);
+    let bottom = read
+        .revisions
+        .iter()
+        .rev()
+        .find(|r| matches!(r.reached, Reached::Parent(_)))
+        .unwrap_or(asked);
     let Some(base) = bottom.base.clone() else {
         return err(format!("{} does not say what commit it is on", bottom.d));
     };
     let Ok(on) = crate::git::rev_parse(Path::new(repo), &base) else {
-        return err(format!("{} is on {}, which this repository does not have: fetch it first", bottom.d, &base[..12.min(base.len())]));
+        return err(format!(
+            "{} is on {}, which this repository does not have: fetch it first",
+            bottom.d,
+            &base[..12.min(base.len())]
+        ));
     };
     Ok((on, bottom.d.clone()))
 }
@@ -958,9 +1206,20 @@ fn new_base(db: &Db, read: &PullRead, rev: &str, repo: &str) -> Result<(String, 
 /// that no longer reads here, landed otherwise meanwhile (cut short).
 fn read_failed(db_path: &Path, id: &str, why: &str) -> Result<bool> {
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).cloned().filter(reads_here) else { return Ok(false) };
-        let pull = r.pull.as_deref().cloned().map(|j| Box::new(Job { reading: None, ..j }));
-        db.add_run(Run { state: RunState::Failed, summary: why.into(), pull, ..r })?;
+        let Some(r) = db.run(id).cloned().filter(reads_here) else {
+            return Ok(false);
+        };
+        let pull = r
+            .pull
+            .as_deref()
+            .cloned()
+            .map(|j| Box::new(Job { reading: None, ..j }));
+        db.add_run(Run {
+            state: RunState::Failed,
+            summary: why.into(),
+            pull,
+            ..r
+        })?;
         Ok(true)
     })
 }
@@ -969,7 +1228,10 @@ fn read_failed(db_path: &Path, id: &str, why: &str) -> Result<bool> {
 /// landed otherwise as it read: failed, its summary the error; else as it
 /// is.
 fn landed_otherwise(db_path: &Path, id: &str) -> Result<Run> {
-    let r = Db::load(db_path)?.run(id).cloned().ok_or_else(|| Error(format!("run {id} is gone")))?;
+    let r = Db::load(db_path)?
+        .run(id)
+        .cloned()
+        .ok_or_else(|| Error(format!("run {id} is gone")))?;
     match r.state {
         RunState::Failed => Err(Error(r.summary)),
         _ => Ok(r),
@@ -1010,10 +1272,24 @@ pub fn orphans(db_path: &Path, db: &Db) -> usize {
     gone.iter()
         .filter(|(id, pid)| {
             Db::edit(db_path, |db| {
-                let read_by = |r: &Run| r.state == RunState::Started && r.pull.as_ref().and_then(|j| j.reading) == Some(*pid);
-                let Some(r) = db.run(id).cloned().filter(read_by) else { return Ok(false) };
-                let pull = r.pull.as_deref().cloned().map(|j| Box::new(Job { reading: None, ..j }));
-                db.add_run(Run { state: RunState::Failed, summary: CUT_SHORT.into(), pull, ..r })?;
+                let read_by = |r: &Run| {
+                    r.state == RunState::Started
+                        && r.pull.as_ref().and_then(|j| j.reading) == Some(*pid)
+                };
+                let Some(r) = db.run(id).cloned().filter(read_by) else {
+                    return Ok(false);
+                };
+                let pull = r
+                    .pull
+                    .as_deref()
+                    .cloned()
+                    .map(|j| Box::new(Job { reading: None, ..j }));
+                db.add_run(Run {
+                    state: RunState::Failed,
+                    summary: CUT_SHORT.into(),
+                    pull,
+                    ..r
+                })?;
                 Ok(true)
             })
             .unwrap_or(false)
@@ -1025,7 +1301,11 @@ pub fn orphans(db_path: &Path, db: &Db) -> usize {
 /// pulled into the checkout at `at`: the settings' (`reviews.url`), else the
 /// one its `.arcconfig` names. None for neither.
 fn phabricator_at(at: &Path) -> Option<String> {
-    let url = crate::config::get().reviews.url.clone().or_else(|| crate::submit::arcconfig(at).uri)?;
+    let url = crate::config::get()
+        .reviews
+        .url
+        .clone()
+        .or_else(|| crate::submit::arcconfig(at).uri)?;
     Some(url.trim_end_matches('/').to_string())
 }
 
@@ -1050,8 +1330,18 @@ pub fn held_by(db: &Db, d: &str, link: Option<&str>) -> Option<String> {
 /// review on a stack that adds it is accepted, as a pull into a new stack
 /// waits for it.
 fn held_where(db: &Db, d: &str, named: &dyn Fn(&str, &str) -> bool) -> Option<String> {
-    let at = |patches: &[String]| patches.iter().position(|id| phab::revision_of(&db.patch(id).message).is_some_and(|(x, l)| named(&x, &l)));
-    if let Some(why) = db.stacks().into_iter().find_map(|s| Some(format!("{d} is patch {} of {}: pull it there", at(&s.patches)? + 1, s.name))) {
+    let at = |patches: &[String]| {
+        patches.iter().position(|id| {
+            phab::revision_of(&db.patch(id).message).is_some_and(|(x, l)| named(&x, &l))
+        })
+    };
+    if let Some(why) = db.stacks().into_iter().find_map(|s| {
+        Some(format!(
+            "{d} is patch {} of {}: pull it there",
+            at(&s.patches)? + 1,
+            s.name
+        ))
+    }) {
         return Some(why);
     }
     db.live_runs().into_iter().filter(|r| crate::held::waiting(db, r)).find_map(|r| {
@@ -1066,14 +1356,34 @@ fn held_where(db: &Db, d: &str, named: &dyn Fn(&str, &str) -> bool) -> Option<St
 /// it, which stacked knows (`submit::known`), and the raw diffs stored, not
 /// read again. What went wrong, said; Phabricator turning this machine away
 /// said plainly.
-fn read_with(db_path: &Path, db: &Db, name: &str, s: Option<&Stack>, wants: &Wants, say: &mut dyn FnMut(Pulling)) -> Result<PullRead> {
-    let at = |link: &str| s.and_then(|s| s.patches.iter().position(|id| phab::revision_of(&db.patch(id).message).is_some_and(|(_, l)| l == link)));
+fn read_with(
+    db_path: &Path,
+    db: &Db,
+    name: &str,
+    s: Option<&Stack>,
+    wants: &Wants,
+    say: &mut dyn FnMut(Pulling),
+) -> Result<PullRead> {
+    let at = |link: &str| {
+        s.and_then(|s| {
+            s.patches.iter().position(|id| {
+                phab::revision_of(&db.patch(id).message).is_some_and(|(_, l)| l == link)
+            })
+        })
+    };
     let known = |link: &str, raw: &str| -> Option<bool> {
         let s = s?;
         Some(crate::submit::known(db, s, at(link)?, raw).is_some())
     };
     let stored = |link: &str, id: u64| db.raw_diff(link, id).map(String::from);
-    phab::read_pull(db_path, name, wants, &known, &stored, &mut |d, k, n| say(Pulling::Reading { rev: d.into(), at: k, of: n })).map_err(|e| Error(e.to_string()))
+    phab::read_pull(db_path, name, wants, &known, &stored, &mut |d, k, n| {
+        say(Pulling::Reading {
+            rev: d.into(),
+            at: k,
+            of: n,
+        })
+    })
+    .map_err(|e| Error(e.to_string()))
 }
 
 /// From `ask::launch`, under the launch lock, its turn come (`ask::claim`):
@@ -1100,13 +1410,26 @@ fn read_with(db_path: &Path, db: &Db, name: &str, s: Option<&Stack>, wants: &Wan
 /// as it then is. A pull that cannot be made fails, saying why.
 pub(crate) fn make(db_path: &Path, id: &str, after: Option<String>) -> Result<bool> {
     let mut dry = Db::load(db_path)?;
-    let Some(r) = dry.run(id).cloned().filter(|r| r.state == RunState::Started) else { return Ok(true) };
-    let Some(job) = r.pull.as_deref().cloned().filter(|j| j.reading.is_none()) else { return Ok(true) };
+    let Some(r) = dry
+        .run(id)
+        .cloned()
+        .filter(|r| r.state == RunState::Started)
+    else {
+        return Ok(true);
+    };
+    let Some(job) = r.pull.as_deref().cloned().filter(|j| j.reading.is_none()) else {
+        return Ok(true);
+    };
     let Some((rev, now_s)) = dry.head(&r.stack).map(|(rev, s)| (rev, s.clone())) else {
-        return failed(db_path, id, format!("the stack {} is gone: nothing was pulled", r.stack));
+        return failed(
+            db_path,
+            id,
+            format!("the stack {} is gone: nothing was pulled", r.stack),
+        );
     };
     // The work it goes on from gone meanwhile: from the stack as it is.
-    let (from, after) = match after.and_then(|a| Some((crate::ask::work_stack(&dry, &a).ok()?, a))) {
+    let (from, after) = match after.and_then(|a| Some((crate::ask::work_stack(&dry, &a).ok()?, a)))
+    {
         Some((s, a)) => (s, Some(a)),
         None => (now_s, None),
     };
@@ -1114,13 +1437,23 @@ pub(crate) fn make(db_path: &Path, id: &str, after: Option<String>) -> Result<bo
         Ok(p) => p,
         Err(e) => return failed(db_path, id, format!("the pull could not be made: {}", e.0)),
     };
-    let next = Stack { patches: planned.patches.clone(), ..from.clone() };
-    let needs = (planned.patches != from.patches).then(|| crate::operations::of(&dry, &from, &next).needs(&dry));
-    let patches: Vec<Patch> = planned.patches.iter().map(|p| dry.patch(p).clone()).collect();
+    let next = Stack {
+        patches: planned.patches.clone(),
+        ..from.clone()
+    };
+    let needs = (planned.patches != from.patches)
+        .then(|| crate::operations::of(&dry, &from, &next).needs(&dry));
+    let patches: Vec<Patch> = planned
+        .patches
+        .iter()
+        .map(|p| dry.patch(p).clone())
+        .collect();
     drop(dry);
     held_midway(db_path, id, Midway::Making);
     Db::edit(db_path, |db| {
-        let Some(r) = db.run(id).cloned().filter(|r| r.state == RunState::Started) else { return Ok(true) };
+        let Some(r) = db.run(id).cloned().filter(|r| r.state == RunState::Started) else {
+            return Ok(true);
+        };
         // Made from what is no longer the stack it would go on from: made
         // again.
         let Some((rev, after)) = filed_on(db, &r.stack, &from, rev, after.as_deref()) else {
@@ -1144,12 +1477,21 @@ pub(crate) fn make(db_path: &Path, id: &str, after: Option<String>) -> Result<bo
 /// its rev. Else none, as it is made again: that work rejected, accepted
 /// in part, sent back or edited by hand, the stack is not the one it made;
 /// or the stack moved meanwhile.
-fn filed_on(db: &Db, name: &str, from: &Stack, rev: usize, after: Option<&str>) -> Option<(usize, Option<String>)> {
+fn filed_on(
+    db: &Db,
+    name: &str,
+    from: &Stack,
+    rev: usize,
+    after: Option<&str>,
+) -> Option<(usize, Option<String>)> {
     let same = |s: &Stack| s.patches == from.patches && s.base == from.base && s.repo == from.repo;
     let (now, s) = db.head(name)?;
     match after {
         Some(a) if db.run(a).is_some_and(|w| crate::held::waiting(db, w)) => {
-            crate::ask::work_stack(db, a).ok().filter(|w| same(w)).map(|_| (rev, Some(a.to_string())))
+            crate::ask::work_stack(db, a)
+                .ok()
+                .filter(|w| same(w))
+                .map(|_| (rev, Some(a.to_string())))
         }
         Some(_) => same(s).then_some((now, None)),
         None => (now == rev).then_some((rev, None)),
@@ -1167,7 +1509,8 @@ enum Midway {
 
 /// For the tests, which share their process: the folder each database's
 /// pulls are held in, and where.
-static HOLDS: std::sync::Mutex<Vec<(std::path::PathBuf, Midway, std::path::PathBuf)>> = std::sync::Mutex::new(Vec::new());
+static HOLDS: std::sync::Mutex<Vec<(std::path::PathBuf, Midway, std::path::PathBuf)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// For the tests: from now on, each pull of the database at `db` held in
 /// the middle of its making, in the folder `at`, as a start of an ask is
@@ -1202,13 +1545,22 @@ fn hold_midway(db: &Path, how: Midway, at: Option<std::path::PathBuf>) {
 /// Pull `id` of the database at `db_path`, midway as `how` says, held
 /// while the tests say (`hold_reading`, `hold_making`).
 fn held_midway(db_path: &Path, id: &str, how: Midway) {
-    let at = HOLDS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, h, _)| d == db_path && *h == how).map(|(_, _, at)| at.clone());
+    let at = HOLDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(d, h, _)| d == db_path && *h == how)
+        .map(|(_, _, at)| at.clone());
     let Some(at) = at else { return };
     let said = match how {
         Midway::Reading => "read",
         Midway::Making => "made",
     };
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(at.join(format!("{said}-{id}"))) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(at.join(format!("{said}-{id}")))
+    {
         use std::io::Write;
         let _ = writeln!(f, "{said}");
     }
@@ -1219,7 +1571,11 @@ fn held_midway(db_path: &Path, id: &str, how: Midway) {
 fn failed(db_path: &Path, id: &str, why: String) -> Result<bool> {
     Db::edit(db_path, |db| {
         if let Some(r) = db.run(id).cloned().filter(|r| r.state == RunState::Started) {
-            db.add_run(Run { state: RunState::Failed, summary: why, ..r })?;
+            db.add_run(Run {
+                state: RunState::Failed,
+                summary: why,
+                ..r
+            })?;
         }
         Ok(true)
     })
@@ -1233,7 +1589,17 @@ fn failed(db_path: &Path, id: &str, why: String) -> Result<bool> {
 /// that change (`held::needs_filed`); and its run filed, waiting for your
 /// review, or done with nothing new.
 #[allow(clippy::too_many_arguments)]
-fn file_made(db: &mut Db, r: Run, job: Job, planned: &Planned, patches: &[Patch], from: &Stack, rev: usize, after: Option<String>, needs: Option<crate::operations::Needs>) -> Result<()> {
+fn file_made(
+    db: &mut Db,
+    r: Run,
+    job: Job,
+    planned: &Planned,
+    patches: &[Patch],
+    from: &Stack,
+    rev: usize,
+    after: Option<String>,
+    needs: Option<crate::operations::Needs>,
+) -> Result<()> {
     let pulled = phab::Pulled {
         revisions: job
             .read
@@ -1334,7 +1700,9 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
     let trailer = crate::config::get().reviews.trailer.clone();
     let olds: Vec<Patch> = from.patches.iter().map(|id| db.patch(id).clone()).collect();
     let read_at = |link: &str| job.read.iter().position(|r| r.link == link);
-    let pad = crate::check::can_check(from).ok().map(|(r, b)| (r.to_string(), b.to_string()));
+    let pad = crate::check::can_check(from)
+        .ok()
+        .map(|(r, b)| (r.to_string(), b.to_string()));
     let mut not_taken: Vec<usize> = Vec::new();
     let mut undone: Vec<String> = Vec::new();
     let (slots, skipped) = loop {
@@ -1356,13 +1724,18 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
                 if !rd.status().open() {
                     continue;
                 }
-                let (diff, message, since) = version_of(db, from, k, rd, &trailer, not_taken.contains(&i));
+                let (diff, message, since) =
+                    version_of(db, from, k, rd, &trailer, not_taken.contains(&i));
                 if diff.is_none() && message.is_none() {
                     continue;
                 }
                 let old = slot.patch.clone();
                 let d = Draft {
-                    author: if diff.is_some() { rd.author.clone().or_else(|| old.author.clone()) } else { old.author.clone() },
+                    author: if diff.is_some() {
+                        rd.author.clone().or_else(|| old.author.clone())
+                    } else {
+                        old.author.clone()
+                    },
                     message: message.clone().unwrap_or_else(|| old.message.clone()),
                     diff: diff.clone().unwrap_or_else(|| old.diff.clone()),
                     ..Draft::from(&old)
@@ -1383,13 +1756,23 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
             }
             // The revisions the stack does not hold, each where it goes.
             for (i, rd) in job.read.iter().enumerate() {
-                if !rd.status().open() || not_taken.contains(&i) || slots.iter().any(|s| s.read == Some(i)) {
+                if !rd.status().open()
+                    || not_taken.contains(&i)
+                    || slots.iter().any(|s| s.read == Some(i))
+                {
                     continue;
                 }
-                let of = |d: &str| slots.iter().position(|s| s.read.is_some_and(|j| job.read[j].d == d));
+                let of = |d: &str| {
+                    slots
+                        .iter()
+                        .position(|s| s.read.is_some_and(|j| job.read[j].d == d))
+                };
                 let (at, added) = match &rd.reached {
                     Reached::Parent(child) => (of(child.as_str()), Added::Parent(child.clone())),
-                    Reached::Child(under) => (of(under.as_str()).map(|k| k + 1), Added::Child(under.clone())),
+                    Reached::Child(under) => (
+                        of(under.as_str()).map(|k| k + 1),
+                        Added::Child(under.clone()),
+                    ),
                     Reached::Asked => (slots.is_empty().then_some(0), Added::Asked),
                 };
                 let Some(at) = at else {
@@ -1401,7 +1784,10 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
                     continue;
                 };
                 let Some(p) = added_patch(db, rd, &trailer) else {
-                    skipped.push(format!("{} is not added: it has no diff on Phabricator.", rd.d));
+                    skipped.push(format!(
+                        "{} is not added: it has no diff on Phabricator.",
+                        rd.d
+                    ));
                     continue;
                 };
                 slots.insert(
@@ -1421,11 +1807,16 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
                 );
             }
         }
-        let Some((repo, base)) = &pad else { break (slots, skipped) };
+        let Some((repo, base)) = &pad else {
+            break (slots, skipped);
+        };
         match settle(db, Path::new(repo), base, &olds, job, &mut slots) {
             Ok(()) => break (slots, skipped),
             Err((reads, why)) => {
-                let new: Vec<usize> = reads.into_iter().filter(|i| !not_taken.contains(i)).collect();
+                let new: Vec<usize> = reads
+                    .into_iter()
+                    .filter(|i| !not_taken.contains(i))
+                    .collect();
                 undone.push(why);
                 // Nothing more to take away: none of what keeps it from
                 // applying is the pull's, and nothing of its code is taken.
@@ -1444,11 +1835,23 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
     // or were abandoned; the parents the stack's order disagrees with.
     let mut found: Vec<String> = Vec::new();
     for (k, s) in slots.iter().enumerate() {
-        let (Some(i), Some(_)) = (s.read, s.was) else { continue };
+        let (Some(i), Some(_)) = (s.read, s.was) else {
+            continue;
+        };
         let rd = &job.read[i];
         match rd.status() {
-            phab::Status::Published => found.push(format!("{}, the revision of patch {}, has landed: the pull leaves patch {} as it is.", rd.d, k + 1, k + 1)),
-            phab::Status::Abandoned => found.push(format!("{}, the revision of patch {}, was abandoned: the pull leaves patch {} as it is.", rd.d, k + 1, k + 1)),
+            phab::Status::Published => found.push(format!(
+                "{}, the revision of patch {}, has landed: the pull leaves patch {} as it is.",
+                rd.d,
+                k + 1,
+                k + 1
+            )),
+            phab::Status::Abandoned => found.push(format!(
+                "{}, the revision of patch {}, was abandoned: the pull leaves patch {} as it is.",
+                rd.d,
+                k + 1,
+                k + 1
+            )),
             _ => {}
         }
     }
@@ -1457,7 +1860,12 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
         let rd = &job.read[i];
         let under = (0..k).rev().find(|j| slots[*j].read.is_some());
         for (phid, d) in &rd.parents {
-            let Some(j) = slots.iter().position(|t| t.read.is_some_and(|x| job.read[x].phid == *phid)) else { continue };
+            let Some(j) = slots
+                .iter()
+                .position(|t| t.read.is_some_and(|x| job.read[x].phid == *phid))
+            else {
+                continue;
+            };
             if Some(j) != under {
                 found.push(format!(
                     "On Phabricator, {}, patch {}, is stacked on {d}, patch {}, which is not the patch under it: the stack keeps its order.",
@@ -1479,10 +1887,19 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
         places.push(k);
         let word = match (&t.added, s.was.map(|w| &olds[w])) {
             (Some(_), _) => "add",
-            (None, Some(old)) if old.diff == s.patch.diff || crate::ops::same_effect(&old.diff, &s.patch.diff) => "reword",
+            (None, Some(old))
+                if old.diff == s.patch.diff
+                    || crate::ops::same_effect(&old.diff, &s.patch.diff) =>
+            {
+                "reword"
+            }
             _ => "modify",
         };
-        let of = if t.d.is_empty() { String::new() } else { format!(" ({})", t.d) };
+        let of = if t.d.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", t.d)
+        };
         ops.push(format!("{word} {}{of}", k + 1));
         match (&t.added, t.diff || t.message) {
             (Some(_), _) => brought.added += 1,
@@ -1493,11 +1910,18 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
             brought.marked.push(k);
         }
     }
-    let changes: HashMap<usize, String> = slots.iter().filter_map(|s| Some((s.read?, s.patch.change.clone()))).collect();
+    let changes: HashMap<usize, String> = slots
+        .iter()
+        .filter_map(|s| Some((s.read?, s.patch.change.clone())))
+        .collect();
     let from_said = match (&job.asked, job.read.as_slice()) {
         (_, [one]) => one.d.clone(),
         (Asked::New(_), _) => {
-            let ds: Vec<&str> = slots.iter().filter_map(|s| s.read).map(|i| job.read[i].d.as_str()).collect();
+            let ds: Vec<&str> = slots
+                .iter()
+                .filter_map(|s| s.read)
+                .map(|i| job.read[i].d.as_str())
+                .collect();
             match ds.as_slice() {
                 [first, .., last] => format!("{first}..{last}"),
                 [one] => one.to_string(),
@@ -1527,16 +1951,37 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
 /// would send them (`submit::message_against`); and, its diff taken, when
 /// the patch changed since the last diff of the revision stacked knows,
 /// the version of the patch that diff is.
-fn version_of(db: &Db, from: &Stack, k: usize, rd: &Read, trailer: &str, skip: bool) -> (Option<String>, Option<String>, Option<usize>) {
+fn version_of(
+    db: &Db,
+    from: &Stack,
+    k: usize,
+    rd: &Read,
+    trailer: &str,
+    skip: bool,
+) -> (Option<String>, Option<String>, Option<usize>) {
     let p = db.patch(&from.patches[k]);
-    let raw = (rd.diff != 0).then(|| db.raw_diff(&rd.link, rd.diff)).flatten().filter(|r| r.lines().any(|l| l.starts_with("diff ")));
-    let diff = raw.filter(|_| !skip).filter(|raw| crate::submit::known(db, from, k, raw).is_none()).map(String::from);
+    let raw = (rd.diff != 0)
+        .then(|| db.raw_diff(&rd.link, rd.diff))
+        .flatten()
+        .filter(|r| r.lines().any(|l| l.starts_with("diff ")));
+    let diff = raw
+        .filter(|_| !skip)
+        .filter(|raw| crate::submit::known(db, from, k, raw).is_none())
+        .map(String::from);
     let since = diff
         .as_ref()
-        .and_then(|_| rd.older.iter().find_map(|id| crate::submit::known(db, from, k, db.raw_diff(&rd.link, *id)?)))
+        .and_then(|_| {
+            rd.older
+                .iter()
+                .find_map(|id| crate::submit::known(db, from, k, db.raw_diff(&rd.link, *id)?))
+        })
         .filter(|kn| !kn.current)
         .map(|kn| kn.version);
-    let known = rd.title.trim().is_empty() || db.versions(&p.change).iter().any(|v| crate::submit::message_against(&rd.title, &rd.summary, v, trailer).is_none());
+    let known = rd.title.trim().is_empty()
+        || db
+            .versions(&p.change)
+            .iter()
+            .any(|v| crate::submit::message_against(&rd.title, &rd.summary, v, trailer).is_none());
     let message = (!known).then(|| phab_message(rd, trailer));
     (diff, message, since)
 }
@@ -1547,7 +1992,10 @@ fn version_of(db: &Db, from: &Stack, k: usize, rd: &Read, trailer: &str, skip: b
 fn phab_message(rd: &Read, trailer: &str) -> String {
     let t = rd.title.trim();
     let title = match crate::submit::title_in_work(t) {
-        true => t.get(3..).unwrap_or_default().trim_start_matches([':', ' ']),
+        true => t
+            .get(3..)
+            .unwrap_or_default()
+            .trim_start_matches([':', ' ']),
         false => t,
     };
     let mut out = title.to_string();
@@ -1566,7 +2014,9 @@ fn phab_message(rd: &Read, trailer: &str) -> String {
 /// next pull finds its message a version stacked knows. None when it has
 /// no diff.
 fn added_patch(db: &Db, rd: &Read, trailer: &str) -> Option<Patch> {
-    let raw = db.raw_diff(&rd.link, rd.diff).filter(|r| rd.diff != 0 && r.lines().any(|l| l.starts_with("diff ")))?;
+    let raw = db
+        .raw_diff(&rd.link, rd.diff)
+        .filter(|r| rd.diff != 0 && r.lines().any(|l| l.starts_with("diff ")))?;
     let made = |message: String| {
         crate::ops::new_patch(Draft {
             author: rd.author.clone(),
@@ -1581,7 +2031,9 @@ fn added_patch(db: &Db, rd: &Read, trailer: &str) -> Option<Patch> {
             true => m.clone(),
             false => format!("{m}\n\n{named} {}", rd.link),
         });
-        if rd.title.trim().is_empty() || crate::submit::message_against(&rd.title, &rd.summary, &p, trailer).is_none() {
+        if rd.title.trim().is_empty()
+            || crate::submit::message_against(&rd.title, &rd.summary, &p, trailer).is_none()
+        {
             return Some(p);
         }
     }
@@ -1602,26 +2054,70 @@ fn phab_diff(db: &Db, job: &Job, s: &Slot) -> Option<String> {
 /// one pulled), its conflicts marked where they disagree. Where that
 /// cannot be: the revisions read, by their places, whose diffs keep it from
 /// applying, not to take, and why, said.
-fn settle(db: &Db, repo: &Path, base: &str, olds: &[Patch], job: &Job, slots: &mut [Slot]) -> std::result::Result<(), (Vec<usize>, String)> {
+fn settle(
+    db: &Db,
+    repo: &Path,
+    base: &str,
+    olds: &[Patch],
+    job: &Job,
+    slots: &mut [Slot],
+) -> std::result::Result<(), (Vec<usize>, String)> {
     let mut remade: HashSet<usize> = HashSet::new();
     loop {
         let ps: Vec<&Patch> = slots.iter().map(|s| &s.patch).collect();
-        let pulled_under = |slots: &[Slot], k: usize| -> Vec<usize> { slots[..k].iter().filter(|s| s.taken.as_ref().is_some_and(|t| t.diff)).filter_map(|s| s.read).collect() };
+        let pulled_under = |slots: &[Slot], k: usize| -> Vec<usize> {
+            slots[..k]
+                .iter()
+                .filter(|s| s.taken.as_ref().is_some_and(|t| t.diff))
+                .filter_map(|s| s.read)
+                .collect()
+        };
         let k = match crate::check::first_failure(repo, base, &ps) {
             Ok(None) => return Ok(()),
             Ok(Some(k)) => k,
-            Err(e) => return Err((pulled_under(slots, slots.len()), format!("The pull takes no diff: the stack cannot be checked: {}.", e.0))),
+            Err(e) => {
+                return Err((
+                    pulled_under(slots, slots.len()),
+                    format!(
+                        "The pull takes no diff: the stack cannot be checked: {}.",
+                        e.0
+                    ),
+                ));
+            }
         };
         let n = k + 1;
-        let pulled = slots[k].taken.as_ref().filter(|t| t.diff).map(|t| t.d.clone());
+        let pulled = slots[k]
+            .taken
+            .as_ref()
+            .filter(|t| t.diff)
+            .map(|t| t.d.clone());
         let fail = |why: String| -> (Vec<usize>, String) {
             match (&pulled, slots[k].read) {
-                (Some(d), Some(i)) => (vec![i], format!("{d}'s latest diff is not taken: it does not apply on the patches under patch {n}, and {why}.")),
+                (Some(d), Some(i)) => (
+                    vec![i],
+                    format!(
+                        "{d}'s latest diff is not taken: it does not apply on the patches under patch {n}, and {why}."
+                    ),
+                ),
                 _ => {
                     let under = pulled_under(slots, k);
-                    let ds: Vec<String> = under.iter().map(|i| format!("{}'s latest diff", job.read[*i].d)).collect();
-                    let (is, it) = if ds.len() == 1 { ("is", "it") } else { ("are", "them") };
-                    (under, format!("{} {is} not taken: patch {n} ({}) would no longer apply on {it}, and {why}.", crate::submit::and(&ds), slots[k].patch.title()))
+                    let ds: Vec<String> = under
+                        .iter()
+                        .map(|i| format!("{}'s latest diff", job.read[*i].d))
+                        .collect();
+                    let (is, it) = if ds.len() == 1 {
+                        ("is", "it")
+                    } else {
+                        ("are", "them")
+                    };
+                    (
+                        under,
+                        format!(
+                            "{} {is} not taken: patch {n} ({}) would no longer apply on {it}, and {why}.",
+                            crate::submit::and(&ds),
+                            slots[k].patch.title()
+                        ),
+                    )
                 }
             }
         };
@@ -1630,7 +2126,10 @@ fn settle(db: &Db, repo: &Path, base: &str, olds: &[Patch], job: &Job, slots: &m
         }
         let was: Vec<String> = match (&pulled, slots[k].was) {
             (None, Some(w)) => olds[..w].iter().map(|p| p.diff.clone()).collect(),
-            _ => slots[..k].iter().map(|s| phab_diff(db, job, s).unwrap_or_else(|| s.patch.diff.clone())).collect(),
+            _ => slots[..k]
+                .iter()
+                .map(|s| phab_diff(db, job, s).unwrap_or_else(|| s.patch.diff.clone()))
+                .collect(),
         };
         let ours: Vec<&str> = slots[..k].iter().map(|s| s.patch.diff.as_str()).collect();
         let was: Vec<&str> = was.iter().map(String::as_str).collect();
@@ -1638,11 +2137,27 @@ fn settle(db: &Db, repo: &Path, base: &str, olds: &[Patch], job: &Job, slots: &m
             Some(d) => format!("{d}'s latest diff"),
             None => format!("patch {n}"),
         };
-        match crate::ops::rebased(repo, base, &ours, &was, &slots[k].patch.diff, [crate::ops::PULL_OURS, crate::ops::PULL_BASE, &theirs]) {
+        match crate::ops::rebased(
+            repo,
+            base,
+            &ours,
+            &was,
+            &slots[k].patch.diff,
+            [crate::ops::PULL_OURS, crate::ops::PULL_BASE, &theirs],
+        ) {
             Ok((diff, marked)) => {
                 let old = slots[k].patch.clone();
-                slots[k].patch = crate::ops::revise(&old, Draft { diff, ..Draft::from(&old) });
-                let d = slots[k].read.map(|i| job.read[i].d.clone()).unwrap_or_default();
+                slots[k].patch = crate::ops::revise(
+                    &old,
+                    Draft {
+                        diff,
+                        ..Draft::from(&old)
+                    },
+                );
+                let d = slots[k]
+                    .read
+                    .map(|i| job.read[i].d.clone())
+                    .unwrap_or_default();
                 let t = slots[k].taken.get_or_insert_with(|| Taken {
                     change: old.change.clone(),
                     d,
@@ -1672,8 +2187,14 @@ pub(crate) fn after(r: &Run) -> Option<&str> {
 /// Landed work `id` accepted, its change now the stack at `rev`: the pulls
 /// that went on from it go on from that stack.
 pub(crate) fn followed(db: &mut Db, id: &str, rev: usize) -> Result<()> {
-    for r in going_on_from(db, id).into_iter().cloned().collect::<Vec<_>>() {
-        let (Some(mut h), Some(mut job)) = (r.held.clone(), r.pull.clone()) else { continue };
+    for r in going_on_from(db, id)
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        let (Some(mut h), Some(mut job)) = (r.held.clone(), r.pull.clone()) else {
+            continue;
+        };
         if let Some(c) = h.stack.as_mut() {
             c.from = Some(rev);
         }
@@ -1705,7 +2226,13 @@ pub(crate) fn dropped(db: &mut Db, id: &str, why: &str) -> Result<usize> {
             stack: r.stack.clone(),
             state: RunState::Started,
             request: r.request.clone(),
-            pull: r.pull.as_deref().map(|j| Box::new(Job { after: None, took: None, ..j.clone() })),
+            pull: r.pull.as_deref().map(|j| {
+                Box::new(Job {
+                    after: None,
+                    took: None,
+                    ..j.clone()
+                })
+            }),
             ..Default::default()
         })?;
     }
@@ -1716,7 +2243,8 @@ pub(crate) fn dropped(db: &mut Db, id: &str, why: &str) -> Result<usize> {
 pub const DROPPED: &str = "you dropped the pull from Phabricator before its turn: what it read is stored, and nothing of it waits for your review";
 
 /// Why a pull that reads Phabricator is not dropped.
-pub const READING_NOT_DROPPED: &str = "the pull from Phabricator is reading Phabricator: it can be dropped once it waits its turn";
+pub const READING_NOT_DROPPED: &str =
+    "the pull from Phabricator is reading Phabricator: it can be dropped once it waits its turn";
 
 /// Pull `id`, waiting its turn, dropped from the queue as if it was never
 /// asked: it ends as failed, `DROPPED` its summary, nothing changed in the
@@ -1726,7 +2254,10 @@ pub const READING_NOT_DROPPED: &str = "the pull from Phabricator is reading Phab
 /// caller (`ask::launch`).
 pub fn drop_waiting(db_path: &Path, id: &str) -> Result<(Run, bool)> {
     Db::edit(db_path, |db| {
-        let r = db.run(id).cloned().ok_or_else(|| Error(format!("no run {id}")))?;
+        let r = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
         if !is(&r) || r.pull.is_none() {
             return err(format!("run {id} is not a pull from Phabricator"));
         }
@@ -1751,7 +2282,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_comments_not_pulled_yet_are_told_from_the_comments_open_the_threads_and_the_pulls_waiting() {
+    fn the_comments_not_pulled_yet_are_told_from_the_comments_open_the_threads_and_the_pulls_waiting()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         Db::create(&path).unwrap();
@@ -1759,7 +2291,13 @@ mod tests {
             phid: phid.into(),
             text: format!("{phid} says"),
             reply_to: reply_to.map(String::from),
-            earlier: earlier.iter().map(|p| crate::phab::Version { phid: p.to_string(), text: String::new() }).collect(),
+            earlier: earlier
+                .iter()
+                .map(|p| crate::phab::Version {
+                    phid: p.to_string(),
+                    text: String::new(),
+                })
+                .collect(),
             ..Default::default()
         };
         let note = |change: &str, id: &str, remote: &[&str], text: &str| Note {
@@ -1793,7 +2331,10 @@ mod tests {
             what: "pull".into(),
             stack: stack.into(),
             state: RunState::Done,
-            held: Some(Held { opened: vec![opened], ..Default::default() }),
+            held: Some(Held {
+                opened: vec![opened],
+                ..Default::default()
+            }),
             ..Default::default()
         };
         Db::edit(&path, |db| {
@@ -1803,7 +2344,11 @@ mod tests {
             db.set_note(note("c", "phab:e0", &["e0"], "Fine."))?;
             db.set_note(note("c", "phab:m1", &["m1"], ""))?;
             db.set_note(Note {
-                moved: Some(crate::db::Moved { change: "c".into(), id: "phab:m1".into(), ..Default::default() }),
+                moved: Some(crate::db::Moved {
+                    change: "c".into(),
+                    id: "phab:m1".into(),
+                    ..Default::default()
+                }),
                 ..note(&stack_change("s"), "moved:m1", &["m1"], "Moved.")
             })?;
             db.add_run(pull("pull-1", "s", note("c", "phab:w1", &["w1"], "Hm.")))?;
@@ -1816,7 +2361,11 @@ mod tests {
         // New: a3, n1, n2 and m2; edited: e1. Neither those filed, nor b2 in
         // its thread closed, nor w1 waiting.
         assert_eq!(not_pulled(&db, "s", "c", &comments), (4, 1, 0));
-        assert_eq!(not_pulled(&db, "s", "c", &comments[..3]), (1, 0, 0), "a3 alone");
+        assert_eq!(
+            not_pulled(&db, "s", "c", &comments[..3]),
+            (1, 0, 0),
+            "a3 alone"
+        );
         assert_eq!(not_pulled(&db, "s", "c", &[]), (0, 0, 0));
         // In the thread closed, b2 edited since and a reply to it, b3: not
         // counted either, though a pull brings them.
@@ -1826,13 +2375,26 @@ mod tests {
         assert_eq!(not_pulled(&db, "s", "c", &since), (4, 1, 0));
         // The pull's review closed, w1 filed nowhere, as a stacked of before
         // let you reject it: told as new, as a pull brings it again.
-        Db::edit(&path, |db| db.set_review("pull-1", crate::held::Review { closed: true, ..Default::default() }).map(|_| ())).unwrap();
+        Db::edit(&path, |db| {
+            db.set_review(
+                "pull-1",
+                crate::held::Review {
+                    closed: true,
+                    ..Default::default()
+                },
+            )
+            .map(|_| ())
+        })
+        .unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(not_pulled(&db, "s", "c", &comments), (5, 1, 0));
         // e0, filed without the suggested edit Phabricator gives with it,
         // read with it now: no edit, counted apart; a1 edited since and
         // read with its suggested edit too: an edit.
-        let anew = [remote("e0+suggestion", None, &["e0"]), remote("a1v2+suggestion", None, &["a1v2", "a1+suggestion", "a1"])];
+        let anew = [
+            remote("e0+suggestion", None, &["e0"]),
+            remote("a1v2+suggestion", None, &["a1v2", "a1+suggestion", "a1"]),
+        ];
         assert_eq!(not_pulled(&db, "s", "c", &anew), (0, 1, 1));
     }
 
@@ -1844,29 +2406,77 @@ mod tests {
             at: 2,
             of: 3,
         };
-        assert_eq!(reading.said(), "pulling from Phabricator: D12, revision 2 of 3");
+        assert_eq!(
+            reading.said(),
+            "pulling from Phabricator: D12, revision 2 of 3"
+        );
         // From one patch's revision, or a new stack's: it, named.
-        assert_eq!(Pulling::Alone("D12".into()).said(), "pulling from Phabricator: D12");
+        assert_eq!(
+            Pulling::Alone("D12".into()).said(),
+            "pulling from Phabricator: D12"
+        );
         // What it reads, on its line of the banner: nothing yet, as it
         // finds the revisions to read.
-        assert_eq!((Pulling::Starting.reads(), reading.reads().as_deref()), (None, Some("D12, revision 2 of 3")));
+        assert_eq!(
+            (Pulling::Starting.reads(), reading.reads().as_deref()),
+            (None, Some("D12, revision 2 of 3"))
+        );
         assert_eq!(Pulling::Alone("D12".into()).reads().as_deref(), Some("D12"));
         // Each phase, as what changes the stack says it, and as its line.
         let phases = [Phase::Reading, Phase::Waiting, Phase::Making];
-        assert_eq!(phases.map(Phase::said), ["is reading Phabricator", "waits its turn", "is being made"]);
-        assert_eq!(phases.map(Phase::at), ["reading Phabricator", "waiting its turn", "being made"]);
+        assert_eq!(
+            phases.map(Phase::said),
+            ["is reading Phabricator", "waits its turn", "is being made"]
+        );
+        assert_eq!(
+            phases.map(Phase::at),
+            ["reading Phabricator", "waiting its turn", "being made"]
+        );
     }
 
     #[test]
     fn what_a_pull_brings_is_said_counted_its_conflicts_marked_last() {
-        let b = |versions, added, new, edited, marked: &[usize]| Brought { versions, added, new, edited, marked: marked.to_vec(), ..Default::default() };
-        assert_eq!(summary_of(&b(0, 0, 0, 0, &[]), "3 revisions"), "nothing new from 3 revisions");
-        assert_eq!(summary_of(&b(0, 0, 1, 0, &[]), "D12"), "1 new comment from D12: it waits for your review");
-        assert_eq!(summary_of(&b(0, 0, 2, 1, &[]), "1 revision"), "2 new comments and 1 edited comment from 1 revision: they wait for your review");
-        // Comments filed read with their suggested edits, apart from edits.
-        assert_eq!(summary_of(&Brought { anew: 2, ..Default::default() }, "D11"), "2 suggested edits from D11: they wait for your review");
+        let b = |versions, added, new, edited, marked: &[usize]| Brought {
+            versions,
+            added,
+            new,
+            edited,
+            marked: marked.to_vec(),
+            ..Default::default()
+        };
         assert_eq!(
-            summary_of(&Brought { new: 1, edited: 1, anew: 1, ..Default::default() }, "D11"),
+            summary_of(&b(0, 0, 0, 0, &[]), "3 revisions"),
+            "nothing new from 3 revisions"
+        );
+        assert_eq!(
+            summary_of(&b(0, 0, 1, 0, &[]), "D12"),
+            "1 new comment from D12: it waits for your review"
+        );
+        assert_eq!(
+            summary_of(&b(0, 0, 2, 1, &[]), "1 revision"),
+            "2 new comments and 1 edited comment from 1 revision: they wait for your review"
+        );
+        // Comments filed read with their suggested edits, apart from edits.
+        assert_eq!(
+            summary_of(
+                &Brought {
+                    anew: 2,
+                    ..Default::default()
+                },
+                "D11"
+            ),
+            "2 suggested edits from D11: they wait for your review"
+        );
+        assert_eq!(
+            summary_of(
+                &Brought {
+                    new: 1,
+                    edited: 1,
+                    anew: 1,
+                    ..Default::default()
+                },
+                "D11"
+            ),
             "1 new comment, 1 edited comment and 1 suggested edit from D11: they wait for your review"
         );
         assert_eq!(

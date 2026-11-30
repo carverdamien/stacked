@@ -30,7 +30,11 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_COMMITTER_EMAIL", "committer@example.com")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// The settings, rather than any file's: an editor that edits nothing
@@ -54,7 +58,10 @@ fn stacked_at(program: &Path, home: &Path) -> Command {
     let tmp = home.with_file_name("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     let mut cmd = Command::new(program);
-    cmd.env("STACKED_HOME", home).env("TMPDIR", tmp).env_remove("STACKED_CONFIG").env_remove("STACKED_APP_STATE");
+    cmd.env("STACKED_HOME", home)
+        .env("TMPDIR", tmp)
+        .env_remove("STACKED_CONFIG")
+        .env_remove("STACKED_APP_STATE");
     cmd
 }
 
@@ -90,7 +97,11 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
         .args(["-f", db.to_str().unwrap(), "import", "s", "HEAD~2"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     (tmp, db)
 }
 
@@ -100,14 +111,19 @@ fn row(buf: &Buffer, y: u16) -> String {
 }
 
 fn text(buf: &Buffer) -> String {
-    (0..buf.area.height).map(|y| row(buf, y)).collect::<Vec<_>>().join("\n")
+    (0..buf.area.height)
+        .map(|y| row(buf, y))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The cell `said` starts at in `buf`, if it is there.
 fn find(buf: &Buffer, said: &str) -> Option<(u16, u16)> {
     (0..buf.area.height).find_map(|y| {
         let cells: Vec<&str> = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
-        (0..cells.len()).find(|x| cells[*x..].concat().starts_with(said)).map(|x| (x as u16, y))
+        (0..cells.len())
+            .find(|x| cells[*x..].concat().starts_with(said))
+            .map(|x| (x as u16, y))
     })
 }
 
@@ -128,14 +144,20 @@ fn until(s: &Session, what: &str, wanted: impl Fn(&Output) -> bool) -> Output {
         }
     }
     match last {
-        Some(Output::Screen(buf, ..)) => panic!("never sent {what}; the last screen:\n{}", text(&buf)),
+        Some(Output::Screen(buf, ..)) => {
+            panic!("never sent {what}; the last screen:\n{}", text(&buf))
+        }
         other => panic!("never sent {what}; the last sent: {other:?}"),
     }
 }
 
 /// The screens it sends, read until one is as `wanted` says: that one.
 fn screen(s: &Session, what: &str, wanted: impl Fn(&Buffer) -> bool) -> Buffer {
-    match until(s, what, |o| matches!(o, Output::Screen(buf, ..) if wanted(buf))) {
+    match until(
+        s,
+        what,
+        |o| matches!(o, Output::Screen(buf, ..) if wanted(buf)),
+    ) {
         Output::Screen(buf, ..) => buf,
         _ => unreachable!(),
     }
@@ -171,39 +193,67 @@ fn the_window_s_editor_draws_at_its_size_and_does_what_it_is_sent() {
     press(&s, KeyCode::Down);
     screen(&s, "the second patch", |b| text(b).contains("+bee"));
     // A click on the first patch, the screen's third row, picks it.
-    s.send(Input::Click { x: 5, y: 2, right: false });
+    s.send(Input::Click {
+        x: 5,
+        y: 2,
+        right: false,
+    });
     screen(&s, "the first patch", |b| text(b).contains("+TWO"));
     // The mouse over the second: underlined, and nothing else picked; gone
     // from the grid, nothing underlined.
     s.send(Input::Hover(5, 3));
-    let buf = screen(&s, "the second patch hovered", |b| b[(5, 3)].modifier.contains(Modifier::UNDERLINED));
-    assert!(text(&buf).contains("+TWO"), "the first patch still in the middle");
+    let buf = screen(&s, "the second patch hovered", |b| {
+        b[(5, 3)].modifier.contains(Modifier::UNDERLINED)
+    });
+    assert!(
+        text(&buf).contains("+TWO"),
+        "the first patch still in the middle"
+    );
     s.send(Input::Unhover);
-    screen(&s, "the mouse gone", |b| !b[(5, 3)].modifier.contains(Modifier::UNDERLINED));
+    screen(&s, "the mouse gone", |b| {
+        !b[(5, 3)].modifier.contains(Modifier::UNDERLINED)
+    });
     // A window too small: drawn at the least the editor draws well.
     s.send(Input::Size(10, 3));
-    screen(&s, "the least screen", |b| b.area == Rect::new(0, 0, 40, 10));
+    screen(&s, "the least screen", |b| {
+        b.area == Rect::new(0, 0, 40, 10)
+    });
     s.send(Input::Size(100, 30));
-    screen(&s, "the screen as it was", |b| b.area == Rect::new(0, 0, 100, 30));
+    screen(&s, "the screen as it was", |b| {
+        b.area == Rect::new(0, 0, 100, 30)
+    });
     // The patch in $EDITOR, from its menu: the window told to wait, then
     // sent the screen after, though the editor changed nothing.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Edit this patch in $EDITOR").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Edit this patch in $EDITOR").is_some()
+    });
     let (x, y) = find(&menu, "Edit this patch in $EDITOR").unwrap();
     s.send(Input::Click { x, y, right: false });
     until(&s, "the window told to wait", |o| *o == Output::Editing);
-    screen(&s, "the screen after", |b| !text(b).contains("Edit this patch in $EDITOR"));
+    screen(&s, "the screen after", |b| {
+        !text(b).contains("Edit this patch in $EDITOR")
+    });
     // ctrl-c quits.
-    s.send(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    s.send(Input::Key(KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL,
+    )));
     until(&s, "bye", |o| *o == Output::Bye);
 }
 
 #[test]
 fn stacked_app_is_a_command_of_its_own() {
     let tmp = tempfile::tempdir().unwrap();
-    let out = stacked(&tmp.path().join("home")).args(["app", "--help"]).output().unwrap();
+    let out = stacked(&tmp.path().join("home"))
+        .args(["app", "--help"])
+        .output()
+        .unwrap();
     let help = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success() && help.starts_with("StackED: the editor in a window of its own"), "{help}");
+    assert!(
+        out.status.success() && help.starts_with("StackED: the editor in a window of its own"),
+        "{help}"
+    );
 }
 
 #[test]
@@ -211,7 +261,9 @@ fn a_database_that_cannot_be_read_is_said_before_any_window() {
     settings();
     let tmp = tempfile::tempdir().unwrap();
     // A directory where the database would be.
-    let e = Session::open(tmp.path(), tmp.path()).err().expect("no session on a directory");
+    let e = Session::open(tmp.path(), tmp.path())
+        .err()
+        .expect("no session on a directory");
     assert!(!e.0.is_empty());
 }
 
@@ -226,23 +278,34 @@ fn each_window_s_editor_runs_in_its_own_folder() {
     let elsewhere = Session::open(&db, tmp.path()).unwrap();
     there.send(Input::Size(100, 30));
     elsewhere.send(Input::Size(100, 30));
-    screen(&there, "HEAD, after the top patch", |b| text(b).contains("▶ HEAD main"));
-    screen(&elsewhere, "the patches", |b| row(b, 3).contains("Bug 2 - add b"));
-    let last = latest(&elsewhere, Duration::from_secs(2)).map(|b| text(&b)).unwrap_or_default();
+    screen(&there, "HEAD, after the top patch", |b| {
+        text(b).contains("▶ HEAD main")
+    });
+    screen(&elsewhere, "the patches", |b| {
+        row(b, 3).contains("Bug 2 - add b")
+    });
+    let last = latest(&elsewhere, Duration::from_secs(2))
+        .map(|b| text(&b))
+        .unwrap_or_default();
     assert!(!last.contains("▶ HEAD"), "{last}");
 }
 
 #[test]
-fn head_s_row_is_held_for_a_drag_and_head_dragged_onto_a_patch_is_put_down_there_in_the_window_too() {
+fn head_s_row_is_held_for_a_drag_and_head_dragged_onto_a_patch_is_put_down_there_in_the_window_too()
+{
     let (tmp, db) = setup();
     let s = Session::open(&db, &tmp.path().join("src")).unwrap();
     s.send(Input::Size(100, 30));
     // The screen the window is sent says where a press is held for a drag:
     // HEAD's row, after patch 2, and nowhere else.
-    let o = until(&s, "HEAD's row, held for a drag", |o| {
-        matches!(o, Output::Screen(b, _, _, drags) if find(b, "▶ HEAD").is_some_and(|(_, y)| !drags.is_empty() && drags.iter().all(|r| r.y == y)))
-    });
-    let Output::Screen(buf, ..) = o else { unreachable!() };
+    let o = until(
+        &s,
+        "HEAD's row, held for a drag",
+        |o| matches!(o, Output::Screen(b, _, _, drags) if find(b, "▶ HEAD").is_some_and(|(_, y)| !drags.is_empty() && drags.iter().all(|r| r.y == y))),
+    );
+    let Output::Screen(buf, ..) = o else {
+        unreachable!()
+    };
     // Where a text is in the patches pane, its 25 columns.
     let in_list = |said: &str| {
         (0..buf.area.height).find_map(|y| {
@@ -250,13 +313,21 @@ fn head_s_row_is_held_for_a_drag_and_head_dragged_onto_a_patch_is_put_down_there
             row.find(said).map(|b| (row[..b].chars().count() as u16, y))
         })
     };
-    let (head, one) = (in_list("▶ HEAD").unwrap(), in_list("Bug 1 - shout two").unwrap());
+    let (head, one) = (
+        in_list("▶ HEAD").unwrap(),
+        in_list("Bug 1 - shout two").unwrap(),
+    );
     // Pressed there, dragged onto patch 1, let go there: HEAD put down
     // under patch 1.
-    s.send(Input::Down { x: head.0, y: head.1 });
+    s.send(Input::Down {
+        x: head.0,
+        y: head.1,
+    });
     s.send(Input::Drag { x: one.0, y: one.1 });
     s.send(Input::Up { at: Some(one) });
-    screen(&s, "HEAD moved", |b| text(b).contains("HEAD is at patch 1 of s, detached"));
+    screen(&s, "HEAD moved", |b| {
+        text(b).contains("HEAD is at patch 1 of s, detached")
+    });
 }
 
 /// One editor of this process at a time submits to Phabricator: the
@@ -273,15 +344,24 @@ fn one_submit() -> std::sync::MutexGuard<'static, ()> {
 /// fetches first: D11 in work, its latest diff that first version, and its
 /// repository. What was asked of it.
 #[cfg(feature = "moz-phab")]
-fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-    let (tmp, db) = setup_with("Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11");
+fn d11_in_work() -> (
+    tempfile::TempDir,
+    PathBuf,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let (tmp, db) = setup_with(
+        "Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11",
+    );
     let raw = {
         let d = stacked::db::Db::load(&db).unwrap();
         d.patch(&d.stack("s").unwrap().patches[0]).diff.clone()
     };
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
@@ -290,14 +370,20 @@ fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex
     stacked::submit::stand_in(Some(Box::new(move |m, _| {
         seen.lock().unwrap().push(m.to_string());
         Ok(match m {
-            "differential.revision.search" => serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11", "fields": {
+            "differential.revision.search" => {
+                serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11", "fields": {
                 "title": "WIP: Bug 1 - shout two", "summary": "", "status": {"value": "changes-planned", "name": "Changes Planned"},
-                "isDraft": false, "bugzilla.bug-id": "1", "repositoryPHID": "PHID-REPO-1"}}]}),
+                "isDraft": false, "bugzilla.bug-id": "1", "repositoryPHID": "PHID-REPO-1"}}]})
+            }
             "edge.search" => serde_json::json!({"data": [], "cursor": {"after": null}}),
-            "differential.diff.search" => serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11", "refs": []}}], "cursor": {"after": null}}),
+            "differential.diff.search" => {
+                serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11", "refs": []}}], "cursor": {"after": null}})
+            }
             "differential.getrawdiff" => serde_json::Value::String(raw.clone()),
             "transaction.search" => serde_json::json!({"data": [], "cursor": {"after": null}}),
-            "diffusion.repository.search" => serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]}),
+            "diffusion.repository.search" => {
+                serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]})
+            }
             _ => return Err(format!("{m}: not asked in this test")),
         })
     })));
@@ -306,7 +392,8 @@ fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex
 
 #[cfg(feature = "moz-phab")]
 #[test]
-fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_in_the_view_its_dialog_sets_in_the_window_too() {
+fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_in_the_view_its_dialog_sets_in_the_window_too()
+ {
     let _one = one_submit();
     let (tmp, db, asked) = d11_in_work();
     let s = Session::open(&db, tmp.path()).unwrap();
@@ -323,33 +410,61 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     // what is sent read, then reviewed on a screen of its own.
     press(&s, KeyCode::Char(' '));
     click("the patch's menu", "Phabricator ", false);
-    click("the patch's Phabricator menu", "Submit to Phabricator as WIP", false);
+    click(
+        "the patch's Phabricator menu",
+        "Submit to Phabricator as WIP",
+        false,
+    );
     // Read, it waits in the banner: Esc goes there, a click on its line
     // opens it.
-    screen(&s, "the banner", |b| text(b).contains("1 submit is ready to send"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 submit is ready to send")
+    });
     press(&s, KeyCode::Esc);
     click("the submit's line", "⇡ The submit of patch 1", false);
-    screen(&s, "the review of the submit", |b| text(b).contains("D11: what is sent to Phabricator, for your review"));
+    screen(&s, "the review of the submit", |b| {
+        text(b).contains("D11: what is sent to Phabricator, for your review")
+    });
     // A right click there opens its menu, as Esc does: its view of the
     // code, clicked, opens the dialog of the views of the interdiffs.
-    s.send(Input::Click { x: 60, y: 12, right: true });
+    s.send(Input::Click {
+        x: 60,
+        y: 12,
+        right: true,
+    });
     click("the review's menu", "The view of the code…", false);
     // A click on what is compared opens its list; one on the code there
     // sets it, the code unified at once, as the middle draws a patch; Done
     // keeps it.
     click("the dialog", "Compare: [the two diffs]", false);
     click("the list of what is compared", "│ the code ", false);
-    screen(&s, "the code set", |b| find(b, "Compare: [the code]").is_some());
+    screen(&s, "the code set", |b| {
+        find(b, "Compare: [the code]").is_some()
+    });
     press(&s, KeyCode::End);
     press(&s, KeyCode::Enter);
-    screen(&s, "the code unified", |b| text(b).contains(" · change unified") && find(b, "Compare: [").is_none() && text(b).lines().any(|l| l.trim_end() == "a.txt"));
+    screen(&s, "the code unified", |b| {
+        text(b).contains(" · change unified")
+            && find(b, "Compare: [").is_none()
+            && text(b).lines().any(|l| l.trim_end() == "a.txt")
+    });
     // Esc opens the menu again; Go back there sends nothing.
     press(&s, KeyCode::Esc);
     click("the review's menu again", "Go back", false);
-    screen(&s, "nothing sent", |b| text(b).contains("nothing was sent to Phabricator"));
+    screen(&s, "nothing sent", |b| {
+        text(b).contains("nothing was sent to Phabricator")
+    });
     let asked = asked.lock().unwrap().clone();
-    assert!(!asked.iter().any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"), "{asked:?}");
-    s.send(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    assert!(
+        !asked
+            .iter()
+            .any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"),
+        "{asked:?}"
+    );
+    s.send(Input::Key(KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL,
+    )));
     until(&s, "bye", |o| *o == Output::Bye);
     stacked::submit::stand_in(None);
 }
@@ -359,7 +474,8 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
 fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_window_too() {
     let _one = one_submit();
     let (tmp, db) = setup();
-    let arc = r#"{"phabricator.uri": "https://phabricator.example.com/", "repository.callsign": "TEST"}"#;
+    let arc =
+        r#"{"phabricator.uri": "https://phabricator.example.com/", "repository.callsign": "TEST"}"#;
     std::fs::write(tmp.path().join("src/.arcconfig"), arc).unwrap();
     // A stand-in for Phabricator, which knows the repository alone, and
     // says what was asked of it.
@@ -368,7 +484,9 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_window_too() {
     stacked::submit::stand_in(Some(Box::new(move |m, _| {
         seen.lock().unwrap().push(m.to_string());
         match m {
-            "diffusion.repository.search" => Ok(serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]})),
+            "diffusion.repository.search" => {
+                Ok(serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]}))
+            }
             _ => Err(format!("{m}: not asked in this test")),
         }
     })));
@@ -378,25 +496,36 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_window_too() {
     // The first patch's menu, its `Phabricator` item clicked, then the
     // submit in that menu: what is sent is read, then the dialog says it.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Phabricator ").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Phabricator ").is_some()
+    });
     let (x, y) = find(&menu, "Phabricator ").unwrap();
     s.send(Input::Click { x, y, right: false });
     let item = "Submit to Phabricator as WIP";
-    let menu = screen(&s, "the patch's Phabricator menu", |b| find(b, item).is_some());
+    let menu = screen(&s, "the patch's Phabricator menu", |b| {
+        find(b, item).is_some()
+    });
     let (x, y) = find(&menu, item).unwrap();
     s.send(Input::Click { x, y, right: false });
     // Read, it waits in the banner: Esc goes there, a click on its line
     // opens it.
-    screen(&s, "the banner", |b| text(b).contains("1 submit is ready to send"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 submit is ready to send")
+    });
     press(&s, KeyCode::Esc);
     let line = "⇡ The submit of patch 1";
     let banner = screen(&s, "the submit's line", |b| find(b, line).is_some());
     let (x, y) = find(&banner, line).unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the dialog", |b| text(b).contains("send patch 1 to Phabricator as a new revision?") && text(b).contains("Patch 1 is sent to Phabricator, at"));
+    screen(&s, "the dialog", |b| {
+        text(b).contains("send patch 1 to Phabricator as a new revision?")
+            && text(b).contains("Patch 1 is sent to Phabricator, at")
+    });
     // Esc: nothing is sent, nothing having been but read.
     press(&s, KeyCode::Esc);
-    screen(&s, "the dialog closed", |b| !text(b).contains("send patch 1 to Phabricator"));
+    screen(&s, "the dialog closed", |b| {
+        !text(b).contains("send patch 1 to Phabricator")
+    });
     assert_eq!(*asked.lock().unwrap(), ["diffusion.repository.search"]);
     stacked::submit::stand_in(None);
 }
@@ -404,31 +533,48 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_window_too() {
 #[cfg(feature = "moz-phab")]
 #[test]
 fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_window_too() {
-    let (tmp, db) = setup_with("Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11");
+    let (tmp, db) = setup_with(
+        "Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11",
+    );
     // A stand-in for Phabricator, answering the fetches and the pulls of
     // the editors of this database alone: D11 needs review, its latest diff
     // the first patch's, but `Two` where the patch says `TWO`; and, once
     // `commented` says so, ann's comment on it.
     let d = stacked::db::Db::load(&db).unwrap();
-    let raw = d.patch(&d.stack("s").unwrap().patches[0]).diff.replace("+TWO", "+Two");
+    let raw = d
+        .patch(&d.stack("s").unwrap().patches[0])
+        .diff
+        .replace("+TWO", "+Two");
     let commented = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let said = commented.clone();
     stacked::phab::statuses_stand_in(
         &db,
         Some(Box::new(move |m, _| match m {
-            "differential.revision.search" => Ok(serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11",
-                "fields": {"status": {"value": "needs-review"}, "title": "Bug 1 - shout two", "summary": ""}}]})),
+            "differential.revision.search" => Ok(
+                serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11",
+                "fields": {"status": {"value": "needs-review"}, "title": "Bug 1 - shout two", "summary": ""}}]}),
+            ),
             "edge.search" => Ok(serde_json::json!({"data": []})),
-            "differential.diff.search" => Ok(serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11"}}]})),
-            "differential.querydiffs" => Ok(serde_json::json!({"5": {"sourceControlBaseRevision": "", "properties": {}}})),
+            "differential.diff.search" => Ok(
+                serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11"}}]}),
+            ),
+            "differential.querydiffs" => {
+                Ok(serde_json::json!({"5": {"sourceControlBaseRevision": "", "properties": {}}}))
+            }
             "differential.getrawdiff" => Ok(serde_json::Value::String(raw.clone())),
             "transaction.search" => {
                 let ann = serde_json::json!({"type": "comment", "authorPHID": "PHID-USER-ann", "fields": {},
                     "comments": [{"phid": "c1", "version": 1, "dateCreated": 1, "content": {"raw": "Why shout?"}}]});
-                let data = if said.load(std::sync::atomic::Ordering::SeqCst) { vec![ann] } else { vec![] };
+                let data = if said.load(std::sync::atomic::Ordering::SeqCst) {
+                    vec![ann]
+                } else {
+                    vec![]
+                };
                 Ok(serde_json::json!({"data": data, "cursor": {"after": null}}))
             }
-            "user.search" => Ok(serde_json::json!({"data": [{"phid": "PHID-USER-ann", "fields": {"username": "ann"}}]})),
+            "user.search" => Ok(
+                serde_json::json!({"data": [{"phid": "PHID-USER-ann", "fields": {"username": "ann"}}]}),
+            ),
             _ => Err(format!("{m}: not asked in this test").into()),
         })),
     );
@@ -436,16 +582,23 @@ fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_wind
     s.send(Input::Size(100, 30));
     // Nothing read as the window opens: no letter yet, and the Phabricator
     // line says that D11 is not fetched yet.
-    screen(&s, "the line, not fetched yet", |b| row(b, 2).starts_with("  1 Bug 1 - shout two") && find(b, "Phabricator: D11 · not fetched yet:").is_some());
+    screen(&s, "the line, not fetched yet", |b| {
+        row(b, 2).starts_with("  1 Bug 1 - shout two")
+            && find(b, "Phabricator: D11 · not fetched yet:").is_some()
+    });
     // Fetched from the stack's `Phabricator` menu, its items clicked.
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Char(' '));
     let entry = "Phabricator ";
-    let menu = screen(&s, "the stack's menu", |b| find(b, "History…").is_some() && find(b, entry).is_some());
+    let menu = screen(&s, "the stack's menu", |b| {
+        find(b, "History…").is_some() && find(b, entry).is_some()
+    });
     let (x, y) = find(&menu, entry).unwrap();
     s.send(Input::Click { x, y, right: false });
     let item = "Fetch the latest from Phabricator";
-    let menu = screen(&s, "the stack's Phabricator menu", |b| find(b, "on Phabricator").is_some() && find(b, item).is_some());
+    let menu = screen(&s, "the stack's Phabricator menu", |b| {
+        find(b, "on Phabricator").is_some() && find(b, item).is_some()
+    });
     let (x, y) = find(&menu, item).unwrap();
     s.send(Input::Click { x, y, right: false });
     press(&s, KeyCode::Down);
@@ -455,18 +608,25 @@ fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_wind
     // so on the same screen.
     let line = "Phabricator: D11 · Needs Review · the diff differs · no new comments";
     screen(&s, "the status, its mark and the Phabricator line", |b| {
-        row(b, 2).starts_with("  1 [R]✗ Bug 1 - shout two") && row(b, 3).starts_with("  2      Bug 2 - add b") && find(b, line).is_some()
+        row(b, 2).starts_with("  1 [R]✗ Bug 1 - shout two")
+            && row(b, 3).starts_with("  2      Bug 2 - add b")
+            && find(b, line).is_some()
     });
     // Listing files, a letter and a mark too, the title folded under itself
     // where the pane, as wide as listing files needs, is narrower.
     press(&s, KeyCode::Left);
-    screen(&s, "the letter", |b| row(b, 2).starts_with("  1 [R]✗ Bug 1 - shout ") && row(b, 3).starts_with("         two "));
+    screen(&s, "the letter", |b| {
+        row(b, 2).starts_with("  1 [R]✗ Bug 1 - shout ") && row(b, 3).starts_with("         two ")
+    });
     // Space on the line: what differs, on a screen of its own, Phabricator's
     // line of the diff taken out; Esc, back on the line.
     for k in [KeyCode::Right, KeyCode::Up, KeyCode::Char(' ')] {
         press(&s, k);
     }
-    screen(&s, "what differs", |b| find(b, "D11 on Phabricator, then patch 1 as it is").is_some() && (0..b.area.height).any(|y| row(b, y).starts_with("-+Two")));
+    screen(&s, "what differs", |b| {
+        find(b, "D11 on Phabricator, then patch 1 as it is").is_some()
+            && (0..b.area.height).any(|y| row(b, y).starts_with("-+Two"))
+    });
     press(&s, KeyCode::Esc);
     screen(&s, "the line again", |b| find(b, line).is_some());
     // Its menu: what differs, and D11 pulled, clicked: ann's comment, and
@@ -475,15 +635,28 @@ fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_wind
     press(&s, KeyCode::Enter);
     let item = "Pull D11 from Phabricator";
     let menu = screen(&s, "the line's menu", |b| find(b, item).is_some());
-    assert!(find(&menu, "What differs from D11 on Phabricator…").is_some(), "{}", text(&menu));
+    assert!(
+        find(&menu, "What differs from D11 on Phabricator…").is_some(),
+        "{}",
+        text(&menu)
+    );
     let (x, y) = find(&menu, item).unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "what the pull brought", |b| find(b, "1 new version and 1 new comment from D11: they wait for your review").is_some());
+    screen(&s, "what the pull brought", |b| {
+        find(
+            b,
+            "1 new version and 1 new comment from D11: they wait for your review",
+        )
+        .is_some()
+    });
     // Its review opens from the banner: the new version, an operation of
     // the stack's change, and the comment.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "the pull's review", |b| find(b, " pulled from Phabricator: ").is_some() && find(b, "· modify  1 Bug 1 - shout two").is_some());
+    screen(&s, "the pull's review", |b| {
+        find(b, " pulled from Phabricator: ").is_some()
+            && find(b, "· modify  1 Bug 1 - shout two").is_some()
+    });
     stacked::phab::statuses_stand_in(&db, None);
 }
 
@@ -492,7 +665,10 @@ fn one_sets_the_change_from_a_version_to_the_next_as_a_patch_of_its_own_in_the_w
     let (tmp, db) = setup();
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
@@ -501,10 +677,14 @@ fn one_sets_the_change_from_a_version_to_the_next_as_a_patch_of_its_own_in_the_w
     screen(&s, "the patches", |b| text(b).contains("Bug 2 - add b"));
     // The first patch's versions, from its menu.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Versions of this patch…").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Versions of this patch…").is_some()
+    });
     let (x, y) = find(&menu, "Versions of this patch…").unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the versions", |b| text(b).contains("what changed from the version before"));
+    screen(&s, "the versions", |b| {
+        text(b).contains("what changed from the version before")
+    });
     // 1, the dialog of the views of the interdiffs; a click on what is
     // compared opens its list, and a click on the code there sets it: the
     // change from v1 to v2 as a patch of its own at once, its files read
@@ -512,17 +692,37 @@ fn one_sets_the_change_from_a_version_to_the_next_as_a_patch_of_its_own_in_the_w
     press(&s, KeyCode::Char('1'));
     let line = "Compare: [the two diffs]";
     let dialog = screen(&s, "the dialog of 1", |b| find(b, line).is_some());
-    assert!(find(&dialog, "View: [interdiff]").is_some(), "{}", text(&dialog));
+    assert!(
+        find(&dialog, "View: [interdiff]").is_some(),
+        "{}",
+        text(&dialog)
+    );
     let (x, y) = find(&dialog, line).unwrap();
     s.send(Input::Click { x, y, right: false });
-    let list = screen(&s, "the list of what is compared", |b| find(b, "│ the code ").is_some());
+    let list = screen(&s, "the list of what is compared", |b| {
+        find(b, "│ the code ").is_some()
+    });
     let (x, y) = find(&list, "│ the code ").unwrap();
-    s.send(Input::Click { x: x + 2, y, right: false });
-    screen(&s, "the code set", |b| find(b, "Compare: [the code]").is_some());
+    s.send(Input::Click {
+        x: x + 2,
+        y,
+        right: false,
+    });
+    screen(&s, "the code set", |b| {
+        find(b, "Compare: [the code]").is_some()
+    });
     press(&s, KeyCode::End);
     press(&s, KeyCode::Enter);
-    screen(&s, "the change", |b| text(b).contains("The code is the change from v1 to v2") && text(b).lines().any(|l| l.trim_end().ends_with("+Two") && !l.contains("++Two")));
-    s.send(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    screen(&s, "the change", |b| {
+        text(b).contains("The code is the change from v1 to v2")
+            && text(b)
+                .lines()
+                .any(|l| l.trim_end().ends_with("+Two") && !l.contains("++Two"))
+    });
+    s.send(Input::Key(KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL,
+    )));
     until(&s, "bye", |o| *o == Output::Bye);
 }
 
@@ -544,10 +744,14 @@ fn one_sets_the_view_of_the_interdiffs_of_a_patch_s_versions_in_the_window_too()
     screen(&s, "the patches", |b| row(b, 4).contains("Bug 2 - add b"));
     // The first patch's versions, from its menu.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Versions of this patch…").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Versions of this patch…").is_some()
+    });
     let (x, y) = find(&menu, "Versions of this patch…").unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the versions", |b| text(b).contains("what changed from the version before"));
+    screen(&s, "the versions", |b| {
+        text(b).contains("what changed from the version before")
+    });
     // 1: the dialog of the views of the interdiffs; a click on the view
     // opens its list, and a click on side by side there sets it, the
     // version's pane side by side at once, each half under a heading of its
@@ -555,14 +759,27 @@ fn one_sets_the_view_of_the_interdiffs_of_a_patch_s_versions_in_the_window_too()
     press(&s, KeyCode::Char('1'));
     let line = "View: [interdiff]";
     let dialog = screen(&s, "the dialog of 1", |b| find(b, line).is_some());
-    assert!(find(&dialog, "Compare: [the two diffs]").is_some(), "{}", text(&dialog));
+    assert!(
+        find(&dialog, "Compare: [the two diffs]").is_some(),
+        "{}",
+        text(&dialog)
+    );
     let (x, y) = find(&dialog, line).unwrap();
     s.send(Input::Click { x, y, right: false });
-    let list = screen(&s, "the list of the views", |b| find(b, "│ side by side ").is_some());
+    let list = screen(&s, "the list of the views", |b| {
+        find(b, "│ side by side ").is_some()
+    });
     let (x, y) = find(&list, "│ side by side ").unwrap();
-    s.send(Input::Click { x: x + 2, y, right: false });
+    s.send(Input::Click {
+        x: x + 2,
+        y,
+        right: false,
+    });
     screen(&s, "the versions side by side", |b| text(b).contains("│v2"));
-    s.send(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    s.send(Input::Key(KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL,
+    )));
     until(&s, "bye", |o| *o == Output::Bye);
 }
 
@@ -571,7 +788,10 @@ fn one_sets_only_what_the_patches_changed_of_a_patch_s_versions_in_the_window_to
     let (tmp, db) = setup();
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
@@ -580,10 +800,14 @@ fn one_sets_only_what_the_patches_changed_of_a_patch_s_versions_in_the_window_to
     screen(&s, "the patches", |b| text(b).contains("Bug 2 - add b"));
     // The first patch's versions, from its menu.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Versions of this patch…").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Versions of this patch…").is_some()
+    });
     let (x, y) = find(&menu, "Versions of this patch…").unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the versions", |b| text(b).contains("what changed from the version before"));
+    screen(&s, "the versions", |b| {
+        text(b).contains("what changed from the version before")
+    });
     // 1, the dialog of the views of the interdiffs; a click on the lines
     // opens their list, and a click on only what changed there sets it:
     // the version's pane drawn at once without the lines the two versions
@@ -593,14 +817,28 @@ fn one_sets_only_what_the_patches_changed_of_a_patch_s_versions_in_the_window_to
     let dialog = screen(&s, "the dialog of 1", |b| find(b, line).is_some());
     let (x, y) = find(&dialog, line).unwrap();
     s.send(Input::Click { x, y, right: false });
-    let list = screen(&s, "the list of the lines", |b| find(b, "│ only what changed ").is_some());
+    let list = screen(&s, "the list of the lines", |b| {
+        find(b, "│ only what changed ").is_some()
+    });
     let (x, y) = find(&list, "│ only what changed ").unwrap();
-    s.send(Input::Click { x: x + 2, y, right: false });
-    screen(&s, "the lines set", |b| find(b, "Lines: [only what changed]").is_some());
+    s.send(Input::Click {
+        x: x + 2,
+        y,
+        right: false,
+    });
+    screen(&s, "the lines set", |b| {
+        find(b, "Lines: [only what changed]").is_some()
+    });
     press(&s, KeyCode::End);
     press(&s, KeyCode::Enter);
-    screen(&s, "only what changed", |b| text(b).contains("lines are left out here.") && text(b).lines().any(|l| l.trim_end().ends_with("++Two")));
-    s.send(Input::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
+    screen(&s, "only what changed", |b| {
+        text(b).contains("lines are left out here.")
+            && text(b).lines().any(|l| l.trim_end().ends_with("++Two"))
+    });
+    s.send(Input::Key(KeyEvent::new(
+        KeyCode::Char('c'),
+        KeyModifiers::CONTROL,
+    )));
     until(&s, "bye", |o| *o == Output::Bye);
 }
 
@@ -624,12 +862,17 @@ fn a_message_s_long_lines_are_wrapped_from_its_patch_s_menu_in_the_window_too() 
     let menu = screen(&s, "the patch's menu", |b| find(b, item).is_some());
     let (x, y) = find(&menu, item).unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the edit landed", |b| text(b).contains("at 72 columns: it waits for your review"));
+    screen(&s, "the edit landed", |b| {
+        text(b).contains("at 72 columns: it waits for your review")
+    });
     // Nothing changes in the stack before the review accepts it.
     assert_eq!(message(&db), before);
     let d = stacked::db::Db::load(&db).unwrap();
     let queue = stacked::held::queue(&d, "s");
-    assert!(queue.len() == 1 && stacked::held::by_hand(queue[0]), "{queue:?}");
+    assert!(
+        queue.len() == 1 && stacked::held::by_hand(queue[0]),
+        "{queue:?}"
+    );
 }
 
 #[test]
@@ -652,36 +895,74 @@ fn move_head_says_why_it_does_not_move_head_in_the_window_too() {
     let item = "Move HEAD…";
     let menu = screen(&s, "the stack's menu", |b| find(b, item).is_some());
     let (x, y) = find(&menu, item).unwrap();
-    assert!(!menu[(x, y)].modifier.contains(Modifier::DIM), "{}", text(&menu));
+    assert!(
+        !menu[(x, y)].modifier.contains(Modifier::DIM),
+        "{}",
+        text(&menu)
+    );
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the view", |b| find(b, " why Move HEAD does not move HEAD").is_some() && text(b).contains("Move HEAD does not move HEAD from there"));
+    screen(&s, "the view", |b| {
+        find(b, " why Move HEAD does not move HEAD").is_some()
+            && text(b).contains("Move HEAD does not move HEAD from there")
+    });
     // ↓: the commit, then what to do, the command on a line of its own.
     press(&s, KeyCode::Down);
-    screen(&s, "the commit", |b| text(b).contains("only in your checkout") && text(b).contains("      git branch my-work "));
+    screen(&s, "the commit", |b| {
+        text(b).contains("only in your checkout") && text(b).contains("      git branch my-work ")
+    });
     // Esc: back to the patches.
     press(&s, KeyCode::Esc);
-    screen(&s, "the patches again", |b| text(b).contains("└○ Mine") && find(b, " why Move HEAD does not move HEAD").is_none());
+    screen(&s, "the patches again", |b| {
+        text(b).contains("└○ Mine") && find(b, " why Move HEAD does not move HEAD").is_none()
+    });
 }
 
 #[test]
-fn the_stacked_button_opens_configure_whose_test_buttons_say_stacked_shows_no_notices_in_the_window_too() {
+fn the_stacked_button_opens_configure_whose_test_buttons_say_stacked_shows_no_notices_in_the_window_too()
+ {
     let (tmp, db) = setup();
     let s = Session::open(&db, &tmp.path().join("src")).unwrap();
     s.send(Input::Size(200, 120));
-    screen(&s, "the patches", |b| text(b).contains("Bug 2 - add b") && row(b, 0).starts_with(" < stacked > · "));
+    screen(&s, "the patches", |b| {
+        text(b).contains("Bug 2 - add b") && row(b, 0).starts_with(" < stacked > · ")
+    });
     // A click on the button: its menu, Configure… in it; clicked, the
     // Configure screen.
-    s.send(Input::Click { x: 3, y: 0, right: false });
+    s.send(Input::Click {
+        x: 3,
+        y: 0,
+        right: false,
+    });
     let menu = screen(&s, "the button's menu", |b| find(b, "Configure…").is_some());
     let (x, y) = find(&menu, "Configure…").unwrap();
     s.send(Input::Click { x, y, right: false });
-    let buf = screen(&s, "the Configure screen", |b| find(b, " web.notifications ").is_some());
+    let buf = screen(&s, "the Configure screen", |b| {
+        find(b, " web.notifications ").is_some()
+    });
     // The notice's test button, dim: clicked, why said.
     let (_, y) = find(&buf, " web.notifications ").unwrap();
-    let x = (0..buf.area.width).find(|&x| row(&buf, y)[..].chars().skip(x as usize).collect::<String>().starts_with("< Test >")).unwrap();
-    assert!(buf[(x, y)].modifier.contains(Modifier::DIM), "{}", row(&buf, y));
-    s.send(Input::Click { x: x + 2, y, right: false });
-    screen(&s, "why it is grayed", |b| text(b).contains("StackED shows no notices: they are stacked web's, shown in its page."));
+    let x = (0..buf.area.width)
+        .find(|&x| {
+            row(&buf, y)[..]
+                .chars()
+                .skip(x as usize)
+                .collect::<String>()
+                .starts_with("< Test >")
+        })
+        .unwrap();
+    assert!(
+        buf[(x, y)].modifier.contains(Modifier::DIM),
+        "{}",
+        row(&buf, y)
+    );
+    s.send(Input::Click {
+        x: x + 2,
+        y,
+        right: false,
+    });
+    screen(&s, "why it is grayed", |b| {
+        text(b).contains("StackED shows no notices: they are stacked web's, shown in its page.")
+    });
 }
 
 #[test]
@@ -689,7 +970,11 @@ fn the_stack_s_lint_is_offered_on_its_menu_in_the_window_too() {
     let (tmp, db) = setup();
     let src = tmp.path().join("src");
     std::fs::create_dir_all(src.join(".stacked")).unwrap();
-    std::fs::write(src.join(".stacked/local.toml"), "[lint]\ncommand = \"./lint.sh --fix\"\n").unwrap();
+    std::fs::write(
+        src.join(".stacked/local.toml"),
+        "[lint]\ncommand = \"./lint.sh --fix\"\n",
+    )
+    .unwrap();
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(100, 30));
     screen(&s, "the patches", |b| row(b, 3).contains("Bug 2 - add b"));
@@ -697,7 +982,9 @@ fn the_stack_s_lint_is_offered_on_its_menu_in_the_window_too() {
     // checkout. Nothing is linted here: the item is not chosen.
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Char(' '));
-    screen(&s, "the stack's menu", |b| find(b, "Lint the stack (./lint.sh --fix)").is_some());
+    screen(&s, "the stack's menu", |b| {
+        find(b, "Lint the stack (./lint.sh --fix)").is_some()
+    });
 }
 
 #[test]
@@ -705,8 +992,16 @@ fn the_ask_dialog_opens_with_nothing_set_is_clicked_and_asks_later_in_the_window
     let (tmp, db) = setup();
     // A comment on the stack, for its menu to ask about.
     let (home, file) = (tmp.path().join("home"), db.to_str().unwrap());
-    let out = stacked(&home).current_dir(tmp.path()).args(["-f", file, "comment", "s", "Why?"]).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = stacked(&home)
+        .current_dir(tmp.path())
+        .args(["-f", file, "comment", "s", "Why?"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // The editors of this process run as claude a program no folder of the
     // PATH holds: Ask Now grayed, saying so, no network checked, and no
     // agent ever asked.
@@ -716,51 +1011,98 @@ fn the_ask_dialog_opens_with_nothing_set_is_clicked_and_asks_later_in_the_window
     s.send(Input::Size(120, 30));
     screen(&s, "the patches", |b| text(b).contains("Bug 2 - add b"));
     press(&s, KeyCode::Home);
-    screen(&s, "the stack in the middle", |b| text(b).contains("the stack s · 2 patches"));
+    screen(&s, "the stack in the middle", |b| {
+        text(b).contains("the stack s · 2 patches")
+    });
     press(&s, KeyCode::Char(' '));
     let click = |(x, y): (u16, u16)| s.send(Input::Click { x, y, right: false });
     // Ask agent about all…, clicked: its dialog, nothing set, its buttons
     // under its lines, Ask Now and Ask Later dim, and why they are.
-    let menu = screen(&s, "the stack's menu", |b| find(b, "Ask agent about all…").is_some());
+    let menu = screen(&s, "the stack's menu", |b| {
+        find(b, "Ask agent about all…").is_some()
+    });
     click(find(&menu, "Ask agent about all…").unwrap());
     let dialog = screen(&s, "the dialog", |b| find(b, "Permission: [ — ]").is_some());
-    for said in ["ask the agent about the comments listed on the stack", "Effort: [ — ]", "< Ask Now >   < Ask Later >   < Cancel >"] {
-        assert!(find(&dialog, said).is_some(), "{said:?} in:\n{}", text(&dialog));
+    for said in [
+        "ask the agent about the comments listed on the stack",
+        "Effort: [ — ]",
+        "< Ask Now >   < Ask Later >   < Cancel >",
+    ] {
+        assert!(
+            find(&dialog, said).is_some(),
+            "{said:?} in:\n{}",
+            text(&dialog)
+        );
     }
-    assert!(find(&dialog, &format!("Ask Now is grayed: {none} is not found")).is_some(), "{}", text(&dialog));
+    assert!(
+        find(&dialog, &format!("Ask Now is grayed: {none} is not found")).is_some(),
+        "{}",
+        text(&dialog)
+    );
     for button in ["< Ask Now >", "< Ask Later >"] {
         let (x, y) = find(&dialog, button).unwrap();
-        assert!(dialog[(x, y)].style().add_modifier.contains(Modifier::DIM), "{button} dim");
+        assert!(
+            dialog[(x, y)].style().add_modifier.contains(Modifier::DIM),
+            "{button} dim"
+        );
     }
     let (x, y) = find(&dialog, "< Cancel >").unwrap();
-    assert!(!dialog[(x, y)].style().add_modifier.contains(Modifier::DIM), "Cancel can be pressed");
+    assert!(
+        !dialog[(x, y)].style().add_modifier.contains(Modifier::DIM),
+        "Cancel can be pressed"
+    );
     // A click on the permission's line opens the list of its options under
     // it, and a click on one of them picks it; on the effort's line, Enter
     // opens its list, on low, and Enter again sets it.
     click(find(&dialog, "Permission: [ — ]").unwrap());
-    let list = screen(&s, "the permission's list", |b| find(b, "│ answer only ").is_some());
+    let list = screen(&s, "the permission's list", |b| {
+        find(b, "│ answer only ").is_some()
+    });
     let (x, y) = find(&list, "│ answer only ").unwrap();
     click((x + 2, y));
-    screen(&s, "answer only", |b| find(b, "Permission: [answer only]").is_some() && find(b, "│ answer only ").is_none());
+    screen(&s, "answer only", |b| {
+        find(b, "Permission: [answer only]").is_some() && find(b, "│ answer only ").is_none()
+    });
     press(&s, KeyCode::Down);
     press(&s, KeyCode::Enter);
-    screen(&s, "the model's list", |b| find(b, "│ claude-sonnet-5-5 │").is_some());
+    screen(&s, "the model's list", |b| {
+        find(b, "│ claude-sonnet-5-5 │").is_some()
+    });
     press(&s, KeyCode::Down);
     press(&s, KeyCode::Enter);
-    screen(&s, "the model", |b| find(b, "Model: [claude-sonnet-5-5]").is_some());
+    screen(&s, "the model", |b| {
+        find(b, "Model: [claude-sonnet-5-5]").is_some()
+    });
     press(&s, KeyCode::Down);
     press(&s, KeyCode::Enter);
     screen(&s, "the effort's list", |b| find(b, "│ xhigh  │").is_some());
     press(&s, KeyCode::Enter);
     let set = screen(&s, "low", |b| find(b, "Effort: [low]").is_some());
     let (x, y) = find(&set, "< Ask Later >").unwrap();
-    assert!(!set[(x, y)].style().add_modifier.contains(Modifier::DIM), "Ask Later can be pressed");
+    assert!(
+        !set[(x, y)].style().add_modifier.contains(Modifier::DIM),
+        "Ask Later can be pressed"
+    );
     // Ask Later, clicked: in the batch, at what the dialog set.
     click((x + 2, y));
-    screen(&s, "batched", |b| text(b).contains("batched (answer only): 1 ask in the batch"));
+    screen(&s, "batched", |b| {
+        text(b).contains("batched (answer only): 1 ask in the batch")
+    });
     let d = stacked::db::Db::load(&db).unwrap();
-    let q = d.stack_notes("s").into_iter().find_map(|n| n.queued.clone()).expect("batched");
-    assert_eq!((q.batched(), q.way, q.model.as_deref(), q.effort), (true, stacked::db::Way::Answer, Some("claude-sonnet-5-5"), Some(stacked::db::Effort::Low)));
+    let q = d
+        .stack_notes("s")
+        .into_iter()
+        .find_map(|n| n.queued.clone())
+        .expect("batched");
+    assert_eq!(
+        (q.batched(), q.way, q.model.as_deref(), q.effort),
+        (
+            true,
+            stacked::db::Way::Answer,
+            Some("claude-sonnet-5-5"),
+            Some(stacked::db::Effort::Low)
+        )
+    );
 }
 
 /// The links a stand-in for the program that opens web links, in `dir`,
@@ -779,7 +1121,11 @@ fn opened_by_stand_in(dir: &Path) -> impl Fn(usize) -> Vec<String> {
     move |n| {
         let started = Instant::now();
         loop {
-            let all: Vec<String> = std::fs::read_to_string(&log).unwrap_or_default().lines().map(String::from).collect();
+            let all: Vec<String> = std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .map(String::from)
+                .collect();
             if all.len() >= n || started.elapsed() > PATIENCE {
                 return all;
             }
@@ -789,9 +1135,15 @@ fn opened_by_stand_in(dir: &Path) -> impl Fn(usize) -> Vec<String> {
 }
 
 #[test]
-fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_a_message_with_o_in_the_window_too() {
+fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_a_message_with_o_in_the_window_too()
+ {
     let (tmp, db) = setup();
-    let here = tmp.path().file_name().unwrap().to_string_lossy().to_string();
+    let here = tmp
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
     let why = format!("https://example.com/{here}/why");
     let docs = format!("https://example.com/{here}/docs");
     // Patch 1's message says where to read why; your comment on its title,
@@ -830,7 +1182,9 @@ fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_
     let menu = screen(&s, "the line's menu", |b| find(b, &item).is_some());
     let (x, y) = find(&menu, &item).unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the link opened", |b| text(b).contains(&format!("opened {why} in your browser")));
+    screen(&s, "the link opened", |b| {
+        text(b).contains(&format!("opened {why} in your browser"))
+    });
     assert_eq!(opened(1), std::slice::from_ref(&why));
     // o, the cursor on the line, opens it again: the status line says so
     // while the stand-in is held, then once it has, the editor free to open
@@ -838,20 +1192,27 @@ fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_
     let hold = tmp.path().join("hold");
     std::fs::write(&hold, "").unwrap();
     press(&s, KeyCode::Char('o'));
-    screen(&s, "the link opening", |b| text(b).contains(&format!("opening {why}…")));
+    screen(&s, "the link opening", |b| {
+        text(b).contains(&format!("opening {why}…"))
+    });
     std::fs::remove_file(&hold).unwrap();
-    let buf = screen(&s, "the link opened again", |b| text(b).contains(&format!("opened {why} in your browser")));
+    let buf = screen(&s, "the link opened again", |b| {
+        text(b).contains(&format!("opened {why} in your browser"))
+    });
     assert_eq!(opened(2), [why.clone(), why.clone()]);
     // A right click on the line of the comment, on that screen, the last
     // sent: its menu has the link, named by its text, which opens it.
     let comment = "▎   Read the docs";
-    let (x, y) = find(&buf, comment).unwrap_or_else(|| panic!("no comment's line:\n{}", text(&buf)));
+    let (x, y) =
+        find(&buf, comment).unwrap_or_else(|| panic!("no comment's line:\n{}", text(&buf)));
     s.send(Input::Click { x, y, right: true });
     let item = "Open \"the docs\" in your browser";
     let menu = screen(&s, "the comment's menu", |b| find(b, item).is_some());
     let (x, y) = find(&menu, item).unwrap();
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the comment's link opened", |b| text(b).contains(&format!("opened {docs} in your browser")));
+    screen(&s, "the comment's link opened", |b| {
+        text(b).contains(&format!("opened {docs} in your browser"))
+    });
     assert_eq!(opened(3), [why.clone(), why, docs]);
 }
 
@@ -897,7 +1258,11 @@ fn file_menu(state: &Path) -> (File, Receiver<Opened>, Woken) {
     let wake = move || {
         woke.fetch_add(1, Ordering::Relaxed);
     };
-    (File::new(to, Box::new(wake), state.to_path_buf()), from, Woken(woken))
+    (
+        File::new(to, Box::new(wake), state.to_path_buf()),
+        from,
+        Woken(woken),
+    )
 }
 
 #[test]
@@ -915,7 +1280,11 @@ fn file_open_opens_each_database_picked_in_a_window_of_its_own() {
         ..Default::default()
     };
     file.open(&picked);
-    assert!(picked.said.borrow().is_empty(), "{:?}", picked.said.borrow());
+    assert!(
+        picked.said.borrow().is_empty(),
+        "{:?}",
+        picked.said.borrow()
+    );
     let opened: Vec<Opened> = from.try_iter().collect();
     let paths: Vec<PathBuf> = opened.iter().map(|o| o.path.clone()).collect();
     assert_eq!(paths, [db.clone(), inside.clone(), db.clone()]);
@@ -924,9 +1293,15 @@ fn file_open_opens_each_database_picked_in_a_window_of_its_own() {
     for o in &opened {
         o.session.send(Input::Size(100, 30));
     }
-    screen(&opened[1].session, "HEAD, the database being in the checkout", |b| text(b).contains("▶ HEAD main"));
+    screen(
+        &opened[1].session,
+        "HEAD, the database being in the checkout",
+        |b| text(b).contains("▶ HEAD main"),
+    );
     for o in [&opened[0], &opened[2]] {
-        screen(&o.session, "the patches", |b| row(b, 3).contains("Bug 2 - add b"));
+        screen(&o.session, "the patches", |b| {
+            row(b, 3).contains("Bug 2 - add b")
+        });
     }
     // One that cannot be opened: said, and no window.
     let picked = Answers {
@@ -936,7 +1311,10 @@ fn file_open_opens_each_database_picked_in_a_window_of_its_own() {
     file.open(&picked);
     assert!(from.try_recv().is_err());
     let said = picked.said.borrow();
-    assert!(said.len() == 1 && said[0].starts_with("StackED cannot open"), "{said:?}");
+    assert!(
+        said.len() == 1 && said[0].starts_with("StackED cannot open"),
+        "{said:?}"
+    );
     // The panel cancelled: nothing.
     file.open(&Answers::default());
     assert!(from.try_recv().is_err());
@@ -959,8 +1337,15 @@ fn file_new_makes_an_empty_database_and_never_replaces_a_file() {
     // A database as stacked starts one, which its commands read.
     let db = stacked::db::Db::load(&new).unwrap();
     assert!(db.warnings.is_empty() && db.stacks().is_empty());
-    let out = stacked(&tmp.path().join("home")).args(["-f", new.to_str().unwrap(), "stacks"]).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = stacked(&tmp.path().join("home"))
+        .args(["-f", new.to_str().unwrap(), "stacks"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     opened.session.send(Input::Size(100, 30));
     screen(&opened.session, "the new database's screen", |_| true);
     drop(opened);
@@ -971,7 +1356,12 @@ fn file_new_makes_an_empty_database_and_never_replaces_a_file() {
     assert!(from.try_recv().is_err());
     {
         let said = named.said.borrow();
-        assert!(said.len() == 1 && said[0].contains("is there already") && said[0].contains("does not replace a file"), "{said:?}");
+        assert!(
+            said.len() == 1
+                && said[0].contains("is there already")
+                && said[0].contains("does not replace a file"),
+            "{said:?}"
+        );
     }
     assert_eq!(std::fs::read(&new).unwrap(), before);
     // A file of another kind: the same.
@@ -1005,12 +1395,19 @@ fn open_recent_lists_the_databases_opened_last_and_drops_those_gone() {
     std::fs::remove_file(&b).unwrap();
     assert_eq!(file.recent(), std::slice::from_ref(&a));
     let kept = std::fs::read_to_string(&state).unwrap();
-    assert!(kept.contains("a.jsonl") && !kept.contains("b.jsonl"), "{kept}");
+    assert!(
+        kept.contains("a.jsonl") && !kept.contains("b.jsonl"),
+        "{kept}"
+    );
     // Its item, in a menu built before: said to be gone, nothing opened.
     let answers = Answers::default();
     file.open_recent(&b, &answers);
     assert!(from.try_recv().is_err());
-    assert!(answers.said.borrow()[0].contains("is no longer there"), "{:?}", answers.said.borrow());
+    assert!(
+        answers.said.borrow()[0].contains("is no longer there"),
+        "{:?}",
+        answers.said.borrow()
+    );
     // Another: opened in a window.
     file.open_recent(&a, &answers);
     assert_eq!(from.try_recv().unwrap().path, a);
@@ -1024,32 +1421,69 @@ fn open_recent_lists_the_databases_opened_last_and_drops_those_gone() {
 fn the_bundle_is_made_as_macos_reads_an_app_and_made_again() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
-    let bundle = |dir: &Path| stacked(&home).args(["app", "--bundle"]).arg(dir).output().unwrap();
+    let bundle = |dir: &Path| {
+        stacked(&home)
+            .args(["app", "--bundle"])
+            .arg(dir)
+            .output()
+            .unwrap()
+    };
     let ok = |cmd: &mut Command| {
         let out = cmd.output().unwrap();
-        assert!(out.status.success(), "{:?}: {}", cmd.get_program(), String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{:?}: {}",
+            cmd.get_program(),
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8_lossy(&out.stdout).to_string()
     };
     let out = bundle(tmp.path());
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let app = tmp.path().join("StackED.app");
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), app.display().to_string());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        app.display().to_string()
+    );
     // As macOS reads it: its Info.plist, its signature, its icon at every
     // size, and the stacked in it, which runs.
     let contents = app.join("Contents");
-    ok(Command::new("plutil").arg("-lint").arg(contents.join("Info.plist")));
-    ok(Command::new("codesign").args(["--verify", "--strict"]).arg(&app));
+    ok(Command::new("plutil")
+        .arg("-lint")
+        .arg(contents.join("Info.plist")));
+    ok(Command::new("codesign")
+        .args(["--verify", "--strict"])
+        .arg(&app));
     let pictures = tmp.path().join("check.iconset");
     let icns = contents.join("Resources/StackED.icns");
-    ok(Command::new("iconutil").args(["-c", "iconset"]).arg(&icns).arg("-o").arg(&pictures));
-    assert_eq!(std::fs::read_dir(&pictures).unwrap().count(), 10, "16 to 512 points, each twice as dense too");
+    ok(Command::new("iconutil")
+        .args(["-c", "iconset"])
+        .arg(&icns)
+        .arg("-o")
+        .arg(&pictures));
+    assert_eq!(
+        std::fs::read_dir(&pictures).unwrap().count(),
+        10,
+        "16 to 512 points, each twice as dense too"
+    );
     let copy = contents.join("MacOS/stacked");
     let version = ok(stacked_at(&copy, &home).arg("--version"));
     assert_eq!(version.trim(), format!("stacked {}", stacked::VERSION));
     // Not by the stacked in it, which it would remove before copying.
-    let out = stacked_at(&copy, &home).args(["app", "--bundle"]).arg(tmp.path()).output().unwrap();
+    let out = stacked_at(&copy, &home)
+        .args(["app", "--bundle"])
+        .arg(tmp.path())
+        .output()
+        .unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && said.contains("this stacked is the one in"), "{said}");
+    assert!(
+        !out.status.success() && said.contains("this stacked is the one in"),
+        "{said}"
+    );
     assert!(contents.join("MacOS/stacked").exists());
     // Made again: anew.
     std::fs::write(contents.join("Resources/left.txt"), "x").unwrap();
@@ -1061,8 +1495,14 @@ fn the_bundle_is_made_as_macos_reads_an_app_and_made_again() {
     std::fs::write(other.join("StackED.app/Contents/Info.plist"), "not ours").unwrap();
     let out = bundle(&other);
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && said.contains("is there, and is not StackED: nothing changed"), "{said}");
-    assert_eq!(std::fs::read_to_string(other.join("StackED.app/Contents/Info.plist")).unwrap(), "not ours");
+    assert!(
+        !out.status.success() && said.contains("is there, and is not StackED: nothing changed"),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(other.join("StackED.app/Contents/Info.plist")).unwrap(),
+        "not ours"
+    );
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1084,11 +1524,21 @@ fn the_launcher_is_made_where_the_desktop_reads_it_and_made_again() {
     // In $XDG_DATA_HOME: the launcher in its applications, said on stdout,
     // and the icon in its icons, at each size of the theme's.
     let out = bundle(Some(&data), None);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), entry(&data).display().to_string());
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        entry(&data).display().to_string()
+    );
     let said = String::from_utf8_lossy(&out.stderr);
     let icons = data.join("icons/hicolor");
-    assert!(said.contains("StackED's launcher is made") && said.contains(&icons.display().to_string()), "{said}");
+    assert!(
+        said.contains("StackED's launcher is made") && said.contains(&icons.display().to_string()),
+        "{said}"
+    );
     // What the desktop reads: StackED, its icon, this stacked run as the
     // launcher runs it, with no terminal.
     let exe = std::fs::canonicalize(env!("CARGO_BIN_EXE_stacked")).unwrap();
@@ -1105,15 +1555,27 @@ fn the_launcher_is_made_where_the_desktop_reads_it_and_made_again() {
         assert!(text.lines().any(|l| l == line), "{line}\n{text}");
     }
     for size in [16, 24, 32, 48, 64, 128, 256, 512] {
-        let png = std::fs::read(icons.join(format!("{size}x{size}/apps/io.github.carverdamien.stacked.png"))).unwrap();
-        assert!(png.starts_with(b"\x89PNG") && u32::from_be_bytes(png[16..20].try_into().unwrap()) == size, "{size}");
+        let png = std::fs::read(icons.join(format!(
+            "{size}x{size}/apps/io.github.carverdamien.stacked.png"
+        )))
+        .unwrap();
+        assert!(
+            png.starts_with(b"\x89PNG")
+                && u32::from_be_bytes(png[16..20].try_into().unwrap()) == size,
+            "{size}"
+        );
     }
     // Without $XDG_DATA_HOME: in ~/.local/share. In DIR, if named: there.
     assert!(bundle(None, None).status.success());
     assert!(entry(&home.join(".local/share")).is_file());
     let dir = tmp.path().join("elsewhere");
     assert!(bundle(Some(&data), Some(&dir)).status.success());
-    assert!(entry(&dir).is_file() && dir.join("icons/hicolor/512x512/apps/io.github.carverdamien.stacked.png").is_file());
+    assert!(
+        entry(&dir).is_file()
+            && dir
+                .join("icons/hicolor/512x512/apps/io.github.carverdamien.stacked.png")
+                .is_file()
+    );
     // Made again: anew.
     std::fs::write(entry(&data), text.replace("Name=StackED", "Name=Old")).unwrap();
     assert!(bundle(Some(&data), None).status.success());
@@ -1122,8 +1584,15 @@ fn the_launcher_is_made_where_the_desktop_reads_it_and_made_again() {
     std::fs::write(entry(&data), "[Desktop Entry]\nExec=other\n").unwrap();
     let out = bundle(Some(&data), None);
     let said = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && said.contains("is there, and is not StackED's launcher: nothing changed"), "{said}");
-    assert_eq!(std::fs::read_to_string(entry(&data)).unwrap(), "[Desktop Entry]\nExec=other\n");
+    assert!(
+        !out.status.success()
+            && said.contains("is there, and is not StackED's launcher: nothing changed"),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(entry(&data)).unwrap(),
+        "[Desktop Entry]\nExec=other\n"
+    );
 }
 
 /// Work landed on stack `s` of `db`: an answer, the tool it could not use,
@@ -1136,7 +1605,9 @@ fn refused_work(db: &Path) {
             what: "answer".into(),
             stack: "s".into(),
             state: stacked::db::RunState::Done,
-            ask: Some(serde_json::json!({"way": "answer", "scope": "stack", "from": from, "notes": []})),
+            ask: Some(
+                serde_json::json!({"way": "answer", "scope": "stack", "from": from, "notes": []}),
+            ),
             held: Some(stacked::held::Held {
                 at: stacked::db::now(),
                 tools: vec![stacked::refusals::Refusal {
@@ -1160,18 +1631,24 @@ fn the_tools_the_agent_could_not_use_are_reviewed_in_the_window_too() {
     refused_work(&db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(100, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 tool the agent could not use"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 tool the agent could not use")
+    });
     // From the banner, its review: the section, the item refused, what the
     // agent said of it beside them.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
     screen(&s, "the review", |b| {
         let t = text(b);
-        t.contains(" tools the agent could not use") && t.contains("✗ Bash(searchfox-cli *) · refused") && t.contains("To find Foo; I used rg instead.")
+        t.contains(" tools the agent could not use")
+            && t.contains("✗ Bash(searchfox-cli *) · refused")
+            && t.contains("To find Foo; I used rg instead.")
     });
     // Enter: allowed from now on.
     press(&s, KeyCode::Enter);
-    screen(&s, "allowed", |b| text(b).contains("✓ Bash(searchfox-cli *) · from now on"));
+    screen(&s, "allowed", |b| {
+        text(b).contains("✓ Bash(searchfox-cli *) · from now on")
+    });
 }
 
 #[test]
@@ -1181,10 +1658,14 @@ fn esc_in_a_review_marks_each_count_in_green_or_red_the_rest_dim_in_the_window_t
     refused_work(&db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(100, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 tool the agent could not use"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 tool the agent could not use")
+    });
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "the review", |b| text(b).contains("✗ Bash(searchfox-cli *) · refused"));
+    screen(&s, "the review", |b| {
+        text(b).contains("✗ Bash(searchfox-cli *) · refused")
+    });
     // Esc: what the review marks, said, the count in the colour of what it
     // rejects, the rest dim, cell by cell as the terminal draws them; then,
     // allowed, in the colour of what it accepts.
@@ -1195,20 +1676,36 @@ fn esc_in_a_review_marks_each_count_in_green_or_red_the_rest_dim_in_the_window_t
         let n = label.chars().count() as u16;
         for k in 0..n {
             let c = &b[(x + k, y)];
-            assert!(c.modifier.contains(Modifier::DIM) && c.fg == ratatui::style::Color::Reset, "{said:?} at {k}: {c:?}");
+            assert!(
+                c.modifier.contains(Modifier::DIM) && c.fg == ratatui::style::Color::Reset,
+                "{said:?} at {k}: {c:?}"
+            );
         }
         for k in n..n + count.chars().count() as u16 {
             let c = &b[(x + k, y)];
-            assert!(Some(c.fg) == st.fg && !c.modifier.contains(Modifier::DIM), "{said:?} at {k}: {c:?}");
+            assert!(
+                Some(c.fg) == st.fg && !c.modifier.contains(Modifier::DIM),
+                "{said:?} at {k}: {c:?}"
+            );
         }
     };
     press(&s, KeyCode::Esc);
-    marked("tools the agent could not use: ", "✗ 1 refused", color::del());
+    marked(
+        "tools the agent could not use: ",
+        "✗ 1 refused",
+        color::del(),
+    );
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "allowed", |b| text(b).contains("✓ Bash(searchfox-cli *) · from now on"));
+    screen(&s, "allowed", |b| {
+        text(b).contains("✓ Bash(searchfox-cli *) · from now on")
+    });
     press(&s, KeyCode::Esc);
-    marked("tools the agent could not use: ", "✓ 1 allowed from now on", color::add());
+    marked(
+        "tools the agent could not use: ",
+        "✓ 1 allowed from now on",
+        color::add(),
+    );
 }
 
 /// On stack `s` of `db`, ann's thread on its first patch's title: her
@@ -1220,8 +1717,16 @@ fn pulled_work(db: &Path) {
     use stacked::thread::fenced;
     stacked::db::Db::edit(db, |d| {
         let s = d.stack("s").unwrap().clone();
-        let (first, second) = (d.patch(&s.patches[0]).clone(), d.patch(&s.patches[1]).clone());
-        let thread = [fenced("reviewer ann redacted", "Hi Da"), "Hi ann! My name is Damien".to_string(), fenced("reviewer ann edit Hi Da", "Hi Damien!")].join("\n");
+        let (first, second) = (
+            d.patch(&s.patches[0]).clone(),
+            d.patch(&s.patches[1]).clone(),
+        );
+        let thread = [
+            fenced("reviewer ann redacted", "Hi Da"),
+            "Hi ann! My name is Damien".to_string(),
+            fenced("reviewer ann edit Hi Da", "Hi Damien!"),
+        ]
+        .join("\n");
         let note = |p: &stacked::db::Patch, id: &str, text: String| Note {
             change: p.change.clone(),
             id: id.into(),
@@ -1241,7 +1746,11 @@ fn pulled_work(db: &Path) {
             state: RunState::Done,
             held: Some(stacked::held::Held {
                 at: stacked::db::now(),
-                opened: vec![note(&second, "phab:c2", fenced("reviewer ann", "Why add b?"))],
+                opened: vec![note(
+                    &second,
+                    "phab:c2",
+                    fenced("reviewer ann", "Why add b?"),
+                )],
                 ..Default::default()
             }),
             ..Default::default()
@@ -1260,18 +1769,29 @@ fn a_reviewer_s_edit_is_headed_so_and_a_pull_s_review_rejects_nothing_in_the_win
     // ann's comment as it was, redacted; her edit, by what it edits.
     screen(&s, "her edit", |b| {
         let t = text(b);
-        t.contains("▎ ann (redacted):") && t.contains("▎ ann's edit of the comment that said \"Hi Da\":")
+        t.contains("▎ ann (redacted):")
+            && t.contains("▎ ann's edit of the comment that said \"Hi Da\":")
     });
     // The pull's review: its part accepted; Delete rejects nothing, and says
     // why; closing it, nothing to reject either.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "the part", |b| text(b).contains("✓ ✉ message: Bug 2 - add b · Why add b?"));
+    screen(&s, "the part", |b| {
+        text(b).contains("✓ ✉ message: Bug 2 - add b · Why add b?")
+    });
     press(&s, KeyCode::Delete);
-    screen(&s, "why", |b| text(b).contains("a comment pulled from Phabricator cannot be rejected: close the review to file it"));
+    screen(&s, "why", |b| {
+        text(b).contains(
+            "a comment pulled from Phabricator cannot be rejected: close the review to file it",
+        )
+    });
     press(&s, KeyCode::Esc);
     let dialog = screen(&s, "the dialog", |b| text(b).contains("Keep reviewing"));
-    assert!(text(&dialog).contains("Close review") && !text(&dialog).contains("Reject all remaining"), "{}", text(&dialog));
+    assert!(
+        text(&dialog).contains("Close review") && !text(&dialog).contains("Reject all remaining"),
+        "{}",
+        text(&dialog)
+    );
 }
 
 /// On stack `s` of `db`, the agent's work at max: on its first patch's
@@ -1335,14 +1855,27 @@ fn the_effort_the_agent_was_asked_at_heads_its_turns_and_names_its_work_in_the_w
     // the banner, what landed at max.
     screen(&s, "the turns", |b| {
         let t = text(b);
-        ["▎ agent(max):", "▎ agent:", "agent(max): A shout.", "· the next: 1 reply, asked at max: \"Why add b?\""].iter().all(|said| t.contains(said))
+        [
+            "▎ agent(max):",
+            "▎ agent:",
+            "agent(max): A shout.",
+            "· the next: 1 reply, asked at max: \"Why add b?\"",
+        ]
+        .iter()
+        .all(|said| t.contains(said))
     });
     // Its review, from the banner: its title, and its reply headed so.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
     screen(&s, "the review", |b| {
         let t = text(b);
-        [" the agent's work (max): 1 reply", "▎ agent(max):", "▎   For the bees."].iter().all(|said| t.contains(said))
+        [
+            " the agent's work (max): 1 reply",
+            "▎ agent(max):",
+            "▎   For the bees.",
+        ]
+        .iter()
+        .all(|said| t.contains(said))
     });
 }
 
@@ -1351,17 +1884,42 @@ fn the_effort_the_agent_was_asked_at_heads_its_turns_and_names_its_work_in_the_w
 fn closed_on_two(tmp: &Path, db: &Path) {
     let out = stacked(&tmp.join("home"))
         .current_dir(tmp.join("src"))
-        .args(["-f", db.to_str().unwrap(), "comment", "s", "--patch", "1", "--line", "a.txt:+TWO", "why so loud?"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "comment",
+            "s",
+            "--patch",
+            "1",
+            "--line",
+            "a.txt:+TWO",
+            "why so loud?",
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let answer: Vec<String> = (1..=30).map(|n| format!("reason {n}")).collect();
     stacked::db::Db::edit(db, |d| {
         let change = d.patch(&d.stack("s")?.patches[0]).change.clone();
         let note = d.notes(&change).into_iter().next().cloned().unwrap();
-        let text = stacked::thread::append_turn(&note.text, stacked::thread::Role::Agent, &answer.join("\n"), Some("answer"));
-        d.set_note(stacked::db::Note { text, ..note.clone() })?;
-        d.set_note(stacked::db::Note { text: String::new(), ..note })
+        let text = stacked::thread::append_turn(
+            &note.text,
+            stacked::thread::Role::Agent,
+            &answer.join("\n"),
+            Some("answer"),
+        );
+        d.set_note(stacked::db::Note {
+            text,
+            ..note.clone()
+        })?;
+        d.set_note(stacked::db::Note {
+            text: String::new(),
+            ..note
+        })
     })
     .unwrap();
 }
@@ -1445,7 +2003,13 @@ fn editor_box(buf: &Buffer) -> Option<(Vec<String>, u16)> {
     let (left, top) = find(buf, "┌─ a comment on")?;
     let right = (left..buf.area.width).find(|&x| buf[(x, top)].symbol() == "┐")?;
     let bottom = (top + 1..buf.area.height).find(|&y| buf[(left, y)].symbol() == "└")?;
-    let inside = (top + 1..bottom).map(|y| (left + 1..right).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string());
+    let inside = (top + 1..bottom).map(|y| {
+        (left + 1..right)
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    });
     Some((inside.collect(), bottom))
 }
 
@@ -1456,7 +2020,11 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(80, 16));
     // The box's first line, as the screen shows it.
-    let first = |at: &'static str| move |b: &Buffer| editor_box(b).is_some_and(|(inside, _)| inside.first().is_some_and(|l| l == at));
+    let first = |at: &'static str| {
+        move |b: &Buffer| {
+            editor_box(b).is_some_and(|(inside, _)| inside.first().is_some_and(|l| l == at))
+        }
+    };
     // The mouse over the line picks it, and a click on it is Enter: the box
     // opens on what was closed there, from its first line, ↑↓ said on the
     // bottom bar.
@@ -1465,14 +2033,21 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     s.send(Input::Hover(x, y));
     s.send(Input::Click { x, y, right: false });
     let buf = screen(&s, "what was closed there", first("you: why so loud?"));
-    assert!(row(&buf, 15).contains("↑↓: read the last comment closed here"), "{}", text(&buf));
+    assert!(
+        row(&buf, 15).contains("↑↓: read the last comment closed here"),
+        "{}",
+        text(&buf)
+    );
     // The mouse in use, the wheel and the trackpad over the box scroll it,
     // by the lines they turned, which the window sends with the cell under
     // the mouse: two, then one, three lines down. Over the top bar, which
     // does not scroll, nothing.
     let (left, top) = find(&buf, "┌─ a comment on").unwrap();
     let over = Some((left + 3, top + 1));
-    let wheel = |at, n| Input::Wheel { at, turned: Turned::Lines(n) };
+    let wheel = |at, n| Input::Wheel {
+        at,
+        turned: Turned::Lines(n),
+    };
     for input in [wheel(over, 2), wheel(Some((1, 0)), 4), wheel(over, 1)] {
         s.send(input);
     }
@@ -1490,7 +2065,11 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     }
     let buf = screen(&s, "its end", first("  reason 26"));
     let (inside, bottom) = editor_box(&buf).unwrap();
-    assert!(inside.last().is_some_and(|l| l == "  reason 30") && bottom < 15, "{}", text(&buf));
+    assert!(
+        inside.last().is_some_and(|l| l == "  reason 30") && bottom < 15,
+        "{}",
+        text(&buf)
+    );
     // The mouse moved again: the wheel over the box scrolls it, a line up.
     s.send(Input::Hover(left + 3, top + 1));
     s.send(wheel(over, -1));
@@ -1498,7 +2077,8 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
 }
 
 #[test]
-fn up_on_a_patch_listing_files_goes_to_the_last_file_of_the_one_above_with_the_wheel_in_the_window_too() {
+fn up_on_a_patch_listing_files_goes_to_the_last_file_of_the_one_above_with_the_wheel_in_the_window_too()
+ {
     let (tmp, db) = setup();
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(100, 30));
@@ -1511,8 +2091,13 @@ fn up_on_a_patch_listing_files_goes_to_the_last_file_of_the_one_above_with_the_w
     // The wheel turned a notch up, which the window sends with the cell
     // under the mouse, over the middle: after those keys, ↑ where the cursor
     // is, patch 1's file listed in place of patch 2's, the cursor on it.
-    s.send(Input::Wheel { at: Some((60, 10)), turned: Turned::Lines(-1) });
-    screen(&s, "patch 1's last file", |b| row(b, 3).starts_with("      a.txt") && b[(6, 3)].modifier.contains(Modifier::REVERSED));
+    s.send(Input::Wheel {
+        at: Some((60, 10)),
+        turned: Turned::Lines(-1),
+    });
+    screen(&s, "patch 1's last file", |b| {
+        row(b, 3).starts_with("      a.txt") && b[(6, 3)].modifier.contains(Modifier::REVERSED)
+    });
 }
 
 #[test]
@@ -1521,33 +2106,54 @@ fn what_waits_its_turn_is_taken_out_of_the_queue_from_the_banner_once_asked_in_t
     waiting_their_turn(&db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(140, 30));
-    screen(&s, "the banner", |b| text(b).contains("Reconcile with HEAD waits its turn"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("Reconcile with HEAD waits its turn")
+    });
     // On the banner, its first line the reconcile's: Delete asks first, and
     // Drop it, over Keep it, drops it.
     press(&s, KeyCode::Esc);
-    screen(&s, "the reconcile's line", |b| text(b).contains("◌ Reconcile with HEAD, waiting its turn: the commit messages of patch 1 taken from HEAD"));
+    screen(&s, "the reconcile's line", |b| {
+        text(b).contains("◌ Reconcile with HEAD, waiting its turn: the commit messages of patch 1 taken from HEAD")
+    });
     press(&s, KeyCode::Delete);
-    screen(&s, "the reconcile's drop asked", |b| text(b).contains("drop the reconcile with HEAD that waits its turn? Nothing was changed yet"));
+    screen(&s, "the reconcile's drop asked", |b| {
+        text(b)
+            .contains("drop the reconcile with HEAD that waits its turn? Nothing was changed yet")
+    });
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Enter);
     let dropped = "the waiting reconcile with HEAD was dropped: nothing was taken from HEAD, and the stack is as it was";
     screen(&s, "the reconcile dropped", |b| text(b).contains(dropped));
     // Then the lint job's line.
     press(&s, KeyCode::Delete);
-    screen(&s, "the lint job's drop asked", |b| text(b).contains("drop the lint job that waits its turn? Nothing was linted yet"));
+    screen(&s, "the lint job's drop asked", |b| {
+        text(b).contains("drop the lint job that waits its turn? Nothing was linted yet")
+    });
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Enter);
-    screen(&s, "the lint job dropped", |b| text(b).contains("the waiting lint job was dropped: nothing was linted, and the stack is as it was"));
+    screen(&s, "the lint job dropped", |b| {
+        text(b).contains(
+            "the waiting lint job was dropped: nothing was linted, and the stack is as it was",
+        )
+    });
     // Then the comment's: its ask taken back, the comment open.
     press(&s, KeyCode::Delete);
-    screen(&s, "the ask's take-back asked", |b| text(b).contains("take the edit ask on patch 1's comment out of the queue? The comment stays open"));
+    screen(&s, "the ask's take-back asked", |b| {
+        text(b).contains(
+            "take the edit ask on patch 1's comment out of the queue? The comment stays open",
+        )
+    });
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Enter);
     let taken = "the edit ask on patch 1's comment is taken out of the queue: the comment stays open, and is not sent";
     screen(&s, "the ask taken back", |b| text(b).contains(taken));
     let d = stacked::db::Db::load(&db).unwrap();
-    assert!(stacked::reconcile::pending(&d, "s").is_none() && stacked::lint::pending(&d, "s").is_none());
-    let n = d.note(&d.patch(&d.stack("s").unwrap().patches[0]).change, "c-loud").unwrap();
+    assert!(
+        stacked::reconcile::pending(&d, "s").is_none() && stacked::lint::pending(&d, "s").is_none()
+    );
+    let n = d
+        .note(&d.patch(&d.stack("s").unwrap().patches[0]).change, "c-loud")
+        .unwrap();
     assert!(n.queued.is_none() && n.text == "Shout less.", "{n:?}");
     // The agent's change over, so that leaving says nothing of it.
     over_now(&db, "run-changing");
@@ -1578,13 +2184,18 @@ fn right_opens_the_comments_pane_of_a_patch_with_none_saying_why_in_the_window_t
     // filter.
     press(&s, KeyCode::Right);
     press(&s, KeyCode::Right);
-    screen(&s, "the pane", |b| row(b, 1).contains("│ all · nothing listed") && text(b).contains("This patch has no comments."));
+    screen(&s, "the pane", |b| {
+        row(b, 1).contains("│ all · nothing listed")
+            && text(b).contains("This patch has no comments.")
+    });
     press(&s, KeyCode::Enter);
     screen(&s, "its menu", |b| find(b, "Filter comments…").is_some());
     // ← out of it, once the menu is closed: the pane goes.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Left);
-    screen(&s, "the pane gone", |b| !text(b).contains("nothing listed") && find(b, "Filter comments…").is_none());
+    screen(&s, "the pane gone", |b| {
+        !text(b).contains("nothing listed") && find(b, "Filter comments…").is_none()
+    });
 }
 
 /// On stack `s` of `db`, under `tmp`: a comment on the first patch's
@@ -1595,10 +2206,24 @@ fn right_opens_the_comments_pane_of_a_patch_with_none_saying_why_in_the_window_t
 fn added_work(tmp: &Path, db: &Path) {
     let out = stacked(&tmp.join("home"))
         .current_dir(tmp.join("src"))
-        .args(["-f", db.to_str().unwrap(), "comment", "s", "--patch", "1", "--line", "a.txt:+TWO", "why so loud?"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "comment",
+            "s",
+            "--patch",
+            "1",
+            "--line",
+            "a.txt:+TWO",
+            "why so loud?",
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     stacked::db::Db::edit(db, |d| {
         let (from, s) = d.head("s").map(|(r, s)| (r, s.clone())).unwrap();
         let old = d.patch(&s.patches[0]).clone();
@@ -1657,7 +2282,9 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_a_click_picks_it_in_the_win
     added_work(tmp.path(), &db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(120, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 landed ask waits for your review"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 landed ask waits for your review")
+    });
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
     let add = "add     2 Bug 1 - a c too";
@@ -1671,7 +2298,9 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_a_click_picks_it_in_the_win
     });
     // A click: picked, under the cursor.
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the line picked", |b| b[(x + 4, y)].modifier.contains(Modifier::REVERSED));
+    screen(&s, "the line picked", |b| {
+        b[(x + 4, y)].modifier.contains(Modifier::REVERSED)
+    });
 }
 
 #[test]
@@ -1679,7 +2308,10 @@ fn the_mouse_over_a_patch_s_versions_marks_one_and_a_click_picks_it_in_the_windo
     let (tmp, db) = setup();
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
@@ -1689,23 +2321,39 @@ fn the_mouse_over_a_patch_s_versions_marks_one_and_a_click_picks_it_in_the_windo
     // The first patch's versions, from its menu: the second picked, the one
     // in the stack, what changed from the first beside it.
     press(&s, KeyCode::Char(' '));
-    let menu = screen(&s, "the patch's menu", |b| find(b, "Versions of this patch…").is_some());
+    let menu = screen(&s, "the patch's menu", |b| {
+        find(b, "Versions of this patch…").is_some()
+    });
     let (x, y) = find(&menu, "Versions of this patch…").unwrap();
     s.send(Input::Click { x, y, right: false });
     // The first version's line, in the list's 30 columns.
-    let first = |b: &Buffer| (0..b.area.height).find(|&y| row(b, y).chars().take(30).collect::<String>().starts_with(" v1 "));
-    let b = screen(&s, "the versions", |b| first(b).is_some() && text(b).contains("what changed from the version before"));
+    let first = |b: &Buffer| {
+        (0..b.area.height).find(|&y| {
+            row(b, y)
+                .chars()
+                .take(30)
+                .collect::<String>()
+                .starts_with(" v1 ")
+        })
+    };
+    let b = screen(&s, "the versions", |b| {
+        first(b).is_some() && text(b).contains("what changed from the version before")
+    });
     let (x, y) = (2, first(&b).unwrap());
     // The mouse over the first: underlined, and not picked, not reversed,
     // what changed from it beside it still.
     s.send(Input::Hover(x, y));
     screen(&s, "the version marked", |b| {
         let c = &b[(x, y)];
-        c.modifier.contains(Modifier::UNDERLINED) && !c.modifier.contains(Modifier::REVERSED) && text(b).contains("what changed from the version before")
+        c.modifier.contains(Modifier::UNDERLINED)
+            && !c.modifier.contains(Modifier::REVERSED)
+            && text(b).contains("what changed from the version before")
     });
     // A click: picked, under the cursor, and beside it the version whole.
     s.send(Input::Click { x, y, right: false });
-    screen(&s, "the version picked", |b| b[(x, y)].modifier.contains(Modifier::REVERSED) && text(b).contains("the version whole"));
+    screen(&s, "the version picked", |b| {
+        b[(x, y)].modifier.contains(Modifier::REVERSED) && text(b).contains("the version whole")
+    });
 }
 
 #[test]
@@ -1715,7 +2363,9 @@ fn each_stack_operation_is_marked_on_its_own_in_the_window_too() {
     added_work(tmp.path(), &db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(120, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 landed ask waits for your review"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 landed ask waits for your review")
+    });
     // Its review: two operations to review, the patch left as it was with
     // no mark.
     press(&s, KeyCode::Esc);
@@ -1732,9 +2382,12 @@ fn each_stack_operation_is_marked_on_its_own_in_the_window_too() {
     for code in [KeyCode::Down, KeyCode::Enter, KeyCode::Down] {
         press(&s, code);
     }
-    let mark = |b: &Buffer| find(b, "   ✓ modify  1 Bug 1 - shout two").map(|(x, y)| b[(x + 3, y)].clone());
+    let mark = |b: &Buffer| {
+        find(b, "   ✓ modify  1 Bug 1 - shout two").map(|(x, y)| b[(x + 3, y)].clone())
+    };
     let b = screen(&s, "the first accepted, the cursor below it", |b| {
-        text(b).contains(" stack operations · ✓ 1 accepted, · 1 to review") && mark(b).is_some_and(|c| !c.modifier.contains(Modifier::REVERSED))
+        text(b).contains(" stack operations · ✓ 1 accepted, · 1 to review")
+            && mark(b).is_some_and(|c| !c.modifier.contains(Modifier::REVERSED))
     });
     let c = mark(&b).unwrap();
     assert_eq!((c.symbol(), Some(c.fg)), ("✓", color::add().fg), "{c:?}");
@@ -1746,25 +2399,43 @@ fn a_review_closed_in_part_closes_once_its_check_away_from_the_screen_is_done_in
     added_work(tmp.path(), &db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(120, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 landed ask waits for your review"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 landed ask waits for your review")
+    });
     // The patch the work adds rejected, alone: nothing needs it.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "the review", |b| text(b).contains(" stack operations · · 2 to review"));
+    screen(&s, "the review", |b| {
+        text(b).contains(" stack operations · · 2 to review")
+    });
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Delete] {
         press(&s, code);
     }
-    screen(&s, "the add rejected", |b| text(b).contains(" stack operations · ✗ 1 rejected, · 1 to review"));
+    screen(&s, "the add rejected", |b| {
+        text(b).contains(" stack operations · ✗ 1 rejected, · 1 to review")
+    });
     // The rest accepted, closed: the stack the operations accepted leave is
     // checked away from the screen, then the review closes, as the window
     // shows once it is done.
-    for code in [KeyCode::Esc, KeyCode::Up, KeyCode::Up, KeyCode::Up, KeyCode::Enter] {
+    for code in [
+        KeyCode::Esc,
+        KeyCode::Up,
+        KeyCode::Up,
+        KeyCode::Up,
+        KeyCode::Enter,
+    ] {
         press(&s, code);
     }
-    screen(&s, "the question", |b| text(b).contains("accept every part not marked yet?"));
+    screen(&s, "the question", |b| {
+        text(b).contains("accept every part not marked yet?")
+    });
     press(&s, KeyCode::Up);
     press(&s, KeyCode::Enter);
-    screen(&s, "closed", |b| text(b).contains("reviewed: its change accepted in part, 1 operation accepted and 1 rejected (add 2)"));
+    screen(&s, "closed", |b| {
+        text(b).contains(
+            "reviewed: its change accepted in part, 1 operation accepted and 1 rejected (add 2)",
+        )
+    });
 }
 
 #[test]
@@ -1773,16 +2444,22 @@ fn a_comment_on_a_patch_the_work_adds_sends_it_back_from_its_review_in_the_windo
     added_work(tmp.path(), &db);
     let s = Session::open(&db, tmp.path()).unwrap();
     s.send(Input::Size(120, 30));
-    screen(&s, "the banner", |b| text(b).contains("1 landed ask waits for your review"));
+    screen(&s, "the banner", |b| {
+        text(b).contains("1 landed ask waits for your review")
+    });
     // Its review, from the banner; in its stack diff, Enter on the patch the
     // work adds, then on a line of it, a comment there, saved.
     press(&s, KeyCode::Esc);
     press(&s, KeyCode::Enter);
-    screen(&s, "the review", |b| text(b).contains("add     2 Bug 1 - a c too"));
+    screen(&s, "the review", |b| {
+        text(b).contains("add     2 Bug 1 - a c too")
+    });
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Right, KeyCode::Enter] {
         press(&s, code);
     }
-    screen(&s, "the patch it adds", |b| text(b).contains(" patch 2 as the work leaves it: Bug 1 - a c too"));
+    screen(&s, "the patch it adds", |b| {
+        text(b).contains(" patch 2 as the work leaves it: Bug 1 - a c too")
+    });
     for _ in 0..6 {
         press(&s, KeyCode::Down);
     }
@@ -1795,17 +2472,28 @@ fn a_comment_on_a_patch_the_work_adds_sends_it_back_from_its_review_in_the_windo
     press(&s, KeyCode::Enter);
     // Listed with what you wrote, marked send back it sends the work back, from the ask
     // dialog the review's Esc menu opens, nothing set in it.
-    screen(&s, "what you wrote", |b| text(b).contains("✎ save · c.txt: cee · Why a c?"));
+    screen(&s, "what you wrote", |b| {
+        text(b).contains("✎ save · c.txt: cee · Why a c?")
+    });
     // Saved, as it is when written: on its line, Enter marks it send back.
     for code in [KeyCode::Left, KeyCode::Left, KeyCode::End, KeyCode::Enter] {
         press(&s, code);
     }
-    screen(&s, "marked send back", |b| text(b).contains("⟲ send back · c.txt: cee · Why a c?"));
+    screen(&s, "marked send back", |b| {
+        text(b).contains("⟲ send back · c.txt: cee · Why a c?")
+    });
     press(&s, KeyCode::Esc);
-    screen(&s, "the dialog", |b| find(b, "Send it back to the agent…").is_some());
+    screen(&s, "the dialog", |b| {
+        find(b, "Send it back to the agent…").is_some()
+    });
     press(&s, KeyCode::Enter);
-    let b = screen(&s, "the ask dialog", |b| text(b).contains("send back the agent's work: a change of the stack"));
-    for said in ["< Send Now >   < Cancel >", "Send Now is grayed until the permission, the model and the effort"] {
+    let b = screen(&s, "the ask dialog", |b| {
+        text(b).contains("send back the agent's work: a change of the stack")
+    });
+    for said in [
+        "< Send Now >   < Cancel >",
+        "Send Now is grayed until the permission, the model and the effort",
+    ] {
         assert!(text(&b).contains(said), "{said:?} in:\n{}", text(&b));
     }
 }

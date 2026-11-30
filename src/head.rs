@@ -67,7 +67,11 @@ impl Recorded {
                 .iter()
                 .map(|p| {
                     let own = db.commits_of(&p.id).into_iter().map(String::from).collect();
-                    let versions = db.commits_of_change(&p.change).into_iter().map(|c| (c.commit.clone(), c.diff.clone())).collect();
+                    let versions = db
+                        .commits_of_change(&p.change)
+                        .into_iter()
+                        .map(|c| (c.commit.clone(), c.diff.clone()))
+                        .collect();
                     (p.id.clone(), (own, versions))
                 })
                 .collect(),
@@ -79,9 +83,9 @@ impl Recorded {
     /// patch the commit is a version of, its code the same or not.
     pub fn version_of<'a>(&self, sha: &str, patches: &[&'a Patch]) -> Option<&'a Patch> {
         patches.iter().copied().find(|p| {
-            self.0
-                .get(&p.id)
-                .is_some_and(|(own, versions)| own.iter().any(|c| c == sha) || versions.iter().any(|(c, _)| c == sha))
+            self.0.get(&p.id).is_some_and(|(own, versions)| {
+                own.iter().any(|c| c == sha) || versions.iter().any(|(c, _)| c == sha)
+            })
         })
     }
 
@@ -91,7 +95,9 @@ impl Recorded {
     /// or `!` does, oldest first; then those recorded as it, oldest first,
     /// so that the last are its own (`same_diffs` compares the last).
     fn commits(&self, p: &Patch) -> Vec<String> {
-        let Some((own, versions)) = self.0.get(&p.id) else { return vec![] };
+        let Some((own, versions)) = self.0.get(&p.id) else {
+            return vec![];
+        };
         let mut out = Vec::new();
         if versions.iter().any(|(c, _)| !own.contains(c)) {
             let digest = crate::db::diff_digest(&p.diff);
@@ -169,7 +175,10 @@ pub enum Mark {
     /// `!`, with the moz-phab feature: it names a Differential Revision,
     /// `theirs` (`D123`), that the patch does not name; the patch's own, if
     /// it names one.
-    Revision { theirs: String, ours: Option<String> },
+    Revision {
+        theirs: String,
+        ours: Option<String>,
+    },
 }
 
 impl Mark {
@@ -186,9 +195,16 @@ impl Mark {
     pub fn said(&self, k: usize) -> String {
         let n = k + 1;
         match self {
-            Mark::Message => format!("the commit of patch {n} has a message other than the patch's"),
-            Mark::Revision { theirs, ours: None } => format!("the commit of patch {n} names {theirs}, which the patch does not name"),
-            Mark::Revision { theirs, ours: Some(o) } => format!("the commit of patch {n} names {theirs}, where the patch names {o}"),
+            Mark::Message => {
+                format!("the commit of patch {n} has a message other than the patch's")
+            }
+            Mark::Revision { theirs, ours: None } => {
+                format!("the commit of patch {n} names {theirs}, which the patch does not name")
+            }
+            Mark::Revision {
+                theirs,
+                ours: Some(o),
+            } => format!("the commit of patch {n} names {theirs}, where the patch names {o}"),
         }
     }
 }
@@ -246,7 +262,9 @@ impl Head {
 
     /// The branch HEAD is on, else its commit, short.
     pub fn on(&self) -> String {
-        self.branch.clone().unwrap_or_else(|| self.commit[..8.min(self.commit.len())].to_string())
+        self.branch
+            .clone()
+            .unwrap_or_else(|| self.commit[..8.min(self.commit.len())].to_string())
     }
 
     /// How many of the stack's patches it has, if it is on the stack.
@@ -260,7 +278,10 @@ impl Head {
     /// The mark of the commit of patch `k` (from 0), if it has one.
     pub fn mark(&self, k: usize) -> Option<&Mark> {
         let At::Stack(on) = &self.at else { return None };
-        on.marks.iter().find(|(at, _, _)| *at == k).map(|(_, _, m)| m)
+        on.marks
+            .iter()
+            .find(|(at, _, _)| *at == k)
+            .map(|(_, _, m)| m)
     }
 
     /// Whether it is in sync with a stack of `n` patches: on its top, each
@@ -274,7 +295,12 @@ impl Head {
     /// last commit marked `!`: none when no commit is.
     pub fn locked(&self) -> usize {
         let At::Stack(on) = &self.at else { return 0 };
-        on.marks.iter().filter(|(_, _, m)| matches!(m, Mark::Revision { .. })).map(|(k, _, _)| k + 1).max().unwrap_or(0)
+        on.marks
+            .iter()
+            .filter(|(_, _, m)| matches!(m, Mark::Revision { .. }))
+            .map(|(k, _, _)| k + 1)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Why HEAD goes nowhere below its last commit marked `!`, said, if one
@@ -297,7 +323,9 @@ impl Head {
                 At::Stack(on) if on.above.is_empty() && on.marks.is_empty() => Ok(Case::OnStack),
                 _ if !self.refs.is_empty() => Ok(Case::Kept),
                 At::Stack(on) => Err(not_made(on)),
-                At::Elsewhere => Err(format!("HEAD is not on the stack's base, nor where stacked last left it: {ONLY}")),
+                At::Elsewhere => Err(format!(
+                    "HEAD is not on the stack's base, nor where stacked last left it: {ONLY}"
+                )),
             }
         };
         Moves { case, locked }
@@ -319,7 +347,13 @@ impl Head {
             1 => Some(format!("the {one} {}", names[0])),
             _ => Some(format!("the {many} {}", and(&names))),
         };
-        let said: Vec<String> = [kind(branches, "branch", "branches"), kind(tags, "tag", "tags")].into_iter().flatten().collect();
+        let said: Vec<String> = [
+            kind(branches, "branch", "branches"),
+            kind(tags, "tag", "tags"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (!said.is_empty()).then(|| and(&said))
     }
 
@@ -328,7 +362,14 @@ impl Head {
     /// none if none does.
     pub fn refs_point(&self) -> Option<String> {
         let said = self.refs_said()?;
-        Some(format!("{said} {}", if self.refs.len() == 1 { "points" } else { "point" }))
+        Some(format!(
+            "{said} {}",
+            if self.refs.len() == 1 {
+                "points"
+            } else {
+                "point"
+            }
+        ))
     }
 
     /// How many of HEAD's commits a move to the place with `n` patches
@@ -353,7 +394,10 @@ impl Head {
         let mut out = format!("at {}", place(name, on.commits.len()));
         if !on.above.is_empty() {
             let n = on.above.len();
-            out += &format!(", then {n} commit{} not in the stack", if n == 1 { "" } else { "s" });
+            out += &format!(
+                ", then {n} commit{} not in the stack",
+                if n == 1 { "" } else { "s" }
+            );
         }
         out
     }
@@ -368,22 +412,41 @@ fn not_made(on: &OnStack) -> String {
     let mut what = Vec::new();
     if !on.above.is_empty() {
         let n = on.above.len();
-        let (commits, are) = if n == 1 { ("1 commit".to_string(), "is") } else { (format!("{n} commits"), "are") };
+        let (commits, are) = if n == 1 {
+            ("1 commit".to_string(), "is")
+        } else {
+            (format!("{n} commits"), "are")
+        };
         let after = match on.commits.len() {
             0 => "the base".to_string(),
             k => format!("patch {k}"),
         };
         what.push(format!("{commits} after {after} {are} not the stack's"));
     }
-    let messages: Vec<usize> = on.marks.iter().filter(|(_, _, m)| *m == Mark::Message).map(|(k, _, _)| *k).collect();
+    let messages: Vec<usize> = on
+        .marks
+        .iter()
+        .filter(|(_, _, m)| *m == Mark::Message)
+        .map(|(k, _, _)| *k)
+        .collect();
     if !messages.is_empty() {
-        let (s, have) = if messages.len() == 1 { ("", "has") } else { ("s", "have") };
-        what.push(format!("the commit{s} of {} {have} a message other than the stack's", patches_said(&messages)));
+        let (s, have) = if messages.len() == 1 {
+            ("", "has")
+        } else {
+            ("s", "have")
+        };
+        what.push(format!(
+            "the commit{s} of {} {have} a message other than the stack's",
+            patches_said(&messages)
+        ));
     }
     for (k, _, m) in on.marks.iter().filter(|(_, _, m)| *m != Mark::Message) {
         what.push(m.said(*k));
     }
-    format!("HEAD has commits stacked did not make, as {}: {ONLY}", and(&what))
+    format!(
+        "HEAD has commits stacked did not make, as {}: {ONLY}",
+        and(&what)
+    )
 }
 
 /// `a`, `a and b`, `a, b and c`.
@@ -425,9 +488,18 @@ pub fn find(db: &Db, name: &str, here: &Path) -> Result<Option<Head>> {
 
 /// As `find`, of stack `s` of `patches`, the commits recorded as them
 /// `recorded`.
-pub fn of_stack(s: &Stack, patches: &[&Patch], recorded: &Recorded, here: &Path) -> Result<Option<Head>> {
-    let Ok((repo, base)) = ops::base_of(s) else { return Ok(None) };
-    let Ok(dir) = git::checkout_of(&repo, here) else { return Ok(None) };
+pub fn of_stack(
+    s: &Stack,
+    patches: &[&Patch],
+    recorded: &Recorded,
+    here: &Path,
+) -> Result<Option<Head>> {
+    let Ok((repo, base)) = ops::base_of(s) else {
+        return Ok(None);
+    };
+    let Ok(dir) = git::checkout_of(&repo, here) else {
+        return Ok(None);
+    };
     Ok(Some(locate(&dir, &base, patches, recorded)?))
 }
 
@@ -471,8 +543,15 @@ pub fn own_change(sha: &str) -> String {
 /// HEAD `h` read as a stack against the stack of `patches` on `base`, the
 /// commits recorded as them `recorded` (`AsStack`): in three git commands
 /// at most. None when HEAD is not on the stack's base.
-pub fn as_stack(h: &Head, base: &str, patches: &[&Patch], recorded: &Recorded) -> Result<Option<AsStack>> {
-    let At::Stack(on) = &h.at else { return Ok(None) };
+pub fn as_stack(
+    h: &Head,
+    base: &str,
+    patches: &[&Patch],
+    recorded: &Recorded,
+) -> Result<Option<AsStack>> {
+    let At::Stack(on) = &h.at else {
+        return Ok(None);
+    };
     let mut out = AsStack {
         base: git::rev_parse(&h.dir, base)?,
         ..AsStack::default()
@@ -486,7 +565,9 @@ pub fn as_stack(h: &Head, base: &str, patches: &[&Patch], recorded: &Recorded) -
     out.marks = on.marks.iter().map(|(k, _, m)| (*k, m.sign())).collect();
     let read = &on.above[..on.above.len().min(READ)];
     out.left_out = on.above.len() - read.len();
-    let Some(last) = read.last() else { return Ok(Some(out)) };
+    let Some(last) = read.last() else {
+        return Ok(Some(out));
+    };
     let range = format!("{below}..{last}");
     // Each commit's first parent; a merge, which no mail is made of, left
     // out.
@@ -498,13 +579,24 @@ pub fn as_stack(h: &Head, base: &str, patches: &[&Patch], recorded: &Recorded) -
         })
         .collect();
     let (mail, _) = git::format_patch(&h.dir, &range)?;
-    let drafts = if mail.trim().is_empty() { vec![] } else { crate::mbox::parse_mbox(&mail)? };
+    let drafts = if mail.trim().is_empty() {
+        vec![]
+    } else {
+        crate::mbox::parse_mbox(&mail)?
+    };
     let mut taken: HashSet<String> = out.patches.iter().map(|p| p.change.clone()).collect();
     for d in drafts {
-        let Some(sha) = d.commit.clone() else { continue };
+        let Some(sha) = d.commit.clone() else {
+            continue;
+        };
         let theirs = recorded
             .version_of(&sha, patches)
-            .or_else(|| patches.iter().copied().find(|p| p.title() == d.title() && !taken.contains(&p.change)))
+            .or_else(|| {
+                patches
+                    .iter()
+                    .copied()
+                    .find(|p| p.title() == d.title() && !taken.contains(&p.change))
+            })
             .filter(|p| !taken.contains(&p.change));
         let change = theirs.map_or_else(|| own_change(&sha), |p| p.change.clone());
         taken.insert(change.clone());
@@ -513,7 +605,8 @@ pub fn as_stack(h: &Head, base: &str, patches: &[&Patch], recorded: &Recorded) -
             Some(p) if p.message == d.message && p.diff == d.diff => p.clone(),
             _ => Patch::new(change, d.author, d.date, d.message, d.diff),
         });
-        out.parents.push(parents.get(&sha).cloned().unwrap_or_else(|| below.clone()));
+        out.parents
+            .push(parents.get(&sha).cloned().unwrap_or_else(|| below.clone()));
         below = sha.clone();
         out.commits.push(sha);
     }
@@ -528,7 +621,15 @@ pub fn stack_diff(a: &AsStack, patches: &[&Patch]) -> Vec<crate::history::Diffed
     let heads: Vec<&Patch> = a.patches.iter().collect();
     let mut diff = crate::history::patches_diff(vec![], patches, &heads, true);
     for d in &mut diff {
-        if let crate::history::Diffed::Patch { at, added: false, changed: false, was: None, mark, .. } = d {
+        if let crate::history::Diffed::Patch {
+            at,
+            added: false,
+            changed: false,
+            was: None,
+            mark,
+            ..
+        } = d
+        {
             *mark = a.marks.iter().find(|(k, _)| k + 1 == *at).map(|(_, m)| *m);
         }
     }
@@ -540,12 +641,31 @@ pub fn stack_diff(a: &AsStack, patches: &[&Patch]) -> Vec<crate::history::Diffed
 /// on `base`, the commits recorded as them `recorded`, as HEAD would stand
 /// there (`on_stack`); none when the repository does not have it. Read in
 /// three git commands at most.
-pub fn standing(dir: &Path, base: &str, sha: &str, patches: &[&Patch], recorded: &Recorded) -> Option<(String, String, String)> {
-    let said = git(dir, &["log", "-1", "--no-show-signature", "--format=%s%x00%an <%ae>", &format!("{sha}^{{commit}}"), "--"]).ok()?;
+pub fn standing(
+    dir: &Path,
+    base: &str,
+    sha: &str,
+    patches: &[&Patch],
+    recorded: &Recorded,
+) -> Option<(String, String, String)> {
+    let said = git(
+        dir,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%s%x00%an <%ae>",
+            &format!("{sha}^{{commit}}"),
+            "--",
+        ],
+    )
+    .ok()?;
     let (subject, author) = said.trim_end().split_once('\0')?;
     let at = match at_commit(dir, base, sha, patches, recorded) {
         Err(e) => format!("not placed against the stack: {}", e.0),
-        Ok(At::Elsewhere) => "on another base than the stack's: the stack's base is not below it".to_string(),
+        Ok(At::Elsewhere) => {
+            "on another base than the stack's: the stack's base is not below it".to_string()
+        }
         Ok(At::Stack(on)) => {
             let after = match on.commits.len() {
                 0 => "at the stack's base".to_string(),
@@ -553,7 +673,10 @@ pub fn standing(dir: &Path, base: &str, sha: &str, patches: &[&Patch], recorded:
             };
             match on.above.len() {
                 0 if on.commits.is_empty() => "the stack's base itself".to_string(),
-                0 => format!("on the stack: the commit of patch {}, the patches up to it its commits", on.commits.len()),
+                0 => format!(
+                    "on the stack: the commit of patch {}, the patches up to it its commits",
+                    on.commits.len()
+                ),
                 k => format!(
                     "a commit of its own, not the stack's: forked from the stack {after}, with {k} commit{} of its own up to it",
                     if k == 1 { "" } else { "s" }
@@ -568,7 +691,9 @@ pub fn standing(dir: &Path, base: &str, sha: &str, patches: &[&Patch], recorded:
 /// what Move HEAD may do from there: none if `here` is no checkout of the
 /// stack's repository.
 pub fn moves_of(db: &Db, name: &str, here: &Path) -> Result<Option<(Head, Moves)>> {
-    let Some(h) = find(db, name, here)? else { return Ok(None) };
+    let Some(h) = find(db, name, here)? else {
+        return Ok(None);
+    };
     let moves = h.moves(db.moved(name, &h.dir));
     Ok(Some((h, moves)))
 }
@@ -582,18 +707,40 @@ fn locate(dir: &Path, base: &str, patches: &[&Patch], recorded: &Recorded) -> Re
         git::Head::Commit(_) => None,
     };
     let at = at_commit(dir, base, &commit, patches, recorded)?;
-    let refs = git(dir, &["for-each-ref", "--points-at", &commit, "--format=%(refname)", "refs/heads", "refs/tags"])?
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(String::from)
-        .collect();
-    Ok(Head { dir: dir.to_path_buf(), branch, commit, at, refs })
+    let refs = git(
+        dir,
+        &[
+            "for-each-ref",
+            "--points-at",
+            &commit,
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/tags",
+        ],
+    )?
+    .lines()
+    .filter(|l| !l.is_empty())
+    .map(String::from)
+    .collect();
+    Ok(Head {
+        dir: dir.to_path_buf(),
+        branch,
+        commit,
+        at,
+        refs,
+    })
 }
 
 /// Where commit `commit` of the checkout at `dir` is against the stack of
 /// `patches` on `base`, as HEAD would be there (`on_stack`): on another
 /// base when the checkout cannot read the base.
-fn at_commit(dir: &Path, base: &str, commit: &str, patches: &[&Patch], recorded: &Recorded) -> Result<At> {
+fn at_commit(
+    dir: &Path,
+    base: &str,
+    commit: &str,
+    patches: &[&Patch],
+    recorded: &Recorded,
+) -> Result<At> {
     match git::rev_parse(dir, base) {
         Ok(base) => on_stack(dir, &base, commit, patches, recorded),
         Err(_) => Ok(At::Elsewhere),
@@ -610,17 +757,31 @@ fn at_commit(dir: &Path, base: &str, commit: &str, patches: &[&Patch], recorded:
 /// git writes the patch's own diff of it (`as_patches`).
 /// The first commit that is not its patch, and those after it, are HEAD's
 /// own.
-fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch], recorded: &Recorded) -> Result<At> {
+fn on_stack(
+    dir: &Path,
+    base: &str,
+    head: &str,
+    patches: &[&Patch],
+    recorded: &Recorded,
+) -> Result<At> {
     if head == base {
         return Ok(At::Stack(OnStack::default()));
     }
     if git(dir, &["merge-base", "--is-ancestor", base, head]).is_err() {
         return Ok(At::Elsewhere);
     }
-    let all: Vec<String> = git(dir, &["rev-list", "--reverse", "--topo-order", &format!("{base}..{head}")])?
-        .lines()
-        .map(String::from)
-        .collect();
+    let all: Vec<String> = git(
+        dir,
+        &[
+            "rev-list",
+            "--reverse",
+            "--topo-order",
+            &format!("{base}..{head}"),
+        ],
+    )?
+    .lines()
+    .map(String::from)
+    .collect();
     // By their hashes: the commits not recorded as their patch compared by
     // their diffs with those that are, at once; those still not their
     // patch, with the patch itself, by message, then diff.
@@ -632,16 +793,24 @@ fn on_stack(dir: &Path, base: &str, head: &str, patches: &[&Patch], recorded: &R
             unsure.push((k, sha, theirs));
         }
     }
-    let asked: Vec<(usize, &str, &[String])> = unsure.iter().filter(|(_, _, t)| !t.is_empty()).map(|(k, sha, t)| (*k, *sha, t.as_slice())).collect();
+    let asked: Vec<(usize, &str, &[String])> = unsure
+        .iter()
+        .filter(|(_, _, t)| !t.is_empty())
+        .map(|(k, sha, t)| (*k, *sha, t.as_slice()))
+        .collect();
     let mut same = same_diffs(dir, &asked)?;
     let unsure: HashSet<usize> = unsure.iter().map(|(k, _, _)| *k).collect();
     let messages = match unsure.iter().any(|k| !same.contains(k)) {
         true => commit_messages(dir, &all[..upto])?,
         false => HashMap::new(),
     };
-    let left: Vec<usize> = (0..upto).filter(|k| unsure.contains(k) && !same.contains(k)).collect();
+    let left: Vec<usize> = (0..upto)
+        .filter(|k| unsure.contains(k) && !same.contains(k))
+        .collect();
     same.extend(as_patches(dir, &left, &all, patches, &messages)?);
-    let n = (0..upto).find(|k| unsure.contains(k) && !same.contains(k)).unwrap_or(upto);
+    let n = (0..upto)
+        .find(|k| unsure.contains(k) && !same.contains(k))
+        .unwrap_or(upto);
     let messages = match messages.is_empty() {
         true => commit_messages(dir, &all[..n])?,
         false => messages,
@@ -695,10 +864,21 @@ fn same_diffs(dir: &Path, unsure: &[(usize, &str, &[String])]) -> Result<HashSet
         }
     }
     let asked: String = theirs.iter().map(|c| format!("{c}\n")).collect();
-    let types = git_in(dir, &["cat-file", "--batch-check=%(objectname) %(objecttype)"], Some(&asked))?;
-    let had: HashSet<&str> = types.lines().filter_map(|l| l.strip_suffix(" commit")).collect();
+    let types = git_in(
+        dir,
+        &["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+        Some(&asked),
+    )?;
+    let had: HashSet<&str> = types
+        .lines()
+        .filter_map(|l| l.strip_suffix(" commit"))
+        .collect();
     let mut shas: Vec<&str> = Vec::new();
-    for c in unsure.iter().map(|(_, sha, _)| *sha).chain(theirs.iter().copied().filter(|c| had.contains(c))) {
+    for c in unsure
+        .iter()
+        .map(|(_, sha, _)| *sha)
+        .chain(theirs.iter().copied().filter(|c| had.contains(c)))
+    {
         if !shas.contains(&c) {
             shas.push(c);
         }
@@ -707,8 +887,14 @@ fn same_diffs(dir: &Path, unsure: &[(usize, &str, &[String])]) -> Result<HashSet
     Ok(unsure
         .iter()
         .filter(|(_, sha, recorded)| {
-            let Some(ours) = diffs.get(*sha) else { return false };
-            recorded.iter().rev().take(COMPARED).any(|c| c.as_str() != *sha && diffs.get(c.as_str()) == Some(ours))
+            let Some(ours) = diffs.get(*sha) else {
+                return false;
+            };
+            recorded
+                .iter()
+                .rev()
+                .take(COMPARED)
+                .any(|c| c.as_str() != *sha && diffs.get(c.as_str()) == Some(ours))
         })
         .map(|(k, _, _)| *k)
         .collect())
@@ -723,11 +909,21 @@ fn same_diffs(dir: &Path, unsure: &[(usize, &str, &[String])]) -> Result<HashSet
 /// in the checkout and in stacked. The messages `messages`; the diffs in
 /// one git command, of those whose message is the patch's alone, none when
 /// none is.
-fn as_patches(dir: &Path, places: &[usize], all: &[String], patches: &[&Patch], messages: &HashMap<String, String>) -> Result<HashSet<usize>> {
+fn as_patches(
+    dir: &Path,
+    places: &[usize],
+    all: &[String],
+    patches: &[&Patch],
+    messages: &HashMap<String, String>,
+) -> Result<HashSet<usize>> {
     let asked: Vec<usize> = places
         .iter()
         .copied()
-        .filter(|k| messages.get(&all[*k]).is_some_and(|m| mark(&patches[*k].message, m).is_none()))
+        .filter(|k| {
+            messages
+                .get(&all[*k])
+                .is_some_and(|m| mark(&patches[*k].message, m).is_none())
+        })
         .collect();
     if asked.is_empty() {
         return Ok(HashSet::new());
@@ -738,7 +934,9 @@ fn as_patches(dir: &Path, places: &[usize], all: &[String], patches: &[&Patch], 
         .into_iter()
         .filter(|k| {
             let ours: Vec<&str> = patches[*k].diff.lines().collect();
-            diffs.get(all[*k].as_str()).is_some_and(|d| d.trim_end() == as_compared(&ours).trim_end())
+            diffs
+                .get(all[*k].as_str())
+                .is_some_and(|d| d.trim_end() == as_compared(&ours).trim_end())
         })
         .collect())
 }
@@ -776,7 +974,10 @@ fn diffs_of<'a>(dir: &Path, shas: &[&'a str]) -> Result<HashMap<&'a str, String>
             diffs.entry(sha).or_default().push(line);
         }
     }
-    Ok(diffs.into_iter().map(|(sha, lines)| (sha, as_compared(&lines))).collect())
+    Ok(diffs
+        .into_iter()
+        .map(|(sha, lines)| (sha, as_compared(&lines)))
+        .collect())
 }
 
 /// The lines of a diff as `same_diffs` compares them: its `index` lines
@@ -788,7 +989,10 @@ fn as_compared(lines: &[&str]) -> String {
         if l.starts_with("index ") {
             continue;
         }
-        match l.strip_prefix("@@ ").and_then(|rest| rest.find(" @@").map(|end| &rest[..end])) {
+        match l
+            .strip_prefix("@@ ")
+            .and_then(|rest| rest.find(" @@").map(|end| &rest[..end]))
+        {
             Some(ranges) => out += &format!("@@ {ranges} @@"),
             None => out.push_str(l),
         }
@@ -898,7 +1102,11 @@ fn read_whole(dir: &Path, shas: &[String]) -> Result<Vec<Commit>> {
         .map(|c| {
             let diff = c[2].trim_start_matches('\n');
             let n = diff.lines().count();
-            let (diff, cut) = if n > DIFF_LINES { (String::new(), Some(n)) } else { (diff.to_string(), None) };
+            let (diff, cut) = if n > DIFF_LINES {
+                (String::new(), Some(n))
+            } else {
+                (diff.to_string(), None)
+            };
             Commit {
                 sha: c[0].trim().to_string(),
                 message: norm(c[1]),
@@ -912,20 +1120,40 @@ fn read_whole(dir: &Path, shas: &[String]) -> Result<Vec<Commit>> {
 /// HEAD at commit `head` and the stack's base `base` apart, in the checkout
 /// at `dir` (`Apart`).
 fn apart(dir: &Path, head: &str, base: &str) -> Result<Apart> {
-    let subject = |rev: &str| -> Result<String> { Ok(git(dir, &["log", "-1", "--no-show-signature", "--format=%s", rev])?.trim_end().to_string()) };
+    let subject = |rev: &str| -> Result<String> {
+        Ok(git(
+            dir,
+            &["log", "-1", "--no-show-signature", "--format=%s", rev],
+        )?
+        .trim_end()
+        .to_string())
+    };
     let mut a = Apart {
         subject: subject(head)?,
         ..Apart::default()
     };
-    let Ok(base) = git::rev_parse(dir, base) else { return Ok(a) };
+    let Ok(base) = git::rev_parse(dir, base) else {
+        return Ok(a);
+    };
     a.base = Some(subject(&base)?);
-    let shared = git(dir, &["merge-base", head, &base]).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let shared = git(dir, &["merge-base", head, &base])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let (n, since) = (SUBJECTS.to_string(), format!("{base}..{head}"));
     let mut latest = vec!["log", "--no-show-signature", "-n", &n, "--format=%H%x00%s"];
     match shared {
         Some(s) => {
             // HEAD's own since, then the base's.
-            let counts = git(dir, &["rev-list", "--left-right", "--count", &format!("{head}...{base}")])?;
+            let counts = git(
+                dir,
+                &[
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    &format!("{head}...{base}"),
+                ],
+            )?;
             let mut each = counts.split_whitespace().map(|c| c.parse().unwrap_or(0));
             a.shared = Some((s, each.next().unwrap_or(0), each.next().unwrap_or(0)));
             latest.push(&since);
@@ -944,8 +1172,14 @@ fn apart(dir: &Path, head: &str, base: &str) -> Result<Apart> {
 /// end.
 fn norm(m: &str) -> String {
     let lines: Vec<&str> = m.lines().map(str::trim_end).collect();
-    let start = lines.iter().position(|l| !l.is_empty()).unwrap_or(lines.len());
-    let end = lines.iter().rposition(|l| !l.is_empty()).map_or(start, |e| e + 1);
+    let start = lines
+        .iter()
+        .position(|l| !l.is_empty())
+        .unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .rposition(|l| !l.is_empty())
+        .map_or(start, |e| e + 1);
     lines[start..end].join("\n")
 }
 
@@ -994,10 +1228,18 @@ pub fn mark_said(k: usize, ours: &str, theirs: &str, m: &Mark) -> String {
     let n = k + 1;
     match (m, named_alone(ours, theirs)) {
         (Mark::Revision { theirs: t, ours: o }, _) => {
-            format!("patch {n} names {} in the stack and {t} in your workspace's commit", o.as_deref().unwrap_or("no revision"))
+            format!(
+                "patch {n} names {} in the stack and {t} in your workspace's commit",
+                o.as_deref().unwrap_or("no revision")
+            )
         }
-        (Mark::Message, Some(o)) => format!("patch {n} names {o} in the stack and no revision in your workspace's commit"),
-        (Mark::Message, None) => format!("the message of patch {n} differs from its commit's: \"{}\"", theirs.lines().next().unwrap_or("")),
+        (Mark::Message, Some(o)) => {
+            format!("patch {n} names {o} in the stack and no revision in your workspace's commit")
+        }
+        (Mark::Message, None) => format!(
+            "the message of patch {n} differs from its commit's: \"{}\"",
+            theirs.lines().next().unwrap_or("")
+        ),
     }
 }
 
@@ -1005,7 +1247,9 @@ pub fn mark_said(k: usize, ours: &str, theirs: &str, m: &Mark) -> String {
 /// is the same but for that trailer, which it has not.
 #[cfg(feature = "moz-phab")]
 fn named_alone(ours: &str, theirs: &str) -> Option<String> {
-    (compared(&without_trailer(ours)) == compared(&without_trailer(theirs))).then(|| revision_named(ours)).flatten()
+    (compared(&without_trailer(ours)) == compared(&without_trailer(theirs)))
+        .then(|| revision_named(ours))
+        .flatten()
 }
 
 /// Without the moz-phab feature, no message names a revision.
@@ -1019,7 +1263,12 @@ fn named_alone(_: &str, _: &str) -> Option<String> {
 #[cfg(feature = "moz-phab")]
 fn without_trailer(m: &str) -> String {
     let trailers = crate::progress::revision_trailers(m);
-    let kept: Vec<&str> = m.split('\n').enumerate().filter(|(i, _)| !trailers.contains(i)).map(|(_, l)| l).collect();
+    let kept: Vec<&str> = m
+        .split('\n')
+        .enumerate()
+        .filter(|(i, _)| !trailers.contains(i))
+        .map(|(_, l)| l)
+        .collect();
     kept.join("\n")
 }
 
@@ -1043,7 +1292,10 @@ fn revision_of(line: &str) -> String {
 /// to Phabricator puts a new revision's trailer there, as moz-phab does.
 #[cfg(feature = "moz-phab")]
 pub(crate) fn ends_in_trailers(lines: &[&str]) -> bool {
-    let start = lines.iter().rposition(|l| l.trim().is_empty()).map(|e| e + 1);
+    let start = lines
+        .iter()
+        .rposition(|l| l.trim().is_empty())
+        .map(|e| e + 1);
     start.is_some_and(|s| s < lines.len() && lines[s..].iter().all(|l| trailer(l)))
 }
 
@@ -1052,7 +1304,10 @@ pub(crate) fn ends_in_trailers(lines: &[&str]) -> bool {
 /// `Reviewed-by: ann`.
 pub(crate) fn trailer(line: &str) -> bool {
     line.split_once(": ").is_some_and(|(key, _)| {
-        key.starts_with(|c: char| c.is_ascii_alphabetic()) && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ' ')
+        key.starts_with(|c: char| c.is_ascii_alphabetic())
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ' ')
     })
 }
 
@@ -1063,7 +1318,10 @@ fn ready(s: &Stack, here: &Path, nothing: &str) -> Result<(PathBuf, String)> {
     let (repo, base) = ops::base_of(s)?;
     let dir = git::checkout_of(&repo, here)?;
     if git::unfinished_tracked(&dir)? {
-        return err(format!("{} has uncommitted changes: commit or stash them first; {nothing}", dir.display()));
+        return err(format!(
+            "{} has uncommitted changes: commit or stash them first; {nothing}",
+            dir.display()
+        ));
     }
     Ok((dir, base))
 }
@@ -1090,7 +1348,10 @@ pub fn move_to(path: &Path, name: &str, here: &Path, n: usize) -> Result<String>
         return err(format!("{why}; HEAD did not move"));
     }
     if n < moves.locked {
-        return err(format!("{}, and Move HEAD keeps every commit up to it as it is; HEAD did not move", head.lock_said().unwrap_or_default()));
+        return err(format!(
+            "{}, and Move HEAD keeps every commit up to it as it is; HEAD did not move",
+            head.lock_said().unwrap_or_default()
+        ));
     }
     put(path, name, &dir, &base, &patches, &head, n)
 }
@@ -1119,7 +1380,15 @@ pub fn follow(path: &Path, name: &str, here: &Path, seen: &str) -> Result<String
 /// the branch it was on as it was, HEAD back where it was if a patch does
 /// not apply. Each commit made recorded as its patch, and where it left
 /// HEAD remembered, for stack `name` in the database at `path`.
-fn put(path: &Path, name: &str, dir: &Path, base: &str, patches: &[&Patch], head: &Head, n: usize) -> Result<String> {
+fn put(
+    path: &Path,
+    name: &str,
+    dir: &Path,
+    base: &str,
+    patches: &[&Patch],
+    head: &Head,
+    n: usize,
+) -> Result<String> {
     let keep = head.keeps(n);
     let start = match (&head.at, keep) {
         (At::Stack(on), k) if k > 0 => on.commits[k - 1].clone(),
@@ -1165,7 +1434,10 @@ mod tests {
 
     #[test]
     fn a_message_is_compared_without_the_blanks_at_its_ends() {
-        assert_eq!(norm("Bug 1 - two  \n\nBecause.\n\n"), "Bug 1 - two\n\nBecause.");
+        assert_eq!(
+            norm("Bug 1 - two  \n\nBecause.\n\n"),
+            "Bug 1 - two\n\nBecause."
+        );
         assert_eq!(norm("\n\nBug 1\n"), "Bug 1");
         assert_eq!(norm(""), "");
     }
@@ -1178,11 +1450,20 @@ mod tests {
         // Two empty lines under the title, then one of spaces: one, as git
         // am leaves them; as taken, they stay.
         let run = "Bug 1 - two\n\n\n  \nBecause.";
-        assert_eq!((compared(run), norm(run)), ("Bug 1 - two\n\nBecause.".to_string(), "Bug 1 - two\n\n\n\nBecause.".to_string()));
+        assert_eq!(
+            (compared(run), norm(run)),
+            (
+                "Bug 1 - two\n\nBecause.".to_string(),
+                "Bug 1 - two\n\n\n\nBecause.".to_string()
+            )
+        );
         assert_eq!(mark(run, "Bug 1 - two\n\nBecause.\n"), None);
         // A real difference beside them is one still, on either side.
         assert_eq!(mark(run, "Bug 1 - two\n\nWhy."), Some(Mark::Message));
-        assert_eq!(mark("Bug 1 - two\n\nBecause.", "Bug 1 - two\n\n\nWhy."), Some(Mark::Message));
+        assert_eq!(
+            mark("Bug 1 - two\n\nBecause.", "Bug 1 - two\n\n\nWhy."),
+            Some(Mark::Message)
+        );
     }
 
     #[cfg(feature = "moz-phab")]
@@ -1190,26 +1471,53 @@ mod tests {
     fn a_commit_naming_a_revision_its_patch_does_not_is_marked_so_whatever_else_differs() {
         let bare = "Bug 1 - two\n\nBecause.";
         let with = |d: &str| format!("{bare}\n\n{}", TRAILER.replace("D123", d));
-        let named = |theirs: &str, ours: Option<&str>| Some(Mark::Revision { theirs: theirs.into(), ours: ours.map(String::from) });
+        let named = |theirs: &str, ours: Option<&str>| {
+            Some(Mark::Revision {
+                theirs: theirs.into(),
+                ours: ours.map(String::from),
+            })
+        };
         assert_eq!(mark(&with("D123"), &with("D123")), None);
         assert_eq!(mark(bare, &format!("{bare}\n")), None);
         // The commit names one, the patch none or another: `!`, whatever
         // else they say.
         assert_eq!(mark(bare, &with("D123")), named("D123", None));
         assert_eq!(mark(&with("D12"), &with("D34")), named("D34", Some("D12")));
-        assert_eq!(mark("Bug 1 - two\n\nWhy.", &with("D34")), named("D34", None));
+        assert_eq!(
+            mark("Bug 1 - two\n\nWhy.", &with("D34")),
+            named("D34", None)
+        );
         let signed = format!("{bare}\n\nReviewed-by: ann");
-        assert_eq!(mark(&signed, &format!("{signed}\n{TRAILER}")), named("D123", None));
+        assert_eq!(
+            mark(&signed, &format!("{signed}\n{TRAILER}")),
+            named("D123", None)
+        );
         // The patch alone names one: its message differs, `≠`.
         assert_eq!(mark(&with("D123"), bare), Some(Mark::Message));
         // The same line in the middle of the message is not the trailer.
-        assert_eq!(mark(bare, &format!("Bug 1 - two\n\n{TRAILER}\n\nBecause.")), Some(Mark::Message));
+        assert_eq!(
+            mark(bare, &format!("Bug 1 - two\n\n{TRAILER}\n\nBecause.")),
+            Some(Mark::Message)
+        );
         // As `stacked head` lists them.
-        let said = |ours: &str, theirs: &str| mark_said(2, ours, theirs, &mark(ours, theirs).unwrap());
-        assert_eq!(said(&with("D12"), &with("D34")), "patch 3 names D12 in the stack and D34 in your workspace's commit");
-        assert_eq!(said(bare, &with("D34")), "patch 3 names no revision in the stack and D34 in your workspace's commit");
-        assert_eq!(said(&with("D12"), bare), "patch 3 names D12 in the stack and no revision in your workspace's commit");
-        assert_eq!(said(&with("D12"), "Bug 1 - other\n\nWhy."), "the message of patch 3 differs from its commit's: \"Bug 1 - other\"");
+        let said =
+            |ours: &str, theirs: &str| mark_said(2, ours, theirs, &mark(ours, theirs).unwrap());
+        assert_eq!(
+            said(&with("D12"), &with("D34")),
+            "patch 3 names D12 in the stack and D34 in your workspace's commit"
+        );
+        assert_eq!(
+            said(bare, &with("D34")),
+            "patch 3 names no revision in the stack and D34 in your workspace's commit"
+        );
+        assert_eq!(
+            said(&with("D12"), bare),
+            "patch 3 names D12 in the stack and no revision in your workspace's commit"
+        );
+        assert_eq!(
+            said(&with("D12"), "Bug 1 - other\n\nWhy."),
+            "the message of patch 3 differs from its commit's: \"Bug 1 - other\""
+        );
     }
 
     /// HEAD at commit `c`, on the stack with `commits`, `marks` and
@@ -1221,7 +1529,10 @@ mod tests {
             commit: c.into(),
             at: At::Stack(OnStack {
                 commits: commits.iter().map(|s| s.to_string()).collect(),
-                marks: marks.into_iter().map(|(k, m)| (k, "theirs".into(), m)).collect(),
+                marks: marks
+                    .into_iter()
+                    .map(|(k, m)| (k, "theirs".into(), m))
+                    .collect(),
                 above: above.iter().map(|s| s.to_string()).collect(),
                 subjects: vec![],
             }),
@@ -1230,7 +1541,10 @@ mod tests {
     }
 
     fn d34(ours: Option<&str>) -> Mark {
-        Mark::Revision { theirs: "D34".into(), ours: ours.map(String::from) }
+        Mark::Revision {
+            theirs: "D34".into(),
+            ours: ours.map(String::from),
+        }
     }
 
     #[test]
@@ -1238,48 +1552,109 @@ mod tests {
         // On the stack, no mark: anywhere, the identical commits kept.
         let h = head("b", &["a", "b"], vec![], &[]);
         let m = h.moves(None);
-        assert_eq!((m.case.clone(), m.locked, m.to(0), m.edits_here()), (Ok(Case::OnStack), 0, true, true));
+        assert_eq!(
+            (m.case.clone(), m.locked, m.to(0), m.edits_here()),
+            (Ok(Case::OnStack), 0, true, true)
+        );
         assert_eq!((h.keeps(1), h.keeps(2)), (1, 2));
         assert!(h.in_sync(2) && !h.in_sync(3));
         // A commit of its own above: refused, unless stacked left it there.
         let h = head("c", &["a", "b"], vec![], &["c"]);
-        let own = format!("HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: {ONLY}");
-        assert_eq!((h.moves(None).case, h.moves(Some("b")).case), (Err(own.clone()), Err(own)));
+        let own = format!(
+            "HEAD has commits stacked did not make, as 1 commit after patch 2 is not the stack's: {ONLY}"
+        );
+        assert_eq!(
+            (h.moves(None).case, h.moves(Some("b")).case),
+            (Err(own.clone()), Err(own))
+        );
         assert_eq!(h.moves(Some("c")).case, Ok(Case::AsLeft));
         // A message other than the stack's: the same; as stacked left it,
         // the commit is made again from its patch.
-        let h = head("d", &["a", "b"], vec![(0, Mark::Message), (1, Mark::Message)], &["c", "d"]);
+        let h = head(
+            "d",
+            &["a", "b"],
+            vec![(0, Mark::Message), (1, Mark::Message)],
+            &["c", "d"],
+        );
         assert_eq!(
             h.moves(None).case,
-            Err(format!("HEAD has commits stacked did not make, as 2 commits after patch 2 are not the stack's and the commits of patches 1 and 2 have a message other than the stack's: {ONLY}"))
+            Err(format!(
+                "HEAD has commits stacked did not make, as 2 commits after patch 2 are not the stack's and the commits of patches 1 and 2 have a message other than the stack's: {ONLY}"
+            ))
         );
         let h = head("b", &["a", "b"], vec![(1, Mark::Message)], &[]);
         assert_eq!((h.moves(Some("b")).case, h.keeps(2)), (Ok(Case::AsLeft), 1));
         // Elsewhere: as stacked left it alone.
-        let elsewhere = Head { at: At::Elsewhere, ..head("x", &[], vec![], &[]) };
-        assert_eq!(elsewhere.moves(None).case, Err(format!("HEAD is not on the stack's base, nor where stacked last left it: {ONLY}")));
-        assert_eq!((elsewhere.moves(Some("x")).case, elsewhere.keeps(2)), (Ok(Case::AsLeft), 0));
+        let elsewhere = Head {
+            at: At::Elsewhere,
+            ..head("x", &[], vec![], &[])
+        };
+        assert_eq!(
+            elsewhere.moves(None).case,
+            Err(format!(
+                "HEAD is not on the stack's base, nor where stacked last left it: {ONLY}"
+            ))
+        );
+        assert_eq!(
+            (elsewhere.moves(Some("x")).case, elsewhere.keeps(2)),
+            (Ok(Case::AsLeft), 0)
+        );
     }
 
     #[test]
     fn move_head_moves_head_from_anywhere_a_branch_or_tag_points_to() {
-        let tagged = |h: Head, refs: &[&str]| Head { refs: refs.iter().map(|r| r.to_string()).collect(), ..h };
+        let tagged = |h: Head, refs: &[&str]| Head {
+            refs: refs.iter().map(|r| r.to_string()).collect(),
+            ..h
+        };
         // Commits of its own above, another message: kept by the branch
         // HEAD is on, or a tag.
-        let h = tagged(head("d", &["a", "b"], vec![(0, Mark::Message)], &["c", "d"]), &["refs/heads/main"]);
+        let h = tagged(
+            head("d", &["a", "b"], vec![(0, Mark::Message)], &["c", "d"]),
+            &["refs/heads/main"],
+        );
         assert_eq!((h.moves(None).case, h.keeps(2)), (Ok(Case::Kept), 0));
-        assert_eq!((h.refs_said().as_deref(), h.refs_point().as_deref()), (Some("the branch main"), Some("the branch main points")));
+        assert_eq!(
+            (h.refs_said().as_deref(), h.refs_point().as_deref()),
+            (Some("the branch main"), Some("the branch main points"))
+        );
         let h = tagged(h, &["refs/heads/a", "refs/tags/v1", "refs/tags/v2"]);
-        assert_eq!(h.refs_point().as_deref(), Some("the branch a and the tags v1 and v2 point"));
+        assert_eq!(
+            h.refs_point().as_deref(),
+            Some("the branch a and the tags v1 and v2 point")
+        );
         // Elsewhere too.
-        let elsewhere = tagged(Head { at: At::Elsewhere, ..head("x", &[], vec![], &[]) }, &["refs/tags/v1"]);
+        let elsewhere = tagged(
+            Head {
+                at: At::Elsewhere,
+                ..head("x", &[], vec![], &[])
+            },
+            &["refs/tags/v1"],
+        );
         assert_eq!(elsewhere.moves(None).case, Ok(Case::Kept));
         // As stacked left it, or on the stack with no mark, said so still.
-        assert_eq!(tagged(head("b", &["a", "b"], vec![], &[]), &["refs/heads/main"]).moves(None).case, Ok(Case::OnStack));
-        assert_eq!(tagged(head("c", &["a", "b"], vec![], &["c"]), &["refs/heads/main"]).moves(Some("c")).case, Ok(Case::AsLeft));
+        assert_eq!(
+            tagged(head("b", &["a", "b"], vec![], &[]), &["refs/heads/main"])
+                .moves(None)
+                .case,
+            Ok(Case::OnStack)
+        );
+        assert_eq!(
+            tagged(head("c", &["a", "b"], vec![], &["c"]), &["refs/heads/main"])
+                .moves(Some("c"))
+                .case,
+            Ok(Case::AsLeft)
+        );
         // A commit marked `!` locks HEAD below it all the same.
-        let m = tagged(head("c", &["a", "b", "c"], vec![(1, d34(None))], &[]), &["refs/tags/v1"]).moves(None);
-        assert_eq!((m.case.clone(), m.locked, m.to(1), m.to(2), m.edits_here()), (Ok(Case::Kept), 2, false, true, false));
+        let m = tagged(
+            head("c", &["a", "b", "c"], vec![(1, d34(None))], &[]),
+            &["refs/tags/v1"],
+        )
+        .moves(None);
+        assert_eq!(
+            (m.case.clone(), m.locked, m.to(1), m.to(2), m.edits_here()),
+            (Ok(Case::Kept), 2, false, true, false)
+        );
         // None: refused, as ever.
         assert_eq!(head("x", &[], vec![], &[]).refs_said(), None);
     }
@@ -1288,27 +1663,53 @@ mod tests {
     fn a_commit_marked_bang_keeps_every_commit_up_to_it_and_head_nowhere_below() {
         // Patch 2's commit names D34, which the patch does not: locked
         // below patch 2, whatever the case.
-        let h = head("c", &["a", "b", "c"], vec![(0, Mark::Message), (1, d34(None)), (2, Mark::Message)], &[]);
+        let h = head(
+            "c",
+            &["a", "b", "c"],
+            vec![(0, Mark::Message), (1, d34(None)), (2, Mark::Message)],
+            &[],
+        );
         assert_eq!(h.locked(), 2);
-        assert_eq!(h.lock_said().as_deref(), Some("HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name"));
+        assert_eq!(
+            h.lock_said().as_deref(),
+            Some(
+                "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name"
+            )
+        );
         assert!(h.moves(None).case.is_err());
         // As stacked left it: from patch 2 up, the commits up to it kept as
         // they are, patch 1's other message too; patch 3's made again.
         let m = h.moves(Some("c"));
         assert_eq!((m.case.clone(), m.locked), (Ok(Case::AsLeft), 2));
-        assert_eq!((m.to(1), m.to(2), m.to(4), m.edits_here()), (false, true, true, false));
+        assert_eq!(
+            (m.to(1), m.to(2), m.to(4), m.edits_here()),
+            (false, true, true, false)
+        );
         assert_eq!((h.keeps(2), h.keeps(3), h.keeps(4)), (2, 2, 2));
         // The commits after it that are their patches, kept too.
         let h = head("d", &["a", "b", "c", "d"], vec![(1, d34(Some("D12")))], &[]);
         assert_eq!((h.keeps(2), h.keeps(3), h.keeps(4)), (2, 3, 4));
-        assert_eq!(h.lock_said().as_deref(), Some("HEAD is locked below patch 2: the commit of patch 2 names D34, where the patch names D12"));
+        assert_eq!(
+            h.lock_said().as_deref(),
+            Some(
+                "HEAD is locked below patch 2: the commit of patch 2 names D34, where the patch names D12"
+            )
+        );
         // The last of two.
-        let h = head("c", &["a", "b", "c"], vec![(0, d34(None)), (2, d34(None))], &[]);
+        let h = head(
+            "c",
+            &["a", "b", "c"],
+            vec![(0, d34(None)), (2, d34(None))],
+            &[],
+        );
         assert_eq!(h.locked(), 3);
         let why = h.moves(None).case.unwrap_err();
         assert!(why.contains("the commit of patch 1 names D34, which the patch does not name and the commit of patch 3 names D34"), "{why}");
         // No `!`, nothing locked.
-        assert_eq!(head("b", &["a", "b"], vec![(1, Mark::Message)], &[]).lock_said(), None);
+        assert_eq!(
+            head("b", &["a", "b"], vec![(1, Mark::Message)], &[]).lock_said(),
+            None
+        );
     }
 
     #[cfg(not(feature = "moz-phab"))]
@@ -1316,7 +1717,10 @@ mod tests {
     fn without_moz_phab_the_trailer_is_compared_as_any_line() {
         let with = format!("Bug 1 - two\n\nBecause.\n\n{TRAILER}");
         assert_eq!(mark("Bug 1 - two\n\nBecause.", &with), Some(Mark::Message));
-        assert_eq!(mark_said(0, "Bug 1 - two\n\nBecause.", &with, &Mark::Message), "the message of patch 1 differs from its commit's: \"Bug 1 - two\"");
+        assert_eq!(
+            mark_said(0, "Bug 1 - two\n\nBecause.", &with, &Mark::Message),
+            "the message of patch 1 differs from its commit's: \"Bug 1 - two\""
+        );
     }
 
     #[test]
@@ -1331,12 +1735,23 @@ mod tests {
     #[test]
     fn a_diff_is_compared_without_its_index_lines_nor_the_text_after_a_hunk_s_ranges() {
         let diff = |index: &str, after: &str, line: &str| {
-            let text = format!("diff --git a/a.txt b/a.txt\nindex {index} 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@{after}\n a\n{line}\n");
+            let text = format!(
+                "diff --git a/a.txt b/a.txt\nindex {index} 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@{after}\n a\n{line}\n"
+            );
             as_compared(&text.lines().collect::<Vec<_>>())
         };
-        assert_eq!(diff("1111111..2222222", "", "+b"), diff("3333333..4444444", " fn main() {", "+b"));
-        assert_eq!(diff("1111111..2222222", "", "+b"), "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n a\n+b\n");
+        assert_eq!(
+            diff("1111111..2222222", "", "+b"),
+            diff("3333333..4444444", " fn main() {", "+b")
+        );
+        assert_eq!(
+            diff("1111111..2222222", "", "+b"),
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n a\n+b\n"
+        );
         // White space is code.
-        assert_ne!(diff("1111111..2222222", "", "+b"), diff("1111111..2222222", "", "+b "));
+        assert_ne!(
+            diff("1111111..2222222", "", "+b"),
+            diff("1111111..2222222", "", "+b ")
+        );
     }
 }

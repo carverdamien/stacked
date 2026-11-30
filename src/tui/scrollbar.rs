@@ -113,7 +113,12 @@ impl App {
             Mode::Edit(_) => return Some(Wheeled::Editor),
             Mode::Stream { .. } => return Some(Wheeled::Stream),
             Mode::Moving { .. } | Mode::MovingHead { .. } => return Some(Wheeled::Patches),
-            Mode::Ask(_) | Mode::Views(_) | Mode::Protected(_) | Mode::Bug(_) | Mode::Lines(_) | Mode::Prompt(_) => return None,
+            Mode::Ask(_)
+            | Mode::Views(_)
+            | Mode::Protected(_)
+            | Mode::Bug(_)
+            | Mode::Lines(_)
+            | Mode::Prompt(_) => return None,
             Mode::Normal | Mode::Find(_) => {}
         }
         Some(match self.screen {
@@ -124,15 +129,21 @@ impl App {
                 Focus::Notes => Wheeled::Notes,
             },
             Screen::History if self.hist_focus == HistFocus::Diff => Wheeled::HistDiff,
-            Screen::Tree | Screen::Stacks | Screen::Versions | Screen::Runs | Screen::History => Wheeled::Picks,
+            Screen::Tree | Screen::Stacks | Screen::Versions | Screen::Runs | Screen::History => {
+                Wheeled::Picks
+            }
             Screen::Text => Wheeled::Text,
             Screen::Transcript => Wheeled::Transcript,
-            Screen::Review if self.reviewing.as_ref().is_some_and(|r| r.in_main) => Wheeled::ReviewMain,
+            Screen::Review if self.reviewing.as_ref().is_some_and(|r| r.in_main) => {
+                Wheeled::ReviewMain
+            }
             Screen::Review => Wheeled::ReviewList,
             Screen::Search => Wheeled::Found,
             #[cfg(feature = "moz-phab")]
             Screen::Submit => Wheeled::Submit,
-            Screen::HeadWhy if self.head_why.as_ref().is_some_and(|v| v.in_main) => Wheeled::WhyMain,
+            Screen::HeadWhy if self.head_why.as_ref().is_some_and(|v| v.in_main) => {
+                Wheeled::WhyMain
+            }
             Screen::HeadWhy => Wheeled::WhyList,
             Screen::Configure => Wheeled::Settings,
         })
@@ -143,11 +154,25 @@ impl App {
     /// place shows, `s`, in `st`: kept, to be drawn last (`draw_scrollbar`),
     /// when `place` is the one the cursor is in and holds more than it
     /// shows. Whether it is.
-    pub(super) fn scrollbar(&self, place: Wheeled, (x, y, h): (u16, u16, usize), own: bool, s: Shown, st: Style) -> bool {
+    pub(super) fn scrollbar(
+        &self,
+        place: Wheeled,
+        (x, y, h): (u16, u16, usize),
+        own: bool,
+        s: Shown,
+        st: Style,
+    ) -> bool {
         if h == 0 || !s.more() || self.barred() != Some(place) {
             return false;
         }
-        self.bar.set(Some(Bar { x, y, h: h as u16, own, shown: s, st }));
+        self.bar.set(Some(Bar {
+            x,
+            y,
+            h: h as u16,
+            own,
+            shown: s,
+            st,
+        }));
         true
     }
 
@@ -155,7 +180,14 @@ impl App {
     /// `area`, in its column (`bar_column`), in the colour of the panes'
     /// borders. The width the pane has left for what it holds: a column
     /// less while the bar is in its last.
-    pub(super) fn pane_bar(&self, place: Wheeled, area: Rect, screen: Rect, (y, h): (usize, usize), s: Shown) -> usize {
+    pub(super) fn pane_bar(
+        &self,
+        place: Wheeled,
+        area: Rect,
+        screen: Rect,
+        (y, h): (usize, usize),
+        s: Shown,
+    ) -> usize {
         let w = area.width as usize;
         let (x, border) = bar_column(area, screen);
         match self.scrollbar(place, (x, area.y + y as u16, h), !border, s, color::meta()) {
@@ -170,27 +202,59 @@ impl App {
     /// the stream from the first it shows, as many as it has room for, of
     /// all of them, as the rows of its comment cut it (`deco`).
     pub(super) fn stream_bar(&self, area: Rect, screen: Rect, drawn: &[(usize, usize, usize)]) {
-        let Mode::Stream { change, id, up } = &self.mode else { return };
-        let mut ys = drawn.iter().filter(|d| self.rows[d.0].stream && self.rows[d.0].note.as_ref() == Some(id)).map(|d| d.1);
+        let Mode::Stream { change, id, up } = &self.mode else {
+            return;
+        };
+        let mut ys = drawn
+            .iter()
+            .filter(|d| self.rows[d.0].stream && self.rows[d.0].note.as_ref() == Some(id))
+            .map(|d| d.1);
         let Some(first) = ys.next() else { return };
         let last = ys.fold(first, usize::max);
-        let all = self.busy().get(&(change.clone(), id.clone())).map_or(0, |(_, run)| ask::tail(&self.db, run, usize::MAX).len());
+        let all = self
+            .busy()
+            .get(&(change.clone(), id.clone()))
+            .map_or(0, |(_, run)| ask::tail(&self.db, run, usize::MAX).len());
         let room = (self.body_h / 2).max(5);
         let end = all.saturating_sub(*up);
         let top = end.saturating_sub(room);
         let (x, border) = bar_column(area, screen);
-        self.scrollbar(Wheeled::Stream, (x, area.y + first as u16, last + 1 - first), !border, Shown { top, rows: end - top, all }, color::meta());
+        self.scrollbar(
+            Wheeled::Stream,
+            (x, area.y + first as u16, last + 1 - first),
+            !border,
+            Shown {
+                top,
+                rows: end - top,
+                all,
+            },
+            color::meta(),
+        );
     }
 
     /// A box's scroll bar (`scrollbar`), in the box's right border, beside
     /// its `h` rows that scroll from the first inside it: the box at `(x,
     /// y)` of `area`, `w` wide, as much of it as `area` holds, its border in
     /// `st`.
-    pub(super) fn box_bar(&self, place: Wheeled, area: Rect, (x, y, w): (usize, usize, usize), h: usize, s: Shown, st: Style) {
+    pub(super) fn box_bar(
+        &self,
+        place: Wheeled,
+        area: Rect,
+        (x, y, w): (usize, usize, usize),
+        h: usize,
+        s: Shown,
+        st: Style,
+    ) {
         let w = w.min((area.width as usize).saturating_sub(x));
         let h = h.min((area.height as usize).saturating_sub(y + 1));
         if w > 0 {
-            self.scrollbar(place, (area.x + (x + w - 1) as u16, area.y + (y + 1) as u16, h), false, s, st);
+            self.scrollbar(
+                place,
+                (area.x + (x + w - 1) as u16, area.y + (y + 1) as u16, h),
+                false,
+                s,
+                st,
+            );
         }
     }
 
@@ -210,7 +274,8 @@ impl App {
             let thumb = (at..at + len).contains(&(k as usize));
             let cell = &mut buf[(x, y)];
             cell.reset();
-            cell.set_symbol(if thumb { THUMB } else { TRACK }).set_style(b.st);
+            cell.set_symbol(if thumb { THUMB } else { TRACK })
+                .set_style(b.st);
         }
         if !b.own {
             return;
@@ -263,10 +328,46 @@ mod tests {
 
     #[test]
     fn a_place_holds_more_than_it_shows_with_lines_above_or_below() {
-        assert!(!Shown { top: 0, rows: 10, all: 10 }.more());
-        assert!(!Shown { top: 0, rows: 10, all: 3 }.more());
-        assert!(Shown { top: 0, rows: 10, all: 11 }.more());
-        assert!(Shown { top: 1, rows: 10, all: 11 }.more());
-        assert!(Shown { top: 2, rows: 10, all: 3 }.more(), "scrolled past its first line, though it would fit");
+        assert!(
+            !Shown {
+                top: 0,
+                rows: 10,
+                all: 10
+            }
+            .more()
+        );
+        assert!(
+            !Shown {
+                top: 0,
+                rows: 10,
+                all: 3
+            }
+            .more()
+        );
+        assert!(
+            Shown {
+                top: 0,
+                rows: 10,
+                all: 11
+            }
+            .more()
+        );
+        assert!(
+            Shown {
+                top: 1,
+                rows: 10,
+                all: 11
+            }
+            .more()
+        );
+        assert!(
+            Shown {
+                top: 2,
+                rows: 10,
+                all: 3
+            }
+            .more(),
+            "scrolled past its first line, though it would fit"
+        );
     }
 }

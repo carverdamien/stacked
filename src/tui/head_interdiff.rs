@@ -14,7 +14,6 @@ use super::change::{Changed, Near, On};
 use super::*;
 use crate::rows::{Drawn, commit_rows};
 
-
 /// The two stacks HEAD's interdiff compares, as it names them.
 pub(super) const NAMES: (&str, &str) = ("the stack", "HEAD");
 
@@ -31,7 +30,9 @@ impl App {
     fn head_read(&self) -> Option<&std::result::Result<super::HeadStack, String>> {
         let seen = self.head.as_ref().filter(|h| h.name == self.stack)?;
         let rev = self.db.head(&self.stack).map(|(r, _)| r);
-        let d = seen.diff.as_ref().filter(|d| d.rev == rev && Some(d.commit.as_str()) == seen.head.as_ref().map(|h| h.commit.as_str()))?;
+        let d = seen.diff.as_ref().filter(|d| {
+            d.rev == rev && Some(d.commit.as_str()) == seen.head.as_ref().map(|h| h.commit.as_str())
+        })?;
         Some(&d.read)
     }
 
@@ -43,7 +44,11 @@ impl App {
         if self.head_shown().is_none() {
             return String::new();
         }
-        let read = self.head.as_ref().and_then(|h| h.diff.as_ref()).map_or(0, |d| Arc::as_ptr(d) as usize);
+        let read = self
+            .head
+            .as_ref()
+            .and_then(|h| h.diff.as_ref())
+            .map_or(0, |d| Arc::as_ptr(d) as usize);
         format!(
             "{:?}\0{}\0{:?}\0{}\0{read}\0{:?}",
             self.inter_in(self.mid_w),
@@ -62,7 +67,9 @@ impl App {
     /// that it is, naming both commits; or that its commits are being read,
     /// or could not be.
     pub(super) fn head_rows(&self, width: usize, notes: &[&Note], deco: &Deco) -> Vec<Row> {
-        let Some(h) = self.head_here() else { return vec![] };
+        let Some(h) = self.head_here() else {
+            return vec![];
+        };
         let said = |text: &str| -> Vec<Drawn> {
             wrap(text, width.saturating_sub(1).max(20))
                 .into_iter()
@@ -74,7 +81,10 @@ impl App {
         };
         let lines = match (&h.at, self.head_read()) {
             (crate::head::At::Elsewhere, _) => {
-                let base = self.current().and_then(|s| s.base.clone()).unwrap_or_default();
+                let base = self
+                    .current()
+                    .and_then(|s| s.base.clone())
+                    .unwrap_or_default();
                 said(&format!(
                     "HEAD is on another base than the stack. HEAD is at commit {}, and the stack's base, commit {}, is not below it, so there is no stack diff from the stack to HEAD to draw. A comment on this line is on HEAD's commit as a whole.",
                     &h.commit[..12.min(h.commit.len())],
@@ -87,7 +97,13 @@ impl App {
         };
         let said = head_said(h);
         let head = format!(" {said}: the stack diff from the stack to HEAD");
-        commit_rows((&head, &crate::diff::commit_key(&h.commit), &said), &lines, notes, width, deco)
+        commit_rows(
+            (&head, &crate::diff::commit_key(&h.commit), &said),
+            &lines,
+            notes,
+            width,
+            deco,
+        )
     }
 
     /// The lines of stack diff `diff` from the stack to HEAD, read as `a`,
@@ -96,16 +112,33 @@ impl App {
     /// (`interdiffs::stack_stops`) folded to the pane, keyed by the line of
     /// the stack diff it shows on HEAD's commit;
     /// and, past the commits of HEAD's own read, how many more it has.
-    fn head_lines(&self, sha: &str, (a, diff, keys): &super::HeadStack, width: usize) -> Vec<Drawn> {
+    fn head_lines(
+        &self,
+        sha: &str,
+        (a, diff, keys): &super::HeadStack,
+        width: usize,
+    ) -> Vec<Drawn> {
         let v = self.inter_in(self.mid_w);
         self.inter_w.set(self.mid_w);
         let changes = self.head_changes(a, diff, v);
         let key = |k: usize| crate::diff::commit_line_key(sha, &keys[k].1);
         let mut out = Vec::new();
-        for stop in interdiffs::stack_stops(diff, v, NAMES, width, &changes, (self.change_whole, self.only_changed())) {
+        for stop in interdiffs::stack_stops(
+            diff,
+            v,
+            NAMES,
+            width,
+            &changes,
+            (self.change_whole, self.only_changed()),
+        ) {
             let last = stop.shows.last().copied();
             let shows: Vec<String> = stop.shows.iter().map(|&k| key(k)).collect();
-            for (j, parts) in stop.lines.iter().flat_map(|p| fold_parts(p, width, 6)).enumerate() {
+            for (j, parts) in stop
+                .lines
+                .iter()
+                .flat_map(|p| fold_parts(p, width, 6))
+                .enumerate()
+            {
                 out.push(Drawn {
                     parts,
                     cont: j > 0,
@@ -120,7 +153,11 @@ impl App {
             let n = a.left_out;
             out.push(Drawn {
                 parts: vec![(
-                    format!(" … and {n} more commit{} of HEAD's own, past the first {} read here.", plural(n), crate::head::READ),
+                    format!(
+                        " … and {n} more commit{} of HEAD's own, past the first {} read here.",
+                        plural(n),
+                        crate::head::READ
+                    ),
                     color::dim(),
                 )],
                 ..Default::default()
@@ -135,9 +172,18 @@ impl App {
     /// the stack's base under the patches below it, the commit on its own
     /// parent. Nothing read on the screen's thread: the bases are those
     /// HEAD's check read.
-    fn head_changes(&self, a: &crate::head::AsStack, diff: &[Diffed], v: InterLayout) -> HashMap<usize, (Changed, Near)> {
-        let Some(s) = self.current() else { return HashMap::new() };
-        let Some(repo) = s.repo.clone() else { return HashMap::new() };
+    fn head_changes(
+        &self,
+        a: &crate::head::AsStack,
+        diff: &[Diffed],
+        v: InterLayout,
+    ) -> HashMap<usize, (Changed, Near)> {
+        let Some(s) = self.current() else {
+            return HashMap::new();
+        };
+        let Some(repo) = s.repo.clone() else {
+            return HashMap::new();
+        };
         let patches: Vec<&Patch> = s.patches.iter().map(|id| self.db.patch(id)).collect();
         let heads: Vec<&Patch> = a.patches.iter().collect();
         let old_on = |i: usize| {
@@ -158,6 +204,12 @@ impl App {
                 raw: Some(a.patches[i].diff.clone()),
             })
         };
-        self.patches_changes(diff, (&patches, &heads), (&old_on, &new_on), [NAMES.0, NAMES.1], v)
+        self.patches_changes(
+            diff,
+            (&patches, &heads),
+            (&old_on, &new_on),
+            [NAMES.0, NAMES.1],
+            v,
+        )
     }
 }

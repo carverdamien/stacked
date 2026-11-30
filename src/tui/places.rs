@@ -100,13 +100,21 @@ impl App {
     /// the middle split in two, drawn, keeps its own place alone: the
     /// comments pane goes with the half the cursor is in.
     pub(super) fn keep_panes(&mut self, subject: &str) {
-        let Some(place) = self.place_of(subject) else { return };
-        let Some(r) = self.rows.get(self.cursor) else { return };
+        let Some(place) = self.place_of(subject) else {
+            return;
+        };
+        let Some(r) = self.rows.get(self.cursor) else {
+            return;
+        };
         let known = |r: &RowIs| r.0.is_some() || r.1.is_some();
         let at = MiddleAt {
             cursor: self.cursor,
             row: row_is(r),
-            near: crate::rows::near(&self.rows, self.cursor).map(|j| row_is(&self.rows[j])).filter(known).take(NEAR).collect(),
+            near: crate::rows::near(&self.rows, self.cursor)
+                .map(|j| row_is(&self.rows[j]))
+                .filter(known)
+                .take(NEAR)
+                .collect(),
             place: Some(crate::rows::place(&self.rows, self.cursor)),
             down: self.cursor.saturating_sub(self.top),
         };
@@ -128,31 +136,53 @@ impl App {
     /// their cursors where they were, if they were on it before; the other
     /// half of the middle split in two, its own alone.
     pub(super) fn back_to_panes(&mut self, subject: &str) {
-        let Some(place) = self.place_of(subject) else { return };
-        if let Some(at) = self.places.middle[self.middle_places()].get(&place).cloned() {
+        let Some(place) = self.place_of(subject) else {
+            return;
+        };
+        if let Some(at) = self.places.middle[self.middle_places()]
+            .get(&place)
+            .cloned()
+        {
             let known = at.row.0.is_some() || at.row.1.is_some();
             let row = |is: &RowIs| self.rows.iter().position(|r| row_is(r) == *is);
             let found = match known {
                 true => row(&at.row).or_else(|| at.near.iter().find_map(row)),
-                false => at.place.as_ref().filter(|_| !self.rows.is_empty()).map(|p| crate::rows::find(&self.rows, p).0),
+                false => at
+                    .place
+                    .as_ref()
+                    .filter(|_| !self.rows.is_empty())
+                    .map(|p| crate::rows::find(&self.rows, p).0),
             };
-            self.cursor = found.unwrap_or(at.cursor).min(self.rows.len().saturating_sub(1));
+            self.cursor = found
+                .unwrap_or(at.cursor)
+                .min(self.rows.len().saturating_sub(1));
             self.top = self.cursor.saturating_sub(at.down);
         }
         if self.drawing_beside {
             return;
         }
-        let Some(at) = self.places.notes.get(&place).cloned() else { return };
+        let Some(at) = self.places.notes.get(&place).cloned() else {
+            return;
+        };
         let notes = self.notes();
         self.notes_head = at.notes_head;
-        let note = at.note.as_ref().and_then(|id| notes.iter().position(|(_, n)| n == id));
-        self.note_sel = note.unwrap_or(at.note_sel).min(notes.len().saturating_sub(1));
+        let note = at
+            .note
+            .as_ref()
+            .and_then(|id| notes.iter().position(|(_, n)| n == id));
+        self.note_sel = note
+            .unwrap_or(at.note_sel)
+            .min(notes.len().saturating_sub(1));
     }
 
     /// Where the patches pane is on this stack, kept: another is to be the
     /// current one.
     pub(super) fn keep_list_of_patches(&mut self) {
-        let on = if self.on_stack { None } else { self.patch_id().map(|id| self.db.patch(&id).change.clone()) };
+        let on = if self.on_stack {
+            None
+        } else {
+            self.patch_id().map(|id| self.db.patch(&id).change.clone())
+        };
         self.places.list.insert(self.stack.clone(), on);
     }
 
@@ -161,7 +191,11 @@ impl App {
     pub(super) fn back_to_list_of_patches(&mut self) {
         let at = match self.places.list.get(&self.stack) {
             Some(None) => None,
-            Some(Some(change)) => self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == *change)),
+            Some(Some(change)) => self.current().and_then(|s| {
+                s.patches
+                    .iter()
+                    .position(|p| self.db.patch(p).change == *change)
+            }),
             None => Some(0),
         };
         match at {
@@ -199,7 +233,9 @@ impl App {
 
     /// Where the cursor is in the list of this screen, kept, as it is drawn.
     pub(super) fn keep_list(&mut self) {
-        let Some(place) = self.list_place() else { return };
+        let Some(place) = self.list_place() else {
+            return;
+        };
         let at = ListAt {
             pick: self.pick,
             id: self.list_ids().get(self.pick).cloned(),
@@ -214,9 +250,17 @@ impl App {
     /// The list of this screen, opened again: the cursor where it was; in
     /// the history, the stack diff too, if it is of the same record.
     pub(super) fn back_to_list(&mut self) {
-        let Some(at) = self.list_place().and_then(|p| self.places.lists.get(&p).cloned()) else { return };
+        let Some(at) = self
+            .list_place()
+            .and_then(|p| self.places.lists.get(&p).cloned())
+        else {
+            return;
+        };
         let ids = self.list_ids();
-        let found = at.id.as_ref().and_then(|id| ids.iter().position(|i| i == id));
+        let found = at
+            .id
+            .as_ref()
+            .and_then(|id| ids.iter().position(|i| i == id));
         self.pick = found.unwrap_or(at.pick).min(ids.len().saturating_sub(1));
         self.pick_top = self.pick.saturating_sub(at.down);
         if self.screen == Screen::History {

@@ -33,7 +33,12 @@ const OURS: &str = "stacked: ";
 pub enum Lock {
     /// Taken for a job: run `run` (or `edit-by-hand`) of stack `stack`, held
     /// by process `pid`, which started at `started`.
-    Job { run: String, stack: String, pid: u32, started: String },
+    Job {
+        run: String,
+        stack: String,
+        pid: u32,
+        started: String,
+    },
     /// Kept for you, from the review of run `run` of stack `stack`.
     Kept { run: String, stack: String },
     /// Anyone else's: never touched.
@@ -71,11 +76,21 @@ pub fn parse(reason: &str) -> Lock {
             _ => other(),
         };
     }
-    let Some(rest) = reason.strip_prefix(&format!("{OURS}run ")) else { return other() };
-    let Some((run, rest)) = rest.split_once(", stack ") else { return other() };
-    let Some((stack, rest)) = rest.rsplit_once(", pid ") else { return other() };
-    let Some((pid, started)) = rest.split_once(" started ") else { return other() };
-    let Ok(pid) = pid.parse::<u32>() else { return other() };
+    let Some(rest) = reason.strip_prefix(&format!("{OURS}run ")) else {
+        return other();
+    };
+    let Some((run, rest)) = rest.split_once(", stack ") else {
+        return other();
+    };
+    let Some((stack, rest)) = rest.rsplit_once(", pid ") else {
+        return other();
+    };
+    let Some((pid, started)) = rest.split_once(" started ") else {
+        return other();
+    };
+    let Ok(pid) = pid.parse::<u32>() else {
+        return other();
+    };
     if run.is_empty() || stack.is_empty() || started.is_empty() {
         return other();
     }
@@ -109,7 +124,10 @@ pub struct Listed {
 /// What `git worktree list --porcelain` says of the repository of the
 /// checkout at `dir`, any of its worktrees: one git call.
 pub fn list(dir: &Path) -> Result<Listed> {
-    Ok(parse_list(&git::git(dir, &["worktree", "list", "--porcelain"])?))
+    Ok(parse_list(&git::git(
+        dir,
+        &["worktree", "list", "--porcelain"],
+    )?))
 }
 
 /// The worktrees `text`, `git worktree list --porcelain`'s, lists.
@@ -132,7 +150,9 @@ pub fn parse_list(text: &str) -> Listed {
 /// A reason as git wrote it: quoted, C style, when it has what a line
 /// cannot hold.
 fn unquoted(reason: &str) -> String {
-    let Some(inner) = reason.strip_prefix('"').and_then(|r| r.strip_suffix('"')) else { return reason.to_string() };
+    let Some(inner) = reason.strip_prefix('"').and_then(|r| r.strip_suffix('"')) else {
+        return reason.to_string();
+    };
     let mut out = String::new();
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
@@ -161,7 +181,10 @@ impl Listed {
     /// locked (empty when locked with none).
     pub fn locked(&self, at: &Path) -> Option<&str> {
         let at = canonical(at);
-        self.trees.iter().find(|(p, _)| *p == at).and_then(|(_, r)| r.as_deref())
+        self.trees
+            .iter()
+            .find(|(p, _)| *p == at)
+            .and_then(|(_, r)| r.as_deref())
     }
 
     /// stacked's lock of the worktree at `at`, as it reads it, if git lists
@@ -177,7 +200,10 @@ fn canonical(p: &Path) -> PathBuf {
     if let Ok(c) = p.canonicalize() {
         return c;
     }
-    match (p.parent().and_then(|d| d.canonicalize().ok()), p.file_name()) {
+    match (
+        p.parent().and_then(|d| d.canonicalize().ok()),
+        p.file_name(),
+    ) {
         (Some(d), Some(n)) => d.join(n),
         _ => p.to_path_buf(),
     }
@@ -192,14 +218,26 @@ fn git_dir<'a>(at: &'a Path, repo: &'a Path) -> &'a Path {
 /// The worktree at `at` locked with `reason`, `repo` a checkout of its
 /// repository.
 pub fn lock(repo: &Path, at: &Path, reason: &str) -> Result<()> {
-    git::git(git_dir(at, repo), &["worktree", "lock", "--reason", reason, &at.to_string_lossy()])?;
+    git::git(
+        git_dir(at, repo),
+        &[
+            "worktree",
+            "lock",
+            "--reason",
+            reason,
+            &at.to_string_lossy(),
+        ],
+    )?;
     Ok(())
 }
 
 /// git's lock of the worktree at `at` given up, `repo` a checkout of its
 /// repository.
 pub fn unlock(repo: &Path, at: &Path) -> Result<()> {
-    git::git(git_dir(at, repo), &["worktree", "unlock", &at.to_string_lossy()])?;
+    git::git(
+        git_dir(at, repo),
+        &["worktree", "unlock", &at.to_string_lossy()],
+    )?;
     Ok(())
 }
 
@@ -223,7 +261,9 @@ pub fn hand_over(repo: &Path, at: &Path, run: &str, stack: &str, pid: u32) -> Re
 /// for you. Whether it was. What goes wrong is said nowhere: a lock left is
 /// found stale once its process is gone.
 pub fn release(repo: &Path, at: &Path, run: &str) -> bool {
-    let Ok(listed) = list(git_dir(at, repo)) else { return false };
+    let Ok(listed) = list(git_dir(at, repo)) else {
+        return false;
+    };
     match listed.lock(at) {
         Some(Lock::Job { run: r, .. }) if r == run => unlock(repo, at).is_ok(),
         _ => false,
@@ -234,8 +274,15 @@ pub fn release(repo: &Path, at: &Path, run: &str) -> bool {
 /// it unlocked, or does not list it (it is made then); or its lock is a
 /// stale one of stacked's, given up now, which `say` is told.
 pub fn free(listed: &Listed, repo: &Path, at: &Path, say: &dyn Fn(String)) -> bool {
-    let Some(lock) = listed.lock(at) else { return true };
-    let Lock::Job { run, stack, pid, .. } = &lock else { return false };
+    let Some(lock) = listed.lock(at) else {
+        return true;
+    };
+    let Lock::Job {
+        run, stack, pid, ..
+    } = &lock
+    else {
+        return false;
+    };
     if !lock.stale() || unlock(repo, at).is_err() {
         return false;
     }
@@ -253,7 +300,9 @@ pub fn alive_as(pid: u32, started: &str) -> bool {
     if pid <= 1 {
         return false;
     }
-    let Some(now) = start_secs(pid) else { return false };
+    let Some(now) = start_secs(pid) else {
+        return false;
+    };
     started == UNKNOWN || secs_of(started).is_some_and(|t| (now - t).abs() <= 1)
 }
 
@@ -280,7 +329,10 @@ fn start_secs(pid: u32) -> Option<i64> {
     if hz <= 0 {
         return None;
     }
-    let boot: i64 = std::fs::read_to_string("/proc/stat").ok()?.lines().find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+    let boot: i64 = std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
     Some(boot + (ticks / hz as u64) as i64)
 }
 
@@ -291,7 +343,15 @@ fn start_secs(pid: u32) -> Option<i64> {
     let pid = libc::c_int::try_from(pid).ok()?;
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast(), size) };
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
     if n != size || info.pbi_status == libc::SZOMB {
         return None;
     }
@@ -317,7 +377,12 @@ pub fn iso(secs: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 /// The seconds since the epoch that `text`, as `iso` writes it, says.
@@ -344,9 +409,19 @@ pub fn secs_of(text: &str) -> Option<i64> {
 /// Why a take found the worktree at `at` locked, said: who holds it.
 pub fn held_said(at: &Path, lock: &Lock) -> String {
     match lock {
-        Lock::Job { run, stack, pid, .. } => format!("{} is locked for run {run} of stack {stack}, by process {pid}, which still runs", at.display()),
-        Lock::Kept { run, .. } => format!("{} is kept for you, from the review of {run}", at.display()),
-        Lock::Other(r) if r.is_empty() => format!("{} is locked (git worktree lock), with no reason given", at.display()),
+        Lock::Job {
+            run, stack, pid, ..
+        } => format!(
+            "{} is locked for run {run} of stack {stack}, by process {pid}, which still runs",
+            at.display()
+        ),
+        Lock::Kept { run, .. } => {
+            format!("{} is kept for you, from the review of {run}", at.display())
+        }
+        Lock::Other(r) if r.is_empty() => format!(
+            "{} is locked (git worktree lock), with no reason given",
+            at.display()
+        ),
         Lock::Other(r) => format!("{} is locked (git worktree lock): {r}", at.display()),
     }
 }
@@ -358,18 +433,46 @@ mod tests {
     #[test]
     fn a_reason_reads_back_as_written_and_any_other_is_another_s() {
         let r = job_reason("r5", "my, stack", std::process::id());
-        let Lock::Job { run, stack, pid, started } = parse(&r) else { panic!("{r}") };
-        assert_eq!((run.as_str(), stack.as_str(), pid), ("r5", "my, stack", std::process::id()));
+        let Lock::Job {
+            run,
+            stack,
+            pid,
+            started,
+        } = parse(&r)
+        else {
+            panic!("{r}")
+        };
+        assert_eq!(
+            (run.as_str(), stack.as_str(), pid),
+            ("r5", "my, stack", std::process::id())
+        );
         assert!(secs_of(&started).is_some(), "{started}");
         assert!(!parse(&r).stale(), "this process holds it");
-        assert_eq!(parse(&kept_reason("r5", "s")), Lock::Kept { run: "r5".into(), stack: "s".into() });
-        assert_eq!(kept_reason("r5", "s"), "stacked: kept for you, review of r5, stack s");
-        for other in ["", "mine", "stacked: run r5", "stacked: run r5, stack s, pid x started 2026-01-01T00:00:00Z"] {
+        assert_eq!(
+            parse(&kept_reason("r5", "s")),
+            Lock::Kept {
+                run: "r5".into(),
+                stack: "s".into()
+            }
+        );
+        assert_eq!(
+            kept_reason("r5", "s"),
+            "stacked: kept for you, review of r5, stack s"
+        );
+        for other in [
+            "",
+            "mine",
+            "stacked: run r5",
+            "stacked: run r5, stack s, pid x started 2026-01-01T00:00:00Z",
+        ] {
             assert_eq!(parse(other), Lock::Other(other.into()));
             assert!(!parse(other).stale());
         }
         // Its start time not this process's: the pid reused, stale.
-        let reused = format!("stacked: run r5, stack s, pid {} started 2001-01-01T00:00:00Z", std::process::id());
+        let reused = format!(
+            "stacked: run r5, stack s, pid {} started 2001-01-01T00:00:00Z",
+            std::process::id()
+        );
         assert!(parse(&reused).stale());
     }
 
@@ -392,7 +495,13 @@ mod tests {
         assert!(l.has(Path::new("/nowhere/a")) && !l.has(Path::new("/nowhere/e")));
         assert_eq!(l.locked(Path::new("/nowhere/a")), None);
         assert_eq!(l.locked(Path::new("/nowhere/b")), Some(""));
-        assert_eq!(l.lock(Path::new("/nowhere/c")), Some(Lock::Kept { run: "r1".into(), stack: "s".into() }));
+        assert_eq!(
+            l.lock(Path::new("/nowhere/c")),
+            Some(Lock::Kept {
+                run: "r1".into(),
+                stack: "s".into()
+            })
+        );
         assert_eq!(l.locked(Path::new("/nowhere/d")), Some("two\nlines"));
     }
 

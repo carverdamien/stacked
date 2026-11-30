@@ -45,8 +45,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use ratatui::buffer::Buffer;
@@ -224,11 +224,22 @@ pub struct Bound {
 /// other is tried.
 pub fn bind(port: u16) -> Result<Bound> {
     let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AddrInUse if port != 0 => Error(format!("port {port} of 127.0.0.1 is in use")),
+        std::io::ErrorKind::AddrInUse if port != 0 => {
+            Error(format!("port {port} of 127.0.0.1 is in use"))
+        }
         _ => Error(format!("cannot listen on 127.0.0.1:{port}: {e}")),
     })?;
-    let port = listener.local_addr().map_err(|e| Error(e.to_string()))?.port();
-    Ok(Bound { listener, port, token: token(), keep: None, kept: false })
+    let port = listener
+        .local_addr()
+        .map_err(|e| Error(e.to_string()))?
+        .port();
+    Ok(Bound {
+        listener,
+        port,
+        token: token(),
+        keep: None,
+        kept: false,
+    })
 }
 
 /// Listens as `stacked web` does: on `given`, the port `--port` names, as
@@ -245,9 +256,16 @@ pub fn bind(port: u16) -> Result<Bound> {
 /// it kept one there (`Bound::kept`), else a new one, kept there as the
 /// launch serves; with a port given, or `"random"`, a new one, and the file
 /// is neither read nor written, a token kept there staying as it was.
-pub fn listen(given: Option<u16>, web: &Web, settings: &Path, tokens: &Path) -> Result<(Bound, Option<String>)> {
+pub fn listen(
+    given: Option<u16>,
+    web: &Web,
+    settings: &Path,
+    tokens: &Path,
+) -> Result<(Bound, Option<String>)> {
     let (mut bound, unkept) = match (given, web.port, web.kept_port) {
-        (Some(p), ..) | (None, Port::Fixed(p), _) | (None, Port::FixedRandom, Some(p)) => (bind(p)?, None),
+        (Some(p), ..) | (None, Port::Fixed(p), _) | (None, Port::FixedRandom, Some(p)) => {
+            (bind(p)?, None)
+        }
         (None, Port::Random, _) => (bind(0)?, None),
         (None, Port::FixedRandom, None) => {
             let bound = bind(0)?;
@@ -304,7 +322,12 @@ fn keep_token(file: &Path, port: u16, token: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = serde_json::to_string(&Kept { port, token: token.into() }).map_err(std::io::Error::other)? + "\n";
+    let text = serde_json::to_string(&Kept {
+        port,
+        token: token.into(),
+    })
+    .map_err(std::io::Error::other)?
+        + "\n";
     let mut part = file.as_os_str().to_owned();
     part.push(format!(".{}", std::process::id()));
     let part = PathBuf::from(part);
@@ -377,16 +400,31 @@ impl Bound {
         let (tx, rx) = mpsc::channel();
         // For the reader of an editor's terminal in the page (`in_page`).
         let output = tx.clone();
-        let Bound { listener, port, token: first, keep, kept } = self;
-        let serving = Arc::new(Serving { port, launch: token(), kept: keep.is_some() });
+        let Bound {
+            listener,
+            port,
+            token: first,
+            keep,
+            kept,
+        } = self;
+        let serving = Arc::new(Serving {
+            port,
+            launch: token(),
+            kept: keep.is_some(),
+        });
         let waiting = kept && launch.is_some();
-        let coming = Arc::new(Mutex::new(Coming { token: first, waiting, ..Coming::default() }));
+        let coming = Arc::new(Mutex::new(Coming {
+            token: first,
+            waiting,
+            ..Coming::default()
+        }));
         let answering = Answering::default();
         let counting = answering.clone();
         let (shared, on) = (coming.clone(), serving.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (serving, tx, coming, answered) = (on.clone(), tx.clone(), shared.clone(), counting.one());
+                let (serving, tx, coming, answered) =
+                    (on.clone(), tx.clone(), shared.clone(), counting.one());
                 std::thread::spawn(move || {
                     let _ = handle(stream, &serving, &tx, &coming);
                     drop(answered);
@@ -408,8 +446,15 @@ impl Bound {
 /// editor, which serves meanwhile (`came_back`).
 fn welcome(coming: &Arc<Mutex<Coming>>, port: u16, keep: Option<PathBuf>, kept: bool, open: bool) {
     if kept {
-        let then = if open { "else a new tab is opened on a new address" } else { "else the address is given a new token" };
-        say(&format!("a tab already open on port {port} has {} seconds to come back, {then}", WAIT.as_secs()));
+        let then = if open {
+            "else a new tab is opened on a new address"
+        } else {
+            "else the address is given a new token"
+        };
+        say(&format!(
+            "a tab already open on port {port} has {} seconds to come back, {then}",
+            WAIT.as_secs()
+        ));
         let (coming, started) = (coming.clone(), Instant::now());
         std::thread::spawn(move || came_back(&coming, port, keep, open, started));
         return;
@@ -428,7 +473,13 @@ fn welcome(coming: &Arc<Mutex<Coming>>, port: u16, keep: Option<PathBuf>, kept: 
 /// old one is refused from then on, kept for the next launch, and said,
 /// with where the editor is now, the browser opened there if `open`.
 /// Nothing once the editor is left meanwhile.
-fn came_back(coming: &Mutex<Coming>, port: u16, keep: Option<PathBuf>, open: bool, started: Instant) {
+fn came_back(
+    coming: &Mutex<Coming>,
+    port: u16,
+    keep: Option<PathBuf>,
+    open: bool,
+    started: Instant,
+) {
     let (back, token) = loop {
         {
             let mut c = lock(coming);
@@ -450,7 +501,10 @@ fn came_back(coming: &Mutex<Coming>, port: u16, keep: Option<PathBuf>, open: boo
         at(port, &token, false);
         return;
     }
-    say(&format!("no tab came back within {} seconds, so the address has a new token, and a tab with the old one is refused", WAIT.as_secs()));
+    say(&format!(
+        "no tab came back within {} seconds, so the address has a new token, and a tab with the old one is refused",
+        WAIT.as_secs()
+    ));
     if let Some(file) = keep {
         kept_or_said(&file, port, &token);
     }
@@ -461,7 +515,9 @@ fn came_back(coming: &Mutex<Coming>, port: u16, keep: Option<PathBuf>, open: boo
 /// opened there if `open`.
 fn at(port: u16, token: &str, open: bool) {
     let url = format!("http://127.0.0.1:{port}/?t={token}");
-    say(&format!("the editor is at {url} · quit it there, or ctrl-c here"));
+    say(&format!(
+        "the editor is at {url} · quit it there, or ctrl-c here"
+    ));
     if open {
         open_browser(&url);
     }
@@ -471,7 +527,10 @@ fn at(port: u16, token: &str, open: bool) {
 /// not, without the token.
 fn kept_or_said(file: &Path, port: u16, token: &str) {
     if let Err(e) = keep_token(file, port, token) {
-        say(&format!("the token of this address cannot be kept in {}, so the next launch opens a new tab: {e}", file.display()));
+        say(&format!(
+            "the token of this address cannot be kept in {}, so the next launch opens a new tab: {e}",
+            file.display()
+        ));
     }
 }
 
@@ -501,7 +560,12 @@ fn token() -> String {
     let read = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
     if read.is_err() {
         // No /dev/urandom: the time, this process, an address.
-        let seed = format!("{:?} {} {:p}", std::time::SystemTime::now(), std::process::id(), &bytes);
+        let seed = format!(
+            "{:?} {} {:p}",
+            std::time::SystemTime::now(),
+            std::process::id(),
+            &bytes
+        );
         bytes.copy_from_slice(&sha1_smol::Sha1::from(seed).digest().bytes()[..16]);
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -615,7 +679,13 @@ fn running_again() -> Notice {
 /// quit, or as its last page is gone (`all_gone`), once what it is
 /// `answering` is answered. Its terminal's reader in the page writes to
 /// `output`, among what the browsers send.
-fn run(path: &Path, rx: Receiver<Input>, output: Sender<Input>, coming: &Arc<Mutex<Coming>>, answering: &Answering) -> Result<()> {
+fn run(
+    path: &Path,
+    rx: Receiver<Input>,
+    output: Sender<Input>,
+    coming: &Arc<Mutex<Coming>>,
+    answering: &Answering,
+) -> Result<()> {
     let mut app = App::new(path)?;
     // What it learns, told the browsers, for their banners, their bell or
     // both, as the settings say each time (`told`): those the Configure
@@ -657,11 +727,17 @@ fn run(path: &Path, rx: Receiver<Input>, output: Sender<Input>, coming: &Arc<Mut
         let mut whole = false;
         let mut ran = false;
         // A burst of the wheel, many turns, done as one.
-        for input in merged(first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok()))) {
+        for input in merged(
+            first
+                .into_iter()
+                .chain(std::iter::from_fn(|| rx.try_recv().ok())),
+        ) {
             // The settings as they are now, and how many pages the editor
             // has, for the Configure screen's test buttons.
             let web = app.cfg.web.clone();
-            app.host = Host::Web { pages: browsers.len() };
+            app.host = Host::Web {
+                pages: browsers.len(),
+            };
             match input {
                 Input::Join(id, cols, rows, again) => {
                     let Some(tx) = came(coming, id) else { continue };
@@ -701,11 +777,25 @@ fn run(path: &Path, rx: Receiver<Input>, output: Sender<Input>, coming: &Arc<Mut
                         // screen after, whole, sent all of them, the bottom
                         // line saying what came of it. `stacked web` gone
                         // meanwhile, the editor hung up on: left so.
-                        e if web.editor == WebEditor::Page && !own_window(&crate::config::get().editor()) => {
-                            *lent.borrow_mut() = Lent { browsers: std::mem::take(&mut browsers), size, ..Lent::default() };
+                        e if web.editor == WebEditor::Page
+                            && !own_window(&crate::config::get().editor()) =>
+                        {
+                            *lent.borrow_mut() = Lent {
+                                browsers: std::mem::take(&mut browsers),
+                                size,
+                                ..Lent::default()
+                            };
                             let terminal: crate::ops::Terminal = {
-                                let (lent, rx, output, coming, web) = (lent.clone(), rx.clone(), output.clone(), coming.clone(), web.clone());
-                                Box::new(move |cmd: &mut Command| in_page(cmd, &lent, &rx, &output, &coming, &web))
+                                let (lent, rx, output, coming, web) = (
+                                    lent.clone(),
+                                    rx.clone(),
+                                    output.clone(),
+                                    coming.clone(),
+                                    web.clone(),
+                                );
+                                Box::new(move |cmd: &mut Command| {
+                                    in_page(cmd, &lent, &rx, &output, &coming, &web)
+                                })
                             };
                             crate::ops::own_terminal(Some(terminal));
                             let done = app.effect(e);
@@ -768,7 +858,9 @@ fn run(path: &Path, rx: Receiver<Input>, output: Sender<Input>, coming: &Arc<Mut
             app.launch();
             launched = Instant::now();
         }
-        app.host = Host::Web { pages: browsers.len() };
+        app.host = Host::Web {
+            pages: browsers.len(),
+        };
         let mut buf = Buffer::empty(Rect::new(0, 0, size.0, size.1));
         let cursor = app.draw(&mut buf);
         let now = rows(&buf, cursor);
@@ -867,11 +959,20 @@ static TERMINALS: AtomicUsize = AtomicUsize::new(0);
 /// terminal closed, its last page gone), the editor hung up on as its
 /// terminal goes. Its terminal's reader writes to `output`, read from `rx`
 /// with what the browsers send; their joins taken from `coming`.
-fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output: &Sender<Input>, coming: &Mutex<Coming>, web: &Web) -> std::io::Result<ExitStatus> {
+fn in_page(
+    cmd: &mut Command,
+    lent: &RefCell<Lent>,
+    rx: &Receiver<Input>,
+    output: &Sender<Input>,
+    coming: &Mutex<Coming>,
+    web: &Web,
+) -> std::io::Result<ExitStatus> {
     // Gone already, as an edit that asks the editor again may after one
     // hung up on: not started.
     if quitting() || lent.borrow().gone {
-        return Err(std::io::Error::other("stacked web quits, so it was not started; nothing changed"));
+        return Err(std::io::Error::other(
+            "stacked web quits, so it was not started; nothing changed",
+        ));
     }
     let (cols, height) = lent.borrow().size;
     let number = TERMINALS.fetch_add(1, Ordering::SeqCst);
@@ -894,11 +995,19 @@ fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output
             (false, _) if shown.is_none() => QUIET.saturating_sub(started.elapsed()),
             _ => LOOK,
         };
-        let first = rx.recv_timeout(due.min(if pty.waiting() { TAKING } else { LOOK })).ok();
+        let first = rx
+            .recv_timeout(due.min(if pty.waiting() { TAKING } else { LOOK }))
+            .ok();
         // All that came meanwhile, a frame's time of it at most, so that an
         // editor that writes without end holds up nothing else.
         let batch = Instant::now();
-        let more = std::iter::from_fn(|| if batch.elapsed() < FRAME { rx.try_recv().ok() } else { None });
+        let more = std::iter::from_fn(|| {
+            if batch.elapsed() < FRAME {
+                rx.try_recv().ok()
+            } else {
+                None
+            }
+        });
         for input in first.into_iter().chain(more) {
             match input {
                 Input::Output(of, Some(bytes)) if of == number => {
@@ -910,7 +1019,9 @@ fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output
                 // the terminal of an editor before wrote, read late.
                 Input::Output(..) => {}
                 Input::Join(id, c, r, again) => {
-                    let Some(page) = came(coming, id) else { continue };
+                    let Some(page) = came(coming, id) else {
+                        continue;
+                    };
                     if again && web.notifications {
                         let _ = page.send(notice(&running_again()));
                     }
@@ -937,7 +1048,8 @@ fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output
                             }
                         }
                         ["k", rest @ ..] => {
-                            if let Some(bytes) = crate::pty::key(rest, screen.application_cursor()) {
+                            if let Some(bytes) = crate::pty::key(rest, screen.application_cursor())
+                            {
                                 pty.write(&bytes);
                             }
                         }
@@ -960,11 +1072,15 @@ fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output
         pty.flush();
         // `stacked web` to go: the editor hung up on, as `pty` goes.
         if quitting() {
-            return Err(std::io::Error::other("stacked web quit, so it was hung up on; nothing changed"));
+            return Err(std::io::Error::other(
+                "stacked web quit, so it was hung up on; nothing changed",
+            ));
         }
         if all_gone(coming) {
             lent.borrow_mut().gone = true;
-            return Err(std::io::Error::other("the last tab of the editor was closed, so it was hung up on; nothing changed"));
+            return Err(std::io::Error::other(
+                "the last tab of the editor was closed, so it was hung up on; nothing changed",
+            ));
         }
         if let Some(status) = pty.exited()? {
             return Ok(status);
@@ -975,13 +1091,20 @@ fn in_page(cmd: &mut Command, lent: &RefCell<Lent>, rx: &Receiver<Input>, output
             let now = rows(&buf, cursor);
             let size = lent.borrow().size;
             let lines: Vec<String> = match &shown {
-                Some((at, drawn)) if !whole && *at == size && drawn.len() == now.len() => {
-                    now.iter().zip(drawn).filter(|(n, d)| n != d).map(|(n, _)| n.clone()).collect()
-                }
+                Some((at, drawn)) if !whole && *at == size && drawn.len() == now.len() => now
+                    .iter()
+                    .zip(drawn)
+                    .filter(|(n, d)| n != d)
+                    .map(|(n, _)| n.clone())
+                    .collect(),
                 _ => whole_screen(size, &now),
             };
             let mut l = lent.borrow_mut();
-            let Lent { browsers, meanwhile, .. } = &mut *l;
+            let Lent {
+                browsers,
+                meanwhile,
+                ..
+            } = &mut *l;
             tell(browsers, &lines);
             tell(meanwhile, &lines);
             shown = Some((size, now));
@@ -1019,20 +1142,30 @@ fn unhex(hex: &str) -> Option<String> {
     if !hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    let bytes: Vec<u8> = (0..hex.len()).step_by(2).filter_map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok()).collect();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .filter_map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+        .collect();
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// `text` with its control characters spaces, as a row's text has them: in
 /// a line for a browser, no new line, nor US.
 fn plain(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// Notice `n` as web/client.rs reads it: `n RUN US TITLE US BODY`, the run
 /// it is of, its title and its body, each `plain`.
 fn notice(n: &Notice) -> String {
-    format!("n {}\u{1f}{}\u{1f}{}", plain(&n.run), plain(&n.title), plain(&n.body))
+    format!(
+        "n {}\u{1f}{}\u{1f}{}",
+        plain(&n.run),
+        plain(&n.title),
+        plain(&n.body)
+    )
 }
 
 /// The line that tells a browser to ring its bell at `level`, from 1 to
@@ -1048,7 +1181,11 @@ fn bell(level: u8) -> String {
 /// them all, at its level, unless that is 0, which never rings. Nothing
 /// for no notice.
 fn told(learned: &[Notice], web: &Web) -> Vec<String> {
-    let mut lines: Vec<String> = if web.notifications { learned.iter().map(notice).collect() } else { Vec::new() };
+    let mut lines: Vec<String> = if web.notifications {
+        learned.iter().map(notice).collect()
+    } else {
+        Vec::new()
+    };
     if web.bell > 0 && !learned.is_empty() {
         lines.push(bell(web.bell));
     }
@@ -1162,7 +1299,11 @@ fn merged(inputs: impl IntoIterator<Item = Input>) -> impl Iterator<Item = Input
         |i| wheel(i).is_some(),
         |a, b| {
             let ((at, a), (next, b)) = (wheel(a)?, wheel(b)?);
-            let Some(crate::tui::Turned::Lines(n)) = crate::tui::Turned::Lines(a).then(crate::tui::Turned::Lines(b)) else { return None };
+            let Some(crate::tui::Turned::Lines(n)) =
+                crate::tui::Turned::Lines(a).then(crate::tui::Turned::Lines(b))
+            else {
+                return None;
+            };
             (at == next).then(|| {
                 Input::Line(match at {
                     Some((x, y)) => format!("w {x} {y} {n}"),
@@ -1176,7 +1317,10 @@ fn merged(inputs: impl IntoIterator<Item = Input>) -> impl Iterator<Item = Input
 /// A key as a browser's line names it.
 fn key(parts: &[&str]) -> Option<KeyEvent> {
     let (code, mods) = match parts {
-        ["c", hex, mods] => (KeyCode::Char(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?), *mods),
+        ["c", hex, mods] => (
+            KeyCode::Char(char::from_u32(u32::from_str_radix(hex, 16).ok()?)?),
+            *mods,
+        ),
         [name, mods] => (
             match *name {
                 "Enter" => KeyCode::Enter,
@@ -1200,7 +1344,11 @@ fn key(parts: &[&str]) -> Option<KeyEvent> {
         _ => return None,
     };
     let mut m = KeyModifiers::NONE;
-    for (c, k) in [('c', KeyModifiers::CONTROL), ('a', KeyModifiers::ALT), ('s', KeyModifiers::SHIFT)] {
+    for (c, k) in [
+        ('c', KeyModifiers::CONTROL),
+        ('a', KeyModifiers::ALT),
+        ('s', KeyModifiers::SHIFT),
+    ] {
         if mods.contains(c) {
             m |= k;
         }
@@ -1235,7 +1383,12 @@ fn colour(c: Color) -> String {
         Color::Indexed(i) if i < 232 => {
             let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
             let i = i - 16;
-            return format!("#{:02x}{:02x}{:02x}", level(i / 36), level(i / 6 % 6), level(i % 6));
+            return format!(
+                "#{:02x}{:02x}{:02x}",
+                level(i / 36),
+                level(i / 6 % 6),
+                level(i % 6)
+            );
         }
         Color::Indexed(i) => {
             let g = 8 + (i - 232) * 10;
@@ -1266,7 +1419,9 @@ pub fn rows(buf: &Buffer, cursor: Option<(u16, u16)>) -> Vec<String> {
                 let text: String = if sym.is_empty() {
                     " ".into()
                 } else {
-                    sym.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+                    sym.chars()
+                        .map(|c| if c.is_control() { ' ' } else { c })
+                        .collect()
                 };
                 match runs.last_mut() {
                     Some((s, t)) if *s == style => t.push_str(&text),
@@ -1274,7 +1429,10 @@ pub fn rows(buf: &Buffer, cursor: Option<(u16, u16)>) -> Vec<String> {
                 }
                 x += sym.width().max(1) as u16;
             }
-            let runs: Vec<String> = runs.into_iter().map(|(s, t)| format!("{s}\u{1f}{t}")).collect();
+            let runs: Vec<String> = runs
+                .into_iter()
+                .map(|(s, t)| format!("{s}\u{1f}{t}"))
+                .collect();
             format!("r {y} {}", runs.join("\u{1e}"))
         })
         .collect()
@@ -1303,7 +1461,12 @@ fn icons() -> &'static [Vec<u8>; 2] {
 /// while `$EDITOR` runs so, but a new size; and its page going is counted,
 /// never read by the editor. An editor run in the page has them all, as
 /// the editor's thread reads them (`in_page`).
-fn handle(stream: TcpStream, serving: &Serving, tx: &Sender<Input>, coming: &Mutex<Coming>) -> std::io::Result<()> {
+fn handle(
+    stream: TcpStream,
+    serving: &Serving,
+    tx: &Sender<Input>,
+    coming: &Mutex<Coming>,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut out = stream;
     let mut first = String::new();
@@ -1332,7 +1495,11 @@ fn handle(stream: TcpStream, serving: &Serving, tx: &Sender<Input>, coming: &Mut
         }
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let param = |k: &str| query.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='));
+    let param = |k: &str| {
+        query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix(k)?.strip_prefix('='))
+    };
     let port = serving.port;
     let ours = host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}");
     let allowed = ours && {
@@ -1344,10 +1511,20 @@ fn handle(stream: TcpStream, serving: &Serving, tx: &Sender<Input>, coming: &Mut
         fine
     };
     if !allowed {
-        return reply(&mut out, "403 Forbidden", "text/plain", b"not for this page");
+        return reply(
+            &mut out,
+            "403 Forbidden",
+            "text/plain",
+            b"not for this page",
+        );
     }
     match (method, path) {
-        ("GET", "/") => reply(&mut out, "200 OK", "text/html; charset=utf-8", PAGE.as_bytes()),
+        ("GET", "/") => reply(
+            &mut out,
+            "200 OK",
+            "text/html; charset=utf-8",
+            PAGE.as_bytes(),
+        ),
         ("GET", "/client.wasm") => reply(&mut out, "200 OK", "application/wasm", CLIENT),
         ("GET", "/icon-32.png") => reply(&mut out, "200 OK", "image/png", &icons()[0]),
         ("GET", "/icon-64.png") => reply(&mut out, "200 OK", "image/png", &icons()[1]),
@@ -1356,7 +1533,9 @@ fn handle(stream: TcpStream, serving: &Serving, tx: &Sender<Input>, coming: &Mut
             // From another launch: the one the page had its events from, as
             // the browser says it asking for them again, else as the page
             // says it, loaded again since (`l`).
-            let had = Some(last.as_str()).filter(|l| !l.is_empty()).or_else(|| param("l"));
+            let had = Some(last.as_str())
+                .filter(|l| !l.is_empty())
+                .or_else(|| param("l"));
             let again = had.is_some_and(|l| !l.is_empty() && l != serving.launch);
             let (rows_tx, rows) = mpsc::channel();
             // Come, under the lock that `$EDITOR` starts under, and that the
@@ -1446,7 +1625,9 @@ fn watch(reader: &mut BufReader<TcpStream>, coming: &Mutex<Coming>) {
 /// a closed page is found out writing. Until the editor sends no more, as
 /// it is left, or the page is gone.
 fn write_events(out: &mut TcpStream, rows: &Receiver<String>, launch: &str) -> std::io::Result<()> {
-    out.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n")?;
+    out.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n",
+    )?;
     out.flush()?;
     let mut fields = format!("retry: {}\nid: {launch}\n", RETRY.as_millis());
     loop {
@@ -1497,13 +1678,21 @@ mod tests {
     #[test]
     fn the_screen_is_rows_of_runs_the_client_makes_html() {
         let mut buf = Buffer::empty(Rect::new(0, 0, 8, 2));
-        buf.set_string(0, 0, "ab", Style::new().fg(Color::Green).add_modifier(Modifier::BOLD));
+        buf.set_string(
+            0,
+            0,
+            "ab",
+            Style::new().fg(Color::Green).add_modifier(Modifier::BOLD),
+        );
         buf.set_string(2, 0, "日x", Style::new());
         buf.set_string(0, 1, "<", Style::new().bg(Color::Rgb(16, 32, 48)));
         let rows = rows(&buf, Some((1, 1)));
         // The wide character covers its next cell: the row is 8 cells.
         assert_eq!(rows[0], "r 0 2,,1\u{1f}ab\u{1e},,0\u{1f}日x   ");
-        assert_eq!(rows[1], "r 1 ,#102030,0\u{1f}<\u{1e},,65536\u{1f} \u{1e},,0\u{1f}      ");
+        assert_eq!(
+            rows[1],
+            "r 1 ,#102030,0\u{1f}<\u{1e},,65536\u{1f} \u{1e},,0\u{1f}      "
+        );
         let html = client::screen(&rows[1]);
         assert!(html.starts_with("row 1\n<span style=\"color:var(--fg);background:#102030\">&lt;</span><span class=\"cur\""), "{html}");
         assert_eq!(colour(Color::Indexed(196)), "#ff0000");
@@ -1521,11 +1710,22 @@ mod tests {
                 })
                 .collect()
         };
-        let sent = |ls: &[&str]| ls.iter().map(|l| Input::Line(l.to_string())).collect::<Vec<_>>();
-        assert_eq!(lines(Box::new(merged(sent(&["w 3 4 1", "w 3 4 2", "w 3 4 -1", "w 3 4 -1", "w 1", "w 2"])))), ["w 3 4 3", "w 3 4 -2", "w 3"]);
+        let sent = |ls: &[&str]| {
+            ls.iter()
+                .map(|l| Input::Line(l.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lines(Box::new(merged(sent(&[
+                "w 3 4 1", "w 3 4 2", "w 3 4 -1", "w 3 4 -1", "w 1", "w 2"
+            ])))),
+            ["w 3 4 3", "w 3 4 -2", "w 3"]
+        );
         // Over another cell, with something else between, or not the
         // wheel's: as they came.
-        let other = ["w 3 4 1", "w 5 4 1", "v 5 4", "w 5 4 1", "w 1", "k Down -", "k Down -"];
+        let other = [
+            "w 3 4 1", "w 5 4 1", "v 5 4", "w 5 4 1", "w 1", "k Down -", "k Down -",
+        ];
         assert_eq!(lines(Box::new(merged(sent(&other)))), other);
         let mut joined = sent(&["w 1"]);
         joined.push(Input::Join(0, 80, 24, false));
@@ -1535,20 +1735,36 @@ mod tests {
 
     #[test]
     fn a_browsers_lines_are_keys_clicks_and_sizes() {
-        assert_eq!(key(&["Enter", "-"]), Some(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
-        assert_eq!(key(&["c", "3f", "-"]), Some(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE)));
-        assert_eq!(key(&["c", "63", "c"]), Some(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)));
-        assert_eq!(key(&["Down", "s"]), Some(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)));
+        assert_eq!(
+            key(&["Enter", "-"]),
+            Some(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        );
+        assert_eq!(
+            key(&["c", "3f", "-"]),
+            Some(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE))
+        );
+        assert_eq!(
+            key(&["c", "63", "c"]),
+            Some(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL))
+        );
+        assert_eq!(
+            key(&["Down", "s"]),
+            Some(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT))
+        );
         assert_eq!(key(&["F1", "-"]), None);
         assert_eq!(key(&["c", "zz", "-"]), None);
         // As the client makes them.
         let line = client::key("ArrowUp", "ArrowUp", client::Held::default(), false, false);
-        assert_eq!(key(&line.split_whitespace().skip(1).collect::<Vec<_>>()), Some(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)));
+        assert_eq!(
+            key(&line.split_whitespace().skip(1).collect::<Vec<_>>()),
+            Some(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
+        );
         assert_eq!(fitted(5, 5000), (40, 200));
     }
 
     #[test]
-    fn the_editor_in_the_page_is_sent_its_screen_whole_after_its_size_and_t_and_is_given_the_keys_and_pastes_the_client_makes() {
+    fn the_editor_in_the_page_is_sent_its_screen_whole_after_its_size_and_t_and_is_given_the_keys_and_pastes_the_client_makes()
+     {
         // Its screen whole: the size, then `t`, then the rows, as the client
         // reads them.
         let mut screen = Screen::new(40, 2);
@@ -1556,24 +1772,57 @@ mod tests {
         let (buf, cursor) = screen.buffer();
         let lines = whole_screen((40, 2), &rows(&buf, cursor));
         let read: Vec<String> = lines.iter().map(|l| client::screen(l)).collect();
-        assert_eq!((read[0].as_str(), read[1].as_str()), ("size 40 2", "terminal"));
-        assert!(read[2].starts_with("row 0\n<span style=\"color:#0dbc79;background:var(--bg)\">vi</span>"), "{read:?}");
+        assert_eq!(
+            (read[0].as_str(), read[1].as_str()),
+            ("size 40 2", "terminal")
+        );
+        assert!(
+            read[2]
+                .starts_with("row 0\n<span style=\"color:#0dbc79;background:var(--bg)\">vi</span>"),
+            "{read:?}"
+        );
         assert_eq!(read.len(), 4);
         // The keys the client makes while the screen is the editor's, made
         // the bytes xterm sends: F5, ↑ in the cursor keys' application mode,
         // ctrl-c.
-        let bytes = |line: String, application: bool| crate::pty::key(&line.split_whitespace().skip(1).collect::<Vec<_>>(), application);
+        let bytes = |line: String, application: bool| {
+            crate::pty::key(
+                &line.split_whitespace().skip(1).collect::<Vec<_>>(),
+                application,
+            )
+        };
         let none = client::Held::default();
-        let (ctrl, shift) = (client::Held { ctrl: true, ..none }, client::Held { shift: true, ..none });
-        assert_eq!(bytes(client::key("F5", "F5", none, false, true), false), Some(b"\x1b[15~".to_vec()));
-        assert_eq!(bytes(client::key("ArrowUp", "ArrowUp", none, false, true), true), Some(b"\x1bOA".to_vec()));
-        assert_eq!(bytes(client::key("c", "KeyC", ctrl, false, true), false), Some(vec![3]));
-        assert_eq!(bytes(client::key("Tab", "Tab", shift, false, true), false), Some(b"\x1b[Z".to_vec()));
+        let (ctrl, shift) = (
+            client::Held { ctrl: true, ..none },
+            client::Held {
+                shift: true,
+                ..none
+            },
+        );
+        assert_eq!(
+            bytes(client::key("F5", "F5", none, false, true), false),
+            Some(b"\x1b[15~".to_vec())
+        );
+        assert_eq!(
+            bytes(client::key("ArrowUp", "ArrowUp", none, false, true), true),
+            Some(b"\x1bOA".to_vec())
+        );
+        assert_eq!(
+            bytes(client::key("c", "KeyC", ctrl, false, true), false),
+            Some(vec![3])
+        );
+        assert_eq!(
+            bytes(client::key("Tab", "Tab", shift, false, true), false),
+            Some(b"\x1b[Z".to_vec())
+        );
         // A paste, its text as the client sends it, back as it was; what is
         // not hex, none.
         let text = "one\r\ntwo 日\t";
         let line = client::pasted(text);
-        assert_eq!(unhex(line.strip_prefix("p ").unwrap()).as_deref(), Some(text));
+        assert_eq!(
+            unhex(line.strip_prefix("p ").unwrap()).as_deref(),
+            Some(text)
+        );
         assert_eq!(unhex(""), Some(String::new()));
         for wrong in ["6", "zz", "+f", "日"] {
             assert_eq!(unhex(wrong), None, "{wrong}");
@@ -1581,21 +1830,31 @@ mod tests {
     }
 
     #[test]
-    fn a_character_option_or_altgr_makes_is_the_same_character_for_stacked_s_own_screen_and_the_editor_in_the_page() {
+    fn a_character_option_or_altgr_makes_is_the_same_character_for_stacked_s_own_screen_and_the_editor_in_the_page()
+     {
         // A key pressed in the page, as the browser names it, its code and
         // the modifiers held, named as a line names them (AltGr `g`), on a
         // Mac or not: the line the client makes of it, the same whether the
         // screen is stacked's own or the editor's; what stacked's own
         // screen takes of it (`key`), and the bytes the editor run in the
         // page is given (`pty::key`).
-        let held = |m: &str| client::Held { ctrl: m.contains('c'), alt: m.contains('a'), shift: m.contains('s'), meta: false, altgr: m.contains('g') };
+        let held = |m: &str| client::Held {
+            ctrl: m.contains('c'),
+            alt: m.contains('a'),
+            shift: m.contains('s'),
+            meta: false,
+            altgr: m.contains('g'),
+        };
         let line = |name: &str, code: &str, m: &str, mac: bool| {
-            let [own, editor] = [false, true].map(|terminal| client::key(name, code, held(m), mac, terminal));
+            let [own, editor] =
+                [false, true].map(|terminal| client::key(name, code, held(m), mac, terminal));
             assert_eq!(own, editor, "the same line for both");
             own
         };
         let own = |line: &str| key(&line.split_whitespace().skip(1).collect::<Vec<_>>());
-        let editor = |line: &str| crate::pty::key(&line.split_whitespace().skip(1).collect::<Vec<_>>(), false);
+        let editor = |line: &str| {
+            crate::pty::key(&line.split_whitespace().skip(1).collect::<Vec<_>>(), false)
+        };
         // Typed as it is: on a Mac, ∂ for Option-D, @ for Option-L on a
         // German keyboard, [ for Option-Shift-5 on a French one, é for E
         // after the dead key Option-E, which sends nothing; elsewhere, @
@@ -1604,12 +1863,23 @@ mod tests {
         // screen takes each with no modifier, as a comment's box types it;
         // the editor is given its UTF-8 alone, with no Esc before it.
         assert_eq!(line("Dead", "KeyE", "a", true), "");
-        let typed = [("∂", "KeyD", "a", true), ("@", "KeyL", "a", true), ("[", "Digit5", "as", true), ("é", "KeyE", "", true), ("@", "KeyQ", "cag", false), ("€", "KeyE", "g", false)];
+        let typed = [
+            ("∂", "KeyD", "a", true),
+            ("@", "KeyL", "a", true),
+            ("[", "Digit5", "as", true),
+            ("é", "KeyE", "", true),
+            ("@", "KeyQ", "cag", false),
+            ("€", "KeyE", "g", false),
+        ];
         let mut comment = crate::editor::Editor::new("");
         for (name, code, m, mac) in typed {
             let l = line(name, code, m, mac);
             let c = name.chars().next().unwrap();
-            assert_eq!(own(&l), Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)), "{l}");
+            assert_eq!(
+                own(&l),
+                Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)),
+                "{l}"
+            );
             assert_eq!(editor(&l), Some(name.as_bytes().to_vec()), "{l}");
             comment.key(own(&l).unwrap());
         }
@@ -1619,14 +1889,24 @@ mod tests {
         // own screen, which its box does not type, and Esc first for the
         // editor. With a key that is no character, alt on a Mac as
         // elsewhere: Option-← a word back, xterm's `ESC [ 1 ; 3 D`.
-        for (l, c) in [(line("d", "KeyD", "a", true), 'd'), (line("f", "KeyF", "a", false), 'f')] {
-            assert_eq!(own(&l), Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT)), "{l}");
+        for (l, c) in [
+            (line("d", "KeyD", "a", true), 'd'),
+            (line("f", "KeyF", "a", false), 'f'),
+        ] {
+            assert_eq!(
+                own(&l),
+                Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT)),
+                "{l}"
+            );
             assert_eq!(editor(&l), Some(format!("\x1b{c}").into_bytes()), "{l}");
             comment.key(own(&l).unwrap());
         }
         assert_eq!(comment.text(), "∂@[é@€", "nothing typed with alt");
         let l = line("ArrowLeft", "ArrowLeft", "a", true);
-        assert_eq!(own(&l), Some(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT)));
+        assert_eq!(
+            own(&l),
+            Some(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT))
+        );
         assert_eq!(editor(&l), Some(b"\x1b[1;3D".to_vec()));
     }
 
@@ -1634,10 +1914,23 @@ mod tests {
     fn which_stacked_serves_a_page_and_the_page_going_are_lines_each_side_reads() {
         // The line a browser's events start with, as the client reads it:
         // the build, the launch, whether its address is kept.
-        let serving = Serving { port: 1, launch: token(), kept: true };
-        assert_eq!(client::screen(&serving.version()), format!("version {} {} 1", build(), serving.launch));
-        let unkept = Serving { kept: false, ..serving };
-        assert_eq!(client::screen(&unkept.version()), format!("version {} {} 0", build(), unkept.launch));
+        let serving = Serving {
+            port: 1,
+            launch: token(),
+            kept: true,
+        };
+        assert_eq!(
+            client::screen(&serving.version()),
+            format!("version {} {} 1", build(), serving.launch)
+        );
+        let unkept = Serving {
+            kept: false,
+            ..serving
+        };
+        assert_eq!(
+            client::screen(&unkept.version()),
+            format!("version {} {} 0", build(), unkept.launch)
+        );
         // The build: of the page and its wasm, the same each time.
         assert_eq!(build().len(), 16);
         assert_eq!(build(), build());
@@ -1647,13 +1940,29 @@ mod tests {
     }
 
     #[test]
-    fn the_notices_learned_at_once_are_told_for_their_banners_then_one_bell_at_its_level_as_the_settings_say() {
+    fn the_notices_learned_at_once_are_told_for_their_banners_then_one_bell_at_its_level_as_the_settings_say()
+     {
         let learned = [
-            Notice { run: "run-1".into(), title: "stacked: s".into(), body: "Done.".into() },
-            Notice { run: "run-2".into(), title: "stacked: t".into(), body: "Failed.".into() },
+            Notice {
+                run: "run-1".into(),
+                title: "stacked: s".into(),
+                body: "Done.".into(),
+            },
+            Notice {
+                run: "run-2".into(),
+                title: "stacked: t".into(),
+                body: "Failed.".into(),
+            },
         ];
-        let web = |notifications, bell| Web { notifications, bell, ..Web::default() };
-        let (first, second) = ("n run-1\u{1f}stacked: s\u{1f}Done.", "n run-2\u{1f}stacked: t\u{1f}Failed.");
+        let web = |notifications, bell| Web {
+            notifications,
+            bell,
+            ..Web::default()
+        };
+        let (first, second) = (
+            "n run-1\u{1f}stacked: s\u{1f}Done.",
+            "n run-2\u{1f}stacked: t\u{1f}Failed.",
+        );
         // Each notice's line, for its banner, then the bell, once for both,
         // at its level.
         assert_eq!(told(&learned, &web(true, 100)), [first, second, "b 100"]);
@@ -1668,17 +1977,33 @@ mod tests {
         assert!(told(&[], &web(true, 100)).is_empty());
         // As the client reads them: a banner for each, then the bell at its
         // level.
-        let read: Vec<String> = told(&learned, &web(true, 40)).iter().map(|l| client::screen(l)).collect();
-        assert!(read[0].starts_with("notice\nrun-1\n") && read[1].starts_with("notice\nrun-2\n"), "{read:?}");
+        let read: Vec<String> = told(&learned, &web(true, 40))
+            .iter()
+            .map(|l| client::screen(l))
+            .collect();
+        assert!(
+            read[0].starts_with("notice\nrun-1\n") && read[1].starts_with("notice\nrun-2\n"),
+            "{read:?}"
+        );
         assert_eq!(read[2], "bell 40");
     }
 
     #[test]
     fn a_test_button_s_press_is_a_notice_or_a_bell_with_the_test_flag_last() {
-        let n = Notice { run: "stacked-test".into(), title: "stacked".into(), body: "This is a test notice from stacked.".into() };
+        let n = Notice {
+            run: "stacked-test".into(),
+            title: "stacked".into(),
+            body: "This is a test notice from stacked.".into(),
+        };
         let line = test_line(&Tested::Notice(n));
-        assert_eq!(line, "n stacked-test\u{1f}stacked\u{1f}This is a test notice from stacked.\u{1f}test");
-        assert_eq!(client::screen(&line), "notice\nstacked-test\nstacked\nThis is a test notice from stacked.\nn stacked-test\ntest");
+        assert_eq!(
+            line,
+            "n stacked-test\u{1f}stacked\u{1f}This is a test notice from stacked.\u{1f}test"
+        );
+        assert_eq!(
+            client::screen(&line),
+            "notice\nstacked-test\nstacked\nThis is a test notice from stacked.\nn stacked-test\ntest"
+        );
         let line = test_line(&Tested::Bell(25));
         assert_eq!(line, "b 25 test");
         assert_eq!(client::screen(&line), "bell 25 test");
@@ -1697,14 +2022,20 @@ mod tests {
         assert_eq!(kept_token(&file, 8080), Some(first.clone()));
         assert_eq!(kept_token(&file, 8081), None, "kept for another port");
         assert_eq!(mode(&file), 0o600);
-        let names: Vec<_> = std::fs::read_dir(file.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names, ["web-token.json"]);
         // Another for another port, in its place: 0600 again, though the
         // file was opened to others meanwhile.
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         let next = token();
         keep_token(&file, 9090, &next).unwrap();
-        assert_eq!((kept_token(&file, 8080), kept_token(&file, 9090)), (None, Some(next)));
+        assert_eq!(
+            (kept_token(&file, 8080), kept_token(&file, 9090)),
+            (None, Some(next))
+        );
         assert_eq!(mode(&file), 0o600);
         // What is not a token, or cannot be read: none.
         std::fs::write(&file, "{\"port\": 8080, \"token\": \"a b&c\"}").unwrap();
@@ -1724,7 +2055,10 @@ mod tests {
         keep_token(&folder, 8080, &first).unwrap();
         assert_eq!(kept_token(&folder, 8080), None);
         assert!(std::fs::read_dir(&folder).unwrap().next().is_none());
-        let mut names: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let mut names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         names.sort();
         assert_eq!(names, ["folder", "home"]);
     }

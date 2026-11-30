@@ -34,7 +34,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use crate::ask::{self, Scope};
-use crate::db::{Db, Effort, Model, Note, Patch, Result, RunState, Stack, Way, err, local_time, short_id, stack_change};
+use crate::db::{
+    Db, Effort, Model, Note, Patch, Result, RunState, Stack, Way, err, local_time, short_id,
+    stack_change,
+};
 use crate::editor::{Editor, Op};
 use crate::ops::{self, edit_text, strip_comments};
 use crate::paint::{color, fit, on_cursor, put, put_parts, window, wrap};
@@ -42,10 +45,13 @@ use crate::panes::{Compact, Panes, Scroll, pane_streams, spans};
 use crate::reading::{Blocks, Finder, Reading, Target as Block};
 #[cfg(feature = "moz-phab")]
 use crate::review;
-use crate::rows::{BAR, By, Deco, Kind, Row, by_of, patch_rows, split_lines, split_row, stack_rows};
+use crate::rows::{
+    BAR, By, Deco, Kind, Row, by_of, patch_rows, split_lines, split_row, stack_rows,
+};
 use crate::thread::{
-    REWIND_SAYS, Role, Turn, all_turns, append_turn, edit_turn, last_mine, last_mine_at, last_reply_way, last_role, replace_last_turn,
-    rewind_from, rewound_lines, thread_turns, without_written,
+    REWIND_SAYS, Role, Turn, all_turns, append_turn, edit_turn, last_mine, last_mine_at,
+    last_reply_way, last_role, replace_last_turn, rewind_from, rewound_lines, thread_turns,
+    without_written,
 };
 use crate::tree;
 use crate::view::{MSG_PATH, note_keys, title_key};
@@ -90,8 +96,8 @@ pub use submitting::Submitting;
 mod scrollbar;
 use scrollbar::Shown;
 mod wheel;
-pub use wheel::{Turned, bursts};
 use wheel::{Sight, Wheeled, moved};
+pub use wheel::{Turned, bursts};
 mod drag;
 
 fn by_style(by: Option<&By>) -> Style {
@@ -122,14 +128,25 @@ pub(crate) fn row_parts(row: &Row, selected: bool) -> Vec<(String, Style)> {
     // first) in the line's colour; under the cursor, all but what only its
     // version has in the cursor's colours.
     if row.compared && matches!(row.kind, Kind::Add | Kind::Del) {
-        let word = if row.kind == Kind::Add { color::add_word() } else { color::del_word() };
+        let word = if row.kind == Kind::Add {
+            color::add_word()
+        } else {
+            color::del_word()
+        };
         let mut rest = row.text.chars();
         let lead: String = rest.next().into_iter().collect();
-        let words: Vec<(usize, usize)> = row.words.iter().map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1))).collect();
+        let words: Vec<(usize, usize)> = row
+            .words
+            .iter()
+            .map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1)))
+            .collect();
         let mut parts = vec![(lead, st)];
         parts.extend(marked_parts(rest.as_str(), &words, row.broken, word));
         return match selected {
-            true => parts.into_iter().map(|(t, s)| (t, if s == word { s } else { on_cursor(s) })).collect(),
+            true => parts
+                .into_iter()
+                .map(|(t, s)| (t, if s == word { s } else { on_cursor(s) }))
+                .collect(),
             false => parts,
         };
     }
@@ -137,7 +154,11 @@ pub(crate) fn row_parts(row: &Row, selected: bool) -> Vec<(String, Style)> {
     // its own colour, for words, dim as the line is; under the cursor, in
     // its own colour still, to stand out of the cursor's.
     if !row.words.is_empty() && matches!(row.kind, Kind::Add | Kind::Del) {
-        let mut word = if row.kind == Kind::Add { color::add_word() } else { color::del_word() };
+        let mut word = if row.kind == Kind::Add {
+            color::add_word()
+        } else {
+            color::del_word()
+        };
         if selected {
             return split_words(&row.text, &row.words, on_cursor(st), word);
         }
@@ -148,7 +169,10 @@ pub(crate) fn row_parts(row: &Row, selected: bool) -> Vec<(String, Style)> {
     }
     let parts = turn_parts(row, st);
     match selected {
-        true => parts.into_iter().map(|(text, st)| (text, on_cursor(st))).collect(),
+        true => parts
+            .into_iter()
+            .map(|(text, st)| (text, on_cursor(st)))
+            .collect(),
         false => parts,
     }
 }
@@ -158,7 +182,10 @@ pub(crate) fn row_parts(row: &Row, selected: bool) -> Vec<(String, Style)> {
 /// colour, each piece of its markdown as it looks; any other row is one
 /// part.
 fn turn_parts(row: &Row, st: Style) -> Parts {
-    let bar = row.text.find(BAR).filter(|_| row.kind == Kind::Comment && row.turn.is_some());
+    let bar = row
+        .text
+        .find(BAR)
+        .filter(|_| row.kind == Kind::Comment && row.turn.is_some());
     let Some(at) = bar else {
         return vec![(row.text.clone(), st)];
     };
@@ -170,9 +197,18 @@ fn turn_parts(row: &Row, st: Style) -> Parts {
     };
     // Read as markdown: the bar's indent, then each piece as it looks.
     if !row.who && !row.pieces.is_empty() {
-        let indent = said.len().saturating_sub(row.pieces.iter().map(|(s, _)| s.len()).sum());
-        let mut parts = vec![(left.to_string(), st), (said[..indent].to_string(), said_st)];
-        parts.extend(row.pieces.iter().map(|(s, m)| (s.clone(), mark_style(*m, said_st))));
+        let indent = said
+            .len()
+            .saturating_sub(row.pieces.iter().map(|(s, _)| s.len()).sum());
+        let mut parts = vec![
+            (left.to_string(), st),
+            (said[..indent].to_string(), said_st),
+        ];
+        parts.extend(
+            row.pieces
+                .iter()
+                .map(|(s, m)| (s.clone(), mark_style(*m, said_st))),
+        );
         return parts;
     }
     vec![(left.to_string(), st), (said.to_string(), said_st)]
@@ -192,7 +228,9 @@ fn mark_style(m: crate::markdown::Mark, plain: Style) -> Style {
         Mark::Link => plain.add_modifier(Modifier::UNDERLINED),
         Mark::Url | Mark::Quote | Mark::Rule => plain.add_modifier(Modifier::DIM),
         Mark::Mention => plain.add_modifier(Modifier::UNDERLINED),
-        Mark::Broken => plain.patch(color::warn()).add_modifier(Modifier::UNDERLINED),
+        Mark::Broken => plain
+            .patch(color::warn())
+            .add_modifier(Modifier::UNDERLINED),
     }
 }
 
@@ -256,26 +294,30 @@ fn marks_hint(at: Option<(Option<Block>, Option<(usize, HashSet<String>)>)>) -> 
                 Some(t) => format!("space: mark {} read · ", lines(t.new.len())),
                 None => "space: on to the next line not read · ".into(),
             };
-            let delete = unmark.map_or(String::new(), |(_, gone)| format!("delete: unmark {} · ", lines(gone.len())));
+            let delete = unmark.map_or(String::new(), |(_, gone)| {
+                format!("delete: unmark {} · ", lines(gone.len()))
+            });
             format!("{space}{delete}")
         }
     }
 }
 
 /// What 2 says, reading in a review.
-const READING_IN_REVIEW: &str =
-    "reading by block: on a patch looked at closer, Space marks a block as read, Delete as unread; what you mark lands once the review closes, if the patch is accepted";
+const READING_IN_REVIEW: &str = "reading by block: on a patch looked at closer, Space marks a block as read, Delete as unread; what you mark lands once the review closes, if the patch is accepted";
 
 /// What 2 says, reading a line at a time in a review.
-const READING_LINES_IN_REVIEW: &str =
-    "reading by line: on a patch looked at closer, Space marks a line as read, Delete takes back the mark holding it; what you mark lands once the review closes, if the patch is accepted";
+const READING_LINES_IN_REVIEW: &str = "reading by line: on a patch looked at closer, Space marks a line as read, Delete takes back the mark holding it; what you mark lands once the review closes, if the patch is accepted";
 
 /// The top of the middle that draws its line `k` on the screen's line
 /// `y`; `pinned` says whether a top pins the title on the first line, the
 /// lines then starting under it.
 fn top_for(k: usize, y: usize, pinned: impl Fn(usize) -> bool) -> usize {
     let top = k.saturating_sub(y);
-    if pinned(top) { (k + 1).saturating_sub(y).min(k) } else { top }
+    if pinned(top) {
+        (k + 1).saturating_sub(y).min(k)
+    } else {
+        top
+    }
 }
 
 /// Where the comment the comments pane picked, the one at `sel` of `was`
@@ -285,7 +327,11 @@ fn top_for(k: usize, y: usize, pinned: impl Fn(usize) -> bool) -> usize {
 fn pick_again(was: &[String], sel: usize, now: &[String]) -> usize {
     let at = |id: &String| now.iter().position(|n| n == id);
     let (before, after) = was.split_at(sel.min(was.len()));
-    after.iter().find_map(at).or_else(|| before.iter().rev().find_map(at)).unwrap_or(0)
+    after
+        .iter()
+        .find_map(at)
+        .or_else(|| before.iter().rev().find_map(at))
+        .unwrap_or(0)
 }
 
 /// `text` as parts: the characters `words` says (ranges, as
@@ -317,7 +363,11 @@ fn split_words(text: &str, words: &[(usize, usize)], st: Style, word: Style) -> 
 /// (`diff_style`): what changed in it, given as `words`, in the colour for
 /// words.
 fn diff_line_parts(line: &str, words: &[(usize, usize)]) -> Parts {
-    let word = if line.starts_with('+') { color::add_word() } else { color::del_word() };
+    let word = if line.starts_with('+') {
+        color::add_word()
+    } else {
+        color::del_word()
+    };
     split_words(line, words, diff_style(line), word)
 }
 
@@ -330,7 +380,10 @@ fn diff_line_parts(line: &str, words: &[(usize, usize)]) -> Parts {
 fn marked_parts(text: &str, words: &[(usize, usize)], broken: bool, word: Style) -> Parts {
     let mut parts = split_words(text, words, Style::new(), word);
     if broken {
-        parts.push((if text.trim().is_empty() { "¶" } else { "↵" }.to_string(), word));
+        parts.push((
+            if text.trim().is_empty() { "¶" } else { "↵" }.to_string(),
+            word,
+        ));
         parts.push((String::new(), Style::new()));
     }
     parts
@@ -343,17 +396,33 @@ fn marked_parts(text: &str, words: &[(usize, usize)], broken: bool, word: Style)
 /// paired with it in the colour for words (`rows::word_spans`): the lines
 /// of the message are paired with none.
 fn inter_parts(lines: &[&ops::InterLine]) -> Vec<Parts> {
-    let texts: Vec<&str> = lines.iter().map(|l| if l.own.is_some() { " " } else { l.text.as_str() }).collect();
+    let texts: Vec<&str> = lines
+        .iter()
+        .map(|l| {
+            if l.own.is_some() {
+                " "
+            } else {
+                l.text.as_str()
+            }
+        })
+        .collect();
     lines
         .iter()
         .zip(crate::rows::word_spans(&texts))
         .map(|(l, words)| match &l.own {
             Some((own, broken)) => {
                 let added = l.text.starts_with('+');
-                let (line, word) = if added { (color::add(), color::add_word()) } else { (color::del(), color::del_word()) };
+                let (line, word) = if added {
+                    (color::add(), color::add_word())
+                } else {
+                    (color::del(), color::del_word())
+                };
                 let mut rest = l.text.chars();
                 let sign: String = rest.next().into_iter().collect();
-                let own: Vec<(usize, usize)> = own.iter().map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1))).collect();
+                let own: Vec<(usize, usize)> = own
+                    .iter()
+                    .map(|&(s, e)| (s.saturating_sub(1), e.saturating_sub(1)))
+                    .collect();
                 let mut parts = vec![(sign, line)];
                 parts.extend(marked_parts(rest.as_str(), &own, *broken, word));
                 parts
@@ -412,7 +481,16 @@ fn diff_parts(diff: &[Diffed]) -> Vec<Parts> {
             k += 1;
             continue;
         }
-        let code: Vec<&ops::InterLine> = diff[start..k].iter().filter_map(|d| if let Diffed::Code(l) = d { Some(l) } else { None }).collect();
+        let code: Vec<&ops::InterLine> = diff[start..k]
+            .iter()
+            .filter_map(|d| {
+                if let Diffed::Code(l) = d {
+                    Some(l)
+                } else {
+                    None
+                }
+            })
+            .collect();
         for (j, mut parts) in inter_parts(&code).into_iter().enumerate() {
             if let Some((text, _)) = parts.first_mut() {
                 text.insert_str(0, &indent);
@@ -436,12 +514,20 @@ fn message_line_of(db: &Db, diff: &[Diffed], after: &Stack, k: usize) -> Option<
     }
     // The interdiff the line is of, under the line of its patch.
     let start = diff[..k].iter().rposition(|d| !code(d))? + 1;
-    let end = diff[k..].iter().position(|d| !code(d)).map_or(diff.len(), |n| k + n);
-    let Diffed::Patch { at, .. } = &diff[start - 1] else { return None };
+    let end = diff[k..]
+        .iter()
+        .position(|d| !code(d))
+        .map_or(diff.len(), |n| k + n);
+    let Diffed::Patch { at, .. } = &diff[start - 1] else {
+        return None;
+    };
     let p = db.patch(after.patches.get(at.checked_sub(1)?)?);
     // Each line as written, without the indent `Diffed::text` gives it.
     let indent = Diffed::Code(Default::default()).text().chars().count();
-    let lines: Vec<String> = diff[start..end].iter().map(|d| d.text().chars().skip(indent).collect()).collect();
+    let lines: Vec<String> = diff[start..end]
+        .iter()
+        .map(|d| d.text().chars().skip(indent).collect())
+        .collect();
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let m = *ops::interdiff_places(&refs).get(k - start)?;
     let line = &lines[k - start];
@@ -484,7 +570,10 @@ fn on_cursor_parts(parts: &[(String, Style)]) -> Parts {
 /// long line of a stack diff, kept in its pane. Each character keeps its
 /// colour, an indent the first part's.
 fn fold_parts(parts: &[(String, Style)], w: usize, indent: usize) -> Vec<Parts> {
-    let mut rest: Vec<(char, Style)> = parts.iter().flat_map(|(text, st)| text.chars().map(move |c| (c, *st))).collect();
+    let mut rest: Vec<(char, Style)> = parts
+        .iter()
+        .flat_map(|(text, st)| text.chars().map(move |c| (c, *st)))
+        .collect();
     if rest.len() <= w || w <= indent + 10 {
         return vec![parts.to_vec()];
     }
@@ -542,7 +631,10 @@ const MARKS: [char; 4] = ['✓', '✗', '·', '↻'];
 /// after it: each character in its part's style, a space between two words
 /// in that of the first space between them. A menu's note, drawn in parts.
 fn wrap_parts(parts: &[(String, Style)], w: usize) -> Vec<Parts> {
-    let chars: Vec<(char, Style)> = parts.iter().flat_map(|(text, st)| text.chars().map(move |c| (c, *st))).collect();
+    let chars: Vec<(char, Style)> = parts
+        .iter()
+        .flat_map(|(text, st)| text.chars().map(move |c| (c, *st)))
+        .collect();
     // Its words, by where each starts and ends among its characters; a mark
     // and the word after it, one.
     let mut words: Vec<(usize, usize)> = Vec::new();
@@ -599,7 +691,8 @@ fn plural(n: usize) -> &'static str {
 /// `text` with its first letter a capital.
 fn capitalized(text: &str) -> String {
     let mut c = text.chars();
-    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+    c.next()
+        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
 fn short(text: &str, n: usize) -> String {
@@ -607,7 +700,10 @@ fn short(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text
     } else {
-        format!("{}…", text.chars().take(n.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            text.chars().take(n.saturating_sub(1)).collect::<String>()
+        )
     }
 }
 
@@ -660,7 +756,11 @@ fn path_end(path: &str, w: usize) -> String {
     if w == 0 {
         return String::new();
     }
-    match path.match_indices('/').map(|(i, _)| &path[i..]).find(|rest| rest.chars().count() < w) {
+    match path
+        .match_indices('/')
+        .map(|(i, _)| &path[i..])
+        .find(|rest| rest.chars().count() < w)
+    {
         Some(rest) => format!("…{rest}"),
         None => format!("…{}", path.chars().skip(n + 1 - w).collect::<String>()),
     }
@@ -854,13 +954,19 @@ impl Spot {
 
 /// That `spot` is drawn at `(x, y)` of `area`, `w` by `h`: what a click
 /// there is on.
-fn spot_in(spots: &std::cell::RefCell<Vec<(Rect, Spot)>>, area: Rect, (x, y, w, h): (usize, usize, usize, usize), spot: Spot) {
+fn spot_in(
+    spots: &std::cell::RefCell<Vec<(Rect, Spot)>>,
+    area: Rect,
+    (x, y, w, h): (usize, usize, usize, usize),
+    spot: Spot,
+) {
     let w = w.min((area.width as usize).saturating_sub(x));
     let h = h.min((area.height as usize).saturating_sub(y));
     if w > 0 && h > 0 {
-        spots
-            .borrow_mut()
-            .push((Rect::new(area.x + x as u16, area.y + y as u16, w as u16, h as u16), spot));
+        spots.borrow_mut().push((
+            Rect::new(area.x + x as u16, area.y + y as u16, w as u16, h as u16),
+            spot,
+        ));
     }
 }
 
@@ -895,7 +1001,12 @@ pub enum Layout {
 
 impl Layout {
     /// Each, in the order the menu of 1 lists them.
-    pub const ALL: [Layout; 4] = [Layout::Unified, Layout::Split, Layout::Compact, Layout::Halves];
+    pub const ALL: [Layout; 4] = [
+        Layout::Unified,
+        Layout::Split,
+        Layout::Compact,
+        Layout::Halves,
+    ];
 
     /// As the top bar says it.
     pub fn label(self) -> &'static str {
@@ -1097,11 +1208,19 @@ pub enum Target {
     Edit { change: String, id: String },
     /// Another turn of a comment's thread, written again, whoever said it:
     /// `turn` of all its turns, those deleted too.
-    Turn { change: String, id: String, turn: usize },
+    Turn {
+        change: String,
+        id: String,
+        turn: usize,
+    },
     /// A comment's conversation rewound from turn `from` of all its turns,
     /// yours: what is written takes the place of that turn and of every
     /// turn after it.
-    Rewind { change: String, id: String, from: usize },
+    Rewind {
+        change: String,
+        id: String,
+        from: usize,
+    },
     /// A comment on the stack's history: on its record `rev`.
     About(usize),
     /// Your answer to reply `k` of the work run `run` holds, in its review:
@@ -1171,18 +1290,31 @@ pub enum Mode {
     /// A comment being written, inline.
     Edit(Box<Edit>),
     /// The patch at `from` being moved, now at `to`: ↑↓ to place it.
-    Moving { from: usize, to: usize },
+    Moving {
+        from: usize,
+        to: usize,
+    },
     /// HEAD of the checkout stacked runs in being moved, shown with `to` of
     /// the stack's patches: ↑↓ to place it, the checkout moved once Enter
     /// leaves the mode.
-    MovingHead { to: usize },
+    MovingHead {
+        to: usize,
+    },
     /// What can be done where the cursor is, said. The next key goes back
     /// to `back`, and does there what it does. Taller than its box, it is
     /// shown from line `top` of it, as the wheel scrolls it.
-    Help { lines: Vec<String>, back: Box<Mode>, top: usize },
+    Help {
+        lines: Vec<String>,
+        back: Box<Mode>,
+        top: usize,
+    },
     /// The stream of the comment claude is working on, opened in place;
     /// `up` lines up from its end.
-    Stream { change: String, id: String, up: usize },
+    Stream {
+        change: String,
+        id: String,
+        up: usize,
+    },
     /// The lines a reference points at, previewed: Enter goes there. Or
     /// its web link, whole: Enter opens it in the browser.
     Preview(Box<Preview>),
@@ -1231,11 +1363,15 @@ impl Asking {
     fn title(self) -> &'static str {
         match self {
             Asking::Setting => "the value of a setting",
-            Asking::Range => "a range of the workspace, to import: main..HEAD, or main for main..HEAD",
+            Asking::Range => {
+                "a range of the workspace, to import: main..HEAD, or main for main..HEAD"
+            }
             Asking::ImportName => "the name of the stack it makes",
             Asking::AgentName => "the name of the stack the agent makes",
             #[cfg(feature = "moz-phab")]
-            Asking::Revision => "a revision of Phabricator, to pull into a new stack: D123, or its link",
+            Asking::Revision => {
+                "a revision of Phabricator, to pull into a new stack: D123, or its link"
+            }
         }
     }
 
@@ -1269,14 +1405,24 @@ pub type Parts = Vec<(String, Style)>;
 
 /// What `lines` read, each its parts one after another.
 fn texts(lines: &[Parts]) -> Vec<String> {
-    lines.iter().map(|l| l.iter().map(|(s, _)| s.as_str()).collect()).collect()
+    lines
+        .iter()
+        .map(|l| l.iter().map(|(s, _)| s.as_str()).collect())
+        .collect()
 }
 
 /// Line `n` of a file, `text`, numbered: its number marked when a
 /// reference points at it.
 fn numbered(n: usize, text: &str, referenced: bool) -> Parts {
-    let st = if referenced { Style::new().add_modifier(Modifier::REVERSED) } else { Style::new() };
-    vec![(format!("{n:>5}"), st), (format!(" │ {text}"), Style::new())]
+    let st = if referenced {
+        Style::new().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::new()
+    };
+    vec![
+        (format!("{n:>5}"), st),
+        (format!(" │ {text}"), Style::new()),
+    ]
 }
 
 /// A reference's lines, previewed: `title` says which; `lines` are the
@@ -1302,8 +1448,15 @@ impl Preview {
 /// web link's, to the browser, which opens it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Jump {
-    Line { change: String, key: String },
-    File { title: String, lines: Vec<Parts>, at: usize },
+    Line {
+        change: String,
+        key: String,
+    },
+    File {
+        title: String,
+        lines: Vec<Parts>,
+        at: usize,
+    },
     Link(String),
 }
 
@@ -1388,7 +1541,12 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn new(name: &'static str, shown: impl Into<String>, said: impl Into<String>, action: Option<Action>) -> Choice {
+    fn new(
+        name: &'static str,
+        shown: impl Into<String>,
+        said: impl Into<String>,
+        action: Option<Action>,
+    ) -> Choice {
         Choice {
             name,
             shown: shown.into(),
@@ -1400,7 +1558,10 @@ impl Choice {
 
     /// Grayed unless `ok`.
     fn when(self, ok: bool) -> Choice {
-        Choice { enabled: ok, ..self }
+        Choice {
+            enabled: ok,
+            ..self
+        }
     }
 }
 
@@ -1442,7 +1603,10 @@ impl Choices {
     /// picks on the review's rows, and a click on a dropdown drawn as one.
     fn after(&self) -> usize {
         let n = self.list.len();
-        (1..=n).map(|k| (self.picked + k) % n).find(|k| self.list[*k].enabled).unwrap_or(self.picked)
+        (1..=n)
+            .map(|k| (self.picked + k) % n)
+            .find(|k| self.list[*k].enabled)
+            .unwrap_or(self.picked)
     }
 
     /// The next picked, round past the last (`after`): what it is a choice
@@ -2235,7 +2399,8 @@ impl Item {
                         if k > 0 {
                             text.push_str("  ");
                         }
-                        let one = format!("{} {}", if k == c.picked { "[x]" } else { "[ ]" }, ch.shown);
+                        let one =
+                            format!("{} {}", if k == c.picked { "[x]" } else { "[ ]" }, ch.shown);
                         at.push((d, k, text.chars().count(), one.chars().count()));
                         text.push_str(&one);
                     }
@@ -2257,13 +2422,19 @@ impl Item {
     /// The effort it asks the agent at, as its dropdown picks it, if it
     /// asks.
     pub fn effort(&self) -> Option<Effort> {
-        self.choices.iter().find(|c| c.of == EFFORT).and_then(|c| Effort::parse(c.pick()))
+        self.choices
+            .iter()
+            .find(|c| c.of == EFFORT)
+            .and_then(|c| Effort::parse(c.pick()))
     }
 
     /// The model it asks the agent with, as its dropdown picks it, if it
     /// asks.
     pub fn model(&self) -> Option<Model> {
-        self.choices.iter().find(|c| c.of == MODEL).and_then(|c| Model::parse(c.pick()))
+        self.choices
+            .iter()
+            .find(|c| c.of == MODEL)
+            .and_then(|c| Model::parse(c.pick()))
     }
 }
 
@@ -2282,9 +2453,12 @@ impl Menu {
             out.pop();
         }
         // An item grayed, or a choice of one: the note says why.
-        let blocked = out
-            .iter()
-            .any(|i| (!i.enabled && i.action != Action::Line) || i.choices.iter().any(|c| c.list.iter().any(|ch| !ch.enabled)));
+        let blocked = out.iter().any(|i| {
+            (!i.enabled && i.action != Action::Line)
+                || i.choices
+                    .iter()
+                    .any(|c| c.list.iter().any(|ch| !ch.enabled))
+        });
         Menu {
             title: title.into(),
             sel: out.iter().position(|i| i.enabled).unwrap_or(0),
@@ -2302,7 +2476,10 @@ impl Menu {
     /// own styles rather than in the note's colour; the note reads them as
     /// text.
     fn say_parts(&mut self, lines: Vec<Parts>) {
-        let mut said: Vec<String> = self.note.as_deref().map_or(vec![], |n| n.lines().map(String::from).collect());
+        let mut said: Vec<String> = self
+            .note
+            .as_deref()
+            .map_or(vec![], |n| n.lines().map(String::from).collect());
         for parts in lines {
             said.push(parts.iter().map(|(text, _)| text.as_str()).collect());
             self.painted.push((said.len() - 1, parts));
@@ -2324,7 +2501,11 @@ impl Menu {
     fn step(&mut self, down: bool) {
         let n = self.items.len();
         for k in 1..=n {
-            let i = if down { (self.sel + k) % n } else { (self.sel + n - k) % n };
+            let i = if down {
+                (self.sel + k) % n
+            } else {
+                (self.sel + n - k) % n
+            };
             if self.items[i].enabled {
                 (self.sel, self.choice) = (i, 0);
                 return;
@@ -2369,7 +2550,10 @@ pub enum Effect {
     Resolve,
     /// An edit by hand of what landed work `run` makes of the stack, from
     /// its review: `edit` says what of it.
-    EditWork { run: String, edit: WorkEdit },
+    EditWork {
+        run: String,
+        edit: WorkEdit,
+    },
 }
 
 /// What an edit by hand in the review of landed work edits, of the stack
@@ -2379,8 +2563,16 @@ pub enum Effect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum WorkEdit {
     List,
-    Mail { at: usize, line: Option<usize> },
-    Code { at: usize, file: String, line: usize, again: Option<ops::Kept> },
+    Mail {
+        at: usize,
+        line: Option<usize>,
+    },
+    Code {
+        at: usize,
+        file: String,
+        line: usize,
+        again: Option<ops::Kept>,
+    },
 }
 
 /// Where the cursor is to go once the rows are built: to a comment, or to
@@ -2434,7 +2626,15 @@ type InterDrawn = (String, Vec<Parts>, Vec<interdiffs::Seen>);
 /// width, the view of its interdiffs, each file of the change whole or not,
 /// its lines every one or only what the patches changed, and how many
 /// changes were read then (`change::Reader::ended`).
-type HistBuilt = (Option<usize>, Option<usize>, usize, InterLayout, bool, InterLines, u64);
+type HistBuilt = (
+    Option<usize>,
+    Option<usize>,
+    usize,
+    InterLayout,
+    bool,
+    InterLines,
+    u64,
+);
 
 /// What a text screen of interdiffs shows: what differs between the patch
 /// the middle shows and its revision on Phabricator; what the edit that
@@ -2457,8 +2657,8 @@ impl TextView {
 }
 
 pub use crate::config::{Pane, PatchesPane};
-pub use crate::history::{Diffed, Entry};
 use crate::history::note_change;
+pub use crate::history::{Diffed, Entry};
 
 pub struct App {
     pub path: PathBuf,
@@ -2907,7 +3107,10 @@ impl FileStat {
     /// The keys of its lines that need reading: those of white space alone
     /// only when `whitespace` says that they need reading too.
     fn to_read(&self, whitespace: bool) -> impl Iterator<Item = &String> {
-        self.changed.iter().filter(move |(_, blank)| whitespace || !blank).map(|(k, _)| k)
+        self.changed
+            .iter()
+            .filter(move |(_, blank)| whitespace || !blank)
+            .map(|(k, _)| k)
     }
 }
 
@@ -2966,7 +3169,12 @@ enum Done {
     },
     /// What the view of why Move HEAD does not move HEAD reads of the
     /// checkout, for HEAD as it was then: or what was wrong.
-    HeadRead(Box<(crate::head::Head, std::result::Result<crate::head::Read, String>)>),
+    HeadRead(
+        Box<(
+            crate::head::Head,
+            std::result::Result<crate::head::Read, String>,
+        )>,
+    ),
     /// The agent of run `0` stopped, its ask landed: what the status says
     /// of it, if anything.
     Stopped(String, Option<String>),
@@ -3043,21 +3251,37 @@ struct HeadDiff {
 
 /// HEAD read as a stack, the stack diff to it, and the key of each of its
 /// lines, its file and what it reads (`history::line_keys`).
-type HeadStack = (crate::head::AsStack, Vec<Diffed>, Vec<(String, String, String)>);
+type HeadStack = (
+    crate::head::AsStack,
+    Vec<Diffed>,
+    Vec<(String, String, String)>,
+);
 
 impl HeadDiff {
     /// Of HEAD `h`, against stack `s` of `patches`, the commits recorded as
     /// them `recorded`, at `rev` with `changes` commits recorded.
-    fn of(h: &crate::head::Head, s: &Stack, patches: &[&Patch], recorded: &crate::head::Recorded, (rev, changes): (Option<usize>, usize)) -> HeadDiff {
-        let read = crate::head::as_stack(h, s.base.as_deref().unwrap_or_default(), patches, recorded)
-            .map_err(|e| e.0)
-            .and_then(|a| a.ok_or_else(|| "HEAD is not on the stack's base".to_string()))
-            .map(|a| {
-                let diff = crate::head::stack_diff(&a, patches);
-                let keys = crate::history::line_keys(&diff);
-                (a, diff, keys)
-            });
-        HeadDiff { rev, changes, commit: h.commit.clone(), read }
+    fn of(
+        h: &crate::head::Head,
+        s: &Stack,
+        patches: &[&Patch],
+        recorded: &crate::head::Recorded,
+        (rev, changes): (Option<usize>, usize),
+    ) -> HeadDiff {
+        let read =
+            crate::head::as_stack(h, s.base.as_deref().unwrap_or_default(), patches, recorded)
+                .map_err(|e| e.0)
+                .and_then(|a| a.ok_or_else(|| "HEAD is not on the stack's base".to_string()))
+                .map(|a| {
+                    let diff = crate::head::stack_diff(&a, patches);
+                    let keys = crate::history::line_keys(&diff);
+                    (a, diff, keys)
+                });
+        HeadDiff {
+            rev,
+            changes,
+            commit: h.commit.clone(),
+            read,
+        }
     }
 }
 
@@ -3150,7 +3374,8 @@ const OPENING: &str = "opening a link";
 
 /// What the status says while the files of the patch shown are read, to
 /// show each of them whole; and once each is.
-const READING_WHOLE: &str = "reading the files this patch changes, to show each whole: here are its hunks meanwhile";
+const READING_WHOLE: &str =
+    "reading the files this patch changes, to show each whole: here are its hunks meanwhile";
 const WHOLE: &str = "whole files: each file this patch changes is shown as the patch leaves it, the lines it removes in their place";
 
 /// What the help says of the three keys of the code, together.
@@ -3168,9 +3393,15 @@ fn moved_said(m: &crate::rows::Moved) -> String {
     match m.to {
         Some(to) => {
             let way = if to <= m.line { "above it" } else { "below it" };
-            format!("line {} of {} is in no hunk: the cursor is on the closest line in a hunk, {way}", m.line, m.path)
+            format!(
+                "line {} of {} is in no hunk: the cursor is on the closest line in a hunk, {way}",
+                m.line, m.path
+            )
         }
-        None => format!("line {} of {} is in no hunk, and the file has none: the cursor is on its name", m.line, m.path),
+        None => format!(
+            "line {} of {} is in no hunk, and the file has none: the cursor is on its name",
+            m.line, m.path
+        ),
     }
 }
 
@@ -3230,7 +3461,12 @@ impl App {
 
     /// The editor on the database at `path`, with settings `cfg`.
     pub fn with_config(path: &Path, cfg: crate::config::Config) -> Result<App> {
-        App::open(path, cfg, crate::config::warnings(), &std::env::current_dir().unwrap_or_default())
+        App::open(
+            path,
+            cfg,
+            crate::config::warnings(),
+            &std::env::current_dir().unwrap_or_default(),
+        )
     }
 
     /// The editor on the database at `path`, with settings `cfg`, what was
@@ -3447,7 +3683,11 @@ impl App {
         let running = ask::still_running(db);
         if !running.is_empty() {
             let mut err = std::io::stderr().lock();
-            let _ = writeln!(err, "stacked: {} of the agent's asks still running; what they do lands on its own:", running.len());
+            let _ = writeln!(
+                err,
+                "stacked: {} of the agent's asks still running; what they do lands on its own:",
+                running.len()
+            );
             for l in running {
                 let _ = writeln!(err, "  {l}");
             }
@@ -3458,10 +3698,19 @@ impl App {
             let followed = db
                 .live_runs()
                 .iter()
-                .filter(|r| r.state == RunState::Started && r.push.as_ref().is_some_and(|p| p.step == crate::try_push::Step::Pushed))
+                .filter(|r| {
+                    r.state == RunState::Started
+                        && r.push
+                            .as_ref()
+                            .is_some_and(|p| p.step == crate::try_push::Step::Pushed)
+                })
                 .count();
             if followed > 0 {
-                let (these, them) = if followed == 1 { ("1 try push is".to_string(), "it") } else { (format!("{followed} try pushes are"), "them") };
+                let (these, them) = if followed == 1 {
+                    ("1 try push is".to_string(), "it")
+                } else {
+                    (format!("{followed} try pushes are"), "them")
+                };
                 let _ = writeln!(
                     std::io::stderr().lock(),
                     "stacked: {these} followed only while an editor runs: the next editor to open this database goes on following {them}"
@@ -3477,25 +3726,54 @@ impl App {
     fn judge(&mut self) {
         let rev = self.db.head(&self.stack).map(|(r, _)| r);
         let name = self.stack.clone();
-        if self.judged.as_ref().is_some_and(|j| j.name == name && j.rev == rev) {
+        if self
+            .judged
+            .as_ref()
+            .is_some_and(|j| j.name == name && j.rev == rev)
+        {
             return;
         }
         let Some((_, s)) = self.db.head(&name) else {
-            self.judged = Some(Judged { name, rev, why: None });
+            self.judged = Some(Judged {
+                name,
+                rev,
+                why: None,
+            });
             return;
         };
         let s = s.clone();
-        let patches: Vec<Patch> = s.patches.iter().map(|id| self.db.patch(id).clone()).collect();
-        let check = move || crate::check::stack(&s, &patches.iter().collect::<Vec<_>>()).err().map(why_not);
+        let patches: Vec<Patch> = s
+            .patches
+            .iter()
+            .map(|id| self.db.patch(id).clone())
+            .collect();
+        let check = move || {
+            crate::check::stack(&s, &patches.iter().collect::<Vec<_>>())
+                .err()
+                .map(why_not)
+        };
         if self.judged.is_none() {
-            self.judged = Some(Judged { name, rev, why: check() });
+            self.judged = Some(Judged {
+                name,
+                rev,
+                why: check(),
+            });
             return;
         }
-        if self.bg.judging.as_ref().is_some_and(|(n, r)| *n == name && *r == rev) {
+        if self
+            .bg
+            .judging
+            .as_ref()
+            .is_some_and(|(n, r)| *n == name && *r == rev)
+        {
             return;
         }
         self.bg.judging = Some((name.clone(), rev));
-        self.spawn(move || Done::Judged { name, rev, why: check() });
+        self.spawn(move || Done::Judged {
+            name,
+            rev,
+            why: check(),
+        });
     }
 
     /// Why the current stack cannot be changed, if it cannot.
@@ -3510,7 +3788,9 @@ impl App {
     /// Why the stack cannot be edited by hand now, if it cannot: it is
     /// read-only, or the agent is changing it.
     pub fn by_hand(&self) -> Option<String> {
-        self.read_only().map(String::from).or_else(|| ask::blocked(&self.db, &self.stack))
+        self.read_only()
+            .map(String::from)
+            .or_else(|| ask::blocked(&self.db, &self.stack))
     }
 
     /// Where HEAD of the checkout stacked runs in is, against the current
@@ -3522,16 +3802,34 @@ impl App {
         let (moves, changes) = (self.bg.moved, self.db.commit_records().len());
         // In a review, HEAD in sync with the stack seen without whether the
         // checkout is clean is seen again.
-        let unsure = |h: &HeadSeen| self.reviewing.is_some() && h.clean.is_none() && h.head.as_ref().is_some_and(|hd| hd.in_sync(self.patch_count()));
+        let unsure = |h: &HeadSeen| {
+            self.reviewing.is_some()
+                && h.clean.is_none()
+                && h.head
+                    .as_ref()
+                    .is_some_and(|hd| hd.in_sync(self.patch_count()))
+        };
         let seen = self.head.as_ref().is_some_and(|h| {
-            h.name == self.stack && h.rev == rev && h.moves == moves && h.changes == changes && !h.stale && h.when.elapsed() < Duration::from_secs(3) && !unsure(h)
+            h.name == self.stack
+                && h.rev == rev
+                && h.moves == moves
+                && h.changes == changes
+                && !h.stale
+                && h.when.elapsed() < Duration::from_secs(3)
+                && !unsure(h)
         });
         if self.bg.heading || seen {
             return;
         }
-        let Some((_, s)) = self.db.head(&self.stack) else { return };
+        let Some((_, s)) = self.db.head(&self.stack) else {
+            return;
+        };
         let s = s.clone();
-        let patches: Vec<Patch> = s.patches.iter().map(|id| self.db.patch(id).clone()).collect();
+        let patches: Vec<Patch> = s
+            .patches
+            .iter()
+            .map(|id| self.db.patch(id).clone())
+            .collect();
         // The commits recorded as them, from the database in memory.
         let recorded = crate::head::Recorded::of(&self.db, &patches.iter().collect::<Vec<_>>());
         let (name, here) = (self.stack.clone(), self.checkout.clone());
@@ -3540,21 +3838,41 @@ impl App {
         let (review, n) = (self.reviewing.is_some(), s.patches.len());
         // The stack diff to HEAD worked out last, kept while HEAD's commit,
         // the stack and the commits recorded are as they were.
-        let kept = self.head.as_ref().filter(|h| h.name == self.stack).and_then(|h| h.diff.clone()).filter(|d| d.rev == rev && d.changes == changes);
+        let kept = self
+            .head
+            .as_ref()
+            .filter(|h| h.name == self.stack)
+            .and_then(|h| h.diff.clone())
+            .filter(|d| d.rev == rev && d.changes == changes);
         self.bg.heading = true;
         self.spawn(move || {
             let refs: Vec<&Patch> = patches.iter().collect();
-            let head = crate::head::of_stack(&s, &refs, &recorded, &here).ok().flatten();
+            let head = crate::head::of_stack(&s, &refs, &recorded, &here)
+                .ok()
+                .flatten();
             // Not known to be clean, it is not.
             let clean = head
                 .as_ref()
                 .filter(|h| review && h.in_sync(n))
                 .map(|h| !crate::git::unfinished_tracked(&h.dir).unwrap_or(true));
-            let diff = head.as_ref().filter(|h| matches!(h.at, crate::head::At::Stack(_))).map(|h| match kept.filter(|d| d.commit == h.commit && d.read.is_ok()) {
-                Some(d) => d,
-                None => Arc::new(HeadDiff::of(h, &s, &refs, &recorded, (rev, changes))),
-            });
-            Done::Head { name, rev, head, clean, moves, changes, diff }
+            let diff = head
+                .as_ref()
+                .filter(|h| matches!(h.at, crate::head::At::Stack(_)))
+                .map(
+                    |h| match kept.filter(|d| d.commit == h.commit && d.read.is_ok()) {
+                        Some(d) => d,
+                        None => Arc::new(HeadDiff::of(h, &s, &refs, &recorded, (rev, changes))),
+                    },
+                );
+            Done::Head {
+                name,
+                rev,
+                head,
+                clean,
+                moves,
+                changes,
+                diff,
+            }
         });
     }
 
@@ -3570,7 +3888,10 @@ impl App {
     /// Where HEAD of the checkout stacked runs in is against the current
     /// stack, as last looked at: if it is a checkout of its repository.
     pub fn head_here(&self) -> Option<&crate::head::Head> {
-        self.head.as_ref().filter(|h| h.name == self.stack).and_then(|h| h.head.as_ref())
+        self.head
+            .as_ref()
+            .filter(|h| h.name == self.stack)
+            .and_then(|h| h.head.as_ref())
     }
 
     /// What Move HEAD may do from HEAD as last looked at (`head::Moves`),
@@ -3597,7 +3918,9 @@ impl App {
     /// the stack cannot change, or one is under way already.
     fn reconcile_why(&self) -> Option<String> {
         let why = match self.reconcile_offered() {
-            Some((marked, adds)) if !marked.is_empty() || adds > 0 => crate::reconcile::not_now(&self.db, &self.stack)?,
+            Some((marked, adds)) if !marked.is_empty() || adds > 0 => {
+                crate::reconcile::not_now(&self.db, &self.stack)?
+            }
             _ => {
                 let on = self.head_here().and_then(|h| match &h.at {
                     crate::head::At::Stack(on) => Some(on),
@@ -3626,12 +3949,20 @@ impl App {
         let rest = "one edit, made by stacked with no agent, which joins the queue as an edit does and waits for your review in turn; the edits asked after it wait until you have reviewed it";
         let n = self.patch_count();
         let places = crate::head::patches_said(&(n..n + adds).collect::<Vec<_>>());
-        let commits = if adds == 1 { "HEAD's commit on top of the stack".to_string() } else { format!("HEAD's {adds} commits on top of the stack") };
+        let commits = if adds == 1 {
+            "HEAD's commit on top of the stack".to_string()
+        } else {
+            format!("HEAD's {adds} commits on top of the stack")
+        };
         let messages = "give each patch whose commit in your checkout is marked ≠ or ! that commit's whole message, as a new version";
         match (marked.is_empty(), adds) {
             (_, 0) => format!("{messages}: {rest}"),
-            (true, _) => format!("take {commits} into the stack, as {places}, each with its commit's message and diff: {rest}"),
-            (false, _) => format!("{messages}, and take {commits} into the stack, as {places}: {rest}"),
+            (true, _) => format!(
+                "take {commits} into the stack, as {places}, each with its commit's message and diff: {rest}"
+            ),
+            (false, _) => {
+                format!("{messages}, and take {commits} into the stack, as {places}: {rest}")
+            }
         }
     }
 
@@ -3655,7 +3986,13 @@ impl App {
     /// The mark of the patch the patches pane's cursor is on, if it is on
     /// one that has one, and its place.
     fn mark_here(&self) -> Option<(usize, &crate::head::Mark)> {
-        if self.screen != Screen::Main || self.focus != Focus::List || self.on_banner || self.on_stack || self.on_head() || self.file_on().is_some() {
+        if self.screen != Screen::Main
+            || self.focus != Focus::List
+            || self.on_banner
+            || self.on_stack
+            || self.on_head()
+            || self.file_on().is_some()
+        {
             return None;
         }
         Some((self.sel, self.head_here()?.mark(self.sel)?))
@@ -3664,11 +4001,17 @@ impl App {
     /// What the bottom bar says `?` explains, on a patch marked or on
     /// HEAD's row: `?: what the ! on patch 2 means`.
     fn marks_pointer(&self) -> Option<String> {
-        if self.screen == Screen::Main && self.focus == Focus::List && !self.on_banner && self.on_head() {
-            return Some(match self.head_here().map_or(0, crate::head::Head::locked) {
-                0 => "?: where HEAD is, and what Move HEAD does".into(),
-                n => format!("?: why HEAD is locked below patch {n}"),
-            });
+        if self.screen == Screen::Main
+            && self.focus == Focus::List
+            && !self.on_banner
+            && self.on_head()
+        {
+            return Some(
+                match self.head_here().map_or(0, crate::head::Head::locked) {
+                    0 => "?: where HEAD is, and what Move HEAD does".into(),
+                    n => format!("?: why HEAD is locked below patch {n}"),
+                },
+            );
         }
         let (k, m) = self.mark_here()?;
         Some(format!("?: what the {} on patch {} means", m.sign(), k + 1))
@@ -3679,10 +4022,16 @@ impl App {
     /// on HEAD's row, where HEAD is, its marks, every lock, and which of
     /// Move HEAD's cases applies.
     fn marks_help(&self) -> Vec<String> {
-        if self.screen == Screen::Main && self.focus == Focus::List && !self.on_banner && self.on_head() {
+        if self.screen == Screen::Main
+            && self.focus == Focus::List
+            && !self.on_banner
+            && self.on_head()
+        {
             return self.head_help();
         }
-        let Some((k, m)) = self.mark_here() else { return vec![] };
+        let Some((k, m)) = self.mark_here() else {
+            return vec![];
+        };
         let n = k + 1;
         match m {
             crate::head::Mark::Message => {
@@ -3704,14 +4053,24 @@ impl App {
             }
             crate::head::Mark::Revision { theirs, ours } => {
                 let (names, so) = match ours {
-                    None => (format!("names {theirs}, which the patch does not name"), "no second revision is made"),
-                    Some(o) => (format!("names {theirs}, where the patch names {o}"), "its diff goes to the revision you keep"),
+                    None => (
+                        format!("names {theirs}, which the patch does not name"),
+                        "no second revision is made",
+                    ),
+                    Some(o) => (
+                        format!("names {theirs}, where the patch names {o}"),
+                        "its diff goes to the revision you keep",
+                    ),
                 };
                 let locked = self.head_here().map_or(n, crate::head::Head::locked);
                 vec![
                     format!("Patch {n} is marked !: its commit in your checkout {names}."),
-                    format!("Move HEAD never rewrites nor drops that commit: HEAD is locked below patch {locked}, every commit up to it kept as it is in your checkout. Editing in this checkout (pwd) is grayed meanwhile, and the patch is not submitted to Phabricator, so that {so}."),
-                    format!("The mark clears once the patch names {theirs} too, or the commit no longer names it: Reconcile with HEAD, in this patch's menu, gives the patch its commit's message, {theirs} with it, for your review; or reword the commit in your checkout."),
+                    format!(
+                        "Move HEAD never rewrites nor drops that commit: HEAD is locked below patch {locked}, every commit up to it kept as it is in your checkout. Editing in this checkout (pwd) is grayed meanwhile, and the patch is not submitted to Phabricator, so that {so}."
+                    ),
+                    format!(
+                        "The mark clears once the patch names {theirs} too, or the commit no longer names it: Reconcile with HEAD, in this patch's menu, gives the patch its commit's message, {theirs} with it, for your review; or reword the commit in your checkout."
+                    ),
                 ]
             }
         }
@@ -3721,7 +4080,9 @@ impl App {
     /// and which of Move HEAD's cases applies, or why none does.
     fn head_help(&self) -> Vec<String> {
         use crate::head::{At, Case, Mark};
-        let (Some(h), Some(moves)) = (self.head_here(), self.head_moves_here()) else { return vec![] };
+        let (Some(h), Some(moves)) = (self.head_here(), self.head_moves_here()) else {
+            return vec![];
+        };
         let mut out = Vec::new();
         let on = h.on();
         out.push(match &h.at {
@@ -3743,11 +4104,22 @@ impl App {
             }
         });
         if let At::Stack(o) = &h.at {
-            let messages: Vec<usize> = o.marks.iter().filter(|(_, _, m)| *m == Mark::Message).map(|(k, _, _)| *k).collect();
+            let messages: Vec<usize> = o
+                .marks
+                .iter()
+                .filter(|(_, _, m)| *m == Mark::Message)
+                .map(|(k, _, _)| *k)
+                .collect();
             match messages.as_slice() {
                 [] => {}
-                [k] => out.push(format!("Patch {} is marked ≠: its commit's message is not the patch's.", k + 1)),
-                ks => out.push(format!("{} are marked ≠: their commits' messages are not the patches'.", capitalized(&crate::head::patches_said(ks)))),
+                [k] => out.push(format!(
+                    "Patch {} is marked ≠: its commit's message is not the patch's.",
+                    k + 1
+                )),
+                ks => out.push(format!(
+                    "{} are marked ≠: their commits' messages are not the patches'.",
+                    capitalized(&crate::head::patches_said(ks))
+                )),
             }
             for (k, _, m) in o.marks.iter().filter(|(_, _, m)| *m != Mark::Message) {
                 out.push(format!("Patch {} is marked !: {}.", k + 1, m.said(*k)));
@@ -3889,7 +4261,12 @@ impl App {
                 }
             }
             Done::Judged { name, rev, why } => {
-                if self.bg.judging.as_ref().is_some_and(|(n, r)| *n == name && *r == rev) {
+                if self
+                    .bg
+                    .judging
+                    .as_ref()
+                    .is_some_and(|(n, r)| *n == name && *r == rev)
+                {
                     self.bg.judging = None;
                 }
                 self.judged = Some(Judged { name, rev, why });
@@ -3897,16 +4274,31 @@ impl App {
             Done::Precreated(made, wrong) => {
                 // Unless the bar said it at the start: the stack's checkout
                 // is the one stacked runs in.
-                if let Some(w) = wrong.iter().find(|w| !crate::config::warnings().contains(w)) {
+                if let Some(w) = wrong
+                    .iter()
+                    .find(|w| !crate::config::warnings().contains(w))
+                {
                     self.status = w.clone();
                 }
                 match made {
-                    Ok(Some(made)) if !self.bg.precreated.contains(&made) => self.bg.precreated.push(made),
+                    Ok(Some(made)) if !self.bg.precreated.contains(&made) => {
+                        self.bg.precreated.push(made)
+                    }
                     Ok(_) => {}
-                    Err(e) => self.status = format!("the agents' worktrees could not be made ahead: {e}"),
+                    Err(e) => {
+                        self.status = format!("the agents' worktrees could not be made ahead: {e}")
+                    }
                 }
             }
-            Done::Head { name, rev, head, clean, moves, changes, diff } => {
+            Done::Head {
+                name,
+                rev,
+                head,
+                clean,
+                moves,
+                changes,
+                diff,
+            } => {
                 self.bg.heading = false;
                 self.head = Some(HeadSeen {
                     name,
@@ -3941,7 +4333,10 @@ impl App {
                 self.reload();
                 // Back to the review's menu, which now unlocks it, or keeps
                 // it again, unless something else was opened meanwhile.
-                if self.screen == Screen::Review && self.mode == Mode::Normal && self.reviewing.as_ref().is_some_and(|rv| rv.run == run) {
+                if self.screen == Screen::Review
+                    && self.mode == Mode::Normal
+                    && self.reviewing.as_ref().is_some_and(|rv| rv.run == run)
+                {
                     self.mode = Mode::Menu(self.review_dialog());
                 }
             }
@@ -3976,7 +4371,9 @@ impl App {
     /// if `say`; what goes wrong, in any case.
     /// Whether comment (change, id) is locked by its try push under way.
     fn pushing(&self, change: &str, id: &str) -> bool {
-        self.busy().get(&(change.to_string(), id.to_string())).is_some_and(|(_, run)| self.push_stop_said(run).is_some())
+        self.busy()
+            .get(&(change.to_string(), id.to_string()))
+            .is_some_and(|(_, run)| self.push_stop_said(run).is_some())
     }
 
     /// What stopping run `run` stops, when it is a try push's: following
@@ -3984,7 +4381,11 @@ impl App {
     fn push_stop_said(&self, run: &str) -> Option<&'static str> {
         #[cfg(feature = "try-push")]
         if let Some(p) = self.db.run(run).and_then(|r| r.push.as_ref()) {
-            return Some(if p.link.is_some() { "stop following the try push" } else { "stop the try push" });
+            return Some(if p.link.is_some() {
+                "stop following the try push"
+            } else {
+                "stop the try push"
+            });
         }
         let _ = run;
         None
@@ -4004,7 +4405,12 @@ impl App {
                     "Stop it",
                 ),
             };
-            return Some(Menu::ask(title, Item::new(yes, Action::Stop(run.to_string())), "Let it go on", true));
+            return Some(Menu::ask(
+                title,
+                Item::new(yes, Action::Stop(run.to_string())),
+                "Let it go on",
+                true,
+            ));
         }
         let _ = run;
         None
@@ -4024,7 +4430,12 @@ impl App {
         }
         let mut items: Vec<Item> = tree
             .iter()
-            .map(|(depth, p)| Item::new(format!("{}{} {}", "  ".repeat(*depth), p.pid, p.command), Action::Kill(run.to_string(), p.pid, p.command.clone())))
+            .map(|(depth, p)| {
+                Item::new(
+                    format!("{}{} {}", "  ".repeat(*depth), p.pid, p.command),
+                    Action::Kill(run.to_string(), p.pid, p.command.clone()),
+                )
+            })
             .collect();
         items.push(Item::line());
         items.push(Item::new("Cancel", Action::Cancel));
@@ -4041,7 +4452,9 @@ impl App {
 
     /// The run whose processes the dialog open kills from, if it is open.
     fn killing(&self) -> Option<String> {
-        let Mode::Menu(m) = &self.mode else { return None };
+        let Mode::Menu(m) = &self.mode else {
+            return None;
+        };
         m.items.iter().find_map(|i| match &i.action {
             Action::Kill(run, ..) => Some(run.clone()),
             _ => None,
@@ -4058,8 +4471,16 @@ impl App {
         };
         match self.kill_menu(run, on) {
             Some(mut m) => {
-                if on.is_none_or(|pid| !m.items.iter().any(|i| matches!(&i.action, Action::Kill(_, p, _) if *p == pid))) {
-                    let last = m.items.iter().rposition(|i| matches!(i.action, Action::Kill(..))).unwrap_or(0);
+                if on.is_none_or(|pid| {
+                    !m.items
+                        .iter()
+                        .any(|i| matches!(&i.action, Action::Kill(_, p, _) if *p == pid))
+                }) {
+                    let last = m
+                        .items
+                        .iter()
+                        .rposition(|i| matches!(i.action, Action::Kill(..)))
+                        .unwrap_or(0);
                     m.sel = sel.unwrap_or(0).min(last);
                 }
                 m.at = at;
@@ -4116,7 +4537,12 @@ impl App {
         if crate::lint::step_of(r) == Some(crate::lint::Step::Waiting) {
             said.extend(banner::edits_after_said(&self.db, &r.stack, run));
         }
-        let mut m = Menu::ask(title, Item::new(yes, Action::Stop(run.to_string())), no, true);
+        let mut m = Menu::ask(
+            title,
+            Item::new(yes, Action::Stop(run.to_string())),
+            no,
+            true,
+        );
         m.note = Some(said.join("\n"));
         Some(m)
     }
@@ -4128,10 +4554,15 @@ impl App {
             self.status = "the linter is being stopped already".into();
             return;
         }
-        let running = self.db.run(&id).and_then(crate::lint::step_of) == Some(crate::lint::Step::Running);
+        let running =
+            self.db.run(&id).and_then(crate::lint::step_of) == Some(crate::lint::Step::Running);
         self.bg.stopping.push(id.clone());
         self.bg.doing.push(STOPPING);
-        self.status = if running { "stopping the linter…".into() } else { "dropping the waiting lint job…".into() };
+        self.status = if running {
+            "stopping the linter…".into()
+        } else {
+            "dropping the waiting lint job…".into()
+        };
         let path = self.path.clone();
         self.spawn(move || {
             let said = match crate::lint::stop(&path, &id) {
@@ -4174,8 +4605,15 @@ impl App {
         let path = self.path.clone();
         self.spawn(move || {
             let said = match ask::stop(&path, &id) {
-                Ok((_, true)) => say.then(|| "the agent was stopped, and its ask landed as failed".to_string()),
-                Ok((r, false)) => say.then(|| format!("the agent's ask had landed before it could be stopped: {}", r.summary)),
+                Ok((_, true)) => {
+                    say.then(|| "the agent was stopped, and its ask landed as failed".to_string())
+                }
+                Ok((r, false)) => say.then(|| {
+                    format!(
+                        "the agent's ask had landed before it could be stopped: {}",
+                        r.summary
+                    )
+                }),
                 Err(e) => Some(e.0),
             };
             Done::Stopped(id, said)
@@ -4196,7 +4634,11 @@ impl App {
     /// Whether work is being done away from the screen: starting asks,
     /// pulling, importing, checking.
     pub fn working(&self) -> bool {
-        self.bg.launching || !self.bg.doing.is_empty() || self.bg.judging.is_some() || self.bg.closing.is_some() || self.following()
+        self.bg.launching
+            || !self.bg.doing.is_empty()
+            || self.bg.judging.is_some()
+            || self.bg.closing.is_some()
+            || self.following()
     }
 
     /// Whether the try pushes followed are being looked at: never, built
@@ -4297,7 +4739,9 @@ impl App {
 
     /// HEAD's commit while the middle shows HEAD's interdiff.
     fn head_shown(&self) -> Option<&str> {
-        self.head_here().filter(|_| self.on_head()).map(|h| h.commit.as_str())
+        self.head_here()
+            .filter(|_| self.on_head())
+            .map(|h| h.commit.as_str())
     }
 
     fn patch_count(&self) -> usize {
@@ -4336,8 +4780,16 @@ impl App {
     /// Every comment the middle pane could show, before the filter: the
     /// stack's own oldest first, or the patch's.
     fn subject_notes(&self) -> Vec<Note> {
-        let Some(change) = self.subject_change() else { return vec![] };
-        let mut notes: Vec<Note> = self.db.notes(&change).into_iter().filter(|n| self.on_subject(n)).cloned().collect();
+        let Some(change) = self.subject_change() else {
+            return vec![];
+        };
+        let mut notes: Vec<Note> = self
+            .db
+            .notes(&change)
+            .into_iter()
+            .filter(|n| self.on_subject(n))
+            .cloned()
+            .collect();
         if self.no_patch() {
             notes.sort_by_key(|n| self.db.note_first(&n.change, &n.id).unwrap_or(0));
         }
@@ -4347,7 +4799,8 @@ impl App {
     /// Whether `n`, of the middle's change, is of what it shows: while it
     /// shows HEAD's interdiff, one on HEAD's commit alone.
     fn on_subject(&self, n: &Note) -> bool {
-        self.head_shown().is_none_or(|sha| n.on_commit() == Some(sha))
+        self.head_shown()
+            .is_none_or(|sha| n.on_commit() == Some(sha))
     }
 
     /// Whether `n` is on a line its patch's version in the stack lacks.
@@ -4379,7 +4832,12 @@ impl App {
     /// the patches of either stack, each its id the hash of all it holds,
     /// and of their bases and repositories: the same of those, the same
     /// diff.
-    pub(super) fn stacks_diff(&self, before: &Stack, after: &Stack, code: bool) -> std::rc::Rc<Vec<crate::history::Diffed>> {
+    pub(super) fn stacks_diff(
+        &self,
+        before: &Stack,
+        after: &Stack,
+        code: bool,
+    ) -> std::rc::Rc<Vec<crate::history::Diffed>> {
         let side = |s: &Stack| (s.patches.clone(), s.base.clone(), s.repo.clone());
         let key = (side(before), side(after), code);
         let mut memo = self.stacks_memo.borrow_mut();
@@ -4389,7 +4847,12 @@ impl App {
             memo.push(kept);
             return diff;
         }
-        let diff = std::rc::Rc::new(crate::history::stacks_diff(&self.db, Some(before), Some(after), code));
+        let diff = std::rc::Rc::new(crate::history::stacks_diff(
+            &self.db,
+            Some(before),
+            Some(after),
+            code,
+        ));
         if memo.len() >= 4 {
             memo.remove(0);
         }
@@ -4419,8 +4882,14 @@ impl App {
     /// The comments the middle pane would show that were closed: each as it
     /// was last, with the rev that deleted it.
     fn closed(&self) -> Vec<(usize, Note)> {
-        let closed = self.subject_change().map(|c| self.db.deleted_notes(&self.stack, &c)).unwrap_or_default();
-        closed.into_iter().filter(|(_, n)| self.on_subject(n)).collect()
+        let closed = self
+            .subject_change()
+            .map(|c| self.db.deleted_notes(&self.stack, &c))
+            .unwrap_or_default();
+        closed
+            .into_iter()
+            .filter(|(_, n)| self.on_subject(n))
+            .collect()
     }
 
     /// How many of the middle pane's comments each filter would show.
@@ -4432,7 +4901,13 @@ impl App {
             .into_iter()
             .map(|s| match s {
                 Show::Closed => (s, self.closed().len()),
-                _ => (s, notes.iter().filter(|n| self.shows(s, n, &busy, self.gone(n, &lines))).count()),
+                _ => (
+                    s,
+                    notes
+                        .iter()
+                        .filter(|n| self.shows(s, n, &busy, self.gone(n, &lines)))
+                        .count(),
+                ),
             })
             .collect()
     }
@@ -4450,11 +4925,17 @@ impl App {
         for n in notes {
             for t in thread_turns(&n.text) {
                 if let Some(rev) = t.stack.filter(|_| t.role == Role::Agent) {
-                    out.entry(rev).or_insert_with(|| self.db.since(&self.stack, rev).and_then(crate::thread::asked_on_said));
+                    out.entry(rev).or_insert_with(|| {
+                        self.db
+                            .since(&self.stack, rev)
+                            .and_then(crate::thread::asked_on_said)
+                    });
                 }
             }
         }
-        out.into_iter().filter_map(|(rev, said)| Some((rev, said?))).collect()
+        out.into_iter()
+            .filter_map(|(rev, said)| Some((rev, said?)))
+            .collect()
     }
 
     /// The tags and streams of `notes`.
@@ -4466,7 +4947,11 @@ impl App {
         }
         // A closed comment says when it was, on its first line.
         let deleted: HashMap<String, usize> = match self.show {
-            Show::Closed => self.closed().into_iter().map(|(rev, n)| (n.id, rev)).collect(),
+            Show::Closed => self
+                .closed()
+                .into_iter()
+                .map(|(rev, n)| (n.id, rev))
+                .collect(),
             _ => HashMap::new(),
         };
         deco.pointed = self.pointed_of(notes);
@@ -4500,7 +4985,11 @@ impl App {
                     // what mach writes, each step's command as `$ …`.
                     _ if self.push_stop_said(run).is_some() => {
                         let lines = ask::tail(&self.db, run, self.cfg.view.stream_lines);
-                        if lines.is_empty() { vec!["the try push is starting…".into()] } else { lines }
+                        if lines.is_empty() {
+                            vec!["the try push is starting…".into()]
+                        } else {
+                            lines
+                        }
                     }
                     // Starting, one line says what it runs: the command
                     // first, cut where the line ends; or what stacked does
@@ -4509,7 +4998,11 @@ impl App {
                         Some(doing) => vec![doing],
                         None => {
                             let lines = ask::tail(&self.db, run, self.cfg.view.stream_lines);
-                            if lines.is_empty() { vec!["the agent is starting…".into()] } else { lines }
+                            if lines.is_empty() {
+                                vec!["the agent is starting…".into()]
+                            } else {
+                                lines
+                            }
                         }
                     },
                 };
@@ -4528,7 +5021,9 @@ impl App {
             .filter(|e| self.refs_in_rows(e) && self.attachable(&e.target))
             .and_then(|e| Some((self.comment_of(&e.target)?, e.attached.clone())));
         if let Some(((change, id), attached)) = &attaching
-            && let Some(n) = notes.iter_mut().find(|n| n.change == *change && n.id == *id)
+            && let Some(n) = notes
+                .iter_mut()
+                .find(|n| n.change == *change && n.id == *id)
         {
             n.attached = attached.clone();
         }
@@ -4598,7 +5093,9 @@ impl App {
         let refs: Vec<&Note> = notes.iter().collect();
         let mut deco = self.deco(&notes);
         if self.reading && !self.no_patch() {
-            deco.read = self.shown_patch().map(|p| crate::progress::read_keys(&self.db, p));
+            deco.read = self
+                .shown_patch()
+                .map(|p| crate::progress::read_keys(&self.db, p));
             deco.whitespace = self.cfg.view.whitespace_needs_review;
         }
         // Built otherwise than last, each file whole or not, for another
@@ -4619,10 +5116,29 @@ impl App {
         let rows = if self.on_stack {
             match self.current() {
                 Some(s) => {
-                    let base = s.base.as_deref().map_or(String::new(), |b| format!(" on {}", &b[..12.min(b.len())]));
-                    let about = format!("the stack {} · {} patch{}{base}", self.stack, s.patches.len(), if s.patches.len() == 1 { "" } else { "es" });
-                    let titles: Vec<String> = s.patches.iter().map(|id| self.db.patch(id).title().to_string()).collect();
-                    stack_rows(&about, &titles, &refs, width, &deco, self.head_here().map(|h| h.commit.as_str()))
+                    let base = s
+                        .base
+                        .as_deref()
+                        .map_or(String::new(), |b| format!(" on {}", &b[..12.min(b.len())]));
+                    let about = format!(
+                        "the stack {} · {} patch{}{base}",
+                        self.stack,
+                        s.patches.len(),
+                        if s.patches.len() == 1 { "" } else { "es" }
+                    );
+                    let titles: Vec<String> = s
+                        .patches
+                        .iter()
+                        .map(|id| self.db.patch(id).title().to_string())
+                        .collect();
+                    stack_rows(
+                        &about,
+                        &titles,
+                        &refs,
+                        width,
+                        &deco,
+                        self.head_here().map(|h| h.commit.as_str()),
+                    )
                 }
                 None => vec![],
             }
@@ -4678,7 +5194,9 @@ impl App {
             // on it once it is written, where the editor was.
             let hides = |r: &Row| {
                 written.as_ref().is_some_and(|(id, (from, to))| {
-                    r.note.as_ref() == Some(id) && !r.is_reference() && r.turn.is_some_and(|t| (*from..*to).contains(&t))
+                    r.note.as_ref() == Some(id)
+                        && !r.is_reference()
+                        && r.turn.is_some_and(|t| (*from..*to).contains(&t))
                 })
             };
             let mut back = false;
@@ -4700,7 +5218,9 @@ impl App {
             };
             let phab = |rows: &[Row]| rows.iter().take_while(|r| r.phab).count();
             let line_moved = at_top && phab(&was) != phab(&self.rows);
-            let y = self.cursor_y.filter(|&y| !back && !line_moved && self.drawn_rows.contains(&(cursor, y)));
+            let y = self
+                .cursor_y
+                .filter(|&y| !back && !line_moved && self.drawn_rows.contains(&(cursor, y)));
             if reformed || i != cursor {
                 match (self.built.clone(), y) {
                     (Some(built), Some(y)) => self.keep = Some((built, i, y)),
@@ -4711,14 +5231,21 @@ impl App {
             self.cursor = i;
             match moved {
                 Some(m) if here => self.status = moved_said(&m),
-                None if here && arrived && self.status == READING_WHOLE => self.status = WHOLE.into(),
+                None if here && arrived && self.status == READING_WHOLE => {
+                    self.status = WHOLE.into()
+                }
                 _ => {}
             }
             // The comments pane on the comment it had picked; with that one
             // gone, on the next one, or the one before at the end. The
             // middle's cursor stays where it is.
             if here {
-                let ids = |rows: &[Row]| -> Vec<String> { rows.iter().filter(|r| r.head).filter_map(|r| r.note.clone()).collect() };
+                let ids = |rows: &[Row]| -> Vec<String> {
+                    rows.iter()
+                        .filter(|r| r.head)
+                        .filter_map(|r| r.note.clone())
+                        .collect()
+                };
                 self.note_sel = pick_again(&ids(&was), self.note_sel, &ids(&self.rows));
             }
         }
@@ -4733,10 +5260,22 @@ impl App {
         }
         if let Some(w) = self.want.take() {
             let at = match &w {
-                Want::Note(id) => self.rows.iter().position(|r| r.head && r.note.as_deref() == Some(id)),
-                Want::Line(key) => self.rows.iter().position(|r| r.key.as_deref() == Some(key) && r.note.is_none()),
-                Want::Msg(k) => self.rows.iter().position(|r| r.msg_at == Some(*k) && r.note.is_none()),
-                Want::Diff(k) => self.rows.iter().position(|r| r.diff_at == Some(*k) && r.note.is_none()),
+                Want::Note(id) => self
+                    .rows
+                    .iter()
+                    .position(|r| r.head && r.note.as_deref() == Some(id)),
+                Want::Line(key) => self
+                    .rows
+                    .iter()
+                    .position(|r| r.key.as_deref() == Some(key) && r.note.is_none()),
+                Want::Msg(k) => self
+                    .rows
+                    .iter()
+                    .position(|r| r.msg_at == Some(*k) && r.note.is_none()),
+                Want::Diff(k) => self
+                    .rows
+                    .iter()
+                    .position(|r| r.diff_at == Some(*k) && r.note.is_none()),
                 Want::Near(path, line) => self
                     .rows
                     .iter()
@@ -4776,7 +5315,9 @@ impl App {
     /// pane was not put away. With no comment to show, it goes once the
     /// cursor leaves it, the middle keeping its width.
     pub fn notes_shown(&self) -> bool {
-        self.screen == Screen::Main && self.comments.shown() && (self.notes_to_show() || self.focus == Focus::Notes)
+        self.screen == Screen::Main
+            && self.comments.shown()
+            && (self.notes_to_show() || self.focus == Focus::Notes)
     }
 
     /// Whether the comments pane has comments to show, the filter aside:
@@ -4798,10 +5339,18 @@ impl App {
         let total = self.subject_notes().len();
         let pick = "Filter comments…, on this header, picks another.";
         match self.show {
-            Show::Closed if patch => format!("The filter shows the closed comments, and this patch has none: {pick}"),
-            Show::Closed => format!("The filter shows the closed comments, and the stack has none of its own: {pick}"),
-            _ if (total == 0 || self.show == Show::All) && patch => "This patch has no comments.".into(),
-            _ if total == 0 || self.show == Show::All => "The stack has no comments of its own.".into(),
+            Show::Closed if patch => {
+                format!("The filter shows the closed comments, and this patch has none: {pick}")
+            }
+            Show::Closed => format!(
+                "The filter shows the closed comments, and the stack has none of its own: {pick}"
+            ),
+            _ if (total == 0 || self.show == Show::All) && patch => {
+                "This patch has no comments.".into()
+            }
+            _ if total == 0 || self.show == Show::All => {
+                "The stack has no comments of its own.".into()
+            }
             s => {
                 let shows = match s {
                     Show::Nothing => "no comment".to_string(),
@@ -4846,7 +5395,12 @@ impl App {
             self.focus = Focus::Diff;
             // On a commit that is not HEAD's: which, to find it.
             let head = self.head_here().map(|h| h.commit.clone());
-            if let Some(sha) = self.subject_change().and_then(|c| self.db.note(&c, &id)).and_then(Note::on_commit).filter(|sha| head.as_deref() != Some(*sha)) {
+            if let Some(sha) = self
+                .subject_change()
+                .and_then(|c| self.db.note(&c, &id))
+                .and_then(Note::on_commit)
+                .filter(|sha| head.as_deref() != Some(*sha))
+            {
                 self.status = format!("This comment is on commit {sha}, which is not HEAD now.");
             }
         }
@@ -4868,18 +5422,27 @@ impl App {
         }
         let change = self.subject_change()?;
         let id = self.rows.get(self.target_row())?.note.clone()?;
-        self.db.note(&change, &id).cloned().or_else(|| match self.show {
-            // Closed, as it was, shown so.
-            Show::Closed => self.closed().into_iter().map(|(_, n)| n).find(|n| n.id == id),
-            _ => None,
-        })
+        self.db
+            .note(&change, &id)
+            .cloned()
+            .or_else(|| match self.show {
+                // Closed, as it was, shown so.
+                Show::Closed => self
+                    .closed()
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .find(|n| n.id == id),
+                _ => None,
+            })
     }
 
     /// The turn of comment `c`'s thread the cursor is on, in the middle:
     /// where it is among all its turns, and what it is.
     fn turn_here(&self, c: &Note) -> Option<(usize, Turn)> {
         let row = self.rows.get(self.target_row())?;
-        let i = row.turn.filter(|_| row.note.as_deref() == Some(c.id.as_str()))?;
+        let i = row
+            .turn
+            .filter(|_| row.note.as_deref() == Some(c.id.as_str()))?;
         all_turns(&c.text).into_iter().nth(i).map(|t| (i, t))
     }
 
@@ -4910,20 +5473,34 @@ impl App {
         let panes = !self.on_banner;
         match spot {
             Spot::Patch(None) => panes && self.focus == Focus::List && self.on_stack,
-            Spot::Patch(Some(i)) => panes && self.focus == Focus::List && !self.on_stack && self.sel == i && self.file_on().is_none(),
+            Spot::Patch(Some(i)) => {
+                panes
+                    && self.focus == Focus::List
+                    && !self.on_stack
+                    && self.sel == i
+                    && self.file_on().is_none()
+            }
             Spot::File(k) => panes && self.file_on() == Some(k),
             Spot::HeadRow => panes && self.focus == Focus::List && self.on_head(),
             Spot::Row(i) => panes && self.focus == Focus::Diff && self.cursor == i,
             // The half the cursor is not in.
             Spot::Beside(_) => false,
             Spot::NotesHead => panes && self.focus == Focus::Notes && self.notes_head,
-            Spot::Note(i) => panes && self.focus == Focus::Notes && !self.notes_head && self.note_sel == i,
-            Spot::Pick(i) => self.pick == i && (self.screen != Screen::History || self.hist_focus == HistFocus::List),
+            Spot::Note(i) => {
+                panes && self.focus == Focus::Notes && !self.notes_head && self.note_sel == i
+            }
+            Spot::Pick(i) => {
+                self.pick == i
+                    && (self.screen != Screen::History || self.hist_focus == HistFocus::List)
+            }
             Spot::HistRow(i) => self.hist_focus == HistFocus::Diff && self.hist_cursor == i,
             // Its own line: what it does is its lines'.
             Spot::Banner => false,
             Spot::BannerLine(i) => self.on_banner && self.banner_sel == i,
-            Spot::ReviewLine(i) => self.reviewing.as_ref().is_some_and(|r| r.sel == i && !r.in_main),
+            Spot::ReviewLine(i) => self
+                .reviewing
+                .as_ref()
+                .is_some_and(|r| r.sel == i && !r.in_main),
             Spot::Found(i) => self.searching.as_ref().is_some_and(|s| s.sel == i),
             Spot::WhyLine(i) => self.on_why_line(i),
             Spot::Setting(i, column) => self.on_setting(i, column),
@@ -5019,7 +5596,10 @@ impl App {
         // Where HEAD being moved may not go: below its last commit marked
         // `!`, which is why.
         let low = self.head_here().map_or(0, crate::head::Head::locked);
-        let lock = self.head_here().and_then(crate::head::Head::lock_said).unwrap_or_default();
+        let lock = self
+            .head_here()
+            .and_then(crate::head::Head::lock_said)
+            .unwrap_or_default();
         match &mut self.mode {
             Mode::Menu(m) => {
                 return match spot {
@@ -5141,7 +5721,11 @@ impl App {
                     }
                     Some(Spot::BugButton(b)) => {
                         let d = (**d).clone();
-                        self.bug_press(BugDialog { line: bug_dialog::BUTTONS_LINE, button: b, ..d })
+                        self.bug_press(BugDialog {
+                            line: bug_dialog::BUTTONS_LINE,
+                            button: b,
+                            ..d
+                        })
                     }
                     Some(Spot::Box) => Effect::None,
                     _ => press(self, KeyCode::Esc),
@@ -5236,7 +5820,9 @@ impl App {
             self.menu_here();
             return Effect::None;
         }
-        let Some(spot) = spot else { return Effect::None };
+        let Some(spot) = spot else {
+            return Effect::None;
+        };
         // The button `< stacked >`, pressed by either button: its menu, next
         // to the click; a test button of the Configure screen, pressed.
         if spot == Spot::Stacked {
@@ -5334,7 +5920,9 @@ impl App {
             // be pressed, there.
             Mode::Bug(d) => match spot {
                 Spot::BugField => d.line = bug_dialog::FIELD_LINE,
-                Spot::BugButton(b) if d.pressable(b) => (d.line, d.button) = (bug_dialog::BUTTONS_LINE, b),
+                Spot::BugButton(b) if d.pressable(b) => {
+                    (d.line, d.button) = (bug_dialog::BUTTONS_LINE, b)
+                }
                 _ => {}
             },
             Mode::Moving { to, .. } => {
@@ -5351,7 +5939,11 @@ impl App {
             // key or a click, not under the mouse going by, which would move
             // what is under the mouse. Nor the search's scope, which a pick
             // steps, as → does: a click steps it, the mouse going by does not.
-            Mode::Normal if !spot.marked() && spot != Spot::SearchScope && matches!(spot, Spot::Banner | Spot::BannerLine(_)) == self.on_banner => {
+            Mode::Normal
+                if !spot.marked()
+                    && spot != Spot::SearchScope
+                    && matches!(spot, Spot::Banner | Spot::BannerLine(_)) == self.on_banner =>
+            {
                 self.pick_spot(spot);
             }
             _ => {}
@@ -5370,7 +5962,9 @@ impl App {
         let Some(spot) = self.hovered else { return };
         let area = buf.area;
         for (r, _) in self.spots.borrow().iter().filter(|(_, s)| *s == spot) {
-            for (x, y) in (r.top()..r.bottom()).flat_map(|y| (r.left()..r.right()).map(move |x| (x, y))) {
+            for (x, y) in
+                (r.top()..r.bottom()).flat_map(|y| (r.left()..r.right()).map(move |x| (x, y)))
+            {
                 if area.contains(ratatui::layout::Position::new(x, y)) {
                     buf[(x, y)].modifier.insert(Modifier::UNDERLINED);
                 }
@@ -5505,12 +6099,23 @@ impl App {
     /// file as a whole; on a file the patches list, the patch is read there.
     fn about_here(&self, action: &Action) -> String {
         let on_file = match self.screen {
-            Screen::Review => self.review_row().is_some_and(|(_, _, r)| r.kind == Kind::File),
-            _ => self.focus == Focus::Diff && self.rows.get(self.cursor).is_some_and(|r| r.kind == Kind::File),
+            Screen::Review => self
+                .review_row()
+                .is_some_and(|(_, _, r)| r.kind == Kind::File),
+            _ => {
+                self.focus == Focus::Diff
+                    && self
+                        .rows
+                        .get(self.cursor)
+                        .is_some_and(|r| r.kind == Kind::File)
+            }
         };
         // HEAD's interdiff's header, or one of its lines.
         let commit = (self.screen == Screen::Main && self.focus == Focus::Diff)
-            .then(|| crate::diff::commit_of(self.rows.get(self.cursor)?.key.as_deref()?).map(|(_, line)| line.is_some()))
+            .then(|| {
+                crate::diff::commit_of(self.rows.get(self.cursor)?.key.as_deref()?)
+                    .map(|(_, line)| line.is_some())
+            })
             .flatten();
         match action {
             Action::CommentLine if commit == Some(false) => "create a comment on HEAD's commit as a whole: it stays on that commit, by its hash, whatever HEAD does since".into(),
@@ -5583,11 +6188,28 @@ impl App {
     /// reading `preview`, in pane `pane`: yours on the line already, what you
     /// said last written again, or added to, if the last word is yours;
     /// else a reply.
-    fn comment_on(&mut self, (change, key, file, preview): (String, String, String, String), pane: Focus) {
-        match self.db.note(&change, &key).map(|n| last_mine(&n.text).is_some()) {
+    fn comment_on(
+        &mut self,
+        (change, key, file, preview): (String, String, String, String),
+        pane: Focus,
+    ) {
+        match self
+            .db
+            .note(&change, &key)
+            .map(|n| last_mine(&n.text).is_some())
+        {
             Some(true) => self.edit_mine(change, key, pane),
             Some(false) => self.write(Target::Reply { change, id: key }, pane, ""),
-            None => self.write(Target::Line { change, key, file, preview }, pane, ""),
+            None => self.write(
+                Target::Line {
+                    change,
+                    key,
+                    file,
+                    preview,
+                },
+                pane,
+                "",
+            ),
         }
     }
 
@@ -5635,10 +6257,17 @@ impl App {
     /// every two seconds or so while one is kept, git asked then on another
     /// thread; here, a look at the cache in memory alone, and none at git.
     fn check_kept(&mut self) {
-        if self.bg.mending || self.read_only().is_some() || self.db.git_worktree_locked_cache().is_empty() {
+        if self.bg.mending
+            || self.read_only().is_some()
+            || self.db.git_worktree_locked_cache().is_empty()
+        {
             return;
         }
-        if self.bg.mended.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+        if self
+            .bg
+            .mended
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
             return;
         }
         self.bg.mending = true;
@@ -5705,14 +6334,23 @@ impl App {
                 // dropped, as it was. A reconcile with HEAD, or a pull from
                 // Phabricator that brought nothing, failed or was cut short:
                 // as it says, the agent having no part in it.
-                let stopped = r.summary == crate::lint::STOPPED || r.summary == crate::lint::DROPPED;
+                let stopped =
+                    r.summary == crate::lint::STOPPED || r.summary == crate::lint::DROPPED;
                 self.status = match (crate::held::linted(r), r.state) {
                     _ if crate::reconcile::is(r) || crate::held::pulled(r) => r.summary.clone(),
-                    (true, RunState::Failed) if !stopped => format!("the linter could not lint the stack {}: {}", r.stack, r.summary),
+                    (true, RunState::Failed) if !stopped => format!(
+                        "the linter could not lint the stack {}: {}",
+                        r.stack, r.summary
+                    ),
                     (true, _) => format!("{}: {}", r.request, r.summary),
                     (false, state) => {
                         let at = crate::thread::asked_at(&ask::at_of(r));
-                        format!("the agent's {}{at} {}: {}", r.what, format!("{state:?}").to_lowercase(), r.summary)
+                        format!(
+                            "the agent's {}{at} {}: {}",
+                            r.what,
+                            format!("{state:?}").to_lowercase(),
+                            r.summary
+                        )
                     }
                 };
             }
@@ -5745,7 +6383,9 @@ impl App {
         let first = self.bg.pushes.is_none();
         let mut seen = self.bg.pushes.take().unwrap_or_default();
         for r in self.db.live_runs() {
-            let Some(p) = r.push.as_ref().filter(|_| r.state == RunState::Started) else { continue };
+            let Some(p) = r.push.as_ref().filter(|_| r.state == RunState::Started) else {
+                continue;
+            };
             let (key, said) = match (&p.link, &p.login) {
                 (Some(link), _) => (
                     format!("pushed {link}"),
@@ -5821,16 +6461,28 @@ impl App {
     /// How many agents are at work: the asks running, not a try push's
     /// process, which runs mach, nor a lint job's.
     fn running(&self) -> usize {
-        self.db.live_runs().iter().filter(|r| ask::running(r) && r.what != crate::db::TRY_PUSH && !crate::held::linted(r)).count()
+        self.db
+            .live_runs()
+            .iter()
+            .filter(|r| ask::running(r) && r.what != crate::db::TRY_PUSH && !crate::held::linted(r))
+            .count()
     }
 
     fn ready(&self) -> usize {
-        self.db.stack_notes(&self.stack).iter().filter(|n| n.queued.as_ref().is_some_and(|q| !q.batched())).count()
+        self.db
+            .stack_notes(&self.stack)
+            .iter()
+            .filter(|n| n.queued.as_ref().is_some_and(|q| !q.batched()))
+            .count()
     }
 
     /// How many of the stack's comments are batched.
     fn batched_count(&self) -> usize {
-        self.db.stack_notes(&self.stack).iter().filter(|n| n.queued.as_ref().is_some_and(|q| q.batched())).count()
+        self.db
+            .stack_notes(&self.stack)
+            .iter()
+            .filter(|n| n.queued.as_ref().is_some_and(|q| q.batched()))
+            .count()
     }
 
     // -- keys ------------------------------------------------------------- //
@@ -5868,7 +6520,11 @@ impl App {
                 // In a menu, Tab and shift-Tab, which the settings give
                 // nothing on the screens: from one dropdown of an item to
                 // the next.
-                None if matches!(self.mode, Mode::Menu(_)) && matches!(k.code, KeyCode::Tab | KeyCode::BackTab) => k,
+                None if matches!(self.mode, Mode::Menu(_))
+                    && matches!(k.code, KeyCode::Tab | KeyCode::BackTab) =>
+                {
+                    k
+                }
                 None => {
                     if let Mode::Help { back, .. } = &self.mode {
                         self.mode = (**back).clone();
@@ -5886,8 +6542,15 @@ impl App {
     /// accept is typed before patches that should not change are changed,
     /// and the one where the number of the bug drafted is typed.
     fn typing(&self) -> bool {
-        matches!(self.mode, Mode::Edit(_) | Mode::Lines(_) | Mode::Prompt(_) | Mode::Find(_) | Mode::Protected(_) | Mode::Bug(_))
-            || (self.screen == Screen::Search && matches!(self.mode, Mode::Normal))
+        matches!(
+            self.mode,
+            Mode::Edit(_)
+                | Mode::Lines(_)
+                | Mode::Prompt(_)
+                | Mode::Find(_)
+                | Mode::Protected(_)
+                | Mode::Bug(_)
+        ) || (self.screen == Screen::Search && matches!(self.mode, Mode::Normal))
     }
 
     /// The screen drawn again away from the terminal, at the size it was
@@ -5929,7 +6592,15 @@ impl App {
                 return Effect::None;
             }
         } else if k.code == KeyCode::Char('?')
-            && !matches!(self.mode, Mode::Edit(_) | Mode::Lines(_) | Mode::Prompt(_) | Mode::Find(_) | Mode::Protected(_) | Mode::Bug(_))
+            && !matches!(
+                self.mode,
+                Mode::Edit(_)
+                    | Mode::Lines(_)
+                    | Mode::Prompt(_)
+                    | Mode::Find(_)
+                    | Mode::Protected(_)
+                    | Mode::Bug(_)
+            )
             && (self.helps() || self.mode != Mode::Normal)
         {
             self.mode = Mode::Help {
@@ -6123,15 +6794,24 @@ impl App {
             }
             // The middle split in two: from one half into the other, as from
             // pane to pane, each half's cursor where it was.
-            (Focus::Diff, KeyCode::Left | KeyCode::Esc) if self.halves_drawn() && self.in_right() => self.cross_halves(),
-            (Focus::Diff, KeyCode::Right) if self.halves_drawn() && !self.in_right() => self.cross_halves(),
+            (Focus::Diff, KeyCode::Left | KeyCode::Esc)
+                if self.halves_drawn() && self.in_right() =>
+            {
+                self.cross_halves()
+            }
+            (Focus::Diff, KeyCode::Right) if self.halves_drawn() && !self.in_right() => {
+                self.cross_halves()
+            }
             // To the patches; hidden, they are shown again, expanded. Listing
             // files, on the one the middle's cursor is in.
             (Focus::Diff, KeyCode::Left | KeyCode::Esc) => {
                 if !self.list.shown() {
                     self.list = self.list.next();
                 }
-                self.file_sel = self.file_at_cursor().zip(self.patch_id()).map(|(k, id)| (id, k));
+                self.file_sel = self
+                    .file_at_cursor()
+                    .zip(self.patch_id())
+                    .map(|(k, id)| (id, k));
                 self.focus = Focus::List;
             }
             // Into the comments pane, whatever the patch has: listing
@@ -6144,7 +6824,10 @@ impl App {
                 // The comment the cursor is in, else the next one down.
                 let at = self.note_at_cursor().unwrap_or_else(|| {
                     let notes = self.notes();
-                    notes.iter().position(|(row, _)| *row >= self.cursor).unwrap_or(notes.len().saturating_sub(1))
+                    notes
+                        .iter()
+                        .position(|(row, _)| *row >= self.cursor)
+                        .unwrap_or(notes.len().saturating_sub(1))
                 });
                 self.focus = Focus::Notes;
                 self.notes_head = self.notes().is_empty();
@@ -6206,18 +6889,24 @@ impl App {
             .iter()
             .map(|fd| {
                 let lines = fd.hunks.iter().flat_map(|h| h.lines.iter());
-                let changed: Vec<&crate::diff::Line> = lines.filter(|l| matches!(l.origin, '+' | '-')).collect();
+                let changed: Vec<&crate::diff::Line> =
+                    lines.filter(|l| matches!(l.origin, '+' | '-')).collect();
                 let added = changed.iter().filter(|l| l.origin == '+').count();
                 FileStat {
                     path: fd.path.clone(),
                     added,
                     removed: changed.len() - added,
-                    changed: changed.iter().map(|l| (l.key.clone(), crate::diff::white_space(&l.text))).collect(),
+                    changed: changed
+                        .iter()
+                        .map(|l| (l.key.clone(), crate::diff::white_space(&l.text)))
+                        .collect(),
                 }
             })
             .collect();
         let files = std::rc::Rc::new(files);
-        self.files_memo.borrow_mut().insert(id.to_string(), files.clone());
+        self.files_memo
+            .borrow_mut()
+            .insert(id.to_string(), files.clone());
         files
     }
 
@@ -6227,7 +6916,9 @@ impl App {
     fn files_listed(&self) -> std::rc::Rc<Vec<FileStat>> {
         let moving = matches!(self.mode, Mode::Moving { .. } | Mode::MovingHead { .. });
         match self.patch_id() {
-            Some(id) if self.list == PatchesPane::Files && !self.on_stack && !moving => self.files_of(&id),
+            Some(id) if self.list == PatchesPane::Files && !self.on_stack && !moving => {
+                self.files_of(&id)
+            }
             _ => std::rc::Rc::new(Vec::new()),
         }
     }
@@ -6247,7 +6938,9 @@ impl App {
 
     /// The row of the middle naming file `path`.
     fn file_row(&self, path: &str) -> Option<usize> {
-        self.rows.iter().position(|r| r.kind == Kind::File && r.path.as_deref() == Some(path))
+        self.rows
+            .iter()
+            .position(|r| r.kind == Kind::File && r.path.as_deref() == Some(path))
     }
 
     /// The file of the patch picked the middle's cursor is in, of
@@ -6256,7 +6949,12 @@ impl App {
     fn file_at_cursor(&self) -> Option<usize> {
         let id = self.patch_id().filter(|id| self.middle_on(id))?;
         let above = self.rows.get(..=self.cursor)?;
-        let path = above.iter().rev().find(|r| r.kind == Kind::File)?.path.as_deref()?;
+        let path = above
+            .iter()
+            .rev()
+            .find(|r| r.kind == Kind::File)?
+            .path
+            .as_deref()?;
         self.files_of(&id).iter().position(|f| f.path == path)
     }
 
@@ -6366,7 +7064,9 @@ impl App {
     /// already, else once it does.
     fn show_file(&mut self, k: usize) {
         let Some(id) = self.patch_id() else { return };
-        let Some(path) = self.files_of(&id).get(k).map(|f| f.path.clone()) else { return };
+        let Some(path) = self.files_of(&id).get(k).map(|f| f.path.clone()) else {
+            return;
+        };
         let row = self.file_row(&path).filter(|_| self.middle_on(&id));
         match row.zip(self.built.clone()) {
             Some((i, built)) => {
@@ -6432,7 +7132,9 @@ impl App {
     fn drawn_layout(&self, w: usize) -> Layout {
         match self.layout {
             Layout::Halves => Layout::Unified,
-            l if self.no_patch() || (l != Layout::Unified && w < self.cfg.view.split_width) => Layout::Unified,
+            l if self.no_patch() || (l != Layout::Unified && w < self.cfg.view.split_width) => {
+                Layout::Unified
+            }
             l => l,
         }
     }
@@ -6455,12 +7157,19 @@ impl App {
             .iter()
             .map(|&l| {
                 let mark = if l == self.layout { "● " } else { "  " };
-                let narrow = if self.room_for(l).is_err() { ": the screen is too narrow" } else { "" };
+                let narrow = if self.room_for(l).is_err() {
+                    ": the screen is too narrow"
+                } else {
+                    ""
+                };
                 Item::new(format!("{mark}{}{narrow}", l.item()), Action::View(l))
             })
             .collect();
         let mut m = Menu::new("the view", items, None);
-        m.sel = Layout::ALL.iter().position(|&l| l == self.layout).unwrap_or(0);
+        m.sel = Layout::ALL
+            .iter()
+            .position(|&l| l == self.layout)
+            .unwrap_or(0);
         m
     }
 
@@ -6470,7 +7179,11 @@ impl App {
     /// even with both side panes out of sight, and that said.
     fn pick_view(&mut self, l: Layout) {
         let Ok(room) = self.room_for(l) else {
-            self.status = format!("the screen is too narrow for {}: the middle needs {} columns", l.named(), self.cfg.view.split_width);
+            self.status = format!(
+                "the screen is too narrow for {}: the middle needs {} columns",
+                l.named(),
+                self.cfg.view.split_width
+            );
             return;
         };
         if l != self.layout {
@@ -6486,7 +7199,11 @@ impl App {
     /// patches shown as `list` and the comments, when there are any, as
     /// `comments`.
     fn middle_with(&self, list: PatchesPane, comments: Pane) -> usize {
-        let right = if self.notes_shown() { comments } else { Pane::Hidden };
+        let right = if self.notes_shown() {
+            comments
+        } else {
+            Pane::Hidden
+        };
         let (l, r) = self.side_widths(self.body_w, list, right, self.writing().map(|e| e.pane));
         let taken = |w: usize| if w > 0 { w + 1 } else { 0 };
         self.body_w.saturating_sub(taken(l) + taken(r))
@@ -6511,12 +7228,17 @@ impl App {
             Pane::Compact => &[Pane::Hidden],
             Pane::Hidden => &[],
         };
-        let mut tries: Vec<(PatchesPane, Pane)> = comments.iter().map(|&c| (self.list, c)).collect();
+        let mut tries: Vec<(PatchesPane, Pane)> =
+            comments.iter().map(|&c| (self.list, c)).collect();
         if self.list.shown() {
             tries.push((PatchesPane::Hidden, self.comments));
             tries.extend(comments.iter().map(|&c| (PatchesPane::Hidden, c)));
         }
-        tries.into_iter().find(|&(p, c)| self.middle_with(p, c) >= need).map(Some).ok_or(())
+        tries
+            .into_iter()
+            .find(|&(p, c)| self.middle_with(p, c) >= need)
+            .map(Some)
+            .ok_or(())
     }
 
     /// The side panes made `(list, comments)`, to make room for view `l`:
@@ -6527,7 +7249,8 @@ impl App {
         let hides_list = self.list.shown() && !list.shown();
         let hides_notes = self.comments.shown() && !comments.shown();
         let compact = self.comments == Pane::Expanded && comments == Pane::Compact;
-        if (hides_list && self.focus == Focus::List) || (hides_notes && self.focus == Focus::Notes) {
+        if (hides_list && self.focus == Focus::List) || (hides_notes && self.focus == Focus::Notes)
+        {
             self.focus = Focus::Diff;
         }
         self.list = list;
@@ -6535,12 +7258,20 @@ impl App {
         let view = l.named();
         match (hides_list, hides_notes, compact) {
             (false, false, _) => format!("the comments are made compact to make room for {view}"),
-            (false, true, _) => format!("the comments are hidden to make room for {view}: → out of the middle shows them again"),
-            (true, false, false) => format!("the patches are hidden to make room for {view}: ← out of the middle shows them again"),
+            (false, true, _) => format!(
+                "the comments are hidden to make room for {view}: → out of the middle shows them again"
+            ),
+            (true, false, false) => format!(
+                "the patches are hidden to make room for {view}: ← out of the middle shows them again"
+            ),
             (true, false, true) => {
-                format!("the patches are hidden and the comments made compact to make room for {view}: ← out of the middle shows the patches again")
+                format!(
+                    "the patches are hidden and the comments made compact to make room for {view}: ← out of the middle shows the patches again"
+                )
             }
-            (true, true, _) => format!("the patches and the comments are hidden to make room for {view}: ← and → out of the middle show them again"),
+            (true, true, _) => format!(
+                "the patches and the comments are hidden to make room for {view}: ← and → out of the middle show them again"
+            ),
         }
     }
 
@@ -6618,7 +7349,10 @@ impl App {
     /// split in two, with the room it needs, on a patch (the stack's own
     /// view is one).
     fn halves_drawn(&self) -> bool {
-        self.halves.is_some() && !self.no_patch() && self.screen == Screen::Main && self.middle_w >= self.cfg.view.split_width
+        self.halves.is_some()
+            && !self.no_patch()
+            && self.screen == Screen::Main
+            && self.middle_w >= self.cfg.view.split_width
     }
 
     /// Whether the cursor is in the right half of the middle split in two.
@@ -6629,14 +7363,18 @@ impl App {
     /// Whether the middle's fields hold the right half's own: the half the
     /// cursor is in, or the other one while it is drawn.
     fn right_half_here(&self) -> bool {
-        self.halves.as_ref().is_some_and(|h| h.right != self.drawing_beside)
+        self.halves
+            .as_ref()
+            .is_some_and(|h| h.right != self.drawing_beside)
     }
 
     /// The cursor into the other half of the middle split in two: the half
     /// it leaves keeps its own cursor and scroll, and the one it goes into
     /// has its own again.
     fn cross_halves(&mut self) {
-        let Some(mut h) = self.halves.take() else { return };
+        let Some(mut h) = self.halves.take() else {
+            return;
+        };
         self.swap_half(&mut h.other);
         h.right = !h.right;
         self.halves = Some(h);
@@ -6702,7 +7440,9 @@ impl App {
     /// What 2 goes on to, as the help says it after `2 to `.
     fn read_key_help(&self) -> &'static str {
         match (self.reading, self.by_line) {
-            (false, _) => "read: to mark the code read, a block at a time, and once more a line at a time",
+            (false, _) => {
+                "read: to mark the code read, a block at a time, and once more a line at a time"
+            }
             (true, false) => "read a line at a time rather than a block, and once more to comment",
             (true, true) => "comment rather than read",
         }
@@ -6747,8 +7487,18 @@ impl App {
         let s = self.current()?.clone();
         let (sel, db) = (self.sel, &self.db);
         let got = self.wholes.get(&key, || match (&s.repo, &s.base) {
-            (Some(repo), Some(base)) => Ok((PathBuf::from(repo), base.clone(), s.patches[..=sel].iter().map(|id| db.patch(id).clone()).collect())),
-            _ => Err(format!("the stack {} has no base commit to read them on", s.name)),
+            (Some(repo), Some(base)) => Ok((
+                PathBuf::from(repo),
+                base.clone(),
+                s.patches[..=sel]
+                    .iter()
+                    .map(|id| db.patch(id).clone())
+                    .collect(),
+            )),
+            _ => Err(format!(
+                "the stack {} has no base commit to read them on",
+                s.name
+            )),
         });
         // Said of the half of the middle the cursor is in alone.
         if got.is_none() && starting && !self.drawing_beside {
@@ -6769,7 +7519,9 @@ impl App {
         }
         let change = self.shown_patch()?.change.clone();
         let m = crate::view::mode(&change);
-        if !notes.iter().any(|n| n.change == change && crate::diff::file_line_of(&n.line).is_some_and(|(of, _)| of == m)) {
+        if !notes.iter().any(|n| {
+            n.change == change && crate::diff::file_line_of(&n.line).is_some_and(|(of, _)| of == m)
+        }) {
             return None;
         }
         let key = self.blocks_key()?;
@@ -6779,8 +7531,18 @@ impl App {
         let s = self.current()?.clone();
         let (sel, db) = (self.sel, &self.db);
         self.wholes.get(&key, || match (&s.repo, &s.base) {
-            (Some(repo), Some(base)) => Ok((PathBuf::from(repo), base.clone(), s.patches[..=sel].iter().map(|id| db.patch(id).clone()).collect())),
-            _ => Err(format!("the stack {} has no base commit to read them on", s.name)),
+            (Some(repo), Some(base)) => Ok((
+                PathBuf::from(repo),
+                base.clone(),
+                s.patches[..=sel]
+                    .iter()
+                    .map(|id| db.patch(id).clone())
+                    .collect(),
+            )),
+            _ => Err(format!(
+                "the stack {} has no base commit to read them on",
+                s.name
+            )),
         })
     }
 
@@ -6795,7 +7557,9 @@ impl App {
     /// Whether the files of the patch the middle shows are being read, to
     /// show each whole.
     fn whole_reading(&self) -> bool {
-        self.whole_files && !self.no_patch() && self.blocks_key().is_some_and(|k| self.wholes.going(&k))
+        self.whole_files
+            && !self.no_patch()
+            && self.blocks_key().is_some_and(|k| self.wholes.going(&k))
     }
 
     /// Waits for the files being read to show whole, and for the changes
@@ -6822,7 +7586,8 @@ impl App {
     /// no comment goes on it: its file as the patch leaves it has no line
     /// there to key it by.
     fn outside_unkeyed(&self) -> Option<(usize, String)> {
-        self.outside_here().filter(|_| self.rows.get(self.cursor).is_some_and(|r| r.key.is_none()))
+        self.outside_here()
+            .filter(|_| self.rows.get(self.cursor).is_some_and(|r| r.key.is_none()))
     }
 
     /// The menu of where the cursor is; on a line in no hunk, the status
@@ -6830,7 +7595,8 @@ impl App {
     fn menu_here(&mut self) {
         self.mode = Mode::Menu(self.main_menu());
         if let Some((n, path)) = self.outside_unkeyed() {
-            self.status = format!("line {n} of {path} is in no hunk of this patch: no comment goes on it");
+            self.status =
+                format!("line {n} of {path} is in no hunk of this patch: no comment goes on it");
         }
     }
 
@@ -6867,7 +7633,11 @@ impl App {
     /// Space shows what differs from Phabricator, on a screen of its own:
     /// never, built without the `moz-phab` feature, as no row is the line's.
     pub fn on_line(&self) -> bool {
-        self.screen == Screen::Main && self.focus == Focus::Diff && !self.on_banner && !self.on_stack && self.on_line_row()
+        self.screen == Screen::Main
+            && self.focus == Focus::Diff
+            && !self.on_banner
+            && !self.on_stack
+            && self.on_line_row()
     }
 
     /// The rows over patch `p`'s message, `w` wide: the Phabricator line
@@ -6885,7 +7655,10 @@ impl App {
     /// The current patch's key for its blocks.
     fn blocks_key(&self) -> Option<String> {
         let s = self.current()?;
-        Some(crate::reading::key(s.base.as_deref(), s.patches.get(..=self.sel)?))
+        Some(crate::reading::key(
+            s.base.as_deref(),
+            s.patches.get(..=self.sel)?,
+        ))
     }
 
     /// The current patch's code blocks, once found; they are looked for
@@ -6907,7 +7680,10 @@ impl App {
             (Some(repo), Some(base)) => Some((
                 PathBuf::from(repo),
                 base.clone(),
-                s.patches[..=at].iter().map(|id| self.db.patch(id).clone()).collect(),
+                s.patches[..=at]
+                    .iter()
+                    .map(|id| self.db.patch(id).clone())
+                    .collect(),
             )),
             _ => None,
         };
@@ -6938,7 +7714,8 @@ impl App {
         let p = self.shown_patch()?;
         let read = crate::progress::read_keys(&self.db, p);
         let marks = crate::progress::marks(&self.db, p);
-        let marks: Vec<(usize, &crate::db::Mark)> = marks.iter().map(|(rev, m)| (*rev, m)).collect();
+        let marks: Vec<(usize, &crate::db::Mark)> =
+            marks.iter().map(|(rev, m)| (*rev, m)).collect();
         let r = Reading {
             rows: &self.rows,
             blocks: &blocks,
@@ -6995,14 +7772,20 @@ impl App {
     /// review, held with it until it closes. Whether it is.
     fn put_read(&mut self, mut keys: Vec<String>) -> bool {
         if self.reading_in_review() {
-            let Some(p) = self.reading_patch() else { return false };
+            let Some(p) = self.reading_patch() else {
+                return false;
+            };
             keys.sort();
             keys.dedup();
-            let Some(rv) = self.reviewing.as_mut() else { return false };
+            let Some(rv) = self.reviewing.as_mut() else {
+                return false;
+            };
             rv.read.push(crate::held::Read { patch: p.id, keys });
             return true;
         }
-        let Some(change) = self.subject_change() else { return false };
+        let Some(change) = self.subject_change() else {
+            return false;
+        };
         if self.edit(|db| db.mark_read(&change, keys)).is_none() {
             return false;
         }
@@ -7015,11 +7798,15 @@ impl App {
     /// Whether it is.
     fn take_read(&mut self, rev: usize) -> bool {
         if self.reading_in_review() {
-            let Some(rv) = self.reviewing.as_mut().filter(|rv| rev < rv.read.len()) else { return false };
+            let Some(rv) = self.reviewing.as_mut().filter(|rv| rev < rv.read.len()) else {
+                return false;
+            };
             rv.read.remove(rev);
             return true;
         }
-        let Some(change) = self.subject_change() else { return false };
+        let Some(change) = self.subject_change() else {
+            return false;
+        };
         self.edit(|db| db.take_back(&change, rev)).is_some()
     }
 
@@ -7052,8 +7839,12 @@ impl App {
         }
         // A line in no hunk, as on any line no mark goes on: on to the next
         // line not read.
-        let outside = self.reading_outside().map(|(n, path)| format!("line {n} of {path} is in no hunk of this patch, so no read mark goes on it"));
-        let Some(at) = self.with_reading(|_, i| i) else { return };
+        let outside = self.reading_outside().map(|(n, path)| {
+            format!("line {n} of {path} is in no hunk of this patch, so no read mark goes on it")
+        });
+        let Some(at) = self.with_reading(|_, i| i) else {
+            return;
+        };
         let next = |app: &App| app.with_reading(|r, _| r.next_unread(at, true)).flatten();
         match self.reading_at().and_then(|(mark, _)| mark) {
             Some(t) => {
@@ -7067,7 +7858,11 @@ impl App {
                 if !self.put_read(keys) {
                     return;
                 }
-                let held = if review { ", marked read once the review closes with this patch accepted" } else { "" };
+                let held = if review {
+                    ", marked read once the review closes with this patch accepted"
+                } else {
+                    ""
+                };
                 self.status = format!("read: {}, {n} line{}{held}", t.what, plural(n));
                 match next(self) {
                     Some(j) => self.reading_on(at, j),
@@ -7109,7 +7904,11 @@ impl App {
         let middle = self.mid_h / 2;
         let y = self.cursor_y.map(|y| match y >= middle {
             true => y,
-            false => self.drawn_rows.iter().find(|d| d.0 == j).map_or(middle, |d| d.1.min(middle)),
+            false => self
+                .drawn_rows
+                .iter()
+                .find(|d| d.0 == j)
+                .map_or(middle, |d| d.1.min(middle)),
         });
         self.keep = self.built.clone().zip(y).map(|(built, y)| (built, j, y));
         self.cursor = j;
@@ -7123,7 +7922,8 @@ impl App {
             return;
         }
         if let Some((n, path)) = self.reading_outside() {
-            self.status = format!("line {n} of {path} is in no hunk of this patch: no read mark is on it");
+            self.status =
+                format!("line {n} of {path} is in no hunk of this patch: no read mark is on it");
             return;
         }
         if !self.by_line && self.reading_blocks().is_none() {
@@ -7145,7 +7945,11 @@ impl App {
 
     /// The rows, built again now rather than when next drawn.
     fn rebuild_now(&mut self) {
-        let w = self.built.as_deref().and_then(|b| b.split('\0').nth(1)?.parse().ok()).unwrap_or(80);
+        let w = self
+            .built
+            .as_deref()
+            .and_then(|b| b.split('\0').nth(1)?.parse().ok())
+            .unwrap_or(80);
         self.built = None;
         self.rebuild(w);
     }
@@ -7166,7 +7970,12 @@ impl App {
     fn keep_progress(&mut self) {
         let at = (self.stack.clone(), self.db.changes());
         if self.progress.as_ref().is_none_or(|(was, _)| *was != at) {
-            let p = crate::progress::progress(&self.db, &self.stack, &mut self.changed, self.cfg.view.whitespace_needs_review);
+            let p = crate::progress::progress(
+                &self.db,
+                &self.stack,
+                &mut self.changed,
+                self.cfg.view.whitespace_needs_review,
+            );
             self.progress = Some((at, p));
         }
     }
@@ -7177,8 +7986,15 @@ impl App {
         let whitespace = self.cfg.view.whitespace_needs_review;
         let lines = self.changed_lines(id);
         let read = crate::progress::read_keys(&self.db, self.db.patch(id));
-        let keys: Vec<&String> = lines.iter().filter(|(_, blank)| whitespace || !blank).map(|(k, _)| k).collect();
-        (keys.iter().filter(|k| read.contains(**k)).count(), keys.len())
+        let keys: Vec<&String> = lines
+            .iter()
+            .filter(|(_, blank)| whitespace || !blank)
+            .map(|(k, _)| k)
+            .collect();
+        (
+            keys.iter().filter(|k| read.contains(**k)).count(),
+            keys.len(),
+        )
     }
 
     /// The file and line (from 1) of the code the middle's cursor is on, as
@@ -7213,23 +8029,43 @@ impl App {
             // Reading too: Delete, not Enter, takes a mark back.
             Focus::Diff => {
                 // A reference a comment attached: its lines, previewed.
-                if let Some(r) = self.rows.get(self.target_row()).and_then(|row| row.reference.clone()) {
+                if let Some(r) = self
+                    .rows
+                    .get(self.target_row())
+                    .and_then(|row| row.reference.clone())
+                {
                     return Some(Action::ShowRef(Box::new(r)));
                 }
                 // A comment a reference points at: there.
-                if let Some((change, id)) = self.rows.get(self.target_row()).and_then(|row| row.points.clone()) {
+                if let Some((change, id)) = self
+                    .rows
+                    .get(self.target_row())
+                    .and_then(|row| row.points.clone())
+                {
                     return Some(Action::GoToPointed(change, id));
                 }
                 // A web link: shown whole, to open.
-                if let Some(url) = self.rows.get(self.target_row()).and_then(|row| row.link.clone()) {
+                if let Some(url) = self
+                    .rows
+                    .get(self.target_row())
+                    .and_then(|row| row.link.clone())
+                {
                     return Some(Action::ShowLink(url));
                 }
                 // Work sent back: opened as it was then.
-                if let Some(w) = self.rows.get(self.target_row()).and_then(|row| row.work.clone()) {
+                if let Some(w) = self
+                    .rows
+                    .get(self.target_row())
+                    .and_then(|row| row.work.clone())
+                {
                     return Some(Action::ShowWork(Box::new(w)));
                 }
                 // A line naming references: the one it names, or which.
-                if self.rows.get(self.target_row()).is_some_and(|row| !row.names.is_empty() || !row.patches.is_empty()) {
+                if self
+                    .rows
+                    .get(self.target_row())
+                    .is_some_and(|row| !row.names.is_empty() || !row.patches.is_empty())
+                {
                     return Some(Action::Named);
                 }
                 if let Some(n) = self.picked() {
@@ -7241,20 +8077,34 @@ impl App {
                         return Some(Action::Expand);
                     }
                     let busy = self.busy();
-                    let held = self.held_replies().get(&(n.change.clone(), n.id.clone())).cloned();
+                    let held = self
+                        .held_replies()
+                        .get(&(n.change.clone(), n.id.clone()))
+                        .cloned();
                     // Its workspace kept for you: where it is, unless its
                     // work waits for your review.
-                    let kept = busy.get(&(n.change.clone(), n.id.clone())).map(|(_, run)| run.clone()).filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
+                    let kept = busy
+                        .get(&(n.change.clone(), n.id.clone()))
+                        .map(|(_, run)| run.clone())
+                        .filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
                     return Some(if let Some(run) = kept.clone().filter(|_| held.is_none()) {
                         Action::ShowKept(run)
-                    } else if busy.contains_key(&(n.change.clone(), n.id.clone())) && kept.is_none() {
+                    } else if busy.contains_key(&(n.change.clone(), n.id.clone())) && kept.is_none()
+                    {
                         Action::OpenStream
                     } else if let Some((run, k)) = held {
                         // Its reply waiting for review: taken at once, when
                         // replies are all its work holds and that work goes
                         // on from none under review; else reviewed with it.
-                        let alone = self.db.run(&run).is_some_and(|r| crate::held::can_take(&self.db, r).is_ok());
-                        if alone { Action::TakeReply(run, k) } else { Action::Review(run, Some(crate::held::Part::Reply(k))) }
+                        let alone = self
+                            .db
+                            .run(&run)
+                            .is_some_and(|r| crate::held::can_take(&self.db, r).is_ok());
+                        if alone {
+                            Action::TakeReply(run, k)
+                        } else {
+                            Action::Review(run, Some(crate::held::Part::Reply(k)))
+                        }
                     } else if last_mine(&n.text).is_some() {
                         // The last word yours: a reply would only add to it.
                         Action::EditMine
@@ -7287,7 +8137,9 @@ impl App {
                 BannerLine::Push(run) => Some(Ok(Action::AskStop(run.clone()))),
                 // The stack's lint job: the linter stopped, or the job
                 // dropped.
-                BannerLine::Lint(run) => self.lint_stop_said(run).map(|_| Ok(Action::AskStop(run.clone()))),
+                BannerLine::Lint(run) => self
+                    .lint_stop_said(run)
+                    .map(|_| Ok(Action::AskStop(run.clone()))),
                 // The stack's reconcile with HEAD waiting its turn: dropped;
                 // and its pull from Phabricator, but as it reads
                 // Phabricator or is made.
@@ -7296,7 +8148,9 @@ impl App {
                 BannerLine::Pull(run) => self.pull_deleting(run),
                 // A submit read: rejected, nothing sent.
                 #[cfg(feature = "moz-phab")]
-                BannerLine::Submit(name, change) => Some(Ok(Action::DropSubmit(name.clone(), change.clone()))),
+                BannerLine::Submit(name, change) => {
+                    Some(Ok(Action::DropSubmit(name.clone(), change.clone())))
+                }
                 _ => None,
             },
             Screen::Main => match self.focus {
@@ -7337,7 +8191,8 @@ impl App {
                 }
                 // A lint job under way, running or waiting its turn.
                 let lint = crate::lint::step_of(r).is_some();
-                (lint || (ask::running(r) && !crate::held::linted(r))).then(|| Ok(Action::AskStop(r.id.clone())))
+                (lint || (ask::running(r) && !crate::held::linted(r)))
+                    .then(|| Ok(Action::AskStop(r.id.clone())))
             }
             _ => None,
         }
@@ -7355,17 +8210,28 @@ impl App {
         let key = (c.change.clone(), c.id.clone());
         if let Some((_, run)) = self.busy().get(&key) {
             if let Some(w) = self.db.git_worktree_locked_cache_of(run) {
-                return Some(Err(format!("this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to close it")));
+                return Some(Err(format!(
+                    "this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to close it"
+                )));
             }
             return Some(Ok(Action::AskStop(run.clone())));
         }
         if let Some((run, k)) = self.held_replies().get(&key) {
-            return Some(Err(format!("{} waits for your review: review it before closing this comment", self.reply_said(run, *k))));
+            return Some(Err(format!(
+                "{} waits for your review: review it before closing this comment",
+                self.reply_said(run, *k)
+            )));
         }
         Some(Ok(match &c.queued {
             Some(q) if q.batched() => Action::Unbatch,
             Some(_) => Action::AskUnsend(c.change.clone(), c.id.clone()),
-            None if !self.db.opened_from(&self.stack, &c.change, &c.id).is_empty() => Action::AskCloseOpened,
+            None if !self
+                .db
+                .opened_from(&self.stack, &c.change, &c.id)
+                .is_empty() =>
+            {
+                Action::AskCloseOpened
+            }
             None => Action::AskCloseComment,
         }))
     }
@@ -7377,7 +8243,12 @@ impl App {
             return match self.banner_lines().get(self.banner_sel)? {
                 BannerLine::Comment(change, id) => self.db.note(change, id).cloned(),
                 #[cfg(feature = "try-push")]
-                BannerLine::Push(run) => self.db.run(run).and_then(|r| r.push.as_ref()).and_then(|p| self.db.note(&p.change, &p.id)).cloned(),
+                BannerLine::Push(run) => self
+                    .db
+                    .run(run)
+                    .and_then(|r| r.push.as_ref())
+                    .and_then(|p| self.db.note(&p.change, &p.id))
+                    .cloned(),
                 _ => None,
             };
         }
@@ -7401,8 +8272,13 @@ impl App {
         let said = match self.delete_here()? {
             Action::AskCloseComment => "close it",
             Action::AskCloseOpened => "close it and those it opened",
-            Action::AskStop(run) if self.screen == Screen::Runs => self.lint_stop_said(&run).unwrap_or("stop it"),
-            Action::AskStop(run) => self.push_stop_said(&run).or_else(|| self.lint_stop_said(&run)).unwrap_or("stop the agent"),
+            Action::AskStop(run) if self.screen == Screen::Runs => {
+                self.lint_stop_said(&run).unwrap_or("stop it")
+            }
+            Action::AskStop(run) => self
+                .push_stop_said(&run)
+                .or_else(|| self.lint_stop_said(&run))
+                .unwrap_or("stop the agent"),
             Action::AskUnsend(..) => "take it back from the queue",
             Action::AskDropReconcile(_) => "drop the waiting reconcile",
             #[cfg(feature = "moz-phab")]
@@ -7456,12 +8332,19 @@ impl App {
         match &self.mode {
             Mode::Menu(m) => {
                 if let Some(item) = m.chosen() {
-                    out.push(format!("Press Enter to {}.", self.about_here(&item.doing())));
+                    out.push(format!(
+                        "Press Enter to {}.",
+                        self.about_here(&item.doing())
+                    ));
                     // Each dropdown: ← → pick in the one the menu is on, and
                     // Tab goes to another.
                     let on = m.choice.min(item.choices.len().saturating_sub(1));
                     for (d, c) in item.choices.iter().enumerate() {
-                        let keys = if d == on { "Press ← →" } else { "Press Tab, then ← →," };
+                        let keys = if d == on {
+                            "Press ← →"
+                        } else {
+                            "Press Tab, then ← →,"
+                        };
                         out.push(match c.of {
                             EFFORT => format!(
                                 "{keys} to pick the effort the agent is asked at, as claude's --effort takes it: {}. The effort picked is this item's alone, and kept for no other ask.",
@@ -7490,7 +8373,11 @@ impl App {
             Mode::Protected(d) => return self.protected_help(d),
             Mode::Bug(d) => return self.bug_help(d),
             Mode::Moving { to, .. } => {
-                out.push(format!("Press Enter to put {} there, at {}.", self.patch_title(), to + 1));
+                out.push(format!(
+                    "Press Enter to put {} there, at {}.",
+                    self.patch_title(),
+                    to + 1
+                ));
                 out.push("Press ↑↓ to place it elsewhere, Esc to leave it where it was.".into());
                 return out;
             }
@@ -7584,13 +8471,20 @@ impl App {
                     "The review of what landed, the agent's work or the comments pulled from Phabricator: the stack operations of a change, the comments opened, the replies. Each is accepted or rejected, each stack operation on its own; rejecting every stack operation rejects the comments too."
                         .into(),
                 );
-                if self.reviewing.as_ref().is_some_and(|rv| rv.in_main && rv.in_patch) && self.review_patch().is_some() {
+                if self
+                    .reviewing
+                    .as_ref()
+                    .is_some_and(|rv| rv.in_main && rv.in_patch)
+                    && self.review_patch().is_some()
+                {
                     out.push("This is the patch as the work leaves it. Press ↑↓ for a line, and Enter to write a comment on it, or on the comment under it; ← to go back to the stack diff.".into());
                     out.push(match self.reading {
                         true => format!("Reading: Space marks the {} at the cursor read and goes on to the next line not read, and Delete takes back the latest mark you made in this review there, as in the middle. What you mark here is held with the review, saved with your marks: it is marked read once the review closes only if the stack it leaves holds this version of the patch, its operation accepted, or the patch left as it was; else it is dropped with the patch. Press 2 to {}.", if self.by_line { "line" } else { "block" }, self.read_key_help()),
                         false => "Press 2 to read rather than comment: Space then marks a block of the patch read (2 once more, a line), held until the review closes, and marked read then if the patch is accepted.".into(),
                     });
-                } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main) && self.review_on_diff() {
+                } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main)
+                    && self.review_on_diff()
+                {
                     out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there.".into());
                 } else {
                     out.push("Press Enter to accept the part the cursor is on, or, accepted, to put it back to review; Delete to reject it; Space for its menu, to reject it too, or to reply to the agent's reply or to a comment it opened; → to scroll what it looks like, → again to see it wide, the list out of sight, and ← to come back. On the stack operations, → goes into the stack diff, where Enter on a line goes to it in its patch as the work leaves it, to comment on it.".into());
@@ -7599,7 +8493,10 @@ impl App {
                 out.extend(self.delete_help());
                 // The stack operations: each on its own, and what each needs;
                 // or the change as one, and why.
-                if self.review_ops().is_some_and(|o| o.marked().next().is_some()) {
+                if self
+                    .review_ops()
+                    .is_some_and(|o| o.marked().next().is_some())
+                {
                     out.push("The stack operations are a line for each patch, and one for the base when the change rebases, each accepted, rejected or to review on its own; a noop changes nothing, and has no mark. Closing the review, the stack becomes the stack as the operations accepted leave it: a patch whose operation is rejected stays as it was, where it was. An operation needs another when its patch does not apply without the other's: rejecting one is refused while an operation accepted or to review needs it, and accepting one while one it needs is rejected, the status line saying which, so that operations are rejected from the leaves inward. When an operation's patch as it was would not apply on what the others leave, the operation that makes it so goes with it, marked with it once you say so. On an operation, the right pane says what it needs and what needs it. On their title, Enter accepts every operation, and Delete rejects every one; Space on any other line has Mark all operations accepted and Mark all operations rejected. Accepted in part, the change is not the stack that the edits going on from it went on from: they are dropped and asked again, as for a rejection.".into());
                     out.push("What each operation needs was worked out once, as the work landed, for each operation rejected alone, and stored with the work: marking an operation is decided from it at once, and checks nothing. Two operations rejected together may still leave a patch that applies on neither: closing the review in part checks the stack the operations accepted leave first, the status line saying so meanwhile, and refuses to close if that stack does not apply, saying which patch does not apply and what it needs.".into());
                 }
@@ -7608,11 +8505,21 @@ impl App {
                 }
                 // A try push's: its tasks, and what closing does with them.
                 #[cfg(feature = "try-push")]
-                if self.reviewing.as_ref().and_then(|rv| self.work(&rv.run)).is_some_and(|(_, h)| !h.tasks.is_empty()) {
+                if self
+                    .reviewing
+                    .as_ref()
+                    .and_then(|rv| self.work(&rv.run))
+                    .is_some_and(|(_, h)| !h.tasks.is_empty())
+                {
                     out.push("The tasks are the CI tasks the agent selected for a try push, as the comment asked: accept those to push, and reject the others. On a task, the right pane shows why the agent selected it, as its comment, and Space has Reply to it: your answer goes back to the agent with the work, and asked as a try push again, the agent selects the tasks again, those it selects coming into this review. Closing the review with tasks accepted is where they are pushed to try; with none accepted, nothing is pushed.".into());
                 }
                 // The tools the agent could not use: their three states.
-                if self.reviewing.as_ref().and_then(|rv| self.work(&rv.run)).is_some_and(|(_, h)| !h.tools.is_empty()) {
+                if self
+                    .reviewing
+                    .as_ref()
+                    .and_then(|rv| self.work(&rv.run))
+                    .is_some_and(|(_, h)| !h.tools.is_empty())
+                {
                     out.push("The tools the agent could not use are a section of their own, each refused until you allow it. On a tool, the right pane shows why the agent needed it, as its comment, and the calls it tried. Press Enter to allow the tool from now on: its rule is saved in the checkout's own .stacked/local.toml, for this kind of ask, once the work is sent back or its review closes. Press Delete to refuse it again. Space has its menu, to allow it for this work alone (every round of this work until its review closes, and nothing saved), to widen its rule, or to reply to what the agent said of it. With a tool allowed, Esc can send the work back to the agent though you wrote nothing.".into());
                 }
                 // The answers made on the stack before the change: their
@@ -7625,7 +8532,12 @@ impl App {
                 if !self.review_following().is_empty() {
                     out.push("The follow-up you asked from this review is a section of its own, on top, while it goes: what it brings back comes into this review once it lands. Closing the review stops it, and what it would bring back is thrown away.".into());
                 }
-                if self.reviewing.as_ref().and_then(|rv| self.work(&rv.run)).is_some_and(|(_, h)| h.found()) {
+                if self
+                    .reviewing
+                    .as_ref()
+                    .and_then(|rv| self.work(&rv.run))
+                    .is_some_and(|(_, h)| h.found())
+                {
                     out.push("What a build and test asked as a follow-up found is a section of its own, to read: nothing of it is accepted or rejected. Its replies go in their threads as the review closes, after the reply before them there, unless the work's change or that reply is rejected; what it found of each patch is not filed. Space on a reply of it has Reply to it.".into());
                 }
                 out.push("What you write in the review of the agent's work goes back to the agent with that work, from the dialog that Esc's Send it back to the agent… opens, which sets what the agent may do: a permission that changes the stack rejects the work, and the agent is asked again, starting from this work; one that only reads asks a follow-up, the work staying waiting for your review, and what the follow-up brings back comes into this review.".into());
@@ -7709,7 +8621,10 @@ impl App {
                 out.extend(self.line_help());
                 out.push(self.arrows_help());
                 let whole = self.whole_help();
-                out.push(format!("Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.", self.read_key_help()));
+                out.push(format!(
+                    "Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.",
+                    self.read_key_help()
+                ));
                 out.push(THREE_KEYS.into());
                 out.extend(self.view_help());
             }
@@ -7731,8 +8646,12 @@ impl App {
                 out.extend(self.open_help());
                 out.extend(self.delete_help());
                 let here = match self.focus {
-                    Focus::List if self.on_stack => "on the stack: its comments, sending them, and the stack's own menu",
-                    Focus::Notes if self.notes_head => "on the comments listed: sending them all, and what is listed",
+                    Focus::List if self.on_stack => {
+                        "on the stack: its comments, sending them, and the stack's own menu"
+                    }
+                    Focus::Notes if self.notes_head => {
+                        "on the comments listed: sending them all, and what is listed"
+                    }
                     _ => "here",
                 };
                 out.push(format!("Press Space for all that can be done {here}."));
@@ -7774,7 +8693,10 @@ impl App {
                     // HEAD's interdiff: the views of the interdiffs.
                     out.extend(self.inter_help());
                 } else {
-                    out.push(format!("Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.", self.read_key_help()));
+                    out.push(format!(
+                        "Press 1 to pick the view of the code: {VIEWS}; 2 to {}; {whole}.",
+                        self.read_key_help()
+                    ));
                     out.push(THREE_KEYS.into());
                 }
                 out.extend(self.view_help());
@@ -7788,7 +8710,11 @@ impl App {
                     if on {
                         out.push(format!("@{} is the stack you are editing.", l.rev));
                     } else {
-                        let op = self.db.node(l.rev).map(|s| s.op.clone()).unwrap_or_default();
+                        let op = self
+                            .db
+                            .node(l.rev)
+                            .map(|s| s.op.clone())
+                            .unwrap_or_default();
                         out.push(format!("Press Enter to edit from @{}: {op}.", l.rev));
                     }
                 }
@@ -7805,10 +8731,18 @@ impl App {
                 match self.runs_newest().get(self.pick) {
                     // What waits its turn: its menu, to drop it.
                     Some(r) if crate::reconcile::is(r) && r.state == RunState::Started => {
-                        out.push(format!("{}. Press Enter for its menu, to drop it.", self.reconcile_waits_of(&r.stack)));
+                        out.push(format!(
+                            "{}. Press Enter for its menu, to drop it.",
+                            self.reconcile_waits_of(&r.stack)
+                        ));
                     }
                     #[cfg(feature = "moz-phab")]
-                    Some(r) if review::is(r) && r.state == RunState::Started && r.pull.is_some() && self.pull_said(&r.id).is_some() => {
+                    Some(r)
+                        if review::is(r)
+                            && r.state == RunState::Started
+                            && r.pull.is_some()
+                            && self.pull_said(&r.id).is_some() =>
+                    {
                         let said = self.pull_said(&r.id).unwrap_or_default();
                         out.push(match self.pull_menu(&r.id) {
                             Some(_) => format!("{said}. Press Enter for its menu, to drop it."),
@@ -7818,7 +8752,9 @@ impl App {
                     Some(r) if crate::lint::step_of(r) == Some(crate::lint::Step::Waiting) => {
                         out.push("This lint job waits its turn. Press Enter to see what the linter writes, or to drop it.".into());
                     }
-                    Some(r) if ask::running(r) => out.push("Press Enter to see what the agent is writing, or to stop it.".into()),
+                    Some(r) if ask::running(r) => out.push(
+                        "Press Enter to see what the agent is writing, or to stop it.".into(),
+                    ),
                     Some(_) => out.push("Press Enter to see how it went.".into()),
                     None => out.push("Nothing has run yet.".into()),
                 }
@@ -7834,7 +8770,9 @@ impl App {
                 out.push("The history lists what changed the stack: its edits, and the moves of its head (undo, redo, select, delete); beside each, the stack diff from the stack before it to the one after: + added, − dropped, ~ a new version (what changed in it under it), ↕ moved.".into());
                 match self.hist_focus {
                     HistFocus::List => {
-                        out.push("Press Enter to go to the stack it made, in the tree of edits.".into());
+                        out.push(
+                            "Press Enter to go to the stack it made, in the tree of edits.".into(),
+                        );
                         out.push("Press Space to ask the agent about it, answer only, or to start a new database from there.".into());
                         out.push("Press ↑↓ for another, → to scroll its stack diff; Esc to leave the history.".into());
                     }
@@ -7882,7 +8820,13 @@ impl App {
         let l = |k: Key| keys.label(k);
         let lower = |k: Key| keys.label(k).to_lowercase();
         let arrows = format!("{}{}", l(Key::Up), l(Key::Down));
-        let pages = format!("{} {} {} {}", lower(Key::PageUp), lower(Key::PageDown), lower(Key::Home), lower(Key::End));
+        let pages = format!(
+            "{} {} {} {}",
+            lower(Key::PageUp),
+            lower(Key::PageDown),
+            lower(Key::Home),
+            lower(Key::End)
+        );
         [
             ("pgup pgdn home end", pages),
             ("↑↓", arrows),
@@ -7897,7 +8841,10 @@ impl App {
             ("Press Delete", format!("Press {}", l(Key::Delete))),
             ("; Delete to", format!("; {} to", l(Key::Delete))),
             ("and Delete to", format!("and {} to", l(Key::Delete))),
-            ("Delete asks first", format!("{} asks first", l(Key::Delete))),
+            (
+                "Delete asks first",
+                format!("{} asks first", l(Key::Delete)),
+            ),
             ("Delete marks", format!("{} marks", l(Key::Delete))),
             ("enter:", format!("{}:", lower(Key::Enter))),
             ("space:", format!("{}:", lower(Key::Menu))),
@@ -7911,8 +8858,25 @@ impl App {
             ("; 2 to", format!("; {} to", l(Key::Read))),
             ("Press 3 ", format!("Press {} ", l(Key::Whole))),
             ("; 3 to", format!("; {} to", l(Key::Whole))),
-            ("1, 2 and 3 go", format!("{}, {} and {} go", l(Key::View), l(Key::Read), l(Key::Whole))),
-            ("1, 2, 3 and / act", format!("{}, {}, {} and {} act", l(Key::View), l(Key::Read), l(Key::Whole), l(Key::Find))),
+            (
+                "1, 2 and 3 go",
+                format!(
+                    "{}, {} and {} go",
+                    l(Key::View),
+                    l(Key::Read),
+                    l(Key::Whole)
+                ),
+            ),
+            (
+                "1, 2, 3 and / act",
+                format!(
+                    "{}, {}, {} and {} act",
+                    l(Key::View),
+                    l(Key::Read),
+                    l(Key::Whole),
+                    l(Key::Find)
+                ),
+            ),
             ("1: view", format!("{}: view", l(Key::View))),
             ("2: read", format!("{}: read", l(Key::Read))),
             ("2: comment", format!("{}: comment", l(Key::Read))),
@@ -7949,7 +8913,11 @@ impl App {
             );
             keys += ", and past them, ← for the patches";
             if self.subject_change().is_some() {
-                keys += if self.notes_shown() { ", → for the comments" } else { ", → to show the comments" };
+                keys += if self.notes_shown() {
+                    ", → for the comments"
+                } else {
+                    ", → to show the comments"
+                };
             }
             return format!("{keys}.");
         }
@@ -7964,7 +8932,11 @@ impl App {
         if halves && !self.in_right() {
             keys += ", → for the right half";
         } else if self.subject_change().is_some() {
-            keys += if self.notes_shown() { ", → for the comments" } else { ", → to show the comments" };
+            keys += if self.notes_shown() {
+                ", → for the comments"
+            } else {
+                ", → to show the comments"
+            };
         }
         format!("{keys}.")
     }
@@ -8007,7 +8979,9 @@ impl App {
             }
             (HistFocus::Diff, KeyCode::Left) => self.hist_focus = HistFocus::List,
             (HistFocus::Diff, KeyCode::Enter) => {
-                self.status = "the stack diff is only to look at: esc leaves the history, to edit or comment".into();
+                self.status =
+                    "the stack diff is only to look at: esc leaves the history, to edit or comment"
+                        .into();
             }
             (HistFocus::Diff, code) => {
                 let last = self.hist_rows.len().saturating_sub(1);
@@ -8105,7 +9079,10 @@ impl App {
             // On an item with choices, another one picked in the dropdown
             // the menu is on, and kept; none past either end.
             KeyCode::Left | KeyCode::Right => {
-                if let Some((of, pick)) = m.dropdown_mut().and_then(|c| c.step(k.code == KeyCode::Right)) {
+                if let Some((of, pick)) = m
+                    .dropdown_mut()
+                    .and_then(|c| c.step(k.code == KeyCode::Right))
+                {
                     self.picked_choice(of, pick);
                 }
             }
@@ -8115,7 +9092,11 @@ impl App {
                 let n = m.chosen().map_or(0, |i| i.choices.len());
                 if n > 1 {
                     let at = m.choice.min(n - 1);
-                    m.choice = if k.code == KeyCode::Tab { (at + 1) % n } else { (at + n - 1) % n };
+                    m.choice = if k.code == KeyCode::Tab {
+                        (at + 1) % n
+                    } else {
+                        (at + n - 1) % n
+                    };
                 }
             }
             KeyCode::Esc | KeyCode::Char(' ') => {
@@ -8128,8 +9109,16 @@ impl App {
             // On the review's rows picking whether the comments that asked
             // close, and whether HEAD follows the stack: the other pick,
             // round past the last, the menu staying.
-            KeyCode::Enter if m.chosen().is_some_and(|i| matches!(i.action, Action::AskingAll | Action::HeadSync)) => {
-                if let Some((of, pick)) = m.items.get_mut(m.sel).and_then(|i| i.choices.first_mut()).map(|c| c.cycle()) {
+            KeyCode::Enter
+                if m.chosen()
+                    .is_some_and(|i| matches!(i.action, Action::AskingAll | Action::HeadSync)) =>
+            {
+                if let Some((of, pick)) = m
+                    .items
+                    .get_mut(m.sel)
+                    .and_then(|i| i.choices.first_mut())
+                    .map(|c| c.cycle())
+                {
                     self.picked_choice(of, pick);
                 }
             }
@@ -8137,11 +9126,25 @@ impl App {
             // picked, or on an answer made on the stack before the change,
             // its mark: the menu again as it is now, its box checked, the
             // cursor where it was, or on its state once its rule changed.
-            KeyCode::Enter if m.chosen().is_some_and(|i| matches!(i.action, Action::ToolState(..) | Action::ToolRule(..) | Action::MarkAnswer(..))) => {
-                let action = m.chosen().map(|i| i.action.clone()).unwrap_or(Action::Cancel);
+            KeyCode::Enter
+                if m.chosen().is_some_and(|i| {
+                    matches!(
+                        i.action,
+                        Action::ToolState(..) | Action::ToolRule(..) | Action::MarkAnswer(..)
+                    )
+                }) =>
+            {
+                let action = m
+                    .chosen()
+                    .map(|i| i.action.clone())
+                    .unwrap_or(Action::Cancel);
                 self.perform(action.clone());
                 let mut again = self.main_menu();
-                let at = again.items.iter().position(|i| i.action == action).or_else(|| again.items.iter().position(|i| i.check == Some(true)));
+                let at = again
+                    .items
+                    .iter()
+                    .position(|i| i.action == action)
+                    .or_else(|| again.items.iter().position(|i| i.check == Some(true)));
                 again.sel = at.unwrap_or(again.sel);
                 again.at = m.at;
                 m = again;
@@ -8182,7 +9185,8 @@ impl App {
             Op::Done(_) => true,
         };
         // A reference attached or detached: changed too.
-        let changed = changed || (self.attachable(&e.target) && e.attached != self.attached_of(&e.target));
+        let changed =
+            changed || (self.attachable(&e.target) && e.attached != self.attached_of(&e.target));
         // Esc asks what to do with what is written, changed or not: it may
         // be saved and sent as it is. Not with nothing written, as nothing
         // would be saved; nor with nothing changed, if the agent cannot be
@@ -8198,8 +9202,13 @@ impl App {
             (!named).then(|| format!("{} names no reference attached: attach one, or write it otherwise, to ask the agent", broken.join(", ")))
         });
         let refs: Vec<Item> = match self.attachable(&e.target) {
-            true if e.attached.is_empty() => vec![Item::new("Attach a reference…", Action::AttachRef)],
-            true => vec![Item::new("Attach a reference…", Action::AttachRef), Item::new("Detach a reference…", Action::DetachRef)],
+            true if e.attached.is_empty() => {
+                vec![Item::new("Attach a reference…", Action::AttachRef)]
+            }
+            true => vec![
+                Item::new("Attach a reference…", Action::AttachRef),
+                Item::new("Detach a reference…", Action::DetachRef),
+            ],
             false => vec![],
         };
         if self.nothing_written(&e) || !(changed || ask) {
@@ -8221,7 +9230,8 @@ impl App {
         ];
         // The ask dialog: changed, it saves the comment first, then asks
         // about it; left as it was, it asks about it as it is.
-        let asking = Item::new("Ask agent…", Action::AskAgent(AskOf::Written { changed })).when(named && (w || !changed));
+        let asking = Item::new("Ask agent…", Action::AskAgent(AskOf::Written { changed }))
+            .when(named && (w || !changed));
         if self.answer_only(&e.target) {
             let mut items = vec![];
             if send {
@@ -8304,11 +9314,14 @@ impl App {
         }
         match t {
             // Rewound, the last word is yours.
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Rewind { change, id, .. } => {
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Rewind { change, id, .. } => {
                 !self.busy().contains_key(&(change.clone(), id.clone()))
             }
             Target::Turn { change, id, .. } => {
-                !self.busy().contains_key(&(change.clone(), id.clone())) && self.db.note(change, id).is_some_and(ask::sendable)
+                !self.busy().contains_key(&(change.clone(), id.clone()))
+                    && self.db.note(change, id).is_some_and(ask::sendable)
             }
             _ => true,
         }
@@ -8319,7 +9332,10 @@ impl App {
     fn answer_only(&self, t: &Target) -> bool {
         match t {
             Target::About(_) => true,
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } => {
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. } => {
                 self.db.note(change, id).is_some_and(|n| n.about.is_some())
             }
             _ => false,
@@ -8331,9 +9347,11 @@ impl App {
     fn mine_of(&self, t: &Target) -> Option<String> {
         let body = match t {
             Target::Edit { change, id } => last_mine(&self.db.note(change, id)?.text),
-            Target::Turn { change, id, turn } => {
-                all_turns(&self.db.note(change, id)?.text).into_iter().nth(*turn).filter(|t| !t.deleted).map(|t| t.body)
-            }
+            Target::Turn { change, id, turn } => all_turns(&self.db.note(change, id)?.text)
+                .into_iter()
+                .nth(*turn)
+                .filter(|t| !t.deleted)
+                .map(|t| t.body),
             _ => None,
         };
         body.map(|b| crate::refs::split(&b).0)
@@ -8358,7 +9376,10 @@ impl App {
     /// turn written again waits to be asked again.
     fn settle_edit(&mut self, e: &Edit, changed: bool) {
         let (
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. },
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. },
             Some(q),
         ) = (&e.target, &e.held)
         else {
@@ -8370,7 +9391,12 @@ impl App {
             return;
         }
         match ask::requeue(&self.path, change, id, q.clone()) {
-            Ok(()) if changed => self.status = format!("your reply is added: back on the agent's queue ({})", q.said()),
+            Ok(()) if changed => {
+                self.status = format!(
+                    "your reply is added: back on the agent's queue ({})",
+                    q.said()
+                )
+            }
             Ok(()) => self.status = format!("as it was: back on the agent's queue ({})", q.said()),
             Err(err) => self.status = err.0,
         }
@@ -8425,18 +9451,40 @@ impl App {
     /// HEAD moved, once `head_to_move` said it may be, as `move_head_after`
     /// moves it.
     pub(super) fn head_moves(&mut self, n: usize, said: String) {
-        self.status = format!("{said}moving HEAD to {}…", crate::head::place(&self.stack, n));
+        self.status = format!(
+            "{said}moving HEAD to {}…",
+            crate::head::place(&self.stack, n)
+        );
         let (path, name, here) = (self.path.clone(), self.stack.clone(), self.checkout.clone());
-        self.spawn(move || Done::Said(MOVING_HEAD, format!("{said}{}", crate::head::move_to(&path, &name, &here, n).unwrap_or_else(|e| e.0))));
+        self.spawn(move || {
+            Done::Said(
+                MOVING_HEAD,
+                format!(
+                    "{said}{}",
+                    crate::head::move_to(&path, &name, &here, n).unwrap_or_else(|e| e.0)
+                ),
+            )
+        });
     }
 
     /// HEAD following the stack to its top as a review closes, once
     /// `head_to_move` said it may be: from `seen`, the commit it was seen
     /// in sync with the stack at (`head::follow`).
     pub(super) fn head_follows(&mut self, said: String, seen: String) {
-        self.status = format!("{said}moving HEAD to {}…", crate::head::place(&self.stack, self.patch_count()));
+        self.status = format!(
+            "{said}moving HEAD to {}…",
+            crate::head::place(&self.stack, self.patch_count())
+        );
         let (path, name, here) = (self.path.clone(), self.stack.clone(), self.checkout.clone());
-        self.spawn(move || Done::Said(MOVING_HEAD, format!("{said}{}", crate::head::follow(&path, &name, &here, &seen).unwrap_or_else(|e| e.0))));
+        self.spawn(move || {
+            Done::Said(
+                MOVING_HEAD,
+                format!(
+                    "{said}{}",
+                    crate::head::follow(&path, &name, &here, &seen).unwrap_or_else(|e| e.0)
+                ),
+            )
+        });
     }
 
     fn moving_key(&mut self, from: usize, mut to: usize, k: KeyEvent) {
@@ -8492,7 +9540,11 @@ impl App {
     fn fold_done(&mut self) {
         let busy = self.busy();
         let done = |m: &Mode| match m {
-            Mode::Stream { change, id, .. } if !busy.contains_key(&(change.clone(), id.clone())) => Some((change.clone(), id.clone())),
+            Mode::Stream { change, id, .. }
+                if !busy.contains_key(&(change.clone(), id.clone())) =>
+            {
+                Some((change.clone(), id.clone()))
+            }
             _ => None,
         };
         let at = match &mut self.mode {
@@ -8517,7 +9569,9 @@ impl App {
         let empty = self.db.live_runs().into_iter().any(|r| {
             r.held.as_ref().is_some_and(crate::held::Held::is_empty)
                 && crate::held::waiting(&self.db, r)
-                && crate::held::asking_of(r).iter().any(|(c, i)| *c == change && *i == id)
+                && crate::held::asking_of(r)
+                    .iter()
+                    .any(|(c, i)| *c == change && *i == id)
         });
         self.status = match crate::held::reply_waiting(&self.db, &change, &id) {
             Some(_) => "the agent is done: what it brought waits for your review".into(),
@@ -8549,7 +9603,11 @@ impl App {
     /// Reply `k` that run `run` holds, said: `the agent's reply`, `ann's
     /// edit`.
     fn reply_said(&self, run: &str, k: usize) -> String {
-        self.db.run(run).and_then(|r| r.held.as_ref()).and_then(|h| h.replies.get(k)).map_or("the agent's reply".into(), |rp| rp.said())
+        self.db
+            .run(run)
+            .and_then(|r| r.held.as_ref())
+            .and_then(|h| h.replies.get(k))
+            .map_or("the agent's reply".into(), |rp| rp.said())
     }
 
     /// Whether `?` says what can be done where the cursor is: not on the
@@ -8608,7 +9666,10 @@ impl App {
         // Nothing is edited from History…, nor from a review, nor from what
         // a submit sends, nor from why Move HEAD does not move HEAD, only
         // looked at.
-        let edits = !matches!(self.screen, Screen::History | Screen::Review | Screen::HeadWhy | Screen::Configure) && !self.on_submit();
+        let edits = !matches!(
+            self.screen,
+            Screen::History | Screen::Review | Screen::HeadWhy | Screen::Configure
+        ) && !self.on_submit();
         if edits && (self.current().is_some() || self.db.names().contains(&self.stack.as_str())) {
             if let Some((_, op)) = self.db.undo_target(&self.stack) {
                 items.push(Item::new(format!("Undo: {op}"), Action::Undo).when(h));
@@ -8642,16 +9703,28 @@ impl App {
     /// marked `!` (`here_edits_why`).
     fn edit_choices(&self) -> Choices {
         let pwd = match self.here_edits_why() {
-            None => "this checkout, moved to the patch for the edit, then back where it was".to_string(),
-            Some(why) => format!("this checkout, moved to the patch for the edit, then back where it was: grayed, as {why}"),
+            None => {
+                "this checkout, moved to the patch for the edit, then back where it was".to_string()
+            }
+            Some(why) => format!(
+                "this checkout, moved to the patch for the edit, then back where it was: grayed, as {why}"
+            ),
         };
         let list = vec![
-            Choice::new("tmp", "tmp/file", "a copy of the file alone, in a temporary folder", None),
+            Choice::new(
+                "tmp",
+                "tmp/file",
+                "a copy of the file alone, in a temporary folder",
+                None,
+            ),
             Choice::new("pwd", "pwd", pwd, None).when(self.here_edits_why().is_none()),
             Choice::new(
                 "worktree",
                 format!(".stacked/{}/user", self.stack),
-                format!("the stack's own worktree, .stacked/{}/user in its repository, kept between edits", self.stack),
+                format!(
+                    "the stack's own worktree, .stacked/{}/user in its repository, kept between edits",
+                    self.stack
+                ),
                 None,
             ),
         ];
@@ -8664,7 +9737,17 @@ impl App {
     /// else high. What is picked in it is the item's alone: no other ask
     /// starts at it.
     fn effort_choices(&self, at: Option<Effort>) -> Choices {
-        let list = Effort::ALL.iter().map(|e| Choice::new(e.name(), e.name(), format!("claude's --effort {}", e.name()), None)).collect();
+        let list = Effort::ALL
+            .iter()
+            .map(|e| {
+                Choice::new(
+                    e.name(),
+                    e.name(),
+                    format!("claude's --effort {}", e.name()),
+                    None,
+                )
+            })
+            .collect();
         let at = at.or(self.cfg.agent.ask_effort).unwrap_or_default();
         Choices {
             named: Some("Effort"),
@@ -8678,8 +9761,14 @@ impl App {
     /// with (`agent.ask_model`), if set; else the strongest. What is picked in
     /// it is the item's alone: no other ask starts with it.
     fn model_choices(&self, at: Option<&str>) -> Choices {
-        let list = Model::ALL.iter().map(|m| Choice::new(m.id(), m.id(), format!("claude's --model {}", m.id()), None)).collect();
-        let at = at.and_then(Model::parse).or(self.cfg.agent.ask_model).unwrap_or(Model::STRONGEST);
+        let list = Model::ALL
+            .iter()
+            .map(|m| Choice::new(m.id(), m.id(), format!("claude's --model {}", m.id()), None))
+            .collect();
+        let at = at
+            .and_then(Model::parse)
+            .or(self.cfg.agent.ask_model)
+            .unwrap_or(Model::STRONGEST);
         Choices {
             named: Some("Model"),
             ..Choices::new(MODEL, "model", list, Some(at.id()))
@@ -8690,15 +9779,28 @@ impl App {
     /// place (`here`), or in $EDITOR (`editor`).
     fn write_choices(&self, here: Action, editor: Action) -> Choices {
         let list = vec![
-            Choice::new("here", "here", "in an editor in place, where it will show", Some(here)),
-            Choice::new("editor", "in $EDITOR", "in $EDITOR, a file of its own", Some(editor)),
+            Choice::new(
+                "here",
+                "here",
+                "in an editor in place, where it will show",
+                Some(here),
+            ),
+            Choice::new(
+                "editor",
+                "in $EDITOR",
+                "in $EDITOR, a file of its own",
+                Some(editor),
+            ),
         ];
         Choices::new("write", "where", list, self.db.choice(&self.stack, "write"))
     }
 
     /// Where this stack's files are edited by hand, as its menus picked.
     fn edit_place(&self) -> ops::Place {
-        ops::Place::named(self.db.choice(&self.stack, "edit").unwrap_or("tmp"), &self.checkout)
+        ops::Place::named(
+            self.db.choice(&self.stack, "edit").unwrap_or("tmp"),
+            &self.checkout,
+        )
     }
 
     /// `pick`, kept for this stack as its choice of `of`.
@@ -8771,17 +9873,30 @@ impl App {
             (Screen::Review, _) => {
                 title = "this part of what landed".into();
                 self.review_items(&mut items);
-                if items.iter().any(|i| matches!(i.action, Action::ToolState(_, crate::refusals::Allow::Always)) && !i.enabled) {
-                    tool_why = self.tool_local().err().map(|why| format!("Allowed from now on is not offered: {why}."));
+                if items.iter().any(|i| {
+                    matches!(
+                        i.action,
+                        Action::ToolState(_, crate::refusals::Allow::Always)
+                    ) && !i.enabled
+                }) {
+                    tool_why = self
+                        .tool_local()
+                        .err()
+                        .map(|why| format!("Allowed from now on is not offered: {why}."));
                 }
             }
             // HEAD's row: Move HEAD, which says why, and what you can do, when
             // it would not move HEAD.
             (Screen::Main, Focus::List) if self.on_head() => {
-                title = self.head_here().map_or("HEAD".into(), |h| format!("HEAD {}", h.on()));
+                title = self
+                    .head_here()
+                    .map_or("HEAD".into(), |h| format!("HEAD {}", h.on()));
                 items.push(Item::new("Comment on this commit…", Action::CommentHead));
                 items.push(Item::new("Move HEAD…", Action::MoveHead(None)));
-                items.push(Item::new("Reconcile with HEAD", Action::Reconcile).when(self.reconcile_why().is_none()));
+                items.push(
+                    Item::new("Reconcile with HEAD", Action::Reconcile)
+                        .when(self.reconcile_why().is_none()),
+                );
                 reconcile_why = self.reconcile_why();
                 // One waiting its turn: dropped from the queue.
                 items.extend(self.reconcile_drop_item());
@@ -8792,10 +9907,21 @@ impl App {
                     items.push(Item::new("Comment on the stack…", Action::CommentStack));
                     self.send_all_items(&mut items, true);
                     items.push(Item::new(FILTER, Action::ShowMenu));
-                    items.push(Item::new("Close all comments…", Action::AskCloseAll).when(!self.closable().0.is_empty()));
+                    items.push(
+                        Item::new("Close all comments…", Action::AskCloseAll)
+                            .when(!self.closable().0.is_empty()),
+                    );
                     items.push(Item::line());
-                    items.push(Item::new("Edit the stack as a list in $EDITOR", Action::EditList).when(h && n > 0));
-                    let label = |k: usize, w: usize| format!("Wrap the long lines of {k} {} at {w} columns", if k == 1 { "message" } else { "messages" });
+                    items.push(
+                        Item::new("Edit the stack as a list in $EDITOR", Action::EditList)
+                            .when(h && n > 0),
+                    );
+                    let label = |k: usize, w: usize| {
+                        format!(
+                            "Wrap the long lines of {k} {} at {w} columns",
+                            if k == 1 { "message" } else { "messages" }
+                        )
+                    };
                     if let Some((item, said)) = self.wrap_item(0..n, label) {
                         items.push(item);
                         wraps = Some(said);
@@ -8805,7 +9931,8 @@ impl App {
                     lint_why = why;
                     // The stack's lint job waiting its turn: dropped from the
                     // queue.
-                    let waiting = crate::lint::pending(&self.db, &self.stack).filter(|r| crate::lint::step_of(r) == Some(crate::lint::Step::Waiting));
+                    let waiting = crate::lint::pending(&self.db, &self.stack)
+                        .filter(|r| crate::lint::step_of(r) == Some(crate::lint::Step::Waiting));
                     items.extend(waiting.and_then(|r| self.lint_stop_item(&r.id)));
                     items.push(Item::new("Tree of edits…", Action::Tree));
                     items.push(Item::new("History…", Action::History));
@@ -8847,12 +9974,17 @@ impl App {
                 // Its commit marked: its message, and every other marked,
                 // taken into the stack.
                 if self.mark_here().is_some() {
-                    items.push(Item::new("Reconcile with HEAD", Action::Reconcile).when(self.reconcile_why().is_none()));
+                    items.push(
+                        Item::new("Reconcile with HEAD", Action::Reconcile)
+                            .when(self.reconcile_why().is_none()),
+                    );
                     reconcile_why = self.reconcile_why();
                     items.extend(self.reconcile_drop_item());
                 }
                 items.push(Item::new("Edit this patch in $EDITOR", Action::EditPatch).when(h));
-                if let Some((item, said)) = self.wrap_item([self.sel], |_, w| format!("Wrap the long lines of this patch's message at {w} columns")) {
+                if let Some((item, said)) = self.wrap_item([self.sel], |_, w| {
+                    format!("Wrap the long lines of this patch's message at {w} columns")
+                }) {
                     items.push(item);
                     wraps = Some(said);
                 }
@@ -8880,7 +10012,10 @@ impl App {
                 if let Some(c) = self.picked() {
                     title = match by_of(&c) {
                         By::You => "your comment".into(),
-                        By::Agent => crate::thread::named_at("agent's comment", &crate::thread::opened_at(&c.text)),
+                        By::Agent => crate::thread::named_at(
+                            "agent's comment",
+                            &crate::thread::opened_at(&c.text),
+                        ),
                         By::Reviewer => format!("{}'s comment", c.by.clone().unwrap_or_default()),
                     };
                     if self.is_closed(&c) {
@@ -8904,16 +10039,28 @@ impl App {
                     }
                     if self.commentable().is_some() {
                         // A file's name: the file as a whole.
-                        let file = self.rows.get(self.cursor).is_some_and(|r| r.kind == Kind::File);
+                        let file = self
+                            .rows
+                            .get(self.cursor)
+                            .is_some_and(|r| r.kind == Kind::File);
                         // HEAD's interdiff's header: HEAD's commit as a whole.
-                        let commit = self.rows.get(self.cursor).and_then(|r| crate::diff::commit_of(r.key.as_deref()?)).is_some_and(|(_, line)| line.is_none());
-                        let preview = self.rows.get(self.cursor).and_then(|r| r.preview.clone()).unwrap_or_default();
+                        let commit = self
+                            .rows
+                            .get(self.cursor)
+                            .and_then(|r| crate::diff::commit_of(r.key.as_deref()?))
+                            .is_some_and(|(_, line)| line.is_none());
+                        let preview = self
+                            .rows
+                            .get(self.cursor)
+                            .and_then(|r| r.preview.clone())
+                            .unwrap_or_default();
                         title = match (commit, file) {
                             (true, _) => format!("commit: {preview}"),
                             (false, true) => format!("file: {preview}"),
                             (false, false) => format!("line: {preview}"),
                         };
-                        let choices = self.write_choices(Action::CommentLine, Action::CommentInEditor);
+                        let choices =
+                            self.write_choices(Action::CommentLine, Action::CommentInEditor);
                         let label = match (commit, file) {
                             (true, _) => "Comment on this commit",
                             (false, true) => "Comment on this file",
@@ -8929,9 +10076,18 @@ impl App {
                         items.push(Item::line());
                         if let Some((file, _)) = self.code_place() {
                             let short = file.rsplit('/').next().unwrap_or(&file).to_string();
-                            items.push(Item::new(format!("Edit {short} here in $EDITOR"), Action::EditCode).when(h).with(self.edit_choices()));
+                            items.push(
+                                Item::new(
+                                    format!("Edit {short} here in $EDITOR"),
+                                    Action::EditCode,
+                                )
+                                .when(h)
+                                .with(self.edit_choices()),
+                            );
                         }
-                        items.push(Item::new("Edit this patch in $EDITOR", Action::EditPatch).when(h));
+                        items.push(
+                            Item::new("Edit this patch in $EDITOR", Action::EditPatch).when(h),
+                        );
                     }
                 }
             }
@@ -8939,7 +10095,10 @@ impl App {
                 if let Some(l) = tree::graph(&self.db, &self.stack).get(self.pick) {
                     title = format!("@{}", l.rev);
                     items.push(Item::new("Edit from this one", Action::EditFrom(l.rev)).when(h));
-                    items.push(Item::new("What this edit changed…", Action::WhatChanged(l.rev)));
+                    items.push(Item::new(
+                        "What this edit changed…",
+                        Action::WhatChanged(l.rev),
+                    ));
                 }
             }
             (Screen::History, _) => {
@@ -8947,12 +10106,18 @@ impl App {
                     title = format!("@{}", e.rev);
                     // The question written first, which the menu Esc opens
                     // there asks about, through the ask dialog.
-                    items.push(Item::new("Ask agent about this, answer only…", Action::AskAbout(e.rev)));
+                    items.push(Item::new(
+                        "Ask agent about this, answer only…",
+                        Action::AskAbout(e.rev),
+                    ));
                     if !self.about(e.rev).is_empty() {
                         items.push(Item::new("Go to its comments", Action::GoToAbout(e.rev)));
                     }
                     items.push(Item::line());
-                    items.push(Item::new("Start a new database here…", Action::AskTrim(e.rev)));
+                    items.push(Item::new(
+                        "Start a new database here…",
+                        Action::AskTrim(e.rev),
+                    ));
                     // On a line of a message in its stack diff: the line's
                     // links, after the rest, to open in your browser.
                     items.push(Item::line());
@@ -8963,9 +10128,18 @@ impl App {
                 if let Some((p, _)) = self.versions_list().get(self.pick) {
                     title = "this version".into();
                     let current = self.current().is_some_and(|s| s.patches.contains(&p.id));
-                    items.push(Item::new("Put this version back in the stack", Action::UseVersion(p.id.clone())).when(h && !current));
+                    items.push(
+                        Item::new(
+                            "Put this version back in the stack",
+                            Action::UseVersion(p.id.clone()),
+                        )
+                        .when(h && !current),
+                    );
                     if self.whole {
-                        items.push(Item::new("Read what changed from the version before", Action::Whole(false)));
+                        items.push(Item::new(
+                            "Read what changed from the version before",
+                            Action::Whole(false),
+                        ));
                     } else {
                         items.push(Item::new("Read it whole", Action::Whole(true)));
                     }
@@ -8976,14 +10150,25 @@ impl App {
         self.common(&mut items);
         // In a review, what waits is what is reviewed, and edited by hand
         // from there: nothing it holds back is said.
-        let mut why: Vec<String> = hands.filter(|_| self.screen != Screen::Review).into_iter().collect();
+        let mut why: Vec<String> = hands
+            .filter(|_| self.screen != Screen::Review)
+            .into_iter()
+            .collect();
         why.extend(lint_why);
         why.extend(tool_why);
         why.extend(reconcile_why);
         why.extend(setting_why);
         // An edit by hand in this checkout grayed: why.
-        if items.iter().any(|i| i.enabled && i.choices.iter().any(|c| c.of == "edit" && c.list.iter().any(|ch| !ch.enabled))) {
-            why.extend(self.here_edits_why().map(|w| format!("Editing in this checkout (pwd) is grayed: {w}.")));
+        if items.iter().any(|i| {
+            i.enabled
+                && i.choices
+                    .iter()
+                    .any(|c| c.of == "edit" && c.list.iter().any(|ch| !ch.enabled))
+        }) {
+            why.extend(
+                self.here_edits_why()
+                    .map(|w| format!("Editing in this checkout (pwd) is grayed: {w}.")),
+            );
         }
         why.extend(phab_why);
         let mut m = Menu::new(title, items, (!why.is_empty()).then(|| why.join("\n")));
@@ -9004,12 +10189,21 @@ impl App {
     /// messages have some and the width; offered while the stack may be
     /// edited by hand. With it, what the menu says of those messages. None
     /// when none has any.
-    fn wrap_item(&self, places: impl IntoIterator<Item = usize>, label: impl Fn(usize, usize) -> String) -> Option<(Item, String)> {
+    fn wrap_item(
+        &self,
+        places: impl IntoIterator<Item = usize>,
+        label: impl Fn(usize, usize) -> String,
+    ) -> Option<(Item, String)> {
         let width = self.cfg.view.message_width;
         let s = self.current()?;
         let long: Vec<(usize, usize)> = places
             .into_iter()
-            .filter_map(|at| Some((at, crate::wrap::wrapped(&self.db.patch(s.patches.get(at)?).message, width)?.long)))
+            .filter_map(|at| {
+                Some((
+                    at,
+                    crate::wrap::wrapped(&self.db.patch(s.patches.get(at)?).message, width)?.long,
+                ))
+            })
             .collect();
         if long.is_empty() {
             return None;
@@ -9036,7 +10230,10 @@ impl App {
             _ => linter.why_not(),
         };
         let ok = why.is_none() && self.by_hand().is_none();
-        (Item::new(label, Action::Lint).when(ok), why.map(String::from))
+        (
+            Item::new(label, Action::Lint).when(ok),
+            why.map(String::from),
+        )
     }
 
     /// The item of a header that asks about the comments listed that can be
@@ -9048,8 +10245,16 @@ impl App {
         if test {
             ways.push(Way::Test);
         }
-        let any = ways.into_iter().any(|way| !self.listed_sendable(way).is_empty());
-        items.push(Item::new("Ask agent about all…", Action::AskAgent(AskOf::Listed { test })).when(w && any));
+        let any = ways
+            .into_iter()
+            .any(|way| !self.listed_sendable(way).is_empty());
+        items.push(
+            Item::new(
+                "Ask agent about all…",
+                Action::AskAgent(AskOf::Listed { test }),
+            )
+            .when(w && any),
+        );
     }
 
     fn comment_items(&self, c: &Note, items: &mut Vec<Item>, w: bool) {
@@ -9063,12 +10268,17 @@ impl App {
         let with = busy.get(&(c.change.clone(), c.id.clone()));
         // Its workspace kept for you: locked as while the agent works on it,
         // but no agent works on it.
-        let kept = with.map(|(_, run)| run.clone()).filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
+        let kept = with
+            .map(|(_, run)| run.clone())
+            .filter(|run| self.db.git_worktree_locked_cache_of(run).is_some());
         let open = with.is_none();
         let with = with.filter(|_| kept.is_none());
         // Its reply from the agent waiting for review: nothing is written on
         // it before.
-        let held = self.held_replies().get(&(c.change.clone(), c.id.clone())).cloned();
+        let held = self
+            .held_replies()
+            .get(&(c.change.clone(), c.id.clone()))
+            .cloned();
         let open = open && held.is_none();
         // Collapsed: expanded first, as enter does.
         let collapsed = self.db.collapsed(&c.change, &c.id);
@@ -9083,13 +10293,26 @@ impl App {
         let last = last_mine_at(&c.text);
         match &here {
             Some((i, t)) if Some(*i) != last => {
-                let choices = self.write_choices(Action::EditTurn(*i), Action::EditTurnInEditor(*i));
-                items.push(Item::new(format!("Edit {}", t.name(*i)), Action::EditTurn(*i)).when(open).with(choices));
+                let choices =
+                    self.write_choices(Action::EditTurn(*i), Action::EditTurnInEditor(*i));
+                items.push(
+                    Item::new(format!("Edit {}", t.name(*i)), Action::EditTurn(*i))
+                        .when(open)
+                        .with(choices),
+                );
             }
             _ if last.is_some() => {
-                let what = if thread_turns(&c.text).len() > 1 { "reply" } else { "comment" };
+                let what = if thread_turns(&c.text).len() > 1 {
+                    "reply"
+                } else {
+                    "comment"
+                };
                 let choices = self.write_choices(Action::EditMine, Action::EditMineInEditor);
-                items.push(Item::new(format!("Edit your {what}"), Action::EditMine).when(open).with(choices));
+                items.push(
+                    Item::new(format!("Edit your {what}"), Action::EditMine)
+                        .when(open)
+                        .with(choices),
+                );
             }
             _ => {}
         }
@@ -9106,7 +10329,14 @@ impl App {
         {
             let what = all_turns(&c.text)[from].name(from);
             let choices = self.write_choices(Action::Rewind(*i), Action::RewindInEditor(*i));
-            items.push(Item::new(format!("Rewind the conversation from {what}"), Action::Rewind(*i)).when(open).with(choices));
+            items.push(
+                Item::new(
+                    format!("Rewind the conversation from {what}"),
+                    Action::Rewind(*i),
+                )
+                .when(open)
+                .with(choices),
+            );
         }
         items.push(Item::line());
         if let Some(run) = &kept {
@@ -9117,19 +10347,39 @@ impl App {
             // waits on, the push once made; and the way to stop it.
             #[cfg(feature = "try-push")]
             Some((_, run)) if self.push_stop_said(run).is_some() => {
-                items.push(Item::new("Read what mach writes for the try push", Action::OpenStream));
-                let p = self.db.run(run).and_then(|r| r.push.clone()).unwrap_or_default();
+                items.push(Item::new(
+                    "Read what mach writes for the try push",
+                    Action::OpenStream,
+                ));
+                let p = self
+                    .db
+                    .run(run)
+                    .and_then(|r| r.push.clone())
+                    .unwrap_or_default();
                 if let Some(l) = &p.login {
-                    items.push(Item::new("Open the login page…", Action::ShowLink(l.url.clone())));
+                    items.push(Item::new(
+                        "Open the login page…",
+                        Action::ShowLink(l.url.clone()),
+                    ));
                 }
                 if let Some(link) = &p.link {
-                    items.push(Item::new("Open the try push on Treeherder…", Action::ShowLink(link.clone())));
+                    items.push(Item::new(
+                        "Open the try push on Treeherder…",
+                        Action::ShowLink(link.clone()),
+                    ));
                 }
-                let stop = if p.link.is_some() { "Stop following the try push…" } else { "Stop the try push…" };
+                let stop = if p.link.is_some() {
+                    "Stop following the try push…"
+                } else {
+                    "Stop the try push…"
+                };
                 items.push(Item::new(stop, Action::AskStop(run.clone())));
             }
             Some((_, run)) => {
-                items.push(Item::new("Read what the agent is writing", Action::OpenStream));
+                items.push(Item::new(
+                    "Read what the agent is writing",
+                    Action::OpenStream,
+                ));
                 items.push(Item::new("Stop the agent…", Action::AskStop(run.clone())));
                 if ask::answered(&self.db, run) {
                     items.push(Item::new("Kill…", Action::AskKill(run.clone())));
@@ -9143,45 +10393,85 @@ impl App {
                 let r = self.db.run(&run);
                 let alone = r.is_some_and(|r| crate::held::can_take(&self.db, r).is_ok());
                 if alone {
-                    items.push(Item::new(format!("Accept {}", self.reply_said(&run, k)), Action::TakeReply(run.clone(), k)));
+                    items.push(Item::new(
+                        format!("Accept {}", self.reply_said(&run, k)),
+                        Action::TakeReply(run.clone(), k),
+                    ));
                 }
                 let review = match r {
                     Some(r) if crate::held::pulled(r) => "Review the comments pulled…".to_string(),
-                    _ => format!("Review {}…", crate::thread::named_at("the agent's work", &r.map(ask::at_of).unwrap_or_default())),
+                    _ => format!(
+                        "Review {}…",
+                        crate::thread::named_at(
+                            "the agent's work",
+                            &r.map(ask::at_of).unwrap_or_default()
+                        )
+                    ),
                 };
-                items.push(Item::new(review, Action::Review(run, Some(crate::held::Part::Reply(k)))));
+                items.push(Item::new(
+                    review,
+                    Action::Review(run, Some(crate::held::Part::Reply(k))),
+                ));
             }
             // In the batch: sent now, on its own, with the model and at the
             // effort it was batched with unless others are picked, or taken
             // out.
             None if c.queued.as_ref().is_some_and(|q| q.batched()) => {
-                let (said, model, at) = c.queued.as_ref().map_or(("", None, None), |q| (q.said(), q.model.as_deref(), q.effort));
+                let (said, model, at) = c.queued.as_ref().map_or(("", None, None), |q| {
+                    (q.said(), q.model.as_deref(), q.effort)
+                });
                 let item = Item::new(format!("Send it now ({said})"), Action::SendNow).when(w);
-                items.push(item.with(self.model_choices(model)).with(self.effort_choices(at)));
+                items.push(
+                    item.with(self.model_choices(model))
+                        .with(self.effort_choices(at)),
+                );
                 items.push(Item::new("Remove it from the batch", Action::Unbatch));
             }
             // Waiting its turn: taken back, once asked, the comment open.
-            None if c.queued.is_some() => items.push(Item::new("Take it back from the agent's queue…", Action::AskUnsend(c.change.clone(), c.id.clone()))),
+            None if c.queued.is_some() => items.push(Item::new(
+                "Take it back from the agent's queue…",
+                Action::AskUnsend(c.change.clone(), c.id.clone()),
+            )),
             // Locked, its workspace kept for you: not asked again.
             None if kept.is_some() => {}
             // The ask dialog, now or later: on the history, to answer only.
             None => {
-                let label = if c.about.is_some() { "Ask agent, answer only…" } else { "Ask agent…" };
+                let label = if c.about.is_some() {
+                    "Ask agent, answer only…"
+                } else {
+                    "Ask agent…"
+                };
                 let action = Action::AskAgent(AskOf::Comment(c.change.clone(), c.id.clone()));
                 items.push(Item::new(label, action).when(w && ask::sendable(c)));
             }
         }
         if let Some(rev) = c.about {
             items.push(Item::line());
-            items.push(Item::new(format!("Go to @{rev} in the history"), Action::GoToHistory(rev)));
+            items.push(Item::new(
+                format!("Go to @{rev} in the history"),
+                Action::GoToHistory(rev),
+            ));
         }
         items.push(Item::line());
         if self.focus == Focus::Notes {
             items.push(Item::new("Go to it", Action::GoToNote));
         }
-        if !self.db.opened_from(&self.stack, &c.change, &c.id).is_empty() {
-            items.push(Item::new("Go to the comments it opened", Action::GoToOpened));
-            items.push(Item::new("Close it and the comments it opened…", Action::AskCloseOpened).when(open));
+        if !self
+            .db
+            .opened_from(&self.stack, &c.change, &c.id)
+            .is_empty()
+        {
+            items.push(Item::new(
+                "Go to the comments it opened",
+                Action::GoToOpened,
+            ));
+            items.push(
+                Item::new(
+                    "Close it and the comments it opened…",
+                    Action::AskCloseOpened,
+                )
+                .when(open),
+            );
         }
         if c.moved.is_some() {
             items.push(Item::new("Go to where it came from", Action::GoToOrigin));
@@ -9198,8 +10488,15 @@ impl App {
     pub(super) fn kept_items(&self, run: &str) -> Vec<Item> {
         let w = self.read_only().is_none();
         vec![
-            Item::new("Show where its workspace is kept…", Action::ShowKept(run.to_string())),
-            Item::new("Unlock the workspace", Action::UnlockWorkspace(run.to_string())).when(w),
+            Item::new(
+                "Show where its workspace is kept…",
+                Action::ShowKept(run.to_string()),
+            ),
+            Item::new(
+                "Unlock the workspace",
+                Action::UnlockWorkspace(run.to_string()),
+            )
+            .when(w),
         ]
     }
 
@@ -10059,7 +11356,13 @@ impl App {
     /// the editor opened: landed, they are kept with its review, whose close
     /// changes them with no one asked again (`held::confirm`); not taken, to
     /// edit again or resolve, they stay confirmed for that.
-    fn hand_edited(&mut self, done: ops::Edited, file: Option<(String, usize)>, work: Option<String>, ok: Vec<String>) {
+    fn hand_edited(
+        &mut self,
+        done: ops::Edited,
+        file: Option<(String, usize)>,
+        work: Option<String>,
+        ok: Vec<String>,
+    ) {
         match &done {
             ops::Edited::Landed { run, .. } if !ok.is_empty() => {
                 let run = run.clone();
@@ -10079,8 +11382,15 @@ impl App {
     /// made of that work go with it); nothing changed, said; refused, the
     /// edit kept to take up again (`file`, the file and line of a code
     /// edit's).
-    pub fn edited(&mut self, done: ops::Edited, file: Option<(String, usize)>, work: Option<String>) {
-        let marks = work.as_deref().map(|w| (self.carried_marks(w), self.carried_read(w)));
+    pub fn edited(
+        &mut self,
+        done: ops::Edited,
+        file: Option<(String, usize)>,
+        work: Option<String>,
+    ) {
+        let marks = work
+            .as_deref()
+            .map(|w| (self.carried_marks(w), self.carried_read(w)));
         self.reload();
         match done {
             ops::Edited::Landed { said, run } => {
@@ -10095,7 +11405,9 @@ impl App {
                         if !read.is_empty() {
                             self.edit(|db| crate::held::hold_read(db, &run, &read));
                         }
-                        self.status = format!("{said}: it lands in place of the work you were reviewing, which is rejected");
+                        self.status = format!(
+                            "{said}: it lands in place of the work you were reviewing, which is rejected"
+                        );
                         // The review goes on: it was open already.
                         self.show_review(&run, Some(crate::held::Part::Stack));
                     }
@@ -10106,7 +11418,11 @@ impl App {
                 }
             }
             ops::Edited::Unchanged(why) => self.status = why,
-            ops::Edited::Refused { why, kept, conflict } => {
+            ops::Edited::Refused {
+                why,
+                kept,
+                conflict,
+            } => {
                 match file {
                     Some((file, line)) => self.refused = Some((file, line, kept)),
                     None => self.refused_work = None,
@@ -10128,7 +11444,10 @@ impl App {
                     c.file
                 ));
             }
-            items.push(Item::new(format!("Resolve the conflict in patch {n} by hand"), Action::Resolve));
+            items.push(Item::new(
+                format!("Resolve the conflict in patch {n} by hand"),
+                Action::Resolve,
+            ));
         }
         items.push(Item::new("Edit it again", Action::EditAgain));
         items.push(Item::new("Throw the edit away", Action::ThrowEdit));
@@ -10145,9 +11464,11 @@ impl App {
             Target::Answer { .. } | Target::ToolAnswer { .. } => false,
             #[cfg(feature = "try-push")]
             Target::TaskAnswer { .. } => false,
-            Target::Turn { change, id, turn } => {
-                self.db.note(change, id).and_then(|n| all_turns(&n.text).into_iter().nth(*turn)).is_some_and(|t| t.role == Role::You)
-            }
+            Target::Turn { change, id, turn } => self
+                .db
+                .note(change, id)
+                .and_then(|n| all_turns(&n.text).into_iter().nth(*turn))
+                .is_some_and(|t| t.role == Role::You),
             _ => true,
         }
     }
@@ -10156,9 +11477,10 @@ impl App {
     /// change and id. A line's in a review that does not show it is not.
     fn comment_of(&self, target: &Target) -> Option<(String, String)> {
         match target {
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } => {
-                Some((change.clone(), id.clone()))
-            }
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. } => Some((change.clone(), id.clone())),
             Target::Line { change, key, .. } => self
                 .db
                 .note(change, key)
@@ -10171,7 +11493,9 @@ impl App {
     /// The references attached to the comment `target` writes on, as they
     /// are.
     fn attached_of(&self, target: &Target) -> Vec<crate::refs::Attached> {
-        self.comment_of(target).and_then(|(c, i)| self.db.note(&c, &i).map(|n| n.attached.clone())).unwrap_or_default()
+        self.comment_of(target)
+            .and_then(|(c, i)| self.db.note(&c, &i).map(|n| n.attached.clone()))
+            .unwrap_or_default()
     }
 
     /// The number the next reference attached to the comment `e` writes
@@ -10196,13 +11520,24 @@ impl App {
     /// agent's), not those of a turn deleted the first way; each by its
     /// number, with whether the agent attached it.
     fn editing_refs(&self, e: &Edit) -> Vec<(usize, crate::refs::Pointer, bool)> {
-        let mut out: Vec<(usize, crate::refs::Pointer, bool)> = e.attached.iter().filter_map(|a| Some((a.n, a.pointer()?, false))).collect();
-        if let Some(note) = self.comment_of(&e.target).and_then(|(c, i)| self.db.note(&c, &i).cloned()) {
+        let mut out: Vec<(usize, crate::refs::Pointer, bool)> = e
+            .attached
+            .iter()
+            .filter_map(|a| Some((a.n, a.pointer()?, false)))
+            .collect();
+        if let Some(note) = self
+            .comment_of(&e.target)
+            .and_then(|(c, i)| self.db.note(&c, &i).cloned())
+        {
             let upto = match &e.target {
                 Target::Rewind { from, .. } => *from,
                 _ => usize::MAX,
             };
-            for t in all_turns(&note.text).into_iter().take(upto).filter(|t| !t.deleted) {
+            for t in all_turns(&note.text)
+                .into_iter()
+                .take(upto)
+                .filter(|t| !t.deleted)
+            {
                 for p in crate::refs::split(&t.body).1 {
                     if let Some(k) = p.n {
                         out.push((k, p.to, t.role != Role::You));
@@ -10222,11 +11557,22 @@ impl App {
         let patch = |(k, left): &crate::rows::PatchNamed| {
             let (k, said) = (*k, crate::patch_refs::Mention::said(*k, left.as_ref()));
             match left {
-                Some(crate::patch_refs::Left::At(rev)) => Item::new(format!("{said} · the stack's history at @{rev}, where the patch left the stack"), Action::GoToHistory(*rev)),
-                Some(crate::patch_refs::Left::Work(run)) => {
-                    Item::new(format!("{said} · patch {k} of the stack the agent's work makes (run {run}), as it was"), Action::ShowWork(Box::new(self.work_named(run, k))))
-                }
-                None => Item::new(format!("{said} · {}", self.named_patch_said(k)), Action::GoToPatch(k)),
+                Some(crate::patch_refs::Left::At(rev)) => Item::new(
+                    format!(
+                        "{said} · the stack's history at @{rev}, where the patch left the stack"
+                    ),
+                    Action::GoToHistory(*rev),
+                ),
+                Some(crate::patch_refs::Left::Work(run)) => Item::new(
+                    format!(
+                        "{said} · patch {k} of the stack the agent's work makes (run {run}), as it was"
+                    ),
+                    Action::ShowWork(Box::new(self.work_named(run, k))),
+                ),
+                None => Item::new(
+                    format!("{said} · {}", self.named_patch_said(k)),
+                    Action::GoToPatch(k),
+                ),
             }
         };
         if names.is_empty() {
@@ -10240,17 +11586,30 @@ impl App {
         let n = self.picked()?;
         let go = |p: &crate::refs::Pointer| match p {
             crate::refs::Pointer::Lines(r) => Action::ShowRef(Box::new(r.clone())),
-            crate::refs::Pointer::Comment { change, id } => Action::GoToPointed(change.clone(), id.clone()),
+            crate::refs::Pointer::Comment { change, id } => {
+                Action::GoToPointed(change.clone(), id.clone())
+            }
             crate::refs::Pointer::Link(url) => Action::ShowLink(url.clone()),
             crate::refs::Pointer::Work(w) => Action::ShowWork(Box::new(w.clone())),
         };
-        let named: Vec<(usize, crate::refs::Pointer)> = crate::refs::references(&n).into_iter().filter(|(k, ..)| names.contains(k)).map(|(k, p, _)| (k, p)).collect();
+        let named: Vec<(usize, crate::refs::Pointer)> = crate::refs::references(&n)
+            .into_iter()
+            .filter(|(k, ..)| names.contains(k))
+            .map(|(k, p, _)| (k, p))
+            .collect();
         if let ([(_, p)], []) = (named.as_slice(), patches.as_slice()) {
             return Some(go(p));
         }
-        let mut items: Vec<Item> = named.iter().map(|(k, p)| Item::new(self.pointer_said(*k, p), go(p))).collect();
+        let mut items: Vec<Item> = named
+            .iter()
+            .map(|(k, p)| Item::new(self.pointer_said(*k, p), go(p)))
+            .collect();
         items.extend(patches.iter().map(patch));
-        let title = if patches.is_empty() { "the references it names" } else { "the references and the patches it names" };
+        let title = if patches.is_empty() {
+            "the references it names"
+        } else {
+            "the references and the patches it names"
+        };
         self.mode = Mode::Menu(Menu::new(title, items, None));
         None
     }
@@ -10278,7 +11637,10 @@ impl App {
 
     /// Goes to patch `k` (from 1) of the stack, at the top of its message.
     fn go_to_patch(&mut self, k: usize) {
-        if !self.current().is_some_and(|s| (1..=s.patches.len()).contains(&k)) {
+        if !self
+            .current()
+            .is_some_and(|s| (1..=s.patches.len()).contains(&k))
+        {
             self.status = format!("the stack has no patch {k}");
             return;
         }
@@ -10294,7 +11656,10 @@ impl App {
     /// The references of comment `n`, a line each as the editor says them:
     /// for $EDITOR, under what you write.
     fn references_said(&self, n: &Note) -> Vec<String> {
-        crate::refs::references(n).iter().map(|(k, p, agent)| self.reference_said(*k, p, *agent)).collect()
+        crate::refs::references(n)
+            .iter()
+            .map(|(k, p, agent)| self.reference_said(*k, p, *agent))
+            .collect()
     }
 
     /// Reference `r{k}` of a comment, pointing at `p`, as the editor says
@@ -10309,10 +11674,14 @@ impl App {
     /// Reference `r{k}` of a comment, pointing at `p`, as its line says it.
     fn pointer_said(&self, k: usize, p: &crate::refs::Pointer) -> String {
         match p {
-            crate::refs::Pointer::Comment { change, id } => format!("r{k} ↗ {}", self.pointed_said(change, id)),
+            crate::refs::Pointer::Comment { change, id } => {
+                format!("r{k} ↗ {}", self.pointed_said(change, id))
+            }
             crate::refs::Pointer::Lines(r) => format!("r{k} ⇢ {}", r.said()),
             crate::refs::Pointer::Link(url) => format!("r{k} ⇗ {url}"),
-            crate::refs::Pointer::Work(w) => format!("r{k} {} {}", crate::refs::WORK_MARK, w.said()),
+            crate::refs::Pointer::Work(w) => {
+                format!("r{k} {} {}", crate::refs::WORK_MARK, w.said())
+            }
         }
     }
 
@@ -10321,9 +11690,16 @@ impl App {
     fn pointed_said(&self, change: &str, id: &str) -> String {
         match crate::refs::find_comment(&self.db, &self.stack, change, id) {
             Some((n, open)) => {
-                let first = thread_turns(&n.text).first().map(|t| crate::markdown::first_line(&crate::refs::split(&t.body).0)).unwrap_or_default();
+                let first = thread_turns(&n.text)
+                    .first()
+                    .map(|t| crate::markdown::first_line(&crate::refs::split(&t.body).0))
+                    .unwrap_or_default();
                 let closed = if open { "" } else { " · closed" };
-                format!("{} · \"{}\"{closed}", where_on(&self.db, &self.stack, &n), short(&first, 60))
+                format!(
+                    "{} · \"{}\"{closed}",
+                    where_on(&self.db, &self.stack, &n),
+                    short(&first, 60)
+                )
             }
             None => "a comment that is gone".into(),
         }
@@ -10331,7 +11707,10 @@ impl App {
 
     /// The comments `notes` point at, each as its line under them says
     /// it.
-    pub(super) fn pointed_of<'a>(&self, notes: impl IntoIterator<Item = &'a Note>) -> HashMap<(String, String), String> {
+    pub(super) fn pointed_of<'a>(
+        &self,
+        notes: impl IntoIterator<Item = &'a Note>,
+    ) -> HashMap<(String, String), String> {
         let mut out = HashMap::new();
         for n in notes {
             for (change, id) in crate::refs::pointed(n) {
@@ -10347,10 +11726,18 @@ impl App {
     /// Reference `a`, attached, as its line says it.
     fn attached_said(&self, a: &crate::refs::Attached) -> String {
         match &a.to {
-            crate::refs::To::Comment { change, id } => format!("{} ↗ {}", a.name(), self.pointed_said(change, id)),
-            crate::refs::To::Lines(l) => format!("{} ⇢ {}", a.name(), a.lines().map_or(l.clone(), |r| r.said())),
+            crate::refs::To::Comment { change, id } => {
+                format!("{} ↗ {}", a.name(), self.pointed_said(change, id))
+            }
+            crate::refs::To::Lines(l) => format!(
+                "{} ⇢ {}",
+                a.name(),
+                a.lines().map_or(l.clone(), |r| r.said())
+            ),
             crate::refs::To::Link(url) => format!("{} ⇗ {url}", a.name()),
-            crate::refs::To::Work(w) => format!("{} {} {}", a.name(), crate::refs::WORK_MARK, w.said()),
+            crate::refs::To::Work(w) => {
+                format!("{} {} {}", a.name(), crate::refs::WORK_MARK, w.said())
+            }
         }
     }
 
@@ -10363,7 +11750,10 @@ impl App {
             // the editor.
             let lines = match self.refs_in_rows(e) {
                 true => vec![],
-                false => refs.iter().map(|(k, p, agent)| self.reference_said(*k, p, *agent)).collect(),
+                false => refs
+                    .iter()
+                    .map(|(k, p, agent)| self.reference_said(*k, p, *agent))
+                    .collect(),
             };
             e.ed.set_attached(refs.iter().map(|(k, ..)| *k).collect(), lines);
         }
@@ -10375,7 +11765,14 @@ impl App {
     /// them, for the last reply and the references to be in sight both
     /// (the agent's stream between, while it works on the comment).
     fn refs_in_rows(&self, e: &Edit) -> bool {
-        e.pane == Focus::Diff && matches!(e.target, Target::Reply { .. } | Target::Edit { .. } | Target::Turn { .. } | Target::Rewind { .. })
+        e.pane == Focus::Diff
+            && matches!(
+                e.target,
+                Target::Reply { .. }
+                    | Target::Edit { .. }
+                    | Target::Turn { .. }
+                    | Target::Rewind { .. }
+            )
     }
 
     /// The menu of what may be attached to the comment being written: lines
@@ -10389,20 +11786,55 @@ impl App {
             crate::refs::To::Lines(_) | crate::refs::To::Link(_) | crate::refs::To::Work(_) => None,
         }));
         let free = |n: &Note| !skip.iter().any(|(c, i)| *c == n.change && *i == n.id);
-        let first = |n: &Note| thread_turns(&n.text).first().map(|t| crate::markdown::first_line(&crate::refs::split(&t.body).0)).unwrap_or_default();
+        let first = |n: &Note| {
+            thread_turns(&n.text)
+                .first()
+                .map(|t| crate::markdown::first_line(&crate::refs::split(&t.body).0))
+                .unwrap_or_default()
+        };
         let mut comments: Vec<Item> = Vec::new();
-        for n in self.db.stack_notes(&self.stack).into_iter().filter(|n| free(n)) {
-            let label = format!("{} · \"{}\"", where_on(&self.db, &self.stack, n), short(&first(n), 60));
-            comments.push(Item::new(label, Action::AttachComment(n.change.clone(), n.id.clone())));
+        for n in self
+            .db
+            .stack_notes(&self.stack)
+            .into_iter()
+            .filter(|n| free(n))
+        {
+            let label = format!(
+                "{} · \"{}\"",
+                where_on(&self.db, &self.stack, n),
+                short(&first(n), 60)
+            );
+            comments.push(Item::new(
+                label,
+                Action::AttachComment(n.change.clone(), n.id.clone()),
+            ));
         }
         let changes: Vec<String> = std::iter::once(stack_change(&self.stack))
-            .chain(self.current().into_iter().flat_map(|s| s.patches.iter().map(|id| self.db.patch(id).change.clone())))
+            .chain(
+                self.current()
+                    .into_iter()
+                    .flat_map(|s| s.patches.iter().map(|id| self.db.patch(id).change.clone())),
+            )
             .collect();
-        for (_, n) in changes.iter().flat_map(|c| self.db.deleted_notes(&self.stack, c)).filter(|(_, n)| free(n)) {
-            let label = format!("{} · \"{}\" · closed", where_on(&self.db, &self.stack, &n), short(&first(&n), 60));
-            comments.push(Item::new(label, Action::AttachComment(n.change.clone(), n.id.clone())));
+        for (_, n) in changes
+            .iter()
+            .flat_map(|c| self.db.deleted_notes(&self.stack, c))
+            .filter(|(_, n)| free(n))
+        {
+            let label = format!(
+                "{} · \"{}\" · closed",
+                where_on(&self.db, &self.stack, &n),
+                short(&first(&n), 60)
+            );
+            comments.push(Item::new(
+                label,
+                Action::AttachComment(n.change.clone(), n.id.clone()),
+            ));
         }
-        let mut items = vec![Item::new("Lines of a file…", Action::AttachLines), Item::new("A web link…", Action::AttachLink)];
+        let mut items = vec![
+            Item::new("Lines of a file…", Action::AttachLines),
+            Item::new("A web link…", Action::AttachLink),
+        ];
         if !comments.is_empty() {
             items.push(Item::line());
             items.extend(comments);
@@ -10414,7 +11846,11 @@ impl App {
     /// to pick one to detach.
     fn detach_menu(&mut self) {
         let Some(e) = &self.pending else { return };
-        let items = e.attached.iter().map(|a| Item::new(self.attached_said(a), Action::Detach(a.n))).collect();
+        let items = e
+            .attached
+            .iter()
+            .map(|a| Item::new(self.attached_said(a), Action::Detach(a.n)))
+            .collect();
         self.mode = Mode::Menu(Menu::new("a reference to detach", items, None));
     }
 
@@ -10423,7 +11859,12 @@ impl App {
     /// a turn that stands, the one written too, names it in its heading as
     /// the work it sent back: then it stays attached.
     fn named_elsewhere(&self, target: &Target, n: usize) -> bool {
-        let Some(note) = self.comment_of(target).and_then(|(c, i)| self.db.note(&c, &i).cloned()) else { return false };
+        let Some(note) = self
+            .comment_of(target)
+            .and_then(|(c, i)| self.db.note(&c, &i).cloned())
+        else {
+            return false;
+        };
         let turns = all_turns(&note.text);
         let last = last_mine_at(&note.text);
         let kept = |k: usize| match target {
@@ -10438,17 +11879,28 @@ impl App {
             Target::Rewind { from, .. } => k < *from,
             _ => true,
         };
-        turns.iter().enumerate().filter(|(_, t)| !t.deleted && t.role == Role::You).any(|(k, t)| {
-            (stands(k) && t.sent.is_some_and(|s| s.n == n))
-                || (kept(k) && crate::refs::mentions(&t.body).iter().any(|m| matches!(&m.names, crate::refs::Names::Some(ns) if ns.contains(&n))))
-        })
+        turns
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.deleted && t.role == Role::You)
+            .any(|(k, t)| {
+                (stands(k) && t.sent.is_some_and(|s| s.n == n))
+                    || (kept(k)
+                        && crate::refs::mentions(&t.body).iter().any(
+                            |m| matches!(&m.names, crate::refs::Names::Some(ns) if ns.contains(&n)),
+                        ))
+            })
     }
 
     /// What the lines to attach start as, and where the cursor goes in
     /// them: for a comment on a line, its file, as its patch leaves it.
     fn lines_prefill(&self, target: &Target) -> (String, usize) {
         if let Target::Line { change, file, .. } = target
-            && let Some(k) = self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == *change))
+            && let Some(k) = self.current().and_then(|s| {
+                s.patches
+                    .iter()
+                    .position(|p| self.db.patch(p).change == *change)
+            })
             && file != MSG_PATH
         {
             return (format!("{file}: @{}", k + 1), file.chars().count() + 1);
@@ -10464,12 +11916,17 @@ impl App {
         }
         let how = "write the file, its lines and which version: a.txt:120-140,200-210 @2 (no lines, the whole file; @0 the base; no @, the whole stack)";
         let r = crate::refs::Ref::parse(text).ok_or_else(|| how.to_string())?;
-        let s = self.current().cloned().ok_or_else(|| "there is no stack to read the file of".to_string())?;
+        let s = self
+            .current()
+            .cloned()
+            .ok_or_else(|| "there is no stack to read the file of".to_string())?;
         match self.ref_file(&s, &r) {
             Ok(Some(f)) => {
                 let n = f.lines().count();
                 match r.ranges.last() {
-                    Some(&(_, last)) if last > n => Err(format!("{} has {n} lines {}", r.file, r.at_said())),
+                    Some(&(_, last)) if last > n => {
+                        Err(format!("{} has {n} lines {}", r.file, r.at_said()))
+                    }
                     _ => Ok(r),
                 }
             }
@@ -10487,7 +11944,9 @@ impl App {
             KeyCode::Enter => {
                 let to = match l.link {
                     true => crate::refs::link(&l.ed.text()).map(crate::refs::To::Link),
-                    false => self.lines_to_attach(&l.ed.text()).map(|r| crate::refs::To::Lines(r.line())),
+                    false => self
+                        .lines_to_attach(&l.ed.text())
+                        .map(|r| crate::refs::To::Lines(r.line())),
                 };
                 match to {
                     Ok(to) => {
@@ -10518,8 +11977,14 @@ impl App {
     fn new_stack_items(&self, items: &mut Vec<Item>) {
         // The comment on it written first, which the menu Esc opens there
         // asks about, through the ask dialog.
-        items.push(Item::new("Ask the agent to make a stack…", Action::AgentStack));
-        items.push(Item::new("Import from the workspace…", Action::FromWorkspace));
+        items.push(Item::new(
+            "Ask the agent to make a stack…",
+            Action::AgentStack,
+        ));
+        items.push(Item::new(
+            "Import from the workspace…",
+            Action::FromWorkspace,
+        ));
         #[cfg(feature = "moz-phab")]
         if self.cfg.reviews.source != crate::config::Source::None {
             items.push(Item::new("Pull from Phabricator…", Action::FromPhabricator));
@@ -10531,7 +11996,9 @@ impl App {
     /// what it should hold and ask the agent.
     fn agent_stack(&mut self, name: &str) {
         let at = self.checkout.clone();
-        let Ok((base, repo)) = crate::git::rev_parse(&at, "HEAD").and_then(|b| Ok((b, crate::git::toplevel(&at)?))) else {
+        let Ok((base, repo)) =
+            crate::git::rev_parse(&at, "HEAD").and_then(|b| Ok((b, crate::git::toplevel(&at)?)))
+        else {
             self.status = "not in a git repository: the agent's stack goes on HEAD of the checkout stacked runs in".into();
             return;
         };
@@ -10561,18 +12028,39 @@ impl App {
             Some(up) => {
                 let n = crate::import::count(at, &format!("{up}..HEAD")).unwrap_or(0);
                 let label = format!("{here} on {up}: {n} commit{}", plural(n));
-                items.push(Item::new(label, Action::ImportRange(format!("{up}..HEAD"))).when(n > 0 || with));
+                items.push(
+                    Item::new(label, Action::ImportRange(format!("{up}..HEAD")))
+                        .when(n > 0 || with),
+                );
             }
-            None => items.push(Item::new(format!("{here}, on no upstream, no origin/HEAD, no main"), Action::Said).when(false)),
+            None => items.push(
+                Item::new(
+                    format!("{here}, on no upstream, no origin/HEAD, no main"),
+                    Action::Said,
+                )
+                .when(false),
+            ),
         }
         items.push(Item::new("Another branch…", Action::ImportBranches));
         items.push(Item::new("A range…", Action::ImportByHand));
         items.push(Item::line());
         if staged {
-            items.push(Item::new("With the staged changes on top, a patch of their own", Action::ImportWith(true)).checked(self.import_with.0));
+            items.push(
+                Item::new(
+                    "With the staged changes on top, a patch of their own",
+                    Action::ImportWith(true),
+                )
+                .checked(self.import_with.0),
+            );
         }
         if unstaged {
-            items.push(Item::new("With the unstaged changes on top, a patch of their own", Action::ImportWith(false)).checked(self.import_with.1));
+            items.push(
+                Item::new(
+                    "With the unstaged changes on top, a patch of their own",
+                    Action::ImportWith(false),
+                )
+                .checked(self.import_with.1),
+            );
         }
         Some(Menu::new("import from the workspace", items, None))
     }
@@ -10588,7 +12076,11 @@ impl App {
             .map(|b| match crate::import::upstream(at, Some(&b)) {
                 Some(up) => {
                     let n = crate::import::count(at, &format!("{up}..{b}")).unwrap_or(0);
-                    Item::new(format!("{b} on {up}: {n} commit{}", plural(n)), Action::ImportRange(format!("{up}..{b}"))).when(n > 0)
+                    Item::new(
+                        format!("{b} on {up}: {n} commit{}", plural(n)),
+                        Action::ImportRange(format!("{up}..{b}")),
+                    )
+                    .when(n > 0)
                 }
                 None => Item::new(format!("{b}, on nothing"), Action::Said).when(false),
             })
@@ -10608,8 +12100,13 @@ impl App {
         let (_, tip) = crate::import::ends(spec);
         let head = crate::git::rev_parse(&at, "HEAD").ok();
         let at_head = head.is_some() && crate::git::rev_parse(&at, &tip).ok() == head;
-        let (staged, unstaged) = if at_head { self.import_with } else { (false, false) };
-        let read = crate::import::read_range(&at, spec, staged, unstaged).and_then(|r| Ok((r, crate::git::toplevel(&at)?)));
+        let (staged, unstaged) = if at_head {
+            self.import_with
+        } else {
+            (false, false)
+        };
+        let read = crate::import::read_range(&at, spec, staged, unstaged)
+            .and_then(|r| Ok((r, crate::git::toplevel(&at)?)));
         let (read, repo) = match read {
             Ok(r) => r,
             Err(e) => {
@@ -10639,13 +12136,28 @@ impl App {
     /// The import read, as a menu: the patches it makes, bottom first, on
     /// what; to make it, or to name its stack otherwise.
     fn preview_menu(&self) -> Menu {
-        let Some(p) = &self.planned else { return Menu::new("nothing to import", vec![], None) };
-        let mut items: Vec<Item> = p.drafts.iter().enumerate().map(|(k, d)| Item::new(format!("{} {}", k + 1, d.title()), Action::Said).when(false)).collect();
+        let Some(p) = &self.planned else {
+            return Menu::new("nothing to import", vec![], None);
+        };
+        let mut items: Vec<Item> = p
+            .drafts
+            .iter()
+            .enumerate()
+            .map(|(k, d)| Item::new(format!("{} {}", k + 1, d.title()), Action::Said).when(false))
+            .collect();
         items.push(Item::line());
-        items.push(Item::new(format!("Import it as {}", p.name), Action::ImportIt));
+        items.push(Item::new(
+            format!("Import it as {}", p.name),
+            Action::ImportIt,
+        ));
         items.push(Item::new("Name it otherwise…", Action::NameImport));
         let n = p.drafts.len();
-        let title = format!("{n} patch{} from {}, on {}", if n == 1 { "" } else { "es" }, p.from, &p.base[..12.min(p.base.len())]);
+        let title = format!(
+            "{n} patch{} from {}, on {}",
+            if n == 1 { "" } else { "es" },
+            p.from,
+            &p.base[..12.min(p.base.len())]
+        );
         Menu::new(title, items, None)
     }
 
@@ -10653,7 +12165,9 @@ impl App {
     /// stack named so meanwhile is not imported into, as that would edit it
     /// by hand unasked.
     fn import_planned(&mut self) {
-        let Some(p) = self.planned.clone() else { return };
+        let Some(p) = self.planned.clone() else {
+            return;
+        };
         let (name, from, n) = (p.name.clone(), p.from.clone(), p.drafts.len());
         let made = self.edit(|db| {
             if let Some(why) = crate::import::name_wrong(db, &p.name) {
@@ -10664,7 +12178,10 @@ impl App {
         if made.is_some() {
             self.planned = None;
             self.switch_stack(&name);
-            self.status = format!("imported {n} patch{} from {from} as {name}", if n == 1 { "" } else { "es" });
+            self.status = format!(
+                "imported {n} patch{} from {from} as {name}",
+                if n == 1 { "" } else { "es" }
+            );
         }
     }
 
@@ -10685,16 +12202,21 @@ impl App {
     fn prompt_said(&self, asking: Asking, text: &str) -> (String, bool) {
         match asking {
             Asking::Range => crate::import::check_range(&self.checkout, text),
-            Asking::ImportName | Asking::AgentName => match crate::import::name_wrong(&self.db, text) {
-                Some(why) => (why, false),
-                None => (format!("the stack {}", text.trim()), true),
-            },
+            Asking::ImportName | Asking::AgentName => {
+                match crate::import::name_wrong(&self.db, text) {
+                    Some(why) => (why, false),
+                    None => (format!("the stack {}", text.trim()), true),
+                }
+            }
             // A revision a stack holds already: pulled there.
             #[cfg(feature = "moz-phab")]
             Asking::Revision => match crate::phab::revision_named(text) {
                 Some((rev, link)) => match review::held_by(&self.db, &rev, link.as_deref()) {
                     Some(why) => (why, false),
-                    None => (format!("{rev}, with the revisions it stacks on and those stacked on it"), true),
+                    None => (
+                        format!("{rev}, with the revisions it stacks on and those stacked on it"),
+                        true,
+                    ),
                 },
                 None => ("give a revision: D123, or its link".into(), false),
             },
@@ -10715,7 +12237,9 @@ impl App {
                 Asking::Setting => self.setting_untyped(),
             },
             // A setting's value, as it is typed: written in its file.
-            KeyCode::Enter if p.ok && p.asking == Asking::Setting => self.setting_typed(&p.ed.text()),
+            KeyCode::Enter if p.ok && p.asking == Asking::Setting => {
+                self.setting_typed(&p.ed.text())
+            }
             KeyCode::Enter if p.ok => {
                 let text = p.ed.text().trim().to_string();
                 match p.asking {
@@ -10751,7 +12275,9 @@ impl App {
     /// The line being typed, in a box over the screen, what it gives said
     /// at its foot; where the cursor goes.
     fn draw_prompt(&self, buf: &mut Buffer, area: Rect) -> Option<(u16, u16)> {
-        let Mode::Prompt(p) = &self.mode else { return None };
+        let Mode::Prompt(p) = &self.mode else {
+            return None;
+        };
         let (w, h) = (area.width as usize, area.height as usize);
         let bw = (w * 9 / 10).clamp(30.min(w), 100.min(w));
         let (x, y) = (w.saturating_sub(bw) / 2, h.saturating_sub(3) / 2);
@@ -10769,7 +12295,9 @@ impl App {
         if p.asking == Asking::Setting && self.typing_secret() {
             for col in x + 1..(x + bw).saturating_sub(1) {
                 let (cx, cy) = (area.x + col as u16, area.y + y as u16 + 1);
-                if buf.area.contains(ratatui::layout::Position::new(cx, cy)) && buf[(cx, cy)].symbol() != " " {
+                if buf.area.contains(ratatui::layout::Position::new(cx, cy))
+                    && buf[(cx, cy)].symbol() != " "
+                {
                     buf[(cx, cy)].set_symbol("•");
                 }
             }
@@ -10780,7 +12308,9 @@ impl App {
     /// The lines, or the web link, being named, in a box over the screen;
     /// where the cursor goes.
     fn draw_lines(&self, buf: &mut Buffer, area: Rect) -> Option<(u16, u16)> {
-        let Mode::Lines(l) = &self.mode else { return None };
+        let Mode::Lines(l) = &self.mode else {
+            return None;
+        };
         let (w, h) = (area.width as usize, area.height as usize);
         let bw = (w * 9 / 10).clamp(30.min(w), 100.min(w));
         let (x, y) = (w.saturating_sub(bw) / 2, h.saturating_sub(3) / 2);
@@ -10795,8 +12325,10 @@ impl App {
     /// Opens the editor for `target`, in `pane`.
     fn write(&mut self, target: Target, pane: Focus, text: &str) {
         let mut held = None;
-        if let Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } =
-            &target
+        if let Target::Reply { change, id }
+        | Target::Edit { change, id }
+        | Target::Turn { change, id, .. }
+        | Target::Rewind { change, id, .. } = &target
         {
             let (change, id) = (change.clone(), id.clone());
             if let Some(why) = self.locked(&change, &id) {
@@ -10810,7 +12342,11 @@ impl App {
             }
             // Off the agent's queue meanwhile, so that the agent does not
             // take it as it was.
-            held = self.db.note(&change, &id).and_then(|c| c.queued.clone()).filter(|q| !q.batched());
+            held = self
+                .db
+                .note(&change, &id)
+                .and_then(|c| c.queued.clone())
+                .filter(|q| !q.batched());
             if held.is_some() {
                 if let Err(e) = ask::unsend(&self.path, &[(change, id)]) {
                     self.status = e.0;
@@ -10846,16 +12382,27 @@ impl App {
         let (change, line) = match target {
             Target::Line { change, key, .. } => (change.clone(), key.clone()),
             Target::Patch(change) => {
-                let p = self.current()?.patches.iter().map(|id| self.db.patch(id)).find(|p| p.change == *change)?;
+                let p = self
+                    .current()?
+                    .patches
+                    .iter()
+                    .map(|id| self.db.patch(id))
+                    .find(|p| p.change == *change)?;
                 (change.clone(), title_key(p))
             }
             _ => return None,
         };
         // No comment was ever on the line: none was closed there.
-        if !self.db.ever_on(&change, &line) || self.db.notes(&change).iter().any(|n| n.line == line) {
+        if !self.db.ever_on(&change, &line) || self.db.notes(&change).iter().any(|n| n.line == line)
+        {
             return None;
         }
-        self.db.deleted_notes(&self.stack, &change).into_iter().filter(|(_, n)| n.line == line).max_by_key(|(rev, _)| *rev).map(|(_, n)| n)
+        self.db
+            .deleted_notes(&self.stack, &change)
+            .into_iter()
+            .filter(|(_, n)| n.line == line)
+            .max_by_key(|(rev, _)| *rev)
+            .map(|(_, n)| n)
     }
 
     /// Why comment (change, id) cannot be written on now, if it cannot:
@@ -10864,24 +12411,29 @@ impl App {
         let key = (change.to_string(), id.to_string());
         if let Some((_, run)) = self.busy().get(&key) {
             if let Some(w) = self.db.git_worktree_locked_cache_of(run) {
-                return Some(format!("this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to write on it"));
+                return Some(format!(
+                    "this comment's workspace is kept for you in {w}: unlock the workspace first, from the comment's menu, to write on it"
+                ));
             }
             if let Some(stop) = self.push_stop_said(run) {
-                return Some(format!("this comment's try push is under way: {stop} first, from the comment's menu, to write on it"));
+                return Some(format!(
+                    "this comment's try push is under way: {stop} first, from the comment's menu, to write on it"
+                ));
             }
             return Some("the agent is working on this comment: wait for its reply to land".into());
         }
-        self.held_replies()
-            .contains_key(&key)
-            .then(|| "the agent's reply to this comment waits for your review: review it first".to_string())
+        self.held_replies().contains_key(&key).then(|| {
+            "the agent's reply to this comment waits for your review: review it first".to_string()
+        })
     }
 
     /// Why what is written for `t` cannot be saved now, if it cannot.
     fn locked_target(&self, t: &Target) -> Option<String> {
         match t {
-            Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. } => {
-                self.locked(change, id)
-            }
+            Target::Reply { change, id }
+            | Target::Edit { change, id }
+            | Target::Turn { change, id, .. }
+            | Target::Rewind { change, id, .. } => self.locked(change, id),
             _ => None,
         }
     }
@@ -10893,13 +12445,23 @@ impl App {
     }
 
     /// As `save`, the comment's references attached as `attached` says.
-    pub fn save_attached(&mut self, target: &Target, text: &str, attached: &[crate::refs::Attached]) -> Option<(String, String)> {
+    pub fn save_attached(
+        &mut self,
+        target: &Target,
+        text: &str,
+        attached: &[crate::refs::Attached],
+    ) -> Option<(String, String)> {
         self.save_with(target, text, self.attachable(target).then_some(attached))
     }
 
     /// As `save`, with the references `attached` to the comment, if it
     /// says: else those it has.
-    fn save_with(&mut self, target: &Target, text: &str, attached: Option<&[crate::refs::Attached]>) -> Option<(String, String)> {
+    fn save_with(
+        &mut self,
+        target: &Target,
+        text: &str,
+        attached: Option<&[crate::refs::Attached]>,
+    ) -> Option<(String, String)> {
         if text.trim().is_empty() {
             return None;
         }
@@ -10908,11 +12470,16 @@ impl App {
         let stamp = crate::db::unique();
         // Written in the review of landed work: it goes back to the agent
         // with that work.
-        let review = (self.screen == Screen::Review).then(|| self.reviewing.as_ref().map(|rv| rv.run.clone())).flatten();
+        let review = (self.screen == Screen::Review)
+            .then(|| self.reviewing.as_ref().map(|rv| rv.run.clone()))
+            .flatten();
         // There, a comment of yours on the line that is not of the work is
         // not written on: what you write is a comment of its own.
         let apart = match target {
-            Target::Line { change, key, .. } if review.is_some() => self.db.note(change, key).is_some_and(|n| !self.review_shows(n)),
+            Target::Line { change, key, .. } if review.is_some() => self
+                .db
+                .note(change, key)
+                .is_some_and(|n| !self.review_shows(n)),
             _ => false,
         };
         let mut detached = vec![];
@@ -10932,7 +12499,9 @@ impl App {
                         .map(|id| db.patch(id))
                         .find(|p| p.change == *change)
                         .cloned()
-                        .ok_or_else(|| crate::db::Error("its patch is no longer in the stack".into()))?;
+                        .ok_or_else(|| {
+                            crate::db::Error("its patch is no longer in the stack".into())
+                        })?;
                     Note {
                         change: change.clone(),
                         id: format!("p{stamp}"),
@@ -10943,7 +12512,12 @@ impl App {
                         ..Default::default()
                     }
                 }
-                Target::Line { change, key, file, preview } => match db.note(change, key).cloned().filter(|_| !apart) {
+                Target::Line {
+                    change,
+                    key,
+                    file,
+                    preview,
+                } => match db.note(change, key).cloned().filter(|_| !apart) {
                     Some(n) => Note {
                         text: append_turn(&n.text, Role::You, &text, None),
                         failed: None,
@@ -10951,7 +12525,11 @@ impl App {
                     },
                     None => Note {
                         change: change.clone(),
-                        id: if apart { format!("l{stamp}") } else { key.clone() },
+                        id: if apart {
+                            format!("l{stamp}")
+                        } else {
+                            key.clone()
+                        },
                         line: key.clone(),
                         text: crate::thread::yours(&text),
                         file: file.clone(),
@@ -10964,9 +12542,16 @@ impl App {
                     // comments from now on, your reply its next turn.
                     let opened = || {
                         let h = db.run(review.as_deref()?)?.held.as_ref()?;
-                        h.opened.iter().find(|n| n.change == *change && n.id == *id).cloned()
+                        h.opened
+                            .iter()
+                            .find(|n| n.change == *change && n.id == *id)
+                            .cloned()
                     };
-                    let n = db.note(change, id).cloned().or_else(opened).ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
+                    let n = db
+                        .note(change, id)
+                        .cloned()
+                        .or_else(opened)
+                        .ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
                     Note {
                         text: append_turn(&n.text, Role::You, &text, None),
                         failed: None,
@@ -10974,32 +12559,63 @@ impl App {
                     }
                 }
                 Target::Edit { change, id } => {
-                    let n = db.note(change, id).cloned().ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
+                    let n = db
+                        .note(change, id)
+                        .cloned()
+                        .ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
                     // Answered meanwhile, it is a reply. Written again, it
                     // keeps the references it attaches.
                     let body = crate::refs::kept(&last_mine(&n.text).unwrap_or_default(), &text);
-                    let text = replace_last_turn(&n.text, &body).unwrap_or_else(|| append_turn(&n.text, Role::You, &text, None));
+                    let text = replace_last_turn(&n.text, &body)
+                        .unwrap_or_else(|| append_turn(&n.text, Role::You, &text, None));
                     if text == n.text && attached.is_none_or(|a| a == n.attached) {
                         return Ok((change.clone(), id.clone()));
                     }
-                    Note { text, failed: None, ..n }
+                    Note {
+                        text,
+                        failed: None,
+                        ..n
+                    }
                 }
                 Target::Rewind { change, id, from } => {
-                    let n = db.note(change, id).cloned().ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
+                    let n = db
+                        .note(change, id)
+                        .cloned()
+                        .ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
                     let body = without_written(&text, &rewind_written(&n.text, *from));
-                    let text = crate::thread::rewind(&n.text, *from, &body)
-                        .ok_or_else(|| crate::db::Error("nothing was written: the conversation is as it was".into()))?;
-                    Note { text, failed: None, ..n }
+                    let text = crate::thread::rewind(&n.text, *from, &body).ok_or_else(|| {
+                        crate::db::Error(
+                            "nothing was written: the conversation is as it was".into(),
+                        )
+                    })?;
+                    Note {
+                        text,
+                        failed: None,
+                        ..n
+                    }
                 }
                 Target::Turn { change, id, turn } => {
-                    let n = db.note(change, id).cloned().ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
-                    let was = all_turns(&n.text).into_iter().nth(*turn).map(|t| t.body).unwrap_or_default();
+                    let n = db
+                        .note(change, id)
+                        .cloned()
+                        .ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
+                    let was = all_turns(&n.text)
+                        .into_iter()
+                        .nth(*turn)
+                        .map(|t| t.body)
+                        .unwrap_or_default();
                     let text = edit_turn(&n.text, *turn, &crate::refs::kept(&was, &text))
-                        .ok_or_else(|| crate::db::Error("the turn you edited was deleted meanwhile".into()))?;
+                        .ok_or_else(|| {
+                            crate::db::Error("the turn you edited was deleted meanwhile".into())
+                        })?;
                     if text == n.text && attached.is_none_or(|a| a == n.attached) {
                         return Ok((change.clone(), id.clone()));
                     }
-                    Note { text, failed: None, ..n }
+                    Note {
+                        text,
+                        failed: None,
+                        ..n
+                    }
                 }
                 Target::About(rev) => Note {
                     change: stack_change(&name),
@@ -11015,8 +12631,12 @@ impl App {
                 // Your answer to a reply, in its review: held with the reply.
                 Target::Answer { run, k } => {
                     crate::held::answer(db, run, *k, &text)?;
-                    let rp = db.run(run).and_then(|r| r.held.as_ref()?.replies.get(*k).cloned());
-                    return rp.map(|rp| (rp.change, rp.id)).ok_or_else(|| crate::db::Error("the reply is gone".into()));
+                    let rp = db
+                        .run(run)
+                        .and_then(|r| r.held.as_ref()?.replies.get(*k).cloned());
+                    return rp
+                        .map(|rp| (rp.change, rp.id))
+                        .ok_or_else(|| crate::db::Error("the reply is gone".into()));
                 }
                 // Your answer to why a task was selected, in its review: held
                 // with the task. The comment it goes back with, the first that
@@ -11024,14 +12644,18 @@ impl App {
                 #[cfg(feature = "try-push")]
                 Target::TaskAnswer { run, k } => {
                     crate::held::answer_task(db, run, *k, &text)?;
-                    let asked = db.run(run).and_then(|r| crate::held::asking_of(r).into_iter().next());
+                    let asked = db
+                        .run(run)
+                        .and_then(|r| crate::held::asking_of(r).into_iter().next());
                     return Ok(asked.unwrap_or_else(|| (stack_change(&name), format!("task {k}"))));
                 }
                 // Your answer to what the agent said of a tool it could not
                 // use, in its review: held with the tool, as a task's is.
                 Target::ToolAnswer { run, k } => {
                     crate::held::answer_tool(db, run, *k, &text)?;
-                    let asked = db.run(run).and_then(|r| crate::held::asking_of(r).into_iter().next());
+                    let asked = db
+                        .run(run)
+                        .and_then(|r| crate::held::asking_of(r).into_iter().next());
                     return Ok(asked.unwrap_or_else(|| (stack_change(&name), format!("tool {k}"))));
                 }
             };
@@ -11074,7 +12698,14 @@ impl App {
     /// Puts `notes` in the stack's batch, to the whole stack if `whole`,
     /// with `model` if one is given and at `effort`: they wait there until
     /// the banner sends the batch.
-    fn batch(&mut self, notes: Vec<(String, String)>, way: Way, whole: bool, model: Option<Model>, effort: Effort) {
+    fn batch(
+        &mut self,
+        notes: Vec<(String, String)>,
+        way: Way,
+        whole: bool,
+        model: Option<Model>,
+        effort: Effort,
+    ) {
         let done = ask::batch(&self.path, &self.stack, &notes, way, whole, model, effort);
         self.reload();
         if let Err(e) = done {
@@ -11083,7 +12714,10 @@ impl App {
         }
         let said = if whole { crate::db::WHOLE } else { way.said() };
         let n = self.batched_count();
-        self.status = format!("batched ({said}): {n} ask{} in the batch, which the banner sends", plural(n));
+        self.status = format!(
+            "batched ({said}): {n} ask{} in the batch, which the banner sends",
+            plural(n)
+        );
     }
 
     /// Sends the batch of what is asked in `way`: together, or with `fan`
@@ -11102,7 +12736,13 @@ impl App {
             }
         };
         // Those it refused, said: each stays a comment, its ask failed.
-        let not_sent = refused.first().map(|(_, why)| format!("{} comment{} not sent: {why}", refused.len(), plural(refused.len())));
+        let not_sent = refused.first().map(|(_, why)| {
+            format!(
+                "{} comment{} not sent: {why}",
+                refused.len(),
+                plural(refused.len())
+            )
+        });
         if n == 0
             && let Some(said) = &not_sent
         {
@@ -11110,12 +12750,28 @@ impl App {
             return;
         }
         // As they went: the whole stack, if any of them did.
-        let whole = sent.iter().any(|((c, i), _)| self.db.note(c, i).and_then(|n| n.queued.as_ref()).is_some_and(|q| q.stack));
-        let said = if whole && way == Way::Change { crate::db::WHOLE } else { way.said() };
+        let whole = sent.iter().any(|((c, i), _)| {
+            self.db
+                .note(c, i)
+                .and_then(|n| n.queued.as_ref())
+                .is_some_and(|q| q.stack)
+        });
+        let said = if whole && way == Way::Change {
+            crate::db::WHOLE
+        } else {
+            way.said()
+        };
         let how = match (way, fan) {
-            (Way::Test, _) => format!("{n} build{} and test{}, each on its own", plural(n), plural(n)),
+            (Way::Test, _) => format!(
+                "{n} build{} and test{}, each on its own",
+                plural(n),
+                plural(n)
+            ),
             #[cfg(feature = "try-push")]
-            (Way::Try, _) => format!("{n} try push{}, each on its own", if n == 1 { "" } else { "es" }),
+            (Way::Try, _) => format!(
+                "{n} try push{}, each on its own",
+                if n == 1 { "" } else { "es" }
+            ),
             #[cfg(feature = "moz-phab")]
             (Way::Bug, _) => format!("{n} bug{} to draft, each on its own", plural(n)),
             (_, true) => format!("{n} question{}, an agent each", plural(n)),
@@ -11137,15 +12793,22 @@ impl App {
     /// (`agent.ask_model`, `agent.ask_effort`) and, for the effort, high;
     /// or taken out. The menu open again on it.
     fn toggle_batched(&mut self, change: &str, id: &str) {
-        let Some(n) = self.db.note(change, id).cloned() else { return };
+        let Some(n) = self.db.note(change, id).cloned() else {
+            return;
+        };
         let at = [(change.to_string(), id.to_string())];
         let done = match &n.queued {
             Some(q) if q.batched() => ask::unsend(&self.path, &at),
             _ => {
                 let (way, whole) = self.way_for(&n);
                 let last = self.db.last_queued(change, id);
-                let effort = last.and_then(|q| q.effort).or(self.cfg.agent.ask_effort).unwrap_or_default();
-                let model = last.and_then(|q| q.model.as_deref().and_then(Model::parse)).or(self.cfg.agent.ask_model);
+                let effort = last
+                    .and_then(|q| q.effort)
+                    .or(self.cfg.agent.ask_effort)
+                    .unwrap_or_default();
+                let model = last
+                    .and_then(|q| q.model.as_deref().and_then(Model::parse))
+                    .or(self.cfg.agent.ask_model);
                 ask::batch(&self.path, &self.stack, &at, way, whole, model, effort)
             }
         };
@@ -11154,7 +12817,11 @@ impl App {
             self.status = e.0;
         }
         let mut m = self.main_menu();
-        if let Some(k) = m.items.iter().position(|i| i.action == Action::Toggle(change.to_string(), id.to_string())) {
+        if let Some(k) = m
+            .items
+            .iter()
+            .position(|i| i.action == Action::Toggle(change.to_string(), id.to_string()))
+        {
             m.sel = k;
         }
         self.mode = Mode::Menu(m);
@@ -11171,7 +12838,8 @@ impl App {
         if n.about.is_some() {
             return (Way::Answer, false);
         }
-        let fits = |way: Way, whole: bool| ask::fits_way(&self.db, n, way) && !(whole && n.on_stack());
+        let fits =
+            |way: Way, whole: bool| ask::fits_way(&self.db, n, way) && !(whole && n.on_stack());
         let last = self.db.last_queued(&n.change, &n.id).cloned();
         if let Some(q) = &last
             && fits(q.way, q.stack)
@@ -11189,7 +12857,14 @@ impl App {
     /// with `model` if one is given and at `effort`; they are started away
     /// from the screen, the first ask as any other, with no setup before
     /// it.
-    fn send(&mut self, notes: Vec<(String, String)>, way: Way, whole: bool, model: Option<Model>, effort: Effort) {
+    fn send(
+        &mut self,
+        notes: Vec<(String, String)>,
+        way: Way,
+        whole: bool,
+        model: Option<Model>,
+        effort: Effort,
+    ) {
         let n = notes.len();
         if let Err(e) = ask::queue(&self.path, &self.stack, &notes, way, whole, model, effort) {
             self.status = e.0;
@@ -11199,8 +12874,14 @@ impl App {
         self.reload();
         let said = if whole { crate::db::WHOLE } else { way.said() };
         self.status = match ask::waits_on(&self.db, &self.stack, way) {
-            None => format!("asked the agent about {n} comment{} ({said}): it is on it", plural(n)),
-            Some(w) => format!("asked the agent about {n} comment{} ({said}): ready, it goes {w}", plural(n)),
+            None => format!(
+                "asked the agent about {n} comment{} ({said}): it is on it",
+                plural(n)
+            ),
+            Some(w) => format!(
+                "asked the agent about {n} comment{} ({said}): ready, it goes {w}",
+                plural(n)
+            ),
         };
         self.launch();
     }
@@ -11211,11 +12892,18 @@ impl App {
         self.screen = Screen::Main;
         // On HEAD's commit: HEAD's interdiff, where it is under its line.
         let head = self.head_here().map(|h| h.commit.clone());
-        if change == stack_change(&self.stack) && head.is_some() && self.db.note(change, id).and_then(Note::on_commit) == head.as_deref() {
+        if change == stack_change(&self.stack)
+            && head.is_some()
+            && self.db.note(change, id).and_then(Note::on_commit) == head.as_deref()
+        {
             self.pick_head_row();
         } else if change == stack_change(&self.stack) {
             self.on_stack = true;
-        } else if let Some(at) = self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == change)) {
+        } else if let Some(at) = self.current().and_then(|s| {
+            s.patches
+                .iter()
+                .position(|p| self.db.patch(p).change == change)
+        }) {
             self.on_stack = false;
             self.head_row = false;
             self.sel = at;
@@ -11235,7 +12923,11 @@ impl App {
 
     /// Goes to the patch of `change`, the cursor where `want` says.
     fn go_to_patch_want(&mut self, change: &str, want: Want) {
-        let Some(at) = self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == change)) else {
+        let Some(at) = self.current().and_then(|s| {
+            s.patches
+                .iter()
+                .position(|p| self.db.patch(p).change == change)
+        }) else {
             self.status = "its patch is no longer in the stack".into();
             return;
         };
@@ -11256,7 +12948,11 @@ impl App {
         self.patches_top = None;
         self.back_to_list_of_patches();
         self.built = None;
-        self.show = self.db.view(&self.stack).and_then(Show::parse).unwrap_or(Show::All);
+        self.show = self
+            .db
+            .view(&self.stack)
+            .and_then(Show::parse)
+            .unwrap_or(Show::All);
         self.judge();
         self.precreate();
     }
@@ -11264,12 +12960,28 @@ impl App {
     /// Where a database trimmed from `rev` on is written: by this one, a
     /// name not taken.
     fn trimmed_path(&self, rev: usize) -> PathBuf {
-        let dir = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
-        let stem = self.path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let ext = self.path.extension().map_or("jsonl".into(), |e| e.to_string_lossy().into_owned());
+        let dir = self
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let stem = self
+            .path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let ext = self
+            .path
+            .extension()
+            .map_or("jsonl".into(), |e| e.to_string_lossy().into_owned());
         (1..)
             .map(|n| {
-                let n = if n == 1 { String::new() } else { format!("-{n}") };
+                let n = if n == 1 {
+                    String::new()
+                } else {
+                    format!("-{n}")
+                };
                 dir.join(format!("{stem}-from-{rev}{n}.{ext}"))
             })
             .find(|p| !p.exists())
@@ -11292,7 +13004,12 @@ impl App {
                 .unwrap_or(0);
         }
         if screen == Screen::Stacks {
-            self.pick = self.db.stacks().iter().position(|s| s.name == self.stack).unwrap_or(0);
+            self.pick = self
+                .db
+                .stacks()
+                .iter()
+                .position(|s| s.name == self.stack)
+                .unwrap_or(0);
         }
         self.back_to_list();
     }
@@ -11305,7 +13022,10 @@ impl App {
             lines: vec![
                 vec![(url.clone(), Style::new().add_modifier(Modifier::UNDERLINED))],
                 vec![],
-                vec![("Enter opens it in your browser · Esc back".into(), color::dim())],
+                vec![(
+                    "Enter opens it in your browser · Esc back".into(),
+                    color::dim(),
+                )],
             ],
             top: 0,
             jump: Jump::Link(url),
@@ -11352,20 +13072,42 @@ impl App {
         if self.on_banner || self.no_patch() || self.focus != Focus::Diff {
             return None;
         }
-        let row = self.rows.get(self.cursor).filter(|r| r.kind == Kind::Msg && r.note.is_none())?;
+        let row = self
+            .rows
+            .get(self.cursor)
+            .filter(|r| r.kind == Kind::Msg && r.note.is_none())?;
         let id = self.patch_id().filter(|id| self.middle_on(id))?;
-        self.db.patch(&id).message.split('\n').nth(row.msg_at?).map(String::from)
+        self.db
+            .patch(&id)
+            .message
+            .split('\n')
+            .nth(row.msg_at?)
+            .map(String::from)
     }
 
     /// The lines of a message the cursor is on in the history's stack diff,
     /// each as it is written (`message_line_of`): one, or, side by side, one
     /// of each version's, each once.
     fn history_message_lines(&self) -> Vec<String> {
-        let Some((_, Some(to), ..)) = self.hist_built.filter(|_| self.hist_focus == HistFocus::Diff) else { return Vec::new() };
-        let Ok(after) = self.db.node(to) else { return Vec::new() };
+        let Some((_, Some(to), ..)) = self
+            .hist_built
+            .filter(|_| self.hist_focus == HistFocus::Diff)
+        else {
+            return Vec::new();
+        };
+        let Ok(after) = self.db.node(to) else {
+            return Vec::new();
+        };
         let mut out: Vec<String> = Vec::new();
-        for &k in self.hist_of.get(self.hist_cursor).into_iter().flat_map(|s| &s.shows) {
-            if let Some(line) = message_line_of(&self.db, &self.hist_diff, after, k).filter(|l| !out.contains(l)) {
+        for &k in self
+            .hist_of
+            .get(self.hist_cursor)
+            .into_iter()
+            .flat_map(|s| &s.shows)
+        {
+            if let Some(line) =
+                message_line_of(&self.db, &self.hist_diff, after, k).filter(|l| !out.contains(l))
+            {
                 out.push(line);
             }
         }
@@ -11398,13 +13140,19 @@ impl App {
             crate::links::What::Named => format!("\"{}\"", short(&l.said, room)),
             _ => l.said.clone(),
         };
-        Item::new(format!("Open {shown} in your browser"), Action::OpenLink(l.url.clone()))
+        Item::new(
+            format!("Open {shown} in your browser"),
+            Action::OpenLink(l.url.clone()),
+        )
     }
 
     /// The menu's items for the links of the line of a commit message the
     /// cursor is on: one for each, which opens it in your browser.
     fn link_items(&self) -> Vec<Item> {
-        self.links_here().iter().map(|l| self.link_item(l)).collect()
+        self.links_here()
+            .iter()
+            .map(|l| self.link_item(l))
+            .collect()
     }
 
     /// The line of comment `c`'s text the cursor is on, as it is written,
@@ -11416,7 +13164,12 @@ impl App {
     /// line of the comment is under the cursor.
     fn comment_line_here(&self, c: &Note) -> Option<String> {
         match self.focus {
-            Focus::Diff => self.rows.get(self.cursor).filter(|r| r.note.as_deref() == Some(c.id.as_str()))?.prose.clone(),
+            Focus::Diff => self
+                .rows
+                .get(self.cursor)
+                .filter(|r| r.note.as_deref() == Some(c.id.as_str()))?
+                .prose
+                .clone(),
             Focus::Notes if self.comments == Pane::Expanded => {
                 let last = thread_turns(&c.text).pop()?;
                 crate::markdown::first_prose(&last.body).map(String::from)
@@ -11429,8 +13182,13 @@ impl App {
     /// cursor is on (`comment_line_here`): one for each, as a line of a
     /// commit message has, which opens it in your browser.
     fn comment_link_items(&self, c: &Note) -> Vec<Item> {
-        let Some(line) = self.comment_line_here(c) else { return Vec::new() };
-        crate::links::of_line(&line, &self.cfg.reviews).iter().map(|l| self.link_item(l)).collect()
+        let Some(line) = self.comment_line_here(c) else {
+            return Vec::new();
+        };
+        crate::links::of_line(&line, &self.cfg.reviews)
+            .iter()
+            .map(|l| self.link_item(l))
+            .collect()
     }
 
     /// The key that opens links (`o`): on a line of a commit message, its
@@ -11460,7 +13218,9 @@ impl App {
         let o = self.cfg.keys.label(crate::keys::Key::OpenLink);
         match self.links_here().as_slice() {
             [] => String::new(),
-            [l] if matches!(l.what, crate::links::What::Web | crate::links::What::Named) => format!("{o}: open the link · "),
+            [l] if matches!(l.what, crate::links::What::Web | crate::links::What::Named) => {
+                format!("{o}: open the link · ")
+            }
             [l] => format!("{o}: open {} · ", l.said),
             _ => format!("{o}: open a link · "),
         }
@@ -11471,10 +13231,18 @@ impl App {
     fn open_help(&self) -> Option<String> {
         let o = self.cfg.keys.label(crate::keys::Key::OpenLink);
         let links = self.links_here();
-        match links.iter().map(crate::links::Link::name).collect::<Vec<_>>().as_slice() {
+        match links
+            .iter()
+            .map(crate::links::Link::name)
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
             [] => None,
             [one] => Some(format!("Press {o} to open {one} in your browser.")),
-            [rest @ .., last] => Some(format!("Press {o} to pick a link of this line to open in your browser: {} or {last}.", rest.join(", "))),
+            [rest @ .., last] => Some(format!(
+                "Press {o} to pick a link of this line to open in your browser: {} or {last}.",
+                rest.join(", ")
+            )),
         }
     }
 
@@ -11482,7 +13250,9 @@ impl App {
     /// `⋯` between its ranges; the whole file, every line, the numbers
     /// plain, as it points at them all. Enter there goes to them.
     fn show_ref(&mut self, r: &crate::refs::Ref) {
-        let Some(s) = self.current().cloned() else { return };
+        let Some(s) = self.current().cloned() else {
+            return;
+        };
         let text = match self.ref_file(&s, r) {
             Ok(Some(text)) => text,
             Ok(None) => {
@@ -11495,7 +13265,11 @@ impl App {
             }
         };
         let all: Vec<&str> = text.lines().collect();
-        let spans = if r.whole() { vec![(1, all.len())] } else { r.ranges.clone() };
+        let spans = if r.whole() {
+            vec![(1, all.len())]
+        } else {
+            r.ranges.clone()
+        };
         let mut lines = Vec::new();
         for (a, b) in spans {
             if !lines.is_empty() {
@@ -11508,7 +13282,12 @@ impl App {
         if lines.is_empty() {
             self.status = match r.whole() {
                 true => format!("{} is empty, {}", r.file, r.at_said()),
-                false => format!("{} has {} lines, {}: none of those", r.file, all.len(), r.at_said()),
+                false => format!(
+                    "{} has {} lines, {}: none of those",
+                    r.file,
+                    all.len(),
+                    r.at_said()
+                ),
             };
             return;
         }
@@ -11523,12 +13302,20 @@ impl App {
 
     /// The file reference `r` is of, as it says: as a patch of stack `s`
     /// leaves it, as the stack's base has it, or as the whole stack leaves it.
-    fn ref_file(&self, s: &crate::db::Stack, r: &crate::refs::Ref) -> crate::db::Result<Option<String>> {
+    fn ref_file(
+        &self,
+        s: &crate::db::Stack,
+        r: &crate::refs::Ref,
+    ) -> crate::db::Result<Option<String>> {
         use crate::refs::At;
         match r.at {
-            At::Patch(n) if (1..=s.patches.len()).contains(&n) => ops::file_at(&self.db, s, n - 1, &r.file),
+            At::Patch(n) if (1..=s.patches.len()).contains(&n) => {
+                ops::file_at(&self.db, s, n - 1, &r.file)
+            }
             At::Patch(n) => crate::db::err(format!("{} has no patch {n}", s.name)),
-            At::Top if !s.patches.is_empty() => ops::file_at(&self.db, s, s.patches.len() - 1, &r.file),
+            At::Top if !s.patches.is_empty() => {
+                ops::file_at(&self.db, s, s.patches.len() - 1, &r.file)
+            }
             _ => {
                 let (repo, base) = ops::base_of(s)?;
                 Ok(crate::git::git(&repo, &["show", &format!("{base}:{}", r.file)]).ok())
@@ -11550,17 +13337,31 @@ impl App {
             At::Top => s.patches.iter().rposition(touches),
             At::Base => None,
         };
-        if let Some(p) = at.and_then(|k| s.patches.get(k)).map(|id| self.db.patch(id)) {
-            let row = patch_rows(p, &[], 80, &Deco::default()).into_iter().find(|row| {
-                row.path.as_deref() == Some(r.file.as_str()) && row.new_no == Some(first) && matches!(row.kind, Kind::Add | Kind::Ctx)
-            });
+        if let Some(p) = at
+            .and_then(|k| s.patches.get(k))
+            .map(|id| self.db.patch(id))
+        {
+            let row = patch_rows(p, &[], 80, &Deco::default())
+                .into_iter()
+                .find(|row| {
+                    row.path.as_deref() == Some(r.file.as_str())
+                        && row.new_no == Some(first)
+                        && matches!(row.kind, Kind::Add | Kind::Ctx)
+                });
             if let Some(key) = row.and_then(|row| row.key) {
-                return Jump::Line { change: p.change.clone(), key };
+                return Jump::Line {
+                    change: p.change.clone(),
+                    key,
+                };
             }
         }
         // The whole file pointed at: every number plain, none stands out.
         let pointed = |n: usize| r.ranges.iter().any(|&(a, b)| (a..=b).contains(&n));
-        let lines = all.iter().enumerate().map(|(i, l)| numbered(i + 1, l, pointed(i + 1))).collect();
+        let lines = all
+            .iter()
+            .enumerate()
+            .map(|(i, l)| numbered(i + 1, l, pointed(i + 1)))
+            .collect();
         Jump::File {
             title: format!("{}, {}", r.file, r.at_said()),
             lines,
@@ -11608,7 +13409,11 @@ impl App {
         let folded: Vec<Parts>;
         let lines = match p.jump {
             Jump::Link(_) => {
-                folded = p.lines.iter().flat_map(|l| fold_parts(l, bw.saturating_sub(4), 0)).collect();
+                folded = p
+                    .lines
+                    .iter()
+                    .flat_map(|l| fold_parts(l, bw.saturating_sub(4), 0))
+                    .collect();
                 &folded
             }
             _ => &p.lines,
@@ -11619,7 +13424,18 @@ impl App {
         spot_in(&self.spots, area, (x, y, bw, bh), Spot::Box);
         self.scrolls_on(area, (x, y, bw, bh), Wheeled::Preview);
         let room = bh.saturating_sub(2);
-        self.box_bar(Wheeled::Preview, area, (x, y, bw), room, Shown { top: p.top, rows: room, all: lines.len() }, color::meta());
+        self.box_bar(
+            Wheeled::Preview,
+            area,
+            (x, y, bw),
+            room,
+            Shown {
+                top: p.top,
+                rows: room,
+                all: lines.len(),
+            },
+            color::meta(),
+        );
         for (k, parts) in lines.iter().skip(p.top).take(room).enumerate() {
             put_parts(buf, area, x + 2, y + 1 + k, bw.saturating_sub(4), parts);
         }
@@ -11650,7 +13466,12 @@ impl App {
         self.open_parts(title, lines);
         let built = self.text_built(w);
         if let Some(t) = &mut self.text {
-            t.inter = Some(InterText { of, at, built, kept: None });
+            t.inter = Some(InterText {
+                of,
+                at,
+                built,
+                kept: None,
+            });
         }
         Ok(())
     }
@@ -11668,34 +13489,73 @@ impl App {
             Inter::Differs => self.differs_view(w, v),
             Inter::Changed(rev) => {
                 let s = self.db.node(rev).map_err(|e| e.0)?;
-                let mut lines: Vec<Parts> = vec![vec![(format!("@{rev} · {} · {}", local_time(s.time), s.op), color::file())]];
+                let mut lines: Vec<Parts> = vec![vec![(
+                    format!("@{rev} · {} · {}", local_time(s.time), s.op),
+                    color::file(),
+                )]];
                 // What the edit is, line 0; line k of its stack diff, k + 1.
-                let mut at = vec![interdiffs::Seen { shows: vec![0], rows: vec![] }];
+                let mut at = vec![interdiffs::Seen {
+                    shows: vec![0],
+                    rows: vec![],
+                }];
                 let before = s.parent.map_or(String::new(), |p| format!("@{p}"));
                 let after = format!("@{rev}");
                 let diff = crate::history::what_changed(&self.db, rev);
                 let parent = s.parent.and_then(|p| self.db.node(p).ok());
                 let changes = self.stack_changes(&diff, (parent, Some(s)), [&before, &after], v);
-                for stop in interdiffs::stack_stops(&diff, v, (&before, &after), w.saturating_sub(1), &changes, (self.change_whole, self.only_changed())) {
-                    let seen = interdiffs::Seen { shows: stop.shows.iter().map(|k| k + 1).collect(), rows: stop.rows.clone() };
+                for stop in interdiffs::stack_stops(
+                    &diff,
+                    v,
+                    (&before, &after),
+                    w.saturating_sub(1),
+                    &changes,
+                    (self.change_whole, self.only_changed()),
+                ) {
+                    let seen = interdiffs::Seen {
+                        shows: stop.shows.iter().map(|k| k + 1).collect(),
+                        rows: stop.rows.clone(),
+                    };
                     at.extend(std::iter::repeat_n(seen, stop.lines.len()));
                     lines.extend(stop.lines);
                 }
                 Ok((format!("what the edit that made @{rev} changed"), lines, at))
             }
             Inter::Work(work) => {
-                let (before, after) = self.work_stacks(&work).ok_or_else(|| format!("run {} is no longer in the database", work.run))?;
+                let (before, after) = self
+                    .work_stacks(&work)
+                    .ok_or_else(|| format!("run {} is no longer in the database", work.run))?;
                 let mut lines: Vec<Parts> = vec![vec![(work.said(), color::file())]];
-                let mut at = vec![interdiffs::Seen { shows: vec![0], rows: vec![] }];
+                let mut at = vec![interdiffs::Seen {
+                    shows: vec![0],
+                    rows: vec![],
+                }];
                 let names = reviewing::AS_IT_IS;
                 let diff = self.stacks_diff(&before, &after, true);
-                let changes = self.stack_changes(&diff, (Some(&before), Some(&after)), [names.0, names.1], v);
-                for stop in interdiffs::stack_stops(&diff, v, names, w.saturating_sub(1), &changes, (self.change_whole, self.only_changed())) {
-                    let seen = interdiffs::Seen { shows: stop.shows.iter().map(|k| k + 1).collect(), rows: stop.rows.clone() };
+                let changes =
+                    self.stack_changes(&diff, (Some(&before), Some(&after)), [names.0, names.1], v);
+                for stop in interdiffs::stack_stops(
+                    &diff,
+                    v,
+                    names,
+                    w.saturating_sub(1),
+                    &changes,
+                    (self.change_whole, self.only_changed()),
+                ) {
+                    let seen = interdiffs::Seen {
+                        shows: stop.shows.iter().map(|k| k + 1).collect(),
+                        rows: stop.rows.clone(),
+                    };
                     at.extend(std::iter::repeat_n(seen, stop.lines.len()));
                     lines.extend(stop.lines);
                 }
-                Ok((format!("what {} changed of the stack, as it was sent back: to read", work.whose()), lines, at))
+                Ok((
+                    format!(
+                        "what {} changed of the stack, as it was sent back: to read",
+                        work.whose()
+                    ),
+                    lines,
+                    at,
+                ))
             }
         }
     }
@@ -11726,7 +13586,10 @@ impl App {
     /// replies and the comments it opened, as they were.
     fn show_work(&mut self, w: crate::refs::Work) {
         let Some(h) = self.db.run(&w.run).and_then(|r| r.held.clone()) else {
-            self.status = format!("run {} is no longer in the database: there is nothing to show", w.run);
+            self.status = format!(
+                "run {} is no longer in the database: there is nothing to show",
+                w.run
+            );
             return;
         };
         if h.stack.is_some() {
@@ -11746,22 +13609,48 @@ impl App {
                 Some((n, _)) => where_on(&self.db, &self.stack, &n),
                 None => "a comment that is gone".into(),
             };
-            said(&mut lines, format!("its reply on {on}:"), &crate::refs::split(&rp.text_said()).0);
+            said(
+                &mut lines,
+                format!("its reply on {on}:"),
+                &crate::refs::split(&rp.text_said()).0,
+            );
         }
         for n in &h.opened {
-            let first = thread_turns(&n.text).first().map(|t| crate::refs::split(&t.body).0).unwrap_or_default();
-            said(&mut lines, format!("the comment it opened on {}:", where_on(&self.db, &self.stack, n)), &first);
+            let first = thread_turns(&n.text)
+                .first()
+                .map(|t| crate::refs::split(&t.body).0)
+                .unwrap_or_default();
+            said(
+                &mut lines,
+                format!(
+                    "the comment it opened on {}:",
+                    where_on(&self.db, &self.stack, n)
+                ),
+                &first,
+            );
         }
         if lines.len() == 1 {
             lines.push((crate::held::NOTHING_BACK.into(), Style::new()));
         }
-        self.open_text(format!("what {} brought back, as it was sent back: to read", w.whose()), lines);
+        self.open_text(
+            format!(
+                "what {} brought back, as it was sent back: to read",
+                w.whose()
+            ),
+            lines,
+        );
     }
 
     /// What a text screen of interdiffs drawn `w` wide is drawn from
     /// (`InterText::built`).
     fn text_built(&self, w: usize) -> (usize, InterLayout, bool, InterLines, u64) {
-        (w, self.inter_in(w), self.change_whole, self.inter_lines, self.changes.ended())
+        (
+            w,
+            self.inter_in(w),
+            self.change_whole,
+            self.inter_lines,
+            self.changes.ended(),
+        )
     }
 
     /// The text screen of interdiffs drawn again `w` wide, when it is one
@@ -11771,15 +13660,24 @@ impl App {
     /// (`interdiffs::locate`), else on the next one there.
     fn text_again(&mut self, w: usize) {
         let Some(t) = &self.text else { return };
-        let Some(i) = t.inter.as_ref().filter(|i| i.built != self.text_built(w)) else { return };
+        let Some(i) = t.inter.as_ref().filter(|i| i.built != self.text_built(w)) else {
+            return;
+        };
         let of = i.of.clone();
         let top = interdiffs::locate(&i.at, t.scroll, i.kept);
-        let Ok((title, lines, at)) = self.inter_text(of.clone(), w) else { return };
+        let Ok((title, lines, at)) = self.inter_text(of.clone(), w) else {
+            return;
+        };
         let scroll = top.map_or(0, |place| interdiffs::find(&at, place));
         let built = self.text_built(w);
         if let Some(t) = &mut self.text {
             (t.title, t.lines, t.scroll) = (title, lines, scroll);
-            t.inter = Some(InterText { of, at, built, kept: top.map(|place| (scroll, place)) });
+            t.inter = Some(InterText {
+                of,
+                at,
+                built,
+                kept: top.map(|place| (scroll, place)),
+            });
         }
     }
 
@@ -11839,11 +13737,21 @@ impl App {
                 // A lint job under way: what the linter wrote, or the linter
                 // stopped (the job dropped, waiting its turn).
                 if let Some(stop) = self.lint_stop_item(&r.id) {
-                    let items = vec![Item::new("Show what the linter wrote", Action::Transcript(r.id.clone())), stop];
-                    self.mode = Mode::Menu(Menu::new(format!("{} {}", r.what, r.stack), items, None));
+                    let items = vec![
+                        Item::new(
+                            "Show what the linter wrote",
+                            Action::Transcript(r.id.clone()),
+                        ),
+                        stop,
+                    ];
+                    self.mode =
+                        Mode::Menu(Menu::new(format!("{} {}", r.what, r.stack), items, None));
                 } else if ask::running(&r) && !crate::held::linted(&r) {
                     let (show, stop) = match self.push_stop_said(&r.id) {
-                        Some(_) => ("Show what mach wrote for the try push", "Stop the try push…"),
+                        Some(_) => (
+                            "Show what mach wrote for the try push",
+                            "Stop the try push…",
+                        ),
                         None => ("Show what the agent wrote", "Stop the agent…"),
                     };
                     let mut items = vec![
@@ -11853,7 +13761,11 @@ impl App {
                     if ask::answered(&self.db, &r.id) {
                         items.push(Item::new("Kill…", Action::AskKill(r.id.clone())));
                     }
-                    self.mode = Mode::Menu(Menu::new(format!("{} {}", ask::what_said(&r), r.stack), items, None));
+                    self.mode = Mode::Menu(Menu::new(
+                        format!("{} {}", ask::what_said(&r), r.stack),
+                        items,
+                        None,
+                    ));
                 } else {
                     self.perform(Action::Transcript(r.id));
                 }
@@ -11861,9 +13773,14 @@ impl App {
             Screen::Versions => self.mode = Mode::Menu(self.main_menu()),
             Screen::History => {
                 // The stack it made, or, deleted, the one it was.
-                let Some(rev) = self.hist_entry().and_then(|e| e.to.or(e.from)) else { return };
+                let Some(rev) = self.hist_entry().and_then(|e| e.to.or(e.from)) else {
+                    return;
+                };
                 self.open_list(Screen::Tree);
-                self.pick = tree::graph(&self.db, &self.stack).iter().position(|l| l.rev == rev).unwrap_or(0);
+                self.pick = tree::graph(&self.db, &self.stack)
+                    .iter()
+                    .position(|l| l.rev == rev)
+                    .unwrap_or(0);
             }
             _ => {}
         }
@@ -11874,17 +13791,39 @@ impl App {
         let name = self.stack.clone();
         // An edit by hand: the patches that should not change confirmed for
         // it before the editor opened go with it (`hand_edited`).
-        let hand = matches!(e, Effect::EditPatch { .. } | Effect::EditCode { .. } | Effect::EditWork { .. } | Effect::Resolve | Effect::EditTodo);
-        let ok = if hand { std::mem::take(&mut self.hand_ok) } else { Vec::new() };
+        let hand = matches!(
+            e,
+            Effect::EditPatch { .. }
+                | Effect::EditCode { .. }
+                | Effect::EditWork { .. }
+                | Effect::Resolve
+                | Effect::EditTodo
+        );
+        let ok = if hand {
+            std::mem::take(&mut self.hand_ok)
+        } else {
+            Vec::new()
+        };
         match e {
             Effect::EditPatch { line } if self.patch_id().is_some() => {
-                let done = ops::edit_patch(&self.path, &name, self.sel, line, None, &self.checkout)?;
+                let done =
+                    ops::edit_patch(&self.path, &name, self.sel, line, None, &self.checkout)?;
                 self.hand_edited(done, None, None, ok);
                 return Ok(());
             }
             Effect::EditCode { file, line, again } if self.patch_id().is_some() => {
                 let place = self.edit_place();
-                let done = ops::edit_code(&self.path, &name, self.sel, &file, line, &place, again, None, &self.checkout)?;
+                let done = ops::edit_code(
+                    &self.path,
+                    &name,
+                    self.sel,
+                    &file,
+                    line,
+                    &place,
+                    again,
+                    None,
+                    &self.checkout,
+                )?;
                 self.refused_work = None;
                 self.hand_edited(done, Some((file, line)), None, ok);
                 return Ok(());
@@ -11892,10 +13831,31 @@ impl App {
             Effect::EditWork { run, edit } => {
                 let place = self.edit_place();
                 let (done, file) = match edit {
-                    WorkEdit::List => (ops::edit_stack(&self.path, &name, Some(&run), &self.checkout)?, None),
-                    WorkEdit::Mail { at, line } => (ops::edit_patch(&self.path, &name, at, line, Some(&run), &self.checkout)?, None),
-                    WorkEdit::Code { at, file, line, again } => {
-                        let done = ops::edit_code(&self.path, &name, at, &file, line, &place, again, Some(&run), &self.checkout)?;
+                    WorkEdit::List => (
+                        ops::edit_stack(&self.path, &name, Some(&run), &self.checkout)?,
+                        None,
+                    ),
+                    WorkEdit::Mail { at, line } => (
+                        ops::edit_patch(&self.path, &name, at, line, Some(&run), &self.checkout)?,
+                        None,
+                    ),
+                    WorkEdit::Code {
+                        at,
+                        file,
+                        line,
+                        again,
+                    } => {
+                        let done = ops::edit_code(
+                            &self.path,
+                            &name,
+                            at,
+                            &file,
+                            line,
+                            &place,
+                            again,
+                            Some(&run),
+                            &self.checkout,
+                        )?;
                         self.refused_work = Some((run.clone(), at));
                         (done, Some((file, line)))
                     }
@@ -11904,7 +13864,8 @@ impl App {
                 return Ok(());
             }
             Effect::Resolve => {
-                let (Some(c), Some((_, _, kept))) = (self.conflict.take(), self.refused.clone()) else {
+                let (Some(c), Some((_, _, kept))) = (self.conflict.take(), self.refused.clone())
+                else {
                     return Ok(());
                 };
                 match ops::resolve(&self.path, &name, &c, kept, &self.checkout) {
@@ -11927,13 +13888,20 @@ impl App {
                 return Ok(());
             }
             Effect::EditComment(target @ (Target::Edit { .. } | Target::Turn { .. })) => {
-                let (Target::Edit { change, id } | Target::Turn { change, id, .. }) = &target else { return Ok(()) };
+                let (Target::Edit { change, id } | Target::Turn { change, id, .. }) = &target
+                else {
+                    return Ok(());
+                };
                 if let Some(why) = self.locked(change, id) {
                     self.status = why;
                     return Ok(());
                 }
-                let Some(n) = self.db.note(change, id).cloned() else { return Ok(()) };
-                let Some(mine) = self.mine_of(&target) else { return Ok(()) };
+                let Some(n) = self.db.note(change, id).cloned() else {
+                    return Ok(());
+                };
+                let Some(mine) = self.mine_of(&target) else {
+                    return Ok(());
+                };
                 // In its place in the conversation, as a reply opens, the
                 // comment's references under it.
                 let at = match &target {
@@ -11941,7 +13909,10 @@ impl App {
                     _ => last_mine_at(&n.text),
                 };
                 let refs = self.references_said(&n);
-                let Some((file, wrote, line)) = at.and_then(|at| rewrite_file(&n.text, at, &refs)) else { return Ok(()) };
+                let Some((file, wrote, line)) = at.and_then(|at| rewrite_file(&n.text, at, &refs))
+                else {
+                    return Ok(());
+                };
                 // Off the agent's queue meanwhile; only the lines stacked
                 // wrote are dropped from what you wrote, a line starting
                 // with # kept as any.
@@ -11975,7 +13946,9 @@ impl App {
                     self.status = why;
                     return Ok(());
                 }
-                let Some(n) = self.db.note(&change, &id).cloned() else { return Ok(()) };
+                let Some(n) = self.db.note(&change, &id).cloned() else {
+                    return Ok(());
+                };
                 if n.queued.as_ref().is_some_and(|q| !q.batched()) {
                     ask::unsend(&self.path, &[(change.clone(), id.clone())])?;
                 }
@@ -11988,7 +13961,12 @@ impl App {
                     given: 0,
                 };
                 let wrote = rewind_written(&n.text, from);
-                let text = match ops::edit_file(&format!("\n{}\n", wrote.join("\n")), "rewind.txt", Some(1), &self.checkout) {
+                let text = match ops::edit_file(
+                    &format!("\n{}\n", wrote.join("\n")),
+                    "rewind.txt",
+                    Some(1),
+                    &self.checkout,
+                ) {
                     Ok(t) => t,
                     Err(err) => {
                         self.settle_edit(&e, false);
@@ -12013,7 +13991,11 @@ impl App {
                         self.status = why;
                         return Ok(());
                     }
-                    held = self.db.note(change, id).and_then(|n| n.queued.clone()).filter(|q| !q.batched());
+                    held = self
+                        .db
+                        .note(change, id)
+                        .and_then(|n| n.queued.clone())
+                        .filter(|q| !q.batched());
                     if held.is_some() {
                         ask::unsend(&self.path, &[(change.clone(), id.clone())])?;
                     }
@@ -12021,7 +14003,9 @@ impl App {
                 // Written on a comment there already, it opens under the
                 // conversation, at the line after it, the comment's
                 // references under it.
-                let on = self.comment_of(&target).and_then(|(c, i)| self.db.note(&c, &i).cloned());
+                let on = self
+                    .comment_of(&target)
+                    .and_then(|(c, i)| self.db.note(&c, &i).cloned());
                 let e = Edit {
                     ed: Editor::new(""),
                     target,
@@ -12035,7 +14019,11 @@ impl App {
                         let (file, at) = reply_file(&n.text, &self.references_said(n));
                         ops::edit_file(&file, "reply.txt", Some(at), &self.checkout)
                     }
-                    None => edit_text("\n# Your comment. Lines starting with # are dropped.\n", ".txt", &self.checkout),
+                    None => edit_text(
+                        "\n# Your comment. Lines starting with # are dropped.\n",
+                        ".txt",
+                        &self.checkout,
+                    ),
                 };
                 let text = match opened {
                     Ok(t) => strip_comments(&t),
@@ -12059,11 +14047,18 @@ impl App {
     /// The versions of the patch whose versions are listed, oldest first,
     /// each with the first stack to hold it.
     fn versions_list(&self) -> Vec<(Patch, Option<(usize, Stack)>)> {
-        let Some(change) = &self.versions else { return vec![] };
+        let Some(change) = &self.versions else {
+            return vec![];
+        };
         self.db
             .versions(change)
             .into_iter()
-            .map(|p| (p.clone(), self.db.first_use(&p.id).map(|(r, s)| (r, s.clone()))))
+            .map(|p| {
+                (
+                    p.clone(),
+                    self.db.first_use(&p.id).map(|(r, s)| (r, s.clone())),
+                )
+            })
             .collect()
     }
 
@@ -12072,7 +14067,14 @@ impl App {
         let mut out = Vec::new();
         let mut before: Option<&Note> = None;
         for (rev, n) in self.db.note_history(change, id) {
-            out.push((format!("@{rev} · {} · {}", local_time(n.time), note_change(before, n)), color::file()));
+            out.push((
+                format!(
+                    "@{rev} · {} · {}",
+                    local_time(n.time),
+                    note_change(before, n)
+                ),
+                color::file(),
+            ));
             for l in n.text.lines() {
                 out.push((format!("    {l}"), Style::new()));
             }
@@ -12143,16 +14145,30 @@ impl App {
         // The agent's work on the stack, under the top bar, on the main
         // screen: open while the cursor is on it, a line for each, in as
         // much as half the screen; the panes under it.
-        let banner = (self.screen == Screen::Main && h > 4).then(|| self.banner()).flatten();
+        let banner = (self.screen == Screen::Main && h > 4)
+            .then(|| self.banner())
+            .flatten();
         if banner.is_none() {
             self.on_banner = false;
         }
-        let lines = if self.on_banner { self.banner_lines() } else { Vec::new() };
-        let room = self.banner_rows(&lines).len().min((h.saturating_sub(4) / 2).max(1));
+        let lines = if self.on_banner {
+            self.banner_lines()
+        } else {
+            Vec::new()
+        };
+        let room = self
+            .banner_rows(&lines)
+            .len()
+            .min((h.saturating_sub(4) / 2).max(1));
         let top = 1 + banner.is_some() as usize + room;
         self.body_h = h - top - 1;
         self.body_w = w;
-        let body = Rect::new(area.x, area.y + top as u16, area.width, (h - top - 1) as u16);
+        let body = Rect::new(
+            area.x,
+            area.y + top as u16,
+            area.width,
+            (h - top - 1) as u16,
+        );
         // The screen's one pane, unless it is drawn in several.
         self.areas.borrow_mut().push(body);
         if let Some(text) = &banner {
@@ -12166,7 +14182,11 @@ impl App {
                 let w = body.width as usize;
                 // The stack diff's width, drawn or not: too narrow for both
                 // panes, the screen's.
-                self.inter_w.set(if w < 60 { w } else { w - (w * 2 / 5).max(30) - 1 });
+                self.inter_w.set(if w < 60 {
+                    w
+                } else {
+                    w - (w * 2 / 5).max(30) - 1
+                });
                 // Too narrow for both: the one the cursor is in.
                 if w < 60 && self.hist_focus == HistFocus::Diff {
                     self.draw_history_diff(buf, body);
@@ -12178,7 +14198,12 @@ impl App {
                         buf.set_string(body.x + list_w as u16, body.y + y, "│", color::meta());
                     }
                     let list = Rect::new(body.x, body.y, list_w as u16, body.height);
-                    let diff = Rect::new(body.x + (list_w + 1) as u16, body.y, (w - list_w - 1) as u16, body.height);
+                    let diff = Rect::new(
+                        body.x + (list_w + 1) as u16,
+                        body.y,
+                        (w - list_w - 1) as u16,
+                        body.height,
+                    );
                     self.areas.borrow_mut().extend([list, diff]);
                     cursor = self.draw_history(buf, list);
                     self.draw_history_diff(buf, diff);
@@ -12192,7 +14217,8 @@ impl App {
             Screen::HeadWhy => self.draw_head_why(buf, body),
             Screen::Configure => self.draw_configure(buf, body),
             Screen::Tree | Screen::Stacks | Screen::Versions => {
-                let (left, (right, _)) = self.columns(buf, body, (body.width as usize / 4).clamp(20, 40), 0);
+                let (left, (right, _)) =
+                    self.columns(buf, body, (body.width as usize / 4).clamp(20, 40), 0);
                 let left = left.unwrap();
                 match self.screen {
                     Screen::Tree => self.draw_tree(buf, left),
@@ -12205,9 +14231,14 @@ impl App {
                 }
             }
             Screen::Main => {
-                let right = if self.notes_shown() { self.comments } else { Pane::Hidden };
+                let right = if self.notes_shown() {
+                    self.comments
+                } else {
+                    Pane::Hidden
+                };
                 let wide = self.writing().map(|e| e.pane);
-                let (left_w, right_w) = self.side_widths(body.width as usize, self.list, right, wide);
+                let (left_w, right_w) =
+                    self.side_widths(body.width as usize, self.list, right, wide);
                 let (left, (middle, right)) = self.columns(buf, body, left_w, right_w);
                 // The middle first: the comments pane lists its rows.
                 cursor = self.draw_middle(buf, middle).or(cursor);
@@ -12247,7 +14278,13 @@ impl App {
     /// expanded without that column to a third of the width; the comments
     /// compact, what they show needs, a fifth at most; hidden, not at all.
     /// The pane a comment is written in, `wide`, takes half the width.
-    fn side_widths(&self, w: usize, left: PatchesPane, right: Pane, wide: Option<Focus>) -> (usize, usize) {
+    fn side_widths(
+        &self,
+        w: usize,
+        left: PatchesPane,
+        right: Pane,
+        wide: Option<Focus>,
+    ) -> (usize, usize) {
         let expanded = (w / 4).clamp(20, 40);
         let mut left_w = match left {
             PatchesPane::Hidden => 0,
@@ -12272,7 +14309,13 @@ impl App {
     /// The body cut into a pane `left_w` wide on the left and one `right_w`
     /// wide on the right (none, 0 wide), the middle between, with lines
     /// between them.
-    fn columns(&self, buf: &mut Buffer, body: Rect, left_w: usize, right_w: usize) -> (Option<Rect>, (Rect, Option<Rect>)) {
+    fn columns(
+        &self,
+        buf: &mut Buffer,
+        body: Rect,
+        left_w: usize,
+        right_w: usize,
+    ) -> (Option<Rect>, (Rect, Option<Rect>)) {
         let w = body.width as usize;
         let (left, right) = (left_w > 0, right_w > 0);
         let line = |buf: &mut Buffer, x: usize| {
@@ -12290,9 +14333,16 @@ impl App {
         let mid = Rect::new(body.x + x as u16, body.y, mid_w as u16, body.height);
         let r = right.then(|| {
             line(buf, x + mid_w);
-            Rect::new(body.x + (x + mid_w + 1) as u16, body.y, right_w as u16, body.height)
+            Rect::new(
+                body.x + (x + mid_w + 1) as u16,
+                body.y,
+                right_w as u16,
+                body.height,
+            )
         });
-        self.areas.borrow_mut().extend(l.into_iter().chain([mid]).chain(r));
+        self.areas
+            .borrow_mut()
+            .extend(l.into_iter().chain([mid]).chain(r));
         (l, (mid, r))
     }
 
@@ -12315,13 +14365,25 @@ impl App {
         let own = self.db.notes(&stack_change(&self.stack)).len();
         match self.current() {
             Some(s) => {
-                let mut t = format!(" ≡ {} · {} patch{}", self.stack, s.patches.len(), if s.patches.len() == 1 { "" } else { "es" });
+                let mut t = format!(
+                    " ≡ {} · {} patch{}",
+                    self.stack,
+                    s.patches.len(),
+                    if s.patches.len() == 1 { "" } else { "es" }
+                );
                 if own > 0 {
                     t += &format!(" · {own} comment{}", plural(own));
                 }
                 t
             }
-            None => format!(" ≡ {}", if self.stack.is_empty() { "no stack" } else { &self.stack }),
+            None => format!(
+                " ≡ {}",
+                if self.stack.is_empty() {
+                    "no stack"
+                } else {
+                    &self.stack
+                }
+            ),
         }
     }
 
@@ -12331,7 +14393,12 @@ impl App {
     fn patch_said(&mut self, id: &str) -> (String, usize, Option<(usize, usize)>) {
         let read = self.reading.then(|| self.read_of(id));
         let p = self.db.patch(id);
-        let open = self.db.notes(&p.change).iter().filter(|n| last_role(&n.text) != Some(Role::Agent)).count();
+        let open = self
+            .db
+            .notes(&p.change)
+            .iter()
+            .filter(|n| last_role(&n.text) != Some(Role::Agent))
+            .count();
         (p.title().to_string(), open, read)
     }
 
@@ -12351,18 +14418,41 @@ impl App {
     fn patches_said(&mut self) -> Vec<(String, String)> {
         let ids = self.current().map_or(Vec::new(), |s| s.patches.clone());
         let said: Vec<_> = ids.iter().map(|id| self.patch_said(id)).collect();
-        let comments = |open: usize| if open > 0 { format!("[{open}]") } else { String::new() };
+        let comments = |open: usize| {
+            if open > 0 {
+                format!("[{open}]")
+            } else {
+                String::new()
+            }
+        };
         if !self.reading {
-            let tag = |open: usize| if open > 0 { format!(" {}", comments(open)) } else { String::new() };
-            return said.into_iter().map(|(title, open, _)| (title, tag(open))).collect();
+            let tag = |open: usize| {
+                if open > 0 {
+                    format!(" {}", comments(open))
+                } else {
+                    String::new()
+                }
+            };
+            return said
+                .into_iter()
+                .map(|(title, open, _)| (title, tag(open)))
+                .collect();
         }
         let digits = |n: usize| n.to_string().len();
         let widest = |read: Option<(usize, usize)>| match read {
             Some((_, m)) if m > 0 => digits(m - 1) + 1 + digits(m),
             _ => 0,
         };
-        let comments_w = said.iter().map(|(_, open, _)| comments(*open).len()).max().unwrap_or(0);
-        let read_w = said.iter().map(|(_, _, read)| widest(*read)).max().unwrap_or(0);
+        let comments_w = said
+            .iter()
+            .map(|(_, open, _)| comments(*open).len())
+            .max()
+            .unwrap_or(0);
+        let read_w = said
+            .iter()
+            .map(|(_, _, read)| widest(*read))
+            .max()
+            .unwrap_or(0);
         said.into_iter()
             .map(|(title, open, read)| {
                 let read = match read {
@@ -12371,8 +14461,16 @@ impl App {
                     _ => String::new(),
                 };
                 let cells = [(comments(open), comments_w), (read, read_w)];
-                let columns: Vec<String> = cells.into_iter().filter(|(_, w)| *w > 0).map(|(t, w)| format!("{t:>w$}")).collect();
-                let tag = if columns.is_empty() { String::new() } else { format!(" {}", columns.join("  ")) };
+                let columns: Vec<String> = cells
+                    .into_iter()
+                    .filter(|(_, w)| *w > 0)
+                    .map(|(t, w)| format!("{t:>w$}"))
+                    .collect();
+                let tag = if columns.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", columns.join("  "))
+                };
                 (title, tag)
             })
             .collect()
@@ -12392,7 +14490,10 @@ impl App {
     /// without the `moz-phab` feature.
     fn status_said(&self, id: &str) -> (Option<&'static str>, Option<&'static str>) {
         #[cfg(feature = "moz-phab")]
-        return (self.revision_status(id).map(|s| s.letter()), self.sync_mark(id));
+        return (
+            self.revision_status(id).map(|s| s.letter()),
+            self.sync_mark(id),
+        );
         #[cfg(not(feature = "moz-phab"))]
         {
             let _ = id;
@@ -12403,7 +14504,9 @@ impl App {
     /// What the patches pane shows after the number of each of the stack's
     /// patches (`status_said`), in the stack's order.
     fn statuses_said(&self) -> Vec<(Option<&'static str>, Option<&'static str>)> {
-        self.current().map_or(Vec::new(), |s| s.patches.iter().map(|id| self.status_said(id)).collect())
+        self.current().map_or(Vec::new(), |s| {
+            s.patches.iter().map(|id| self.status_said(id)).collect()
+        })
     }
 
     /// How wide the column of the statuses is in the patches pane, of what
@@ -12414,7 +14517,10 @@ impl App {
     /// revision's `↻`, has the column all the same, its letters none.
     fn status_col(said: &[(Option<&str>, Option<&str>)]) -> (usize, usize) {
         let w = |t: &Option<&str>| t.map_or(0, |t| t.chars().count());
-        said.iter().fold((0, 0), |(letters, marks), (letter, mark)| (letters.max(w(letter)), marks.max(w(mark))))
+        said.iter()
+            .fold((0, 0), |(letters, marks), (letter, mark)| {
+                (letters.max(w(letter)), marks.max(w(mark)))
+            })
     }
 
     /// The room the column of the statuses takes on a patch's line: its
@@ -12436,7 +14542,16 @@ impl App {
         let Some(s) = self.current() else { return 0 };
         let reading = self.reading || self.other_half().is_some_and(|h| h.reading);
         let whitespace = reading.then_some(self.cfg.view.whitespace_needs_review);
-        let widest = s.patches.iter().filter_map(|id| self.files_of(id).iter().map(|f| file_said_w(f, whitespace)).max()).max();
+        let widest = s
+            .patches
+            .iter()
+            .filter_map(|id| {
+                self.files_of(id)
+                    .iter()
+                    .map(|f| file_said_w(f, whitespace))
+                    .max()
+            })
+            .max();
         widest.map_or(0, |n| FILE_INDENT + n + 1)
     }
 
@@ -12445,7 +14560,10 @@ impl App {
     /// failed (✗), moved (↑), answered (✓), else not.
     pub(super) fn note_mark(&self, n: &Note, busy: &Busy, held: &Held) -> &'static str {
         let key = (n.change.clone(), n.id.clone());
-        if busy.get(&key).is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_some()) {
+        if busy
+            .get(&key)
+            .is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_some())
+        {
             "■"
         } else if busy.contains_key(&key) {
             "●"
@@ -12481,7 +14599,9 @@ impl App {
         };
         let at = match n.about {
             Some(rev) => format!("history @{rev}"),
-            None if n.on_commit().is_some() => n.commit_said(self.head_here().map(|h| h.commit.as_str())).unwrap_or_default(),
+            None if n.on_commit().is_some() => n
+                .commit_said(self.head_here().map(|h| h.commit.as_str()))
+                .unwrap_or_default(),
             None if n.on_stack() => "the stack".to_string(),
             None => n.where_said(),
         };
@@ -12499,7 +14619,10 @@ impl App {
     /// the comments on what the middle shows.
     fn notes_wants(&self) -> usize {
         let (busy, held) = (self.busy(), self.held_replies());
-        let lines = self.subject_notes().into_iter().map(|n| self.note_said(&n, &busy, &held).0.chars().count());
+        let lines = self
+            .subject_notes()
+            .into_iter()
+            .map(|n| self.note_said(&n, &busy, &held).0.chars().count());
         lines.max().unwrap_or(0) + 1
     }
 
@@ -12510,13 +14633,21 @@ impl App {
         match self.db.head(&self.stack) {
             Some((rev, s)) => {
                 let n = s.patches.len();
-                text += &format!(" · {} @{rev} · {n} patch{}", self.stack, if n == 1 { "" } else { "es" });
+                text += &format!(
+                    " · {} @{rev} · {n} patch{}",
+                    self.stack,
+                    if n == 1 { "" } else { "es" }
+                );
                 if let Some(b) = &s.base {
                     text += &format!(" on {}", &b[..12.min(b.len())]);
                 }
                 // With the patches out of sight, which one this is; with the
                 // comments, how many there are.
-                if !self.list.shown() && self.screen == Screen::Main && !s.patches.is_empty() && !self.no_patch() {
+                if !self.list.shown()
+                    && self.screen == Screen::Main
+                    && !s.patches.is_empty()
+                    && !self.no_patch()
+                {
                     text += &format!(" · patch {} of {}", self.sel + 1, s.patches.len());
                 }
                 let notes = self.subject_notes().len();
@@ -12528,9 +14659,21 @@ impl App {
                         text += " · reading";
                         // Of the changed lines that need reading, a line
                         // folded once.
-                        let changed = self.rows.iter().filter(|r| matches!(r.kind, Kind::Add | Kind::Del | Kind::Msg) && !r.free && !r.cont).count();
+                        let changed = self
+                            .rows
+                            .iter()
+                            .filter(|r| {
+                                matches!(r.kind, Kind::Add | Kind::Del | Kind::Msg)
+                                    && !r.free
+                                    && !r.cont
+                            })
+                            .count();
                         if !self.no_patch() && changed > 0 {
-                            let read = self.rows.iter().filter(|r| r.read && !r.free && !r.cont).count();
+                            let read = self
+                                .rows
+                                .iter()
+                                .filter(|r| r.read && !r.free && !r.cont)
+                                .count();
                             text += &format!(" {read}/{changed}");
                         }
                     }
@@ -12545,7 +14688,11 @@ impl App {
                         }
                     }
                     if self.whole_files && !self.no_patch() {
-                        text += if self.whole_reading() { " · whole files: reading…" } else { " · whole files" };
+                        text += if self.whole_reading() {
+                            " · whole files: reading…"
+                        } else {
+                            " · whole files"
+                        };
                     }
                 }
                 // On a screen of interdiffs, their view when it is not the
@@ -12573,11 +14720,21 @@ impl App {
                 text += &format!(" · {d}…");
             }
         }
-        if self.bg.judging.as_ref().is_some_and(|(n, _)| *n == self.stack) {
+        if self
+            .bg
+            .judging
+            .as_ref()
+            .is_some_and(|(n, _)| *n == self.stack)
+        {
             text += " · checking…";
         }
         let mut st = color::bar();
-        if let Some(why) = self.judged.as_ref().filter(|j| j.name == self.stack).and_then(|j| j.why.as_ref()) {
+        if let Some(why) = self
+            .judged
+            .as_ref()
+            .filter(|j| j.name == self.stack)
+            .and_then(|j| j.why.as_ref())
+        {
             text += &format!(" · {why}");
             st = color::warn();
         }
@@ -12586,16 +14743,25 @@ impl App {
         // the mouse is over it, as a line the mouse marks is.
         let button = configure::STACKED.chars().count();
         if self.hovered == Some(Spot::Stacked) {
-            put(buf, area, 1, 0, button, configure::STACKED, st.add_modifier(Modifier::UNDERLINED));
+            put(
+                buf,
+                area,
+                1,
+                0,
+                button,
+                configure::STACKED,
+                st.add_modifier(Modifier::UNDERLINED),
+            );
         }
         spot_in(&self.spots, area, (1, 0, button, 1), Spot::Stacked);
         // On the right, how far the review of the stack is: as much of it
         // as the rest leaves room for.
         let used = text.chars().count();
         let right = match (&self.progress, self.db.head(&self.stack)) {
-            (Some(((name, _), p)), Some(_)) if *name == self.stack => {
-                p.said().into_iter().find(|said| used + 3 + said.chars().count() < w)
-            }
+            (Some(((name, _), p)), Some(_)) if *name == self.stack => p
+                .said()
+                .into_iter()
+                .find(|said| used + 3 + said.chars().count() < w),
             _ => None,
         };
         if let Some(said) = right {
@@ -12727,7 +14893,13 @@ impl App {
             (Screen::Main, Some(Action::GoToNote)) => "enter: go to it · ",
             (Screen::Main, Some(Action::Reply)) => "enter: reply · ",
             (Screen::Main, Some(Action::EditMine)) => "enter: edit it · ",
-            (Screen::Main, Some(Action::OpenStream)) if self.picked().is_some_and(|c| self.pushing(&c.change, &c.id)) => "enter: what mach writes · ",
+            (Screen::Main, Some(Action::OpenStream))
+                if self
+                    .picked()
+                    .is_some_and(|c| self.pushing(&c.change, &c.id)) =>
+            {
+                "enter: what mach writes · "
+            }
             (Screen::Main, Some(Action::OpenStream)) => "enter: what the agent writes · ",
             (Screen::Main, Some(Action::Expand)) => "enter: expand it · ",
             (Screen::Main, Some(_)) => "enter: comment · ",
@@ -12750,14 +14922,27 @@ impl App {
             // the settings map them, and so are those said.
             let typed = matches!(self.mode, Mode::Edit(_) | Mode::Lines(_) | Mode::Prompt(_))
                 || (self.screen == Screen::Search && matches!(self.mode, Mode::Normal));
-            format!(" {}", if typed { self.hint() } else { self.say_keys(self.hint()) })
+            format!(
+                " {}",
+                if typed {
+                    self.hint()
+                } else {
+                    self.say_keys(self.hint())
+                }
+            )
         } else if matches!(self.mode, Mode::Moving { .. }) {
             // Refused, and still moving: why, cut short if it must be, and
             // the keys that go on from here, never cut.
             let on = self.say_keys(" · ↑↓: elsewhere · esc: leave it where it was".into());
             let room = w.saturating_sub(1 + on.chars().count());
             let why = if self.status.chars().count() > room {
-                format!("{}…", self.status.chars().take(room.saturating_sub(1)).collect::<String>())
+                format!(
+                    "{}…",
+                    self.status
+                        .chars()
+                        .take(room.saturating_sub(1))
+                        .collect::<String>()
+                )
             } else {
                 self.status.clone()
             };
@@ -12770,23 +14955,48 @@ impl App {
 
     fn draw_menu(&mut self, buf: &mut Buffer, body: Rect) {
         let turned = self.turned(Wheeled::Menu);
-        let Mode::Menu(m) = &mut self.mode else { return };
+        let Mode::Menu(m) = &mut self.mode else {
+            return;
+        };
         // Opened by a click, it may be drawn anywhere between the top bar and
         // the status line, over the banner too, to be next to the click.
         // Else it is drawn over the panes.
         let screen = buf.area;
         let area = match m.at {
-            Some(_) => Rect::new(screen.x, screen.y + 1, screen.width, screen.height.saturating_sub(2)),
+            Some(_) => Rect::new(
+                screen.x,
+                screen.y + 1,
+                screen.width,
+                screen.height.saturating_sub(2),
+            ),
             None => body,
         };
         let (w, h) = (area.width as usize, area.height as usize);
         // The first dropdowns in one column, past the longest label that has
         // one.
-        let pad = m.items.iter().filter(|i| !i.choices.is_empty()).map(|i| i.label.chars().count()).max().unwrap_or(0);
-        let widest = m.items.iter().map(|i| i.row(pad).0.chars().count()).max().unwrap_or(0);
+        let pad = m
+            .items
+            .iter()
+            .filter(|i| !i.choices.is_empty())
+            .map(|i| i.label.chars().count())
+            .max()
+            .unwrap_or(0);
+        let widest = m
+            .items
+            .iter()
+            .map(|i| i.row(pad).0.chars().count())
+            .max()
+            .unwrap_or(0);
         // A note of short lines, as a review's summary, each line in full.
-        let note_w = m.note.as_deref().map_or(0, |n| n.lines().map(|l| l.chars().count()).max().unwrap_or(0).min(60));
-        let bw = (widest.max(note_w).max(m.title.chars().count() + 2).max(24) + 4).min(w.saturating_sub(2));
+        let note_w = m.note.as_deref().map_or(0, |n| {
+            n.lines()
+                .map(|l| l.chars().count())
+                .max()
+                .unwrap_or(0)
+                .min(60)
+        });
+        let bw = (widest.max(note_w).max(m.title.chars().count() + 2).max(24) + 4)
+            .min(w.saturating_sub(2));
         // A line of its own for each line of the note, in the note's colour,
         // or in its parts' own styles, folded at the same places.
         let fold = bw.saturating_sub(4);
@@ -12795,7 +15005,10 @@ impl App {
                 .enumerate()
                 .flat_map(|(k, l)| match m.painted.iter().find(|(at, _)| *at == k) {
                     Some((_, parts)) => wrap_parts(parts, fold),
-                    None => wrap(l, fold).into_iter().map(|l| vec![(l, color::note())]).collect(),
+                    None => wrap(l, fold)
+                        .into_iter()
+                        .map(|l| vec![(l, color::note())])
+                        .collect(),
                 })
                 .collect()
         });
@@ -12823,28 +15036,83 @@ impl App {
         self.scrolls_on(area, (x, y, bw, bh), Wheeled::Menu);
         // Longer than its box, its scroll bar beside its items, in the box's
         // right border.
-        self.box_bar(Wheeled::Menu, area, (x, y, bw), rows, Shown { top: m.top, rows, all: m.items.len() }, color::meta());
-        for (r, (i, item)) in m.items.iter().enumerate().skip(m.top).take(rows).enumerate() {
+        self.box_bar(
+            Wheeled::Menu,
+            area,
+            (x, y, bw),
+            rows,
+            Shown {
+                top: m.top,
+                rows,
+                all: m.items.len(),
+            },
+            color::meta(),
+        );
+        for (r, (i, item)) in m
+            .items
+            .iter()
+            .enumerate()
+            .skip(m.top)
+            .take(rows)
+            .enumerate()
+        {
             if item.action == Action::Line {
-                put(buf, area, x + 1, y + 1 + r, bw - 2, &"─".repeat(bw - 2), color::meta());
+                put(
+                    buf,
+                    area,
+                    x + 1,
+                    y + 1 + r,
+                    bw - 2,
+                    &"─".repeat(bw - 2),
+                    color::meta(),
+                );
                 continue;
             }
-            spot_in(&self.spots, area, (x + 1, y + 1 + r, bw - 2, 1), Spot::Item(i));
-            let mut st = if item.enabled { Style::new() } else { color::dim() };
+            spot_in(
+                &self.spots,
+                area,
+                (x + 1, y + 1 + r, bw - 2, 1),
+                Spot::Item(i),
+            );
+            let mut st = if item.enabled {
+                Style::new()
+            } else {
+                color::dim()
+            };
             if i == m.sel {
                 st = on_cursor(st);
             }
             let (text, choices) = item.row(pad);
-            put(buf, area, x + 1, y + 1 + r, bw - 2, &fit(&format!(" {text}"), bw - 2), st);
+            put(
+                buf,
+                area,
+                x + 1,
+                y + 1 + r,
+                bw - 2,
+                &fit(&format!(" {text}"), bw - 2),
+                st,
+            );
             // Of more than one dropdown, the one ← → pick in underlined.
             if i == m.sel && item.choices.len() > 1 {
                 let on = m.choice.min(item.choices.len() - 1);
-                let span: Vec<(usize, usize)> = choices.iter().filter(|c| c.0 == on).map(|&(_, _, start, width)| (start, start + width)).collect();
+                let span: Vec<(usize, usize)> = choices
+                    .iter()
+                    .filter(|c| c.0 == on)
+                    .map(|&(_, _, start, width)| (start, start + width))
+                    .collect();
                 if let (Some(&(from, _)), Some(&(_, to))) = (span.first(), span.last())
                     && 1 + from < bw - 2
                 {
                     let part: String = text.chars().skip(from).take(to - from).collect();
-                    put(buf, area, x + 2 + from, y + 1 + r, (to - from).min(bw - 3 - from), &part, st.add_modifier(Modifier::UNDERLINED));
+                    put(
+                        buf,
+                        area,
+                        x + 2 + from,
+                        y + 1 + r,
+                        (to - from).min(bw - 3 - from),
+                        &part,
+                        st.add_modifier(Modifier::UNDERLINED),
+                    );
                 }
             }
             // Each choice a spot of its own, over the item's: a click picks it.
@@ -12852,10 +15120,23 @@ impl App {
             // every line.
             for (d, k, start, width) in choices {
                 if 1 + start < bw - 2 {
-                    spot_in(&self.spots, area, (x + 2 + start, y + 1 + r, width.min(bw - 3 - start), 1), Spot::Choice(i, d, k));
+                    spot_in(
+                        &self.spots,
+                        area,
+                        (x + 2 + start, y + 1 + r, width.min(bw - 3 - start), 1),
+                        Spot::Choice(i, d, k),
+                    );
                     if i != m.sel && item.choices[d].list.get(k).is_some_and(|ch| !ch.enabled) {
                         let part: String = text.chars().skip(start).take(width).collect();
-                        put(buf, area, x + 2 + start, y + 1 + r, width.min(bw - 3 - start), &part, color::dim());
+                        put(
+                            buf,
+                            area,
+                            x + 2 + start,
+                            y + 1 + r,
+                            width.min(bw - 3 - start),
+                            &part,
+                            color::dim(),
+                        );
                     }
                 }
             }
@@ -12863,7 +15144,15 @@ impl App {
         for (k, line) in note.iter().enumerate() {
             let mut at = 0;
             for (text, st) in line {
-                put(buf, area, x + 2 + at, y + 2 + rows + k, fold.saturating_sub(at), text, *st);
+                put(
+                    buf,
+                    area,
+                    x + 2 + at,
+                    y + 2 + rows + k,
+                    fold.saturating_sub(at),
+                    text,
+                    *st,
+                );
                 at += text.chars().count();
             }
         }
@@ -12899,13 +15188,19 @@ impl App {
 
     fn draw_help(&mut self, buf: &mut Buffer, area: Rect) {
         let turned = self.turned(Wheeled::Help);
-        let Mode::Help { lines, top, .. } = &mut self.mode else { return };
+        let Mode::Help { lines, top, .. } = &mut self.mode else {
+            return;
+        };
         let (w, h) = (area.width as usize, area.height as usize);
         let bw = (w * 2 / 3).clamp(30.min(w), 72.min(w));
         let mut text: Vec<(String, Style)> = Vec::new();
         for (i, l) in lines.iter().enumerate() {
             // What enter does is what is asked about: it comes first.
-            let st = if i == 0 { Style::new().add_modifier(Modifier::BOLD) } else { Style::new() };
+            let st = if i == 0 {
+                Style::new().add_modifier(Modifier::BOLD)
+            } else {
+                Style::new()
+            };
             text.extend(wrap(l, bw.saturating_sub(4)).into_iter().map(|l| (l, st)));
         }
         let bh = (text.len() + 2).min(h);
@@ -12920,7 +15215,18 @@ impl App {
         window(buf, area, x, y, bw, bh, "what can I do here", color::meta());
         spot_in(&self.spots, area, (x, y, bw, bh), Spot::Box);
         self.scrolls_on(area, (x, y, bw, bh), Wheeled::Help);
-        self.box_bar(Wheeled::Help, area, (x, y, bw), room, Shown { top: first, rows: room, all: text.len() }, color::meta());
+        self.box_bar(
+            Wheeled::Help,
+            area,
+            (x, y, bw),
+            room,
+            Shown {
+                top: first,
+                rows: room,
+                all: text.len(),
+            },
+            color::meta(),
+        );
         for (k, (l, st)) in text.iter().skip(first).take(room).enumerate() {
             put(buf, area, x + 2, y + 1 + k, bw - 4, l, *st);
         }
@@ -12953,7 +15259,13 @@ impl App {
     /// The editor box for the comment being written in `pane`, if one is,
     /// at `y` of `area`: drawn, and where the terminal's cursor goes, but
     /// while a menu says what to do with it.
-    fn draw_editor(&self, buf: &mut Buffer, area: Rect, y: usize, pane: Focus) -> Option<(u16, u16)> {
+    fn draw_editor(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        y: usize,
+        pane: Focus,
+    ) -> Option<(u16, u16)> {
         let e = self.writing()?;
         if e.pane != pane {
             return None;
@@ -12967,31 +15279,65 @@ impl App {
             Target::Line { preview, .. } => format!("a comment on: {}", short(preview, 30)),
             Target::Reply { .. } => "a reply".to_string(),
             Target::Edit { change, id } => {
-                let reply = self.db.note(change, id).is_some_and(|n| thread_turns(&n.text).len() > 1);
-                format!("your {}: edit it, or add to it", if reply { "reply" } else { "comment" })
+                let reply = self
+                    .db
+                    .note(change, id)
+                    .is_some_and(|n| thread_turns(&n.text).len() > 1);
+                format!(
+                    "your {}: edit it, or add to it",
+                    if reply { "reply" } else { "comment" }
+                )
             }
             Target::Turn { change, id, turn } => {
-                let t = self.db.note(change, id).and_then(|n| all_turns(&n.text).into_iter().nth(*turn));
-                format!("{}: edit it", t.map_or("the turn".into(), |t| t.name(*turn)))
+                let t = self
+                    .db
+                    .note(change, id)
+                    .and_then(|n| all_turns(&n.text).into_iter().nth(*turn));
+                format!(
+                    "{}: edit it",
+                    t.map_or("the turn".into(), |t| t.name(*turn))
+                )
             }
             Target::Rewind { change, id, from } => {
-                let t = self.db.note(change, id).and_then(|n| all_turns(&n.text).into_iter().nth(*from));
-                format!("rewind from {}: write what replaces it", t.map_or("your turn".into(), |t| t.name(*from)))
+                let t = self
+                    .db
+                    .note(change, id)
+                    .and_then(|n| all_turns(&n.text).into_iter().nth(*from));
+                format!(
+                    "rewind from {}: write what replaces it",
+                    t.map_or("your turn".into(), |t| t.name(*from))
+                )
             }
             Target::About(rev) => format!("a question on @{rev}, for the agent to answer"),
             Target::Answer { .. } => "your answer to the agent's reply".to_string(),
             #[cfg(feature = "try-push")]
-            Target::TaskAnswer { .. } => "your answer to why the agent selected this task".to_string(),
-            Target::ToolAnswer { .. } => "your answer to what the agent said of this tool".to_string(),
+            Target::TaskAnswer { .. } => {
+                "your answer to why the agent selected this task".to_string()
+            }
+            Target::ToolAnswer { .. } => {
+                "your answer to what the agent said of this tool".to_string()
+            }
         };
         spot_in(&self.spots, area, (0, y, w, bh), Spot::Editor);
         self.scrolls_on(area, (0, y, w, bh), Wheeled::Editor);
-        self.edit_box.set(Some(Rect::new(area.x, area.y + y as u16, w as u16, bh as u16)));
+        self.edit_box.set(Some(Rect::new(
+            area.x,
+            area.y + y as u16,
+            w as u16,
+            bh as u16,
+        )));
         let cursor = e.ed.draw(buf, area, 0, y, w, bh, &title, self.esc_does(e));
         // Taller than its box, its scroll bar beside the text, in the box's
         // right border, in the colour of its frame.
         let (top, rows, all) = e.ed.showed();
-        self.box_bar(Wheeled::Editor, area, (0, y, w), rows, Shown { top, rows, all }, color::note());
+        self.box_bar(
+            Wheeled::Editor,
+            area,
+            (0, y, w),
+            rows,
+            Shown { top, rows, all },
+            color::note(),
+        );
         matches!(self.mode, Mode::Edit(_)).then_some(cursor)
     }
 
@@ -13014,7 +15360,10 @@ impl App {
         self.spot(area, (0, 0, w), Spot::Patch(None));
         let Some(s) = self.current().cloned() else {
             let say = if self.db.names().contains(&self.stack.as_str()) {
-                format!("{} is deleted: Undo, in the menu, brings it back", self.stack)
+                format!(
+                    "{} is deleted: Undo, in the menu, brings it back",
+                    self.stack
+                )
             } else {
                 "no stack yet: Space for the ways to make one".to_string()
             };
@@ -13023,7 +15372,10 @@ impl App {
             }
             return None;
         };
-        let editing = self.writing().filter(|e| e.pane == Focus::List).map(|e| e.target.clone());
+        let editing = self
+            .writing()
+            .filter(|e| e.pane == Focus::List)
+            .map(|e| e.target.clone());
         // A comment being written goes under what it is on, the patches
         // below it further down.
         let edit_h = self.editor_height(area, Focus::List);
@@ -13049,7 +15401,13 @@ impl App {
         };
         // HEAD, as it is drawn among the patches (`head_graph`).
         let graph = self.head_graph(s.patches.len());
-        let lead = |at: usize| graph.as_ref().and_then(|g| g.leads.get(at)).cloned().unwrap_or_else(|| (" ".into(), " ".into()));
+        let lead = |at: usize| {
+            graph
+                .as_ref()
+                .and_then(|g| g.leads.get(at))
+                .cloned()
+                .unwrap_or_else(|| (" ".into(), " ".into()))
+        };
         // Each patch's lines: its lead (the mark of its commit in your
         // checkout, or where HEAD forks, the graph), its number, the status
         // of its revision on Phabricator and right after it whether
@@ -13069,10 +15427,18 @@ impl App {
             .enumerate()
             .map(|(at, &i)| {
                 let (said, tag) = &patches[i];
-                let mark = if moving && at == on { " ↕".to_string() } else { format!("{:>2}", at + 1) };
+                let mark = if moving && at == on {
+                    " ↕".to_string()
+                } else {
+                    format!("{:>2}", at + 1)
+                };
                 let status = match (letters, marks, statuses.get(i).copied().unwrap_or_default()) {
                     (0, 0, _) => String::new(),
-                    (_, _, (letter, synced)) => format!("{}{} ", fit(letter.unwrap_or_default(), letters), fit(synced.unwrap_or_default(), marks)),
+                    (_, _, (letter, synced)) => format!(
+                        "{}{} ",
+                        fit(letter.unwrap_or_default(), letters),
+                        fit(synced.unwrap_or_default(), marks)
+                    ),
                 };
                 let (first, next) = lead(at);
                 let head = format!("{first}{mark} {status}");
@@ -13088,8 +15454,14 @@ impl App {
                     .iter()
                     .enumerate()
                     .map(|(k, part)| match k {
-                        0 => format!("{}{tag}", fit(&format!("{head}{part}"), w.saturating_sub(tag_w))),
-                        _ => format!("{next}{}{part}", " ".repeat(head_w.saturating_sub(next.chars().count()))),
+                        0 => format!(
+                            "{}{tag}",
+                            fit(&format!("{head}{part}"), w.saturating_sub(tag_w))
+                        ),
+                        _ => format!(
+                            "{next}{}{part}",
+                            " ".repeat(head_w.saturating_sub(next.chars().count()))
+                        ),
                     })
                     .collect()
             })
@@ -13098,11 +15470,16 @@ impl App {
         // reading, each with its lines left to mark read, as marked now.
         let files = self.files_listed();
         let read = match self.patch_id() {
-            Some(id) if self.reading && !files.is_empty() => Some(self.db.read_keys(&self.db.patch(&id).change)),
+            Some(id) if self.reading && !files.is_empty() => {
+                Some(self.db.read_keys(&self.db.patch(&id).change))
+            }
             _ => None,
         };
         let whitespace = self.cfg.view.whitespace_needs_review;
-        let left = |f: &FileStat| read.as_ref().map(|r| f.to_read(whitespace).filter(|k| !r.contains(*k)).count());
+        let left = |f: &FileStat| {
+            read.as_ref()
+                .map(|r| f.to_read(whitespace).filter(|k| !r.contains(*k)).count())
+        };
         let mut entries: Vec<ListEntry> = Vec::new();
         for (at, (&i, its)) in order.iter().zip(lines).enumerate() {
             entries.push((Listed::Patch(at, i), its));
@@ -13126,8 +15503,16 @@ impl App {
         let moving_head = matches!(self.mode, Mode::MovingHead { .. });
         let on_head = self.on_head();
         if let Some(g) = &graph {
-            let at = entries.iter().position(|(e, _)| matches!(e, Listed::Patch(at, _) if *at == g.slot)).unwrap_or(entries.len());
-            let mut rows: Vec<ListEntry> = g.commits.iter().enumerate().map(|(k, c)| (Listed::Commit(k), vec![c.clone()])).collect();
+            let at = entries
+                .iter()
+                .position(|(e, _)| matches!(e, Listed::Patch(at, _) if *at == g.slot))
+                .unwrap_or(entries.len());
+            let mut rows: Vec<ListEntry> = g
+                .commits
+                .iter()
+                .enumerate()
+                .map(|(k, c)| (Listed::Commit(k), vec![c.clone()]))
+                .collect();
             rows.push((Listed::Head, g.head_lines(w)));
             entries.splice(at..at, rows);
         }
@@ -13165,13 +15550,22 @@ impl App {
         // so that the pane stays as HEAD moves along it.
         let listed_of = self.patch_id().filter(|_| !files.is_empty());
         let kept = self.patches_top.as_ref().map_or(0, |t| match t.entry {
-            Listed::Patch(a, _) => entries.iter().position(|(e, _)| matches!(e, Listed::Patch(b, _) if *b == a)).unwrap_or(t.at),
-            Listed::File(k) if t.of == listed_of => entries.iter().position(|(e, _)| *e == Listed::File(k)).unwrap_or(0),
+            Listed::Patch(a, _) => entries
+                .iter()
+                .position(|(e, _)| matches!(e, Listed::Patch(b, _) if *b == a))
+                .unwrap_or(t.at),
+            Listed::File(k) if t.of == listed_of => entries
+                .iter()
+                .position(|(e, _)| *e == Listed::File(k))
+                .unwrap_or(0),
             Listed::File(k) => {
                 let Some(of) = t.of.as_deref() else { return 0 };
                 let below = self.files_of(of).len().saturating_sub(k);
                 let i = s.patches.iter().position(|p| p == of);
-                match entries.iter().position(|(e, _)| matches!(e, Listed::Patch(_, j) if Some(*j) == i)) {
+                match entries
+                    .iter()
+                    .position(|(e, _)| matches!(e, Listed::Patch(_, j) if Some(*j) == i))
+                {
                     Some(at) if below + t.own_pinned < room => at + 1,
                     _ => 0,
                 }
@@ -13186,7 +15580,8 @@ impl App {
         // below): down from there, from that entry, else a line down would
         // show the same again, and the wheel would never go past HEAD a
         // line at a time.
-        let head_first = matches!(entries.get(kept), Some((Listed::Head, its)) if its.len() == 1) && kept + 1 < entries.len();
+        let head_first = matches!(entries.get(kept), Some((Listed::Head, its)) if its.len() == 1)
+            && kept + 1 < entries.len();
         let kept = match self.turned(Wheeled::Patches) {
             Some(n) if n > 0 && head_first => list_moved(&entries, kept + 1, n),
             Some(n) => list_moved(&entries, kept, n),
@@ -13194,7 +15589,11 @@ impl App {
         };
         let free = self.free(Wheeled::Patches);
         let scrolled = |rows: usize| match free {
-            true => kept.min(list_up_from(&entries, entries.len().saturating_sub(1), rows)),
+            true => kept.min(list_up_from(
+                &entries,
+                entries.len().saturating_sub(1),
+                rows,
+            )),
             false => list_scrolled(&entries, on_entry, kept, rows),
         };
         let mut top = scrolled(room);
@@ -13203,7 +15602,8 @@ impl App {
         // its place; else it is on the pane's edge it is beyond, `↓` (`↑`)
         // saying the patches go on between.
         let head_at = entries.iter().position(|(e, _)| *e == Listed::Head);
-        let head_out = |top: usize, rows: usize| head_at.is_some_and(|k| k < top || k >= end(top, rows));
+        let head_out =
+            |top: usize, rows: usize| head_at.is_some_and(|k| k < top || k >= end(top, rows));
         // The lines left for the entries from `top`, the lines pinned aside.
         let mut rows = room;
         let mut head_line = head_out(top, room);
@@ -13221,7 +15621,9 @@ impl App {
         // out of sight, keeps the line it takes. Not while the pane stays
         // where the wheel left it: the file may be out of sight too.
         let own_at = match entries.get(on_entry) {
-            Some((Listed::File(_), _)) => entries.iter().position(|(e, _)| matches!(e, Listed::Patch(at, _) if *at == on)),
+            Some((Listed::File(_), _)) => entries
+                .iter()
+                .position(|(e, _)| matches!(e, Listed::Patch(at, _) if *at == on)),
             _ => None,
         };
         let mut own_pinned = 0;
@@ -13241,7 +15643,9 @@ impl App {
         let mut pinned: Option<(bool, String)> = None;
         // Pinned, HEAD's row has no graph beside it, and says where HEAD
         // is alone.
-        let plain = graph.as_ref().map_or(String::new(), |g| format!(" ▶ {}", g.head_pinned));
+        let plain = graph
+            .as_ref()
+            .map_or(String::new(), |g| format!(" ▶ {}", g.head_pinned));
         if let Some(k) = head_at.filter(|_| head_line) {
             // Just above, in its place, as long as it takes no more than the
             // line pinned would.
@@ -13254,17 +15658,32 @@ impl App {
             }
         }
         let top_entry = entries.get(top).map(|(e, _)| *e);
-        self.patches_top = top_entry.map(|entry| ListTop { entry, of: listed_of.filter(|_| matches!(entry, Listed::File(_))), at: top, own_pinned });
+        self.patches_top = top_entry.map(|entry| ListTop {
+            entry,
+            of: listed_of.filter(|_| matches!(entry, Listed::File(_))),
+            at: top,
+            own_pinned,
+        });
         if let Some((true, line)) = &pinned {
             put(buf, area, 0, y, w, &fit(line, w), color::meta());
             y += 1;
         }
-        let bottom = if matches!(pinned, Some((false, _))) { h.saturating_sub(1) } else { h };
+        let bottom = if matches!(pinned, Some((false, _))) {
+            h.saturating_sub(1)
+        } else {
+            h
+        };
         // The cursor on the pick, in this pane, or on a patch being moved;
         // else the pick as it is in a pane the cursor is not in: on the
         // banner, it is in none.
         let here = (self.focus == Focus::List && !self.on_banner) || moving;
-        let pick = |st: Style| if here { on_cursor(st) } else { st.patch(color::picked()) };
+        let pick = |st: Style| {
+            if here {
+                on_cursor(st)
+            } else {
+                st.patch(color::picked())
+            }
+        };
         // A patch's lines: the patch picked, unless one of its files is the
         // pick, or HEAD's row.
         let patch_st = |at: usize| {
@@ -13289,8 +15708,18 @@ impl App {
         // header, in the line on its right: the lines of the entries before
         // the first shown, of the room left for them, of all of them.
         let lines = |es: &[ListEntry]| es.iter().map(|(_, its)| its.len()).sum::<usize>();
-        let shown = Shown { top: lines(&entries[..top.min(entries.len())]), rows: bottom.saturating_sub(y), all: lines(&entries) };
-        self.pane_bar(Wheeled::Patches, area, buf.area, (1, h.saturating_sub(1)), shown);
+        let shown = Shown {
+            top: lines(&entries[..top.min(entries.len())]),
+            rows: bottom.saturating_sub(y),
+            all: lines(&entries),
+        };
+        self.pane_bar(
+            Wheeled::Patches,
+            area,
+            buf.area,
+            (1, h.saturating_sub(1)),
+            shown,
+        );
         for (entry, its) in entries.iter().skip(top) {
             if y >= bottom {
                 break;
@@ -13298,7 +15727,11 @@ impl App {
             let (at, i) = match *entry {
                 Listed::Patch(at, i) => (at, i),
                 Listed::File(k) => {
-                    let st = if file_pick == Some(k) { pick(Style::new()) } else { Style::new() };
+                    let st = if file_pick == Some(k) {
+                        pick(Style::new())
+                    } else {
+                        Style::new()
+                    };
                     put(buf, area, 0, y, w, &its[0], st);
                     self.spot(area, (0, y, w), Spot::File(k));
                     y += 1;
@@ -13380,7 +15813,9 @@ impl App {
         let on = match (&self.mode, &h.at) {
             (Mode::MovingHead { to }, _) => return Some(plain(*to, '↕', pinned.clone())),
             (_, At::Elsewhere) => return Some(plain(0, '▶', format!("{pinned}: off the stack"))),
-            (Mode::Moving { .. }, At::Stack(on)) => return Some(plain(on.commits.len(), '▶', pinned.clone())),
+            (Mode::Moving { .. }, At::Stack(on)) => {
+                return Some(plain(on.commits.len(), '▶', pinned.clone()));
+            }
             (_, At::Stack(on)) => on,
         };
         let said = match h.locked() {
@@ -13388,7 +15823,8 @@ impl App {
             l => format!("{pinned} · locked below patch {l}"),
         };
         let k = on.commits.len().min(n);
-        let sign = |i: usize, none: &str| h.mark(i).map_or(none.to_string(), |m| m.sign().to_string());
+        let sign =
+            |i: usize, none: &str| h.mark(i).map_or(none.to_string(), |m| m.sign().to_string());
         // On the stack: as the patches are, each commit's mark before its
         // patch's number.
         if on.above.is_empty() {
@@ -13410,14 +15846,32 @@ impl App {
         let leads = (0..n)
             .map(|i| match i < k {
                 true => (sign(i, "●"), " ".to_string()),
-                false => (format!("{}●", graph(!head_first, i == k)), format!("{} ", graph(!head_first, false))),
+                false => (
+                    format!("{}●", graph(!head_first, i == k)),
+                    format!("{} ", graph(!head_first, false)),
+                ),
             })
             .collect();
-        let shown = if head_n <= crate::head::SUBJECTS { head_n } else { crate::head::SUBJECTS - 1 };
-        let mut commits: Vec<String> = on.subjects.iter().take(shown).enumerate().map(|(j, s)| format!("{}○ {s}", graph(head_first, j == 0))).collect();
+        let shown = if head_n <= crate::head::SUBJECTS {
+            head_n
+        } else {
+            crate::head::SUBJECTS - 1
+        };
+        let mut commits: Vec<String> = on
+            .subjects
+            .iter()
+            .take(shown)
+            .enumerate()
+            .map(|(j, s)| format!("{}○ {s}", graph(head_first, j == 0)))
+            .collect();
         if head_n > shown {
             let more = head_n - shown;
-            commits.push(format!("{}○ … {} more commit{}", graph(head_first, false), crate::paint::thousands(more), if more == 1 { "" } else { "s" }));
+            commits.push(format!(
+                "{}○ … {} more commit{}",
+                graph(head_first, false),
+                crate::paint::thousands(more),
+                if more == 1 { "" } else { "s" }
+            ));
         }
         Some(Graph {
             leads,
@@ -13447,13 +15901,22 @@ impl App {
         let w = area.width as usize;
         let left_w = (w - 1) / 2;
         let left = Rect::new(area.x, area.y, left_w as u16, area.height);
-        let right = Rect::new(area.x + left_w as u16 + 1, area.y, (w - 1 - left_w) as u16, area.height);
+        let right = Rect::new(
+            area.x + left_w as u16 + 1,
+            area.y,
+            (w - 1 - left_w) as u16,
+            area.height,
+        );
         for y in 0..area.height {
             buf.set_string(area.x + left_w as u16, area.y + y, "│", color::meta());
         }
         // Each half a region of its own, for text selected in StackED.
         self.areas.borrow_mut().extend([left, right]);
-        let (here, there) = if self.in_right() { (right, left) } else { (left, right) };
+        let (here, there) = if self.in_right() {
+            (right, left)
+        } else {
+            (left, right)
+        };
         self.scrolls_in(here, Wheeled::Middle);
         self.scrolls_in(there, Wheeled::Beside);
         let cursor = self.draw_patch(buf, here);
@@ -13466,7 +15929,9 @@ impl App {
     /// cursor drawn as a pane's pick; its own in the middle's fields
     /// meanwhile.
     fn draw_beside(&mut self, buf: &mut Buffer, area: Rect) {
-        let Some(h) = self.halves.as_mut() else { return };
+        let Some(h) = self.halves.as_mut() else {
+            return;
+        };
         let mut other = std::mem::take(&mut *h.other);
         self.swap_half(&mut other);
         self.drawing_beside = true;
@@ -13484,7 +15949,11 @@ impl App {
         self.mid_h = h;
         let layout = self.drawn_layout(w);
         let half = w.saturating_sub(3) / 2;
-        let margin = if self.reading && !self.no_patch() { MARGIN_W } else { 0 };
+        let margin = if self.reading && !self.no_patch() {
+            MARGIN_W
+        } else {
+            0
+        };
         let fold = match layout {
             Layout::Unified => w,
             _ => half,
@@ -13514,23 +15983,43 @@ impl App {
         // comment it answers, which then shows. Its box takes `gap` lines
         // there, and what it would hide comes after it.
         let anchor = if beside { None } else { self.editor_anchor() };
-        let gap = if anchor.is_some() { self.editor_height(area, Focus::Diff) } else { 0 };
+        let gap = if anchor.is_some() {
+            self.editor_height(area, Focus::Diff)
+        } else {
+            0
+        };
         let mut editor_y: Option<usize> = None;
         // Read on with Space: the row the cursor went on to, on the line it
         // was on, as long as the rows are those it was in.
-        let keep = self.keep.take().filter(|(built, ..)| anchor.is_none() && self.built.as_ref() == Some(built)).map(|(_, j, y)| (j, y));
+        let keep = self
+            .keep
+            .take()
+            .filter(|(built, ..)| anchor.is_none() && self.built.as_ref() == Some(built))
+            .map(|(_, j, y)| (j, y));
         // Not while the cursor is on the banner: it comes back there. The
         // other half draws its pick wherever the cursor is.
-        let lit = |i: usize, app: &App| i == app.cursor && (app.drawing_beside || (app.focus != Focus::List && !app.on_banner));
+        let lit = |i: usize, app: &App| {
+            i == app.cursor && (app.drawing_beside || (app.focus != Focus::List && !app.on_banner))
+        };
         // A patch's title, its message's first line: on the first line of
         // the middle once it is scrolled past, the rows under it.
-        let title = if self.no_patch() { None } else { self.rows.iter().position(|r| r.msg_at == Some(0) && r.note.is_none()) };
+        let title = if self.no_patch() {
+            None
+        } else {
+            self.rows
+                .iter()
+                .position(|r| r.msg_at == Some(0) && r.note.is_none())
+        };
         // Scrolled by the wheel: its view moved by the lines it turned, as
         // far as its last row on the bottom line, where the arrows stop it.
         // Until the next key, the view then stays where the wheel left it:
         // the cursor goes on the row under the mouse, and may be out of
         // sight where the mouse is over no row of its own.
-        let turned = self.turned(if beside { Wheeled::Beside } else { Wheeled::Middle });
+        let turned = self.turned(if beside {
+            Wheeled::Beside
+        } else {
+            Wheeled::Middle
+        });
         let free = self.free(Wheeled::Middle);
         // Each row drawn: the line of the pane it is on, and where it starts.
         let mut drawn: Vec<(usize, usize, usize)> = Vec::new();
@@ -13547,7 +16036,8 @@ impl App {
                 // As the review's pane scrolls (`wheel::scrolled`): the
                 // title pinned at the end taking a row of the pane there.
                 let end = self.rows.len().saturating_sub(h);
-                self.top = wheel::wheeled(h - pinned(end) as usize, self.rows.len(), self.top, turned);
+                self.top =
+                    wheel::wheeled(h - pinned(end) as usize, self.rows.len(), self.top, turned);
                 // The anchor, a third down, and the box under it, in sight;
                 // else the cursor, unless free.
                 let sight = match anchor {
@@ -13565,7 +16055,11 @@ impl App {
                     };
                     self.top = wheel::in_sight(h - 1, self.top, &sight);
                 }
-                shown = Shown { top: self.top, rows: h - pinned(self.top) as usize, all: self.rows.len() };
+                shown = Shown {
+                    top: self.top,
+                    rows: h - pinned(self.top) as usize,
+                    all: self.rows.len(),
+                };
                 let mut y = 0;
                 if pinned(self.top)
                     && let Some(t) = title
@@ -13590,7 +16084,9 @@ impl App {
                 let (lines, index) = split_lines(&self.rows);
                 let cur = *index.get(&anchor.unwrap_or(self.cursor)).unwrap_or(&0);
                 let at = anchor.and_then(|a| index.get(&a).copied());
-                let pinned = |top: usize| h > 2 && title.and_then(|t| index.get(&t)).is_some_and(|&l| top > l);
+                let pinned = |top: usize| {
+                    h > 2 && title.and_then(|t| index.get(&t)).is_some_and(|&l| top > l)
+                };
                 let mut top = *index.get(&self.top).unwrap_or(&0);
                 if let Some((j, y)) = keep
                     && let Some(&k) = index.get(&j)
@@ -13599,13 +16095,21 @@ impl App {
                 }
                 let end = lines.len().saturating_sub(h);
                 top = wheel::wheeled(h - pinned(end) as usize, lines.len(), top, turned);
-                let sight = if anchor.is_some() || !free { Sight::Span(cur..cur + 1 + gap) } else { Sight::Nothing };
+                let sight = if anchor.is_some() || !free {
+                    Sight::Span(cur..cur + 1 + gap)
+                } else {
+                    Sight::Nothing
+                };
                 top = wheel::in_sight(h, top, &sight);
                 if pinned(top) {
                     top = wheel::in_sight(h - 1, top, &sight);
                 }
                 self.top = lines.get(top).map_or(0, split_row);
-                shown = Shown { top, rows: h - pinned(top) as usize, all: lines.len() };
+                shown = Shown {
+                    top,
+                    rows: h - pinned(top) as usize,
+                    all: lines.len(),
+                };
                 let mut y = 0;
                 if pinned(top)
                     && let Some(t) = title
@@ -13642,14 +16146,18 @@ impl App {
             Layout::Compact => {
                 let p = self.panes.clone();
                 // The title above both panes: pinned, the panes under it.
-                let above = |pos: &HashMap<usize, usize>, top: usize| title.and_then(|t| pos.get(&t)).is_some_and(|&k| k < top);
-                let pinned = |c: &Compact| h > 2 && above(&p.lpos, c.top[0]) && above(&p.rpos, c.top[1]);
+                let above = |pos: &HashMap<usize, usize>, top: usize| {
+                    title.and_then(|t| pos.get(&t)).is_some_and(|&k| k < top)
+                };
+                let pinned =
+                    |c: &Compact| h > 2 && above(&p.lpos, c.top[0]) && above(&p.rpos, c.top[1]);
                 // Read on with Space: the row on the line of the screen the
                 // cursor was on, a line lower in the panes once they pin the
                 // title over them. On a screen shorter than the cursor's
                 // line, its row on the last line, kept in sight rather than
                 // another row taken for it.
-                let shorter = anchor.is_none() && self.compact.y >= h - pinned(&self.compact) as usize;
+                let shorter =
+                    anchor.is_none() && self.compact.y >= h - pinned(&self.compact) as usize;
                 let keep = keep.or_else(|| shorter.then_some((self.cursor, h - 1)));
                 if let Some((j, y)) = keep {
                     self.compact.keep(&p, j, y, h);
@@ -13678,9 +16186,7 @@ impl App {
                 {
                     self.cursor = row;
                 }
-                if pin
-                    && let Some(t) = title
-                {
+                if pin && let Some(t) = title {
                     self.draw_title(buf, area, w, t);
                 }
                 let scroll = self.compact.scroll;
@@ -13691,8 +16197,16 @@ impl App {
                     Scroll::Right => 1,
                     Scroll::Both => usize::from(p.right.len() >= p.left.len()),
                 };
-                let lines = if side == 0 { p.left.len() } else { p.right.len() };
-                shown = Shown { top: self.compact.top[side], rows: panes_h, all: lines };
+                let lines = if side == 0 {
+                    p.left.len()
+                } else {
+                    p.right.len()
+                };
+                shown = Shown {
+                    top: self.compact.top[side],
+                    rows: panes_h,
+                    all: lines,
+                };
                 // The lines after the anchor's, under the box.
                 let mut shift = pin as usize;
                 for (k, (l, r)) in self.compact.lines(&p, lines_h).into_iter().enumerate() {
@@ -13704,7 +16218,10 @@ impl App {
                     if y >= h {
                         break;
                     }
-                    let on = k == self.compact.y && self.focus != Focus::List && !self.on_banner && anchor.is_none();
+                    let on = k == self.compact.y
+                        && self.focus != Focus::List
+                        && !self.on_banner
+                        && anchor.is_none();
                     if l.is_none() && r.is_none() {
                         continue;
                     }
@@ -13761,13 +16278,25 @@ impl App {
     /// What a click on row `i` of the middle is on: in the other half of
     /// the middle split in two, while it is drawn, its row.
     fn row_spot(&self, i: usize) -> Spot {
-        if self.drawing_beside { Spot::Beside(i) } else { Spot::Row(i) }
+        if self.drawing_beside {
+            Spot::Beside(i)
+        } else {
+            Spot::Row(i)
+        }
     }
 
     /// The patch's title, row `t`, on the first line of the middle at
     /// `area`, `w` wide: its row is scrolled past. A click on it goes to it.
     fn draw_title(&self, buf: &mut Buffer, area: Rect, w: usize, t: usize) {
-        put(buf, area, 0, 0, w, &fit(&self.rows[t].text, w), color::header());
+        put(
+            buf,
+            area,
+            0,
+            0,
+            w,
+            &fit(&self.rows[t].text, w),
+            color::header(),
+        );
         self.spot(area, (0, 0, w), self.row_spot(t));
     }
 
@@ -13794,7 +16323,10 @@ impl App {
         }
         let tw = w.saturating_sub(x0 - x);
         let parts = match selected && self.drawing_beside {
-            true => row_parts(row, false).into_iter().map(|(text, st)| (text, st.patch(color::picked()))).collect(),
+            true => row_parts(row, false)
+                .into_iter()
+                .map(|(text, st)| (text, st.patch(color::picked())))
+                .collect(),
             false => row_parts(row, selected),
         };
         put_parts(buf, area, x0, y, tw, &parts);
@@ -13820,15 +16352,22 @@ impl App {
             return None;
         }
         let first = match &e.target {
-            Target::Line { key, .. } => rows.iter().position(|r| r.key.as_deref() == Some(key) && r.note.is_none())?,
-            Target::Reply { id, .. } | Target::Edit { id, .. } => rows.iter().position(|r| r.note.as_deref() == Some(id))?,
+            Target::Line { key, .. } => rows
+                .iter()
+                .position(|r| r.key.as_deref() == Some(key) && r.note.is_none())?,
+            Target::Reply { id, .. } | Target::Edit { id, .. } => {
+                rows.iter().position(|r| r.note.as_deref() == Some(id))?
+            }
             // Where the turn written again was, or the turns rewound: under
             // what comes before it, over what comes after, the agent's
             // stream included.
             Target::Turn { id, turn, .. } | Target::Rewind { id, from: turn, .. } => {
-                return rows
-                    .iter()
-                    .rposition(|r| r.note.as_deref() == Some(id) && !r.is_reference() && !r.stream && r.turn.is_none_or(|t| t < *turn));
+                return rows.iter().rposition(|r| {
+                    r.note.as_deref() == Some(id)
+                        && !r.is_reference()
+                        && !r.stream
+                        && r.turn.is_none_or(|t| t < *turn)
+                });
             }
             // Your answer to a reply, in its review: under the thread.
             Target::Answer { run, k } => {
@@ -13842,9 +16381,14 @@ impl App {
         while rows.get(last + 1).is_some_and(|r| r.cont) {
             last += 1;
         }
-        while rows.get(last + 1).is_some_and(|r| matches!(r.kind, Kind::Comment | Kind::Stream)) {
+        while rows
+            .get(last + 1)
+            .is_some_and(|r| matches!(r.kind, Kind::Comment | Kind::Stream))
+        {
             if let Target::Reply { id, .. } | Target::Edit { id, .. } = &e.target
-                && (rows[last + 1].note.as_deref() != Some(id) || rows[last + 1].is_reference() || rows[last + 1].stream)
+                && (rows[last + 1].note.as_deref() != Some(id)
+                    || rows[last + 1].is_reference()
+                    || rows[last + 1].stream)
             {
                 break;
             }
@@ -13863,7 +16407,9 @@ impl App {
         }
         let (w, h) = (area.width as usize, area.height as usize);
         let notes = self.notes();
-        let Some((head, id)) = notes.get(self.note_sel) else { return };
+        let Some((head, id)) = notes.get(self.note_sel) else {
+            return;
+        };
         let head = *head;
         let end = (head..self.rows.len())
             .take_while(|&i| self.rows[i].note.as_ref() == Some(id))
@@ -13875,7 +16421,15 @@ impl App {
         if drawn.iter().any(|d| (head..=end).contains(&d.0)) {
             for &(i, y, x) in drawn {
                 if (head..=end).contains(&i) {
-                    put(buf, area, x, y, 1, "▶", by_style(self.rows[i].by.as_ref()).add_modifier(Modifier::BOLD));
+                    put(
+                        buf,
+                        area,
+                        x,
+                        y,
+                        1,
+                        "▶",
+                        by_style(self.rows[i].by.as_ref()).add_modifier(Modifier::BOLD),
+                    );
                 }
             }
             return;
@@ -13884,7 +16438,10 @@ impl App {
         // The line it is on, every piece of it folded, then its thread, as
         // much as a third of the pane.
         let mut rows: Vec<&Row> = Vec::new();
-        if let Some(a) = head.checked_sub(1).filter(|&a| self.rows[a].note.is_none() && self.rows[a].key.is_some()) {
+        if let Some(a) = head
+            .checked_sub(1)
+            .filter(|&a| self.rows[a].note.is_none() && self.rows[a].key.is_some())
+        {
             let first = (0..=a).rev().find(|&k| !self.rows[k].cont).unwrap_or(a);
             rows.extend(&self.rows[first..=a]);
         }
@@ -13895,12 +16452,25 @@ impl App {
         let y0 = if above { 0 } else { h.saturating_sub(bh) };
         let n = notes.len();
         let rule = self.say_keys(if above {
-            format!("▲ comment {} of {n}, above · enter: go to it ", self.note_sel + 1)
+            format!(
+                "▲ comment {} of {n}, above · enter: go to it ",
+                self.note_sel + 1
+            )
         } else {
-            format!("▼ comment {} of {n}, below · enter: go to it ", self.note_sel + 1)
+            format!(
+                "▼ comment {} of {n}, below · enter: go to it ",
+                self.note_sel + 1
+            )
         });
-        let rule = format!("{rule}{}", "─".repeat(w.saturating_sub(rule.chars().count())));
-        let (rule_y, rows_y) = if above { (y0 + rows.len(), y0) } else { (y0, y0 + 1) };
+        let rule = format!(
+            "{rule}{}",
+            "─".repeat(w.saturating_sub(rule.chars().count()))
+        );
+        let (rule_y, rows_y) = if above {
+            (y0 + rows.len(), y0)
+        } else {
+            (y0, y0 + 1)
+        };
         put(buf, area, 0, rule_y, w, &rule, color::meta());
         for (k, row) in rows.iter().enumerate() {
             put_parts(buf, area, 0, rows_y + k, w, &row_parts(row, false));
@@ -13918,16 +16488,37 @@ impl App {
         // The filter showing the closed ones, each as it was, as the middle
         // shows it.
         let closed: HashMap<String, Note> = match self.show {
-            Show::Closed => self.closed().into_iter().map(|(_, n)| (n.id.clone(), n)).collect(),
+            Show::Closed => self
+                .closed()
+                .into_iter()
+                .map(|(_, n)| (n.id.clone(), n))
+                .collect(),
             _ => HashMap::new(),
         };
-        let all: Vec<Note> = notes.iter().filter_map(|(_, id)| self.db.note(&change, id).cloned().or_else(|| closed.get(id).cloned())).collect();
+        let all: Vec<Note> = notes
+            .iter()
+            .filter_map(|(_, id)| {
+                self.db
+                    .note(&change, id)
+                    .cloned()
+                    .or_else(|| closed.get(id).cloned())
+            })
+            .collect();
         let with = all
             .iter()
-            .filter(|n| busy.get(&(n.change.clone(), n.id.clone())).is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_none()))
+            .filter(|n| {
+                busy.get(&(n.change.clone(), n.id.clone()))
+                    .is_some_and(|(_, run)| self.db.git_worktree_locked_cache_of(run).is_none())
+            })
             .count();
-        let to_read = all.iter().filter(|n| self.shows(Show::ToRead, n, &busy, false)).count();
-        let to_review = all.iter().filter(|n| self.shows(Show::ToReview, n, &busy, false)).count();
+        let to_read = all
+            .iter()
+            .filter(|n| self.shows(Show::ToRead, n, &busy, false))
+            .count();
+        let to_review = all
+            .iter()
+            .filter(|n| self.shows(Show::ToReview, n, &busy, false))
+            .count();
         let total = self.subject_notes().len();
         // Listing nothing, it says what the filter is, and that it lists
         // nothing: the line under it says why.
@@ -13954,7 +16545,11 @@ impl App {
         self.spot(area, (0, 0, w), Spot::NotesHead);
         // Nothing listed: why, under the header, as the pane is wide.
         if all.is_empty() {
-            for (k, l) in wrap(&self.nothing_listed(), w.saturating_sub(2)).iter().take(h.saturating_sub(1)).enumerate() {
+            for (k, l) in wrap(&self.nothing_listed(), w.saturating_sub(2))
+                .iter()
+                .take(h.saturating_sub(1))
+                .enumerate()
+            {
                 put(buf, area, 1, 1 + k, w.saturating_sub(1), l, color::dim());
             }
             return None;
@@ -13966,7 +16561,10 @@ impl App {
             Focus::Notes => None,
             _ => self.note_at_cursor(),
         };
-        let editing = self.writing().filter(|e| e.pane == Focus::Notes).map(|e| e.target.clone());
+        let editing = self
+            .writing()
+            .filter(|e| e.pane == Focus::Notes)
+            .map(|e| e.target.clone());
         // A comment's lines: compact, its mark, who and where; expanded, the
         // first line of what was said last too.
         let per = if self.comments == Pane::Compact { 1 } else { 2 };
@@ -13979,7 +16577,11 @@ impl App {
         // Scrolled by the wheel: as many comments further as the lines it
         // turned take, one at least; and since, until a key, where the
         // wheel left it, the one lit in sight or not.
-        let mut first = self.notes_top.as_ref().filter(|(c, _)| *c == change).map_or(0, |(_, k)| *k);
+        let mut first = self
+            .notes_top
+            .as_ref()
+            .filter(|(c, _)| *c == change)
+            .map_or(0, |(_, k)| *k);
         if let Some(n) = self.turned(Wheeled::Notes) {
             let comments = n.unsigned_abs().div_ceil(per) as isize;
             first = moved(first, comments * n.signum(), all.len().saturating_sub(fits));
@@ -13995,7 +16597,17 @@ impl App {
         self.notes_top = Some((change, first));
         // More comments than it has room for: its scroll bar beside them,
         // under its header, in its last column, which they then leave to it.
-        let tw = self.pane_bar(Wheeled::Notes, area, buf.area, (1, h.saturating_sub(1)), Shown { top: first, rows: fits, all: all.len() });
+        let tw = self.pane_bar(
+            Wheeled::Notes,
+            area,
+            buf.area,
+            (1, h.saturating_sub(1)),
+            Shown {
+                top: first,
+                rows: fits,
+                all: all.len(),
+            },
+        );
         let held = self.held_replies();
         let mut cursor = None;
         let mut y = 1;
@@ -14020,7 +16632,8 @@ impl App {
             }
             spot_in(&self.spots, area, (0, y, w, per), Spot::Note(i));
             y += per;
-            if matches!(&editing, Some(Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. }) if *change == n.change && *id == n.id) {
+            if matches!(&editing, Some(Target::Reply { change, id } | Target::Edit { change, id } | Target::Turn { change, id, .. } | Target::Rewind { change, id, .. }) if *change == n.change && *id == n.id)
+            {
                 cursor = self.draw_editor(buf, area, y, Focus::Notes);
                 y += edit_h;
             }
@@ -14048,7 +16661,17 @@ impl App {
                 self.pick_top = self.pick + 1 - h;
             }
         }
-        let w = self.pane_bar(Wheeled::Picks, area, screen, (0, h), Shown { top: self.pick_top, rows: h, all: n });
+        let w = self.pane_bar(
+            Wheeled::Picks,
+            area,
+            screen,
+            (0, h),
+            Shown {
+                top: self.pick_top,
+                rows: h,
+                all: n,
+            },
+        );
         (self.pick_top, w)
     }
 
@@ -14059,7 +16682,11 @@ impl App {
         for (y, (i, l)) in lines.iter().enumerate().skip(top).take(h).enumerate() {
             let s = self.db.node(l.rev).unwrap();
             let text = format!(" {}@{} {}", l.lanes, l.rev, s.op);
-            let st = if i == self.pick { on_cursor(Style::new()) } else { Style::new() };
+            let st = if i == self.pick {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
             put(buf, area, 0, y, tw, &fit(&text, tw), st);
             self.spot(area, (0, y, w), Spot::Pick(i));
         }
@@ -14067,11 +16694,20 @@ impl App {
 
     fn draw_stacks(&mut self, buf: &mut Buffer, area: Rect) {
         let (w, h) = (area.width as usize, area.height as usize);
-        let stacks: Vec<(String, usize)> = self.db.stacks().iter().map(|s| (s.name.clone(), s.patches.len())).collect();
+        let stacks: Vec<(String, usize)> = self
+            .db
+            .stacks()
+            .iter()
+            .map(|s| (s.name.clone(), s.patches.len()))
+            .collect();
         let (top, tw) = self.list_top(area, buf.area, stacks.len());
         for (y, (i, (name, n))) in stacks.iter().enumerate().skip(top).take(h).enumerate() {
             let text = format!(" {name} ({n} patches)");
-            let st = if i == self.pick { on_cursor(Style::new()) } else { Style::new() };
+            let st = if i == self.pick {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
             put(buf, area, 0, y, tw, &fit(&text, tw), st);
             self.spot(area, (0, y, w), Spot::Pick(i));
         }
@@ -14082,7 +16718,9 @@ impl App {
     fn draw_node(&self, buf: &mut Buffer, area: Rect) {
         let (w, h) = (area.width as usize, area.height as usize);
         let node = match self.screen {
-            Screen::Tree => tree::graph(&self.db, &self.stack).get(self.pick).map(|l| l.rev),
+            Screen::Tree => tree::graph(&self.db, &self.stack)
+                .get(self.pick)
+                .map(|l| l.rev),
             _ => self
                 .db
                 .stacks()
@@ -14098,18 +16736,25 @@ impl App {
                 format!(
                     " {}{}",
                     local_time(s.time),
-                    s.parent.map_or(String::new(), |p| format!(" · edited from @{p}"))
+                    s.parent
+                        .map_or(String::new(), |p| format!(" · edited from @{p}"))
                 ),
                 color::dim(),
             ),
             (String::new(), Style::new()),
         ];
         for (i, id) in s.patches.iter().enumerate() {
-            lines.push((format!(" {:>2} {}", i + 1, self.db.patch(id).title()), Style::new()));
+            lines.push((
+                format!(" {:>2} {}", i + 1, self.db.patch(id).title()),
+                Style::new(),
+            ));
         }
         if self.screen == Screen::Tree {
             lines.push((String::new(), Style::new()));
-            lines.push((self.say_keys(" what this edit changed (space: in full)".into()), color::meta()));
+            lines.push((
+                self.say_keys(" what this edit changed (space: in full)".into()),
+                color::meta(),
+            ));
             let changed: Vec<Diffed> = crate::history::what_changed(&self.db, rev)
                 .into_iter()
                 .filter(|d| d.is_change() && !matches!(d, Diffed::Code(_)))
@@ -14125,13 +16770,24 @@ impl App {
         let (w, h) = (area.width as usize, area.height as usize);
         let list = self.versions_list();
         let (top, tw) = self.list_top(area, buf.area, list.len());
-        let current = self.current().map(|s| s.patches.clone()).unwrap_or_default();
+        let current = self
+            .current()
+            .map(|s| s.patches.clone())
+            .unwrap_or_default();
         for (y, (i, (p, first))) in list.iter().enumerate().skip(top).take(h).enumerate() {
             // The one in the stack, marked; each with the edit that made it.
             let here = if current.contains(&p.id) { "●" } else { " " };
-            let made = first.as_ref().map_or("never in the stack".to_string(), |(r, s)| format!("@{r} {}", s.op));
+            let made = first
+                .as_ref()
+                .map_or("never in the stack".to_string(), |(r, s)| {
+                    format!("@{r} {}", s.op)
+                });
             let text = format!(" v{}{here} {made}", i + 1);
-            let st = if i == self.pick { on_cursor(Style::new()) } else { Style::new() };
+            let st = if i == self.pick {
+                on_cursor(Style::new())
+            } else {
+                Style::new()
+            };
             put(buf, area, 0, y, tw, &fit(&text, tw), st);
             self.spot(area, (0, y, w), Spot::Pick(i));
         }
@@ -14144,18 +16800,42 @@ impl App {
         let (w, h) = (area.width as usize, area.height as usize);
         self.inter_w.set(w);
         let list = self.versions_list();
-        let Some((p, first)) = list.get(self.pick) else { return };
-        let before = self.pick.checked_sub(1).and_then(|i| list.get(i)).filter(|_| !self.whole);
+        let Some((p, first)) = list.get(self.pick) else {
+            return;
+        };
+        let before = self
+            .pick
+            .checked_sub(1)
+            .and_then(|i| list.get(i))
+            .filter(|_| !self.whole);
         let lines = match before {
             Some((before, _)) => ops::interdiff_lines(before, p),
             None => ops::render(p).lines().map(ops::InterLine::from).collect(),
         };
-        let say = if self.whole || self.pick == 0 { "the version whole" } else { "what changed from the version before" };
+        let say = if self.whole || self.pick == 0 {
+            "the version whole"
+        } else {
+            "what changed from the version before"
+        };
         let made = first
             .as_ref()
-            .map_or("never in the stack".to_string(), |(r, s)| format!("@{r} {} · {}", local_time(s.time), s.op));
-        let here = if self.current().is_some_and(|s| s.patches.contains(&p.id)) { ", in the stack" } else { "" };
-        put(buf, area, 0, 0, w, &fit(&format!(" v{}{here} · {say} · {made}", self.pick + 1), w), color::file());
+            .map_or("never in the stack".to_string(), |(r, s)| {
+                format!("@{r} {} · {}", local_time(s.time), s.op)
+            });
+        let here = if self.current().is_some_and(|s| s.patches.contains(&p.id)) {
+            ", in the stack"
+        } else {
+            ""
+        };
+        put(
+            buf,
+            area,
+            0,
+            0,
+            w,
+            &fit(&format!(" v{}{here} · {say} · {made}", self.pick + 1), w),
+            color::file(),
+        );
         let refs: Vec<&ops::InterLine> = lines.iter().collect();
         let drawn: Vec<Parts> = match before {
             // What changed, in the view the pane draws interdiffs in, the two
@@ -14163,10 +16843,27 @@ impl App {
             // change, each version on the stack that first held it.
             Some((before, _)) => {
                 let (old, new) = (format!("v{}", self.pick), format!("v{}", self.pick + 1));
-                let two = interdiffs::Two { old: &old, new: &new, one_base: ops::one_base(&lines, &before.diff, &p.diff) };
+                let two = interdiffs::Two {
+                    old: &old,
+                    new: &new,
+                    one_base: ops::one_base(&lines, &before.diff, &p.diff),
+                };
                 let v = self.inter_in(w);
-                let change = v.change().then(|| self.versions_change(before, p, &refs, [&old, &new]));
-                interdiffs::view_stops(&refs, v, &two, change.as_ref(), (self.change_whole, self.only_changed()), w, 0).into_iter().flat_map(|s| s.lines).collect()
+                let change = v
+                    .change()
+                    .then(|| self.versions_change(before, p, &refs, [&old, &new]));
+                interdiffs::view_stops(
+                    &refs,
+                    v,
+                    &two,
+                    change.as_ref(),
+                    (self.change_whole, self.only_changed()),
+                    w,
+                    0,
+                )
+                .into_iter()
+                .flat_map(|s| s.lines)
+                .collect()
             }
             None => inter_parts(&refs),
         };
@@ -14179,18 +16876,33 @@ impl App {
         let (w, h) = (area.width as usize, area.height as usize);
         let events = self.history();
         // On the record it was on, wherever it now is.
-        if let Some(p) = self.hist_rev.and_then(|r| events.iter().position(|e| e.rev == r)) {
+        if let Some(p) = self
+            .hist_rev
+            .and_then(|r| events.iter().position(|e| e.rev == r))
+        {
             self.pick = p;
         }
         self.pick = self.pick.min(events.len().saturating_sub(1));
         self.hist_rev = events.get(self.pick).map(|e| e.rev);
-        put(buf, area, 0, 0, w, &fit(&format!(" the history of {}, newest first", self.stack), w), color::file());
+        put(
+            buf,
+            area,
+            0,
+            0,
+            w,
+            &fit(&format!(" the history of {}, newest first", self.stack), w),
+            color::file(),
+        );
         let busy = self.busy();
         // Each record, then the comments on it, each its last word and where
         // it stands.
         let mut lines: Vec<(Option<usize>, String, Style)> = Vec::new();
         for (i, e) in events.iter().enumerate() {
-            lines.push((Some(i), format!(" {}{} {}", e.lanes, local_time(e.time), e.text), Style::new()));
+            lines.push((
+                Some(i),
+                format!(" {}{} {}", e.lanes, local_time(e.time), e.text),
+                Style::new(),
+            ));
             for n in self.about(e.rev) {
                 let last = thread_turns(&n.text)
                     .last()
@@ -14204,19 +16916,36 @@ impl App {
                     })
                     .unwrap_or_default();
                 let state = self.tag(&n, &busy);
-                let state = if state.is_empty() { String::new() } else { format!(" · {state}") };
-                lines.push((None, format!(" {}   └ {last}{state}", e.under), by_style(Some(&by_of(&n)))));
+                let state = if state.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {state}")
+                };
+                lines.push((
+                    None,
+                    format!(" {}   └ {last}{state}", e.under),
+                    by_style(Some(&by_of(&n))),
+                ));
             }
         }
-        let editing = self.writing().is_some_and(|e| matches!(e.target, Target::About(_)));
-        let edit_h = if editing { self.editor_height(area, Focus::Diff) } else { 0 };
+        let editing = self
+            .writing()
+            .is_some_and(|e| matches!(e.target, Target::About(_)));
+        let edit_h = if editing {
+            self.editor_height(area, Focus::Diff)
+        } else {
+            0
+        };
         // The picked record in sight, with what is written under it. Scrolled
         // by the wheel, moved by the lines it turned, as far as the last line
         // on the bottom one; and since, until a key, where the wheel left
         // it, the record picked in sight or not.
         self.scrolls_in(area, Wheeled::Picks);
         let h = h.saturating_sub(1);
-        let at = lines.iter().position(|l| l.0 == Some(self.pick)).unwrap_or(0);
+        let at = lines
+            .iter()
+            .position(|l| l.0 == Some(self.pick))
+            .unwrap_or(0);
         let below = lines[at + 1..].iter().take_while(|l| l.0.is_none()).count();
         if let Some(n) = self.turned(Wheeled::Picks) {
             self.pick_top = moved(self.pick_top, n, lines.len().saturating_sub(h));
@@ -14230,7 +16959,17 @@ impl App {
         }
         // Longer than the pane, its scroll bar beside the lines under its
         // title: in the line on its right, else in its last column.
-        let tw = self.pane_bar(Wheeled::Picks, area, buf.area, (1, h), Shown { top: self.pick_top, rows: h, all: lines.len() });
+        let tw = self.pane_bar(
+            Wheeled::Picks,
+            area,
+            buf.area,
+            (1, h),
+            Shown {
+                top: self.pick_top,
+                rows: h,
+                all: lines.len(),
+            },
+        );
         let mut cursor = None;
         let mut y = 1;
         let mut owner = 0;
@@ -14242,7 +16981,11 @@ impl App {
             if y > h {
                 break;
             }
-            let st = if *i == Some(self.pick) { on_cursor(*st) } else { *st };
+            let st = if *i == Some(self.pick) {
+                on_cursor(*st)
+            } else {
+                *st
+            };
             put(buf, area, 0, y, tw, &fit(text, tw), st);
             self.spot(area, (0, y, w), Spot::Pick(owner));
             y += 1;
@@ -14260,18 +17003,37 @@ impl App {
     fn draw_history_diff(&mut self, buf: &mut Buffer, area: Rect) {
         let (w, h) = (area.width as usize, area.height as usize);
         let Some(e) = self.hist_entry() else {
-            put(buf, area, 1, 0, w, "nothing changed the stack yet", color::dim());
+            put(
+                buf,
+                area,
+                1,
+                0,
+                w,
+                "nothing changed the stack yet",
+                color::dim(),
+            );
             return;
         };
         self.scrolls_in(area, Wheeled::HistDiff);
         self.inter_w.set(w);
-        let want = (e.from, e.to, w, self.inter_in(w), self.change_whole, self.inter_lines, self.changes.ended());
+        let want = (
+            e.from,
+            e.to,
+            w,
+            self.inter_in(w),
+            self.change_whole,
+            self.inter_lines,
+            self.changes.ended(),
+        );
         if self.hist_built != Some(want) {
             // The same record drawn otherwise (in another view, at another
             // width, a change read meanwhile): the cursor kept on its line.
             if self.hist_keep.is_none()
-                && self.hist_built.is_some_and(|b| (b.0, b.1) == (e.from, e.to))
-                && let Some(at) = interdiffs::locate(&self.hist_of, self.hist_cursor, self.hist_line)
+                && self
+                    .hist_built
+                    .is_some_and(|b| (b.0, b.1) == (e.from, e.to))
+                && let Some(at) =
+                    interdiffs::locate(&self.hist_of, self.hist_cursor, self.hist_line)
             {
                 self.hist_keep = Some((at, self.hist_cursor.saturating_sub(self.hist_top)));
             }
@@ -14285,16 +17047,33 @@ impl App {
             let say = |rev: Option<usize>| rev.map_or(String::new(), |r| format!("@{r}"));
             let (before, after) = (say(e.from), say(e.to));
             let node = |rev: Option<usize>| rev.and_then(|r| self.db.node(r).ok());
-            let changes = self.stack_changes(&diff, (node(e.from), node(e.to)), [&before, &after], want.3);
+            let changes =
+                self.stack_changes(&diff, (node(e.from), node(e.to)), [&before, &after], want.3);
             let (mut rows, mut of) = (Vec::new(), Vec::new());
-            for stop in interdiffs::stack_stops(&diff, want.3, (&before, &after), w.saturating_sub(1), &changes, (self.change_whole, self.only_changed())) {
+            for stop in interdiffs::stack_stops(
+                &diff,
+                want.3,
+                (&before, &after),
+                w.saturating_sub(1),
+                &changes,
+                (self.change_whole, self.only_changed()),
+            ) {
                 let seen = interdiffs::Seen::from(&stop);
-                for parts in stop.lines.iter().flat_map(|parts| fold_parts(parts, w.saturating_sub(1), 6)) {
+                for parts in stop
+                    .lines
+                    .iter()
+                    .flat_map(|parts| fold_parts(parts, w.saturating_sub(1), 6))
+                {
                     rows.push(parts);
                     of.push(seen.clone());
                 }
             }
-            (self.hist_rows, self.hist_of, self.hist_diff, self.hist_built) = (rows, of, diff, Some(want));
+            (
+                self.hist_rows,
+                self.hist_of,
+                self.hist_diff,
+                self.hist_built,
+            ) = (rows, of, diff, Some(want));
             // Drawn otherwise: the cursor on the line it was on, on its line
             // of the pane.
             self.hist_line = None;
@@ -14311,7 +17090,15 @@ impl App {
             head = head.add_modifier(Modifier::UNDERLINED);
         }
         put(buf, area, 0, 0, w, &fit(&format!(" {}", e.span()), w), head);
-        put(buf, area, 0, 1, w, &fit(&format!(" {} · {}", e.op, local_time(e.time)), w), color::dim());
+        put(
+            buf,
+            area,
+            0,
+            1,
+            w,
+            &fit(&format!(" {} · {}", e.op, local_time(e.time)), w),
+            color::dim(),
+        );
         // The cursor in sight; scrolled by the wheel, moved by the lines it
         // turned, as far as the last line on the bottom one, and since,
         // until a key, where the wheel left it.
@@ -14329,10 +17116,22 @@ impl App {
         // Longer than the pane, its scroll bar beside the lines under the two
         // that say what the record is: in its last column, which its lines,
         // folded a column short of the pane, leave blank.
-        self.pane_bar(Wheeled::HistDiff, area, buf.area, (2, rows), Shown { top: self.hist_top, rows, all: self.hist_rows.len() });
+        self.pane_bar(
+            Wheeled::HistDiff,
+            area,
+            buf.area,
+            (2, rows),
+            Shown {
+                top: self.hist_top,
+                rows,
+                all: self.hist_rows.len(),
+            },
+        );
         for y in 0..rows {
             let i = self.hist_top + y;
-            let Some(parts) = self.hist_rows.get(i) else { break };
+            let Some(parts) = self.hist_rows.get(i) else {
+                break;
+            };
             match focus && i == self.hist_cursor {
                 true => put_parts(buf, area, 0, y + 2, w, &on_cursor_parts(parts)),
                 false => put_parts(buf, area, 0, y + 2, w, parts),
@@ -14358,12 +17157,30 @@ impl App {
             t.scroll = moved(t.scroll, n, t.lines.len().saturating_sub(1));
         }
         let Some(t) = &self.text else { return };
-        put(buf, area, 0, 0, w, &fit(&format!(" {}", t.title), w), color::file());
+        put(
+            buf,
+            area,
+            0,
+            0,
+            w,
+            &fit(&format!(" {}", t.title), w),
+            color::file(),
+        );
         // Longer than the screen, or scrolled past its first line, its
         // scroll bar beside the lines under the title, in the screen's last
         // column, which they then leave to it.
         let rows = h.saturating_sub(1);
-        let tw = self.pane_bar(Wheeled::Text, area, buf.area, (1, rows), Shown { top: t.scroll, rows, all: t.lines.len() });
+        let tw = self.pane_bar(
+            Wheeled::Text,
+            area,
+            buf.area,
+            (1, rows),
+            Shown {
+                top: t.scroll,
+                rows,
+                all: t.lines.len(),
+            },
+        );
         for (y, parts) in t.lines.iter().skip(t.scroll).take(rows).enumerate() {
             put_parts(buf, area, 0, y + 1, tw, parts);
         }
@@ -14380,7 +17197,11 @@ impl App {
                 } else {
                     format!("{:?}", r.state).to_lowercase()
                 };
-                let req = if r.request.is_empty() { String::new() } else { format!(" \"{}\"", r.request) };
+                let req = if r.request.is_empty() {
+                    String::new()
+                } else {
+                    format!(" \"{}\"", r.request)
+                };
                 let st = match r.state {
                     RunState::Failed => color::del(),
                     RunState::Done => Style::new(),
@@ -14436,7 +17257,17 @@ impl App {
         let start = end.saturating_sub(h);
         // Longer than the screen, its scroll bar in the screen's last column,
         // which its lines then leave to it.
-        let tw = self.pane_bar(Wheeled::Transcript, area, buf.area, (0, h), Shown { top: start, rows: h, all: lines.len() });
+        let tw = self.pane_bar(
+            Wheeled::Transcript,
+            area,
+            buf.area,
+            (0, h),
+            Shown {
+                top: start,
+                rows: h,
+                all: lines.len(),
+            },
+        );
         for (y, l) in lines[start..end].iter().enumerate() {
             put(buf, area, 1, y, tw.saturating_sub(1), l, Style::new());
         }
@@ -14457,7 +17288,10 @@ fn reply_file(text: &str, refs: &[String]) -> (String, usize) {
     let mut below = refs_said(refs);
     below.push("# Write your reply above these lines, under the conversation. Lines".into());
     below.push("# starting with # are dropped; with nothing written, nothing is saved.".into());
-    (format!("{}\n\n\n{}\n", above.join("\n"), below.join("\n")), above.len() + 1)
+    (
+        format!("{}\n\n\n{}\n", above.join("\n"), below.join("\n")),
+        above.len() + 1,
+    )
 }
 
 /// What turn `at` of all the turns of `text`, written again in $EDITOR,
@@ -14483,7 +17317,10 @@ fn rewrite_file(text: &str, at: usize, refs: &[String]) -> Option<(String, Vec<S
         below.push("#".into());
     }
     below.extend(refs_said(refs));
-    below.push(format!("# Write {} again above these lines. The lines stacked wrote here,", t.name(at)));
+    below.push(format!(
+        "# Write {} again above these lines. The lines stacked wrote here,",
+        t.name(at)
+    ));
     below.push("# starting with #, are dropped; any other line is yours, # or not. If you".into());
     below.push("# write nothing, or quit without saving, it stays as it was.".into());
     let line = above.len() + 1;
@@ -14503,7 +17340,13 @@ fn said_turns<'a>(turns: impl IntoIterator<Item = &'a Turn>) -> Vec<String> {
     for t in turns {
         out.push(format!("# {}:", who_said(t)));
         let (body, _) = crate::refs::split(&t.body);
-        out.extend(body.lines().map(|l| if l.trim().is_empty() { "#".to_string() } else { format!("#   {l}") }));
+        out.extend(body.lines().map(|l| {
+            if l.trim().is_empty() {
+                "#".to_string()
+            } else {
+                format!("#   {l}")
+            }
+        }));
     }
     out
 }
@@ -14514,7 +17357,12 @@ fn who_said(t: &Turn) -> String {
     match t.role {
         Role::You => "you".into(),
         Role::Agent => crate::thread::agent_at(&t.agent_asked()),
-        Role::Reviewer => t.tag.as_deref().filter(|w| !w.is_empty()).unwrap_or("reviewer").into(),
+        Role::Reviewer => t
+            .tag
+            .as_deref()
+            .filter(|w| !w.is_empty())
+            .unwrap_or("reviewer")
+            .into(),
     }
 }
 
@@ -14524,7 +17372,8 @@ fn refs_said(refs: &[String]) -> Vec<String> {
     if refs.is_empty() {
         return vec![];
     }
-    let mut out = vec!["# The comment's references, to name as @r1, @r{1,2}, @r{2-4} or @r*:".to_string()];
+    let mut out =
+        vec!["# The comment's references, to name as @r1, @r{1,2}, @r{2-4} or @r*:".to_string()];
     out.extend(refs.iter().map(|r| format!("#   {r}")));
     out.push("#".into());
     out
@@ -14556,7 +17405,9 @@ pub fn shows(show: Show, n: &Note, busy: &Busy, held: &Held, gone: bool) -> bool
         Show::ToReview => waits,
         Show::ToRead => to_read,
         // A try push's reply is read-only, as an answer is.
-        Show::ToReadAnswer => to_read && matches!(last_reply_way(&n.text).as_deref(), Some("answer" | "try")),
+        Show::ToReadAnswer => {
+            to_read && matches!(last_reply_way(&n.text).as_deref(), Some("answer" | "try"))
+        }
         Show::ToReadChange => to_read && last_reply_way(&n.text).as_deref() == Some("change"),
         Show::InProgress => with || n.queued.is_some(),
         // Deprecated, kept only to read what older stacked wrote: a comment
@@ -14573,7 +17424,11 @@ pub fn where_was(db: &Db, name: &str, m: &crate::db::Moved) -> String {
     let at = db
         .stack(name)
         .ok()
-        .and_then(|s| s.patches.iter().position(|id| db.patch(id).change == m.change))
+        .and_then(|s| {
+            s.patches
+                .iter()
+                .position(|id| db.patch(id).change == m.change)
+        })
         .map_or("a patch".to_string(), |i| format!("patch {}", i + 1));
     format!("{at} · {}", m.where_said())
 }
@@ -14593,8 +17448,14 @@ pub fn where_on(db: &Db, name: &str, n: &Note) -> String {
     let at = db
         .stack(name)
         .ok()
-        .and_then(|s| s.patches.iter().position(|id| db.patch(id).change == n.change))
-        .map_or("a patch no longer in the stack".to_string(), |i| format!("patch {}", i + 1));
+        .and_then(|s| {
+            s.patches
+                .iter()
+                .position(|id| db.patch(id).change == n.change)
+        })
+        .map_or("a patch no longer in the stack".to_string(), |i| {
+            format!("patch {}", i + 1)
+        });
     let p = db.latest_version(&n.change);
     if n.file == MSG_PATH && p.is_some_and(|p| title_key(p) == n.line) {
         format!("{at}, as a whole")
@@ -14605,7 +17466,10 @@ pub fn where_on(db: &Db, name: &str, n: &Note) -> String {
 
 /// The open comments on each patch a work under review adds, by its
 /// change, for that work's run and the database's count of changes.
-type OnAdded = ((String, usize), std::rc::Rc<std::collections::BTreeMap<String, usize>>);
+type OnAdded = (
+    (String, usize),
+    std::rc::Rc<std::collections::BTreeMap<String, usize>>,
+);
 
 /// What a comment's first line says of where it stands: with claude,
 /// ready, failed, replied, moved, and what its answer opened. With the
@@ -14615,11 +17479,17 @@ type OnAdded = ((String, usize), std::rc::Rc<std::collections::BTreeMap<String, 
 pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
     let mut parts = Vec::new();
     // Its workspace kept for you: where, first; then where its work stands.
-    let kept = busy.get(&(n.change.clone(), n.id.clone())).and_then(|(_, run)| db.git_worktree_locked_cache_of(run));
+    let kept = busy
+        .get(&(n.change.clone(), n.id.clone()))
+        .and_then(|(_, run)| db.git_worktree_locked_cache_of(run));
     if let Some(w) = kept {
         parts.push(format!("its workspace is kept for you in {w}"));
         if let Some((run, k)) = crate::held::reply_waiting(db, &n.change, &n.id) {
-            let said = db.run(&run).and_then(|r| r.held.as_ref()).and_then(|h| h.replies.get(k)).map_or("the agent's reply".into(), |rp| rp.said());
+            let said = db
+                .run(&run)
+                .and_then(|r| r.held.as_ref())
+                .and_then(|h| h.replies.get(k))
+                .map_or("the agent's reply".into(), |rp| rp.said());
             parts.push(format!("{said} waits for your review"));
         } else if last_role(&n.text) == Some(Role::Agent) && n.moved.is_none() {
             parts.push(crate::history::replied_said(&n.text));
@@ -14628,7 +17498,10 @@ pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
         // A patch's comment, asked of the whole stack.
         let whole = way.changes() && !n.on_stack() && ask::run_scope(db, run) == Some(Scope::Stack);
         let how = if whole { crate::db::WHOLE } else { way.said() };
-        let at = match db.run(run).map_or(String::new(), |r| crate::thread::asked_at(&ask::at_of(r))) {
+        let at = match db
+            .run(run)
+            .map_or(String::new(), |r| crate::thread::asked_at(&ask::at_of(r)))
+        {
             at if at.is_empty() => at,
             at => format!(",{at}"),
         };
@@ -14639,10 +17512,17 @@ pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
         let on = ask::waits_on(db, name, q.way).unwrap_or_else(|| "next".into());
         parts.push(format!("ready ({}), {on}", q.said()));
     } else if let Some((run, k)) = crate::held::reply_waiting(db, &n.change, &n.id) {
-        let said = db.run(&run).and_then(|r| r.held.as_ref()).and_then(|h| h.replies.get(k)).map_or("the agent's reply".into(), |rp| rp.said());
+        let said = db
+            .run(&run)
+            .and_then(|r| r.held.as_ref())
+            .and_then(|h| h.replies.get(k))
+            .map_or("the agent's reply".into(), |rp| rp.said());
         parts.push(format!("{said} waits for your review"));
     } else if let Some(f) = &n.failed {
-        parts.push(format!("ask failed: {}", f.split_whitespace().collect::<Vec<_>>().join(" ")));
+        parts.push(format!(
+            "ask failed: {}",
+            f.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
     } else if last_role(&n.text) == Some(Role::Agent) && n.moved.is_none() {
         parts.push(crate::history::replied_said(&n.text));
     }
@@ -14651,7 +17531,10 @@ pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
     }
     let opened = db.opened_from(name, &n.change, &n.id);
     if !opened.is_empty() {
-        let replied = opened.iter().filter(|o| last_role(&o.text) == Some(Role::You)).count();
+        let replied = opened
+            .iter()
+            .filter(|o| last_role(&o.text) == Some(Role::You))
+            .count();
         let mut t = format!("opened {} comment{}", opened.len(), plural(opened.len()));
         if replied > 0 {
             t += &format!(", {replied} with your replies");
@@ -14665,7 +17548,10 @@ pub fn note_state(db: &Db, name: &str, n: &Note, busy: &Busy) -> String {
 /// push: mach checks the tasks`. None for any other run.
 fn push_state(db: &Db, run: &str) -> Option<String> {
     #[cfg(feature = "try-push")]
-    return db.run(run).and_then(|r| r.push.as_deref()).map(crate::try_push::state_said);
+    return db
+        .run(run)
+        .and_then(|r| r.push.as_deref())
+        .map(crate::try_push::state_said);
     #[cfg(not(feature = "try-push"))]
     {
         let _ = (db, run);
@@ -14723,9 +17609,14 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
         // terminal sends as ↑ and ↓, is many. Until one asks the loop for
         // something, and for a frame at most, so that a long run of them is
         // seen moving.
-        let more = || event::poll(Duration::ZERO).and_then(|ready| ready.then(event::read).transpose());
+        let more =
+            || event::poll(Duration::ZERO).and_then(|ready| ready.then(event::read).transpose());
         let first = event::read().map_err(io)?;
-        let effect = batch(app, std::iter::once(Ok(first)).chain(std::iter::from_fn(|| more().transpose()))).map_err(io)?;
+        let effect = batch(
+            app,
+            std::iter::once(Ok(first)).chain(std::iter::from_fn(|| more().transpose())),
+        )
+        .map_err(io)?;
         match effect {
             Effect::Quit => {
                 app.leave();
@@ -14747,7 +17638,11 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
 
 /// What a stack diff is made of, of either stack (`App::stacks_diff`): its
 /// patches, its base and its repository; and whether with the code.
-type StacksKey = ((Vec<String>, Option<String>, Option<String>), (Vec<String>, Option<String>, Option<String>), bool);
+type StacksKey = (
+    (Vec<String>, Option<String>, Option<String>),
+    (Vec<String>, Option<String>, Option<String>),
+    bool,
+);
 
 /// How long the terminal's editor takes the keys that came before it draws
 /// the screen again.
@@ -14757,11 +17652,16 @@ const FRAME: Duration = Duration::from_millis(16);
 /// one asks the loop for something, or a `FRAME` has gone by: what the loop
 /// must do then. The events left are read on the next pass, once the screen
 /// is drawn.
-pub fn batch<E>(app: &mut App, events: impl IntoIterator<Item = std::result::Result<Event, E>>) -> std::result::Result<Effect, E> {
+pub fn batch<E>(
+    app: &mut App,
+    events: impl IntoIterator<Item = std::result::Result<Event, E>>,
+) -> std::result::Result<Effect, E> {
     let start = Instant::now();
     let mut events = events.into_iter();
     loop {
-        let Some(e) = events.next() else { return Ok(Effect::None) };
+        let Some(e) = events.next() else {
+            return Ok(Effect::None);
+        };
         if let Event::Key(k) = e? {
             let effect = app.key(k);
             if effect != Effect::None {
@@ -14782,11 +17682,13 @@ fn _short_id(c: &str, i: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_arrows_stop_at_either_end_of_a_dropdown_and_the_next_goes_round_both_past_those_grayed() {
+    fn the_arrows_stop_at_either_end_of_a_dropdown_and_the_next_goes_round_both_past_those_grayed()
+    {
         use super::{Choice, Choices};
         // Four choices, `a` to `d`, those in `gray` grayed, `pick` picked.
         let of = |gray: &[&str], pick: &str| {
-            let list = ["a", "b", "c", "d"].map(|n| Choice::new(n, n, n, None).when(!gray.contains(&n)));
+            let list =
+                ["a", "b", "c", "d"].map(|n| Choice::new(n, n, n, None).when(!gray.contains(&n)));
             Choices::new("x", "what", list.into(), Some(pick))
         };
         // ← → one at a time, past those grayed, no further than either end:
@@ -14818,11 +17720,17 @@ mod tests {
     fn a_reply_in_editor_opens_under_the_conversation_its_references_under_it() {
         let text = [
             "Why so loud?".to_string(),
-            crate::thread::fenced("agent answer", "As @r2 shows.\n\nIt is a shout.\n\n```refs\nr2 a.txt:2 @1\n```"),
+            crate::thread::fenced(
+                "agent answer",
+                "As @r2 shows.\n\nIt is a shout.\n\n```refs\nr2 a.txt:2 @1\n```",
+            ),
             crate::thread::fenced("reviewer ann", "Agreed."),
         ]
         .join("\n");
-        let refs = ["r1 ↗ patch 1 · a.txt: TWO · \"why so loud?\"".to_string(), "r2 ⇢ a.txt:2 · as patch 1 leaves it (the agent's)".to_string()];
+        let refs = [
+            "r1 ↗ patch 1 · a.txt: TWO · \"why so loud?\"".to_string(),
+            "r2 ⇢ a.txt:2 · as patch 1 leaves it (the agent's)".to_string(),
+        ];
         let (file, at) = super::reply_file(&text, &refs);
         let lines: Vec<&str> = file.lines().collect();
         assert_eq!(
@@ -14854,14 +17762,23 @@ mod tests {
         assert_eq!(crate::ops::strip_comments(&written.join("\n")), "So be it.");
         // No references: the rules alone under it.
         let (file, at) = super::reply_file("Why?", &[]);
-        assert_eq!((file.as_str(), at), ("# you:\n#   Why?\n\n\n# Write your reply above these lines, under the conversation. Lines\n# starting with # are dropped; with nothing written, nothing is saved.\n", 3));
+        assert_eq!(
+            (file.as_str(), at),
+            (
+                "# you:\n#   Why?\n\n\n# Write your reply above these lines, under the conversation. Lines\n# starting with # are dropped; with nothing written, nothing is saved.\n",
+                3
+            )
+        );
     }
 
     #[test]
     fn a_turn_written_again_in_editor_is_in_its_place_in_the_conversation() {
         let text = [
             "Why so loud?".to_string(),
-            crate::thread::fenced("agent answer", "As @r2 shows.\n\n```refs\nr2 a.txt:2 @1\n```"),
+            crate::thread::fenced(
+                "agent answer",
+                "As @r2 shows.\n\n```refs\nr2 a.txt:2 @1\n```",
+            ),
             "Then @r2 it is.\n# Mine, kept".to_string(),
         ]
         .join("\n");
@@ -14873,30 +17790,70 @@ mod tests {
                 "# write nothing, or quit without saving, it stays as it was.".into(),
             ]
         };
-        let refs_lines = ["# The comment's references, to name as @r1, @r{1,2}, @r{2-4} or @r*:", "#   r2 ⇢ a.txt:2 · as patch 1 leaves it (the agent's)", "#"];
+        let refs_lines = [
+            "# The comment's references, to name as @r1, @r{1,2}, @r{2-4} or @r*:",
+            "#   r2 ⇢ a.txt:2 · as patch 1 leaves it (the agent's)",
+            "#",
+        ];
         // Your last reply: the conversation above it, the cursor on it, a #
         // line of yours kept.
         let (file, wrote, line) = super::rewrite_file(&text, 2, &refs).unwrap();
-        let mut want: Vec<String> = ["# you:", "#   Why so loud?", "# agent:", "#   As @r2 shows.", "Then @r2 it is.", "# Mine, kept", ""].map(String::from).to_vec();
+        let mut want: Vec<String> = [
+            "# you:",
+            "#   Why so loud?",
+            "# agent:",
+            "#   As @r2 shows.",
+            "Then @r2 it is.",
+            "# Mine, kept",
+            "",
+        ]
+        .map(String::from)
+        .to_vec();
         want.extend(refs_lines.map(String::from));
         want.extend(rules("your reply"));
         assert_eq!(file.lines().collect::<Vec<_>>(), want);
         assert_eq!(line, 5);
-        assert_eq!(crate::thread::without_written(&file, &wrote), "Then @r2 it is.\n# Mine, kept");
+        assert_eq!(
+            crate::thread::without_written(&file, &wrote),
+            "Then @r2 it is.\n# Mine, kept"
+        );
         // The agent's, in the middle: under who said it, its text alone (it
         // keeps the references it attaches, listed under it), the turns
         // after it under it.
         let (file, wrote, line) = super::rewrite_file(&text, 1, &refs).unwrap();
-        let mut want: Vec<String> = ["# you:", "#   Why so loud?", "# agent:", "As @r2 shows.", ""].map(String::from).to_vec();
-        want.extend(["# The conversation goes on after it:", "# you:", "#   Then @r2 it is.", "#   # Mine, kept", "#"].map(String::from));
+        let mut want: Vec<String> = [
+            "# you:",
+            "#   Why so loud?",
+            "# agent:",
+            "As @r2 shows.",
+            "",
+        ]
+        .map(String::from)
+        .to_vec();
+        want.extend(
+            [
+                "# The conversation goes on after it:",
+                "# you:",
+                "#   Then @r2 it is.",
+                "#   # Mine, kept",
+                "#",
+            ]
+            .map(String::from),
+        );
         want.extend(refs_lines.map(String::from));
         want.extend(rules("the agent's reply"));
         assert_eq!(file.lines().collect::<Vec<_>>(), want);
         assert_eq!(line, 4);
-        assert_eq!(crate::thread::without_written(&file, &wrote), "As @r2 shows.");
+        assert_eq!(
+            crate::thread::without_written(&file, &wrote),
+            "As @r2 shows."
+        );
         // Your comment, first: nothing above it. No such turn: none.
         let (file, _, line) = super::rewrite_file(&text, 0, &[]).unwrap();
-        assert!(file.starts_with("Why so loud?\n\n# The conversation goes on after it:\n# agent:\n"), "{file}");
+        assert!(
+            file.starts_with("Why so loud?\n\n# The conversation goes on after it:\n# agent:\n"),
+            "{file}"
+        );
         assert_eq!(line, 1);
         assert!(super::rewrite_file(&text, 3, &refs).is_none());
     }
@@ -14911,13 +17868,31 @@ mod tests {
                 .collect()
         };
         let line = " 1 ~ Bug 1 - parse skips blank lines, total does not overflow (reworded)";
-        assert_eq!(fold(line, 40, 6), [" 1 ~ Bug 1 - parse skips blank lines,", "      total does not overflow (reworded)"]);
+        assert_eq!(
+            fold(line, 40, 6),
+            [
+                " 1 ~ Bug 1 - parse skips blank lines,",
+                "      total does not overflow (reworded)"
+            ]
+        );
         // A word longer than the line is cut where the line ends.
-        assert_eq!(fold("     ++averyveryverylongwordindeedsolong", 20, 6), ["     ++averyveryvery", "      longwordindeed", "      solong"]);
+        assert_eq!(
+            fold("     ++averyveryverylongwordindeedsolong", 20, 6),
+            [
+                "     ++averyveryvery",
+                "      longwordindeed",
+                "      solong"
+            ]
+        );
         assert_eq!(fold("short", 20, 6), ["short"]);
         // Each character keeps its colour, folded; the indent is the first
         // part's.
-        let (plain, word) = (Style::new().fg(Color::Green), Style::new().fg(Color::Green).add_modifier(Modifier::REVERSED));
+        let (plain, word) = (
+            Style::new().fg(Color::Green),
+            Style::new()
+                .fg(Color::Green)
+                .add_modifier(Modifier::REVERSED),
+        );
         let parts = vec![
             ("+ the total is ".to_string(), plain),
             ("price times quantity".to_string(), word),
@@ -14927,8 +17902,16 @@ mod tests {
             super::fold_parts(&parts, 24, 2),
             [
                 // Ending in a word: the room after it, the line's.
-                vec![("+ the total is ".to_string(), plain), ("price".to_string(), word), (String::new(), plain)],
-                vec![("  ".to_string(), plain), ("times quantity".to_string(), word), (" now".to_string(), plain)],
+                vec![
+                    ("+ the total is ".to_string(), plain),
+                    ("price".to_string(), word),
+                    (String::new(), plain)
+                ],
+                vec![
+                    ("  ".to_string(), plain),
+                    ("times quantity".to_string(), word),
+                    (" now".to_string(), plain)
+                ],
             ]
         );
     }
@@ -14936,28 +17919,47 @@ mod tests {
     #[test]
     fn a_note_in_parts_folds_at_spaces_as_its_text_would_each_mark_with_the_word_after_it() {
         use ratatui::style::{Color, Modifier, Style};
-        let (dim, green, red) = (Style::new().add_modifier(Modifier::DIM), Style::new().fg(Color::Green), Style::new().fg(Color::Red));
+        let (dim, green, red) = (
+            Style::new().add_modifier(Modifier::DIM),
+            Style::new().fg(Color::Green),
+            Style::new().fg(Color::Red),
+        );
         let parts = vec![
             ("tools: ".to_string(), dim),
             ("✓ 1 allowed for this work".to_string(), green),
             (", ".to_string(), dim),
             ("✗ 2 refused".to_string(), red),
         ];
-        let texts = |lines: Vec<super::Parts>| -> Vec<String> { lines.iter().map(|l| l.iter().map(|(t, _)| t.as_str()).collect()).collect() };
+        let texts = |lines: Vec<super::Parts>| -> Vec<String> {
+            lines
+                .iter()
+                .map(|l| l.iter().map(|(t, _)| t.as_str()).collect())
+                .collect()
+        };
         // In room enough, as it is, each part in its style.
         assert_eq!(super::wrap_parts(&parts, 60), std::slice::from_ref(&parts));
         // Folded at the spaces `wrap` folds its text at.
         let text: String = parts.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(texts(super::wrap_parts(&parts, 20)), super::wrap(&text, 20));
-        assert_eq!(texts(super::wrap_parts(&parts, 20)), ["tools: ✓ 1 allowed", "for this work, ✗ 2", "refused"]);
+        assert_eq!(
+            texts(super::wrap_parts(&parts, 20)),
+            ["tools: ✓ 1 allowed", "for this work, ✗ 2", "refused"]
+        );
         // But never between a mark and its count, which `wrap` would leave
         // apart: each character in its part's style still, a space where the
         // line goes on in the style of the space it stands for.
-        assert_eq!(super::wrap(&text, 35), ["tools: ✓ 1 allowed for this work, ✗", "2 refused"]);
+        assert_eq!(
+            super::wrap(&text, 35),
+            ["tools: ✓ 1 allowed for this work, ✗", "2 refused"]
+        );
         assert_eq!(
             super::wrap_parts(&parts, 35),
             [
-                vec![("tools: ".to_string(), dim), ("✓ 1 allowed for this work".to_string(), green), (",".to_string(), dim)],
+                vec![
+                    ("tools: ".to_string(), dim),
+                    ("✓ 1 allowed for this work".to_string(), green),
+                    (",".to_string(), dim)
+                ],
                 vec![("✗ 2 refused".to_string(), red)],
             ]
         );

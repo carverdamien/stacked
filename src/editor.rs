@@ -35,7 +35,11 @@ thread_local! {
 /// line before. As self-review's.
 fn word_left(lines: &[Vec<char>], row: usize, col: usize) -> (usize, usize) {
     if col == 0 {
-        return if row > 0 { (row - 1, lines[row - 1].len()) } else { (row, 0) };
+        return if row > 0 {
+            (row - 1, lines[row - 1].len())
+        } else {
+            (row, 0)
+        };
     }
     let ln = &lines[row];
     let mut i = col;
@@ -53,7 +57,11 @@ fn word_left(lines: &[Vec<char>], row: usize, col: usize) -> (usize, usize) {
 fn word_right(lines: &[Vec<char>], row: usize, col: usize) -> (usize, usize) {
     let ln = &lines[row];
     if col >= ln.len() {
-        return if row + 1 < lines.len() { (row + 1, 0) } else { (row, ln.len()) };
+        return if row + 1 < lines.len() {
+            (row + 1, 0)
+        } else {
+            (row, ln.len())
+        };
     }
     let mut i = col;
     while i < ln.len() && ln[i].is_whitespace() {
@@ -141,9 +149,14 @@ impl Editor {
     /// The mentions of what is written that name no reference attached, as
     /// written.
     pub fn broken(&self) -> Vec<String> {
-        let Some(ns) = &self.attached else { return vec![] };
+        let Some(ns) = &self.attached else {
+            return vec![];
+        };
         let text = self.text();
-        crate::refs::broken(&text, ns).into_iter().map(str::to_string).collect()
+        crate::refs::broken(&text, ns)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
     }
 
     /// With `lines` shown dimmed until you write: what was closed here.
@@ -244,7 +257,9 @@ impl Editor {
             // ← →.
             KeyCode::Left if ctrl || alt => (self.row, self.col) = word_left(&self.lines, row, col),
             KeyCode::Char('b') if alt => (self.row, self.col) = word_left(&self.lines, row, col),
-            KeyCode::Right if ctrl || alt => (self.row, self.col) = word_right(&self.lines, row, col),
+            KeyCode::Right if ctrl || alt => {
+                (self.row, self.col) = word_right(&self.lines, row, col)
+            }
             KeyCode::Char('f') if alt => (self.row, self.col) = word_right(&self.lines, row, col),
             KeyCode::Left => {
                 if col > 0 {
@@ -336,7 +351,14 @@ impl Editor {
     /// screen line, each with whether it names references attached), and
     /// where the cursor is among them.
     #[allow(clippy::type_complexity)]
-    fn visual(&self, wrap_w: usize) -> (Vec<(String, LineRole, Vec<(usize, usize, bool)>)>, usize, usize) {
+    fn visual(
+        &self,
+        wrap_w: usize,
+    ) -> (
+        Vec<(String, LineRole, Vec<(usize, usize, bool)>)>,
+        usize,
+        usize,
+    ) {
         let wrap_w = wrap_w.max(1);
         let strings: Vec<String> = self.lines.iter().map(|l| l.iter().collect()).collect();
         let roles = thread_line_roles(&strings);
@@ -362,9 +384,17 @@ impl Editor {
                 Some(ns) if matches!(roles[li], LineRole::You) => {
                     let s = &strings[li];
                     let chars = |b: usize| s[..b].chars().count();
-                    let refs = crate::refs::mentions(s).into_iter().map(|m| (chars(m.at.start), chars(m.at.end), crate::refs::holds(&m, ns)));
+                    let refs = crate::refs::mentions(s).into_iter().map(|m| {
+                        (
+                            chars(m.at.start),
+                            chars(m.at.end),
+                            crate::refs::holds(&m, ns),
+                        )
+                    });
                     // The patches it names: whether one is there is told once saved.
-                    let patches = crate::patch_refs::mentions(s).into_iter().map(|m| (chars(m.at.start), chars(m.at.end), true));
+                    let patches = crate::patch_refs::mentions(s)
+                        .into_iter()
+                        .map(|m| (chars(m.at.start), chars(m.at.end), true));
                     let mut all: Vec<(usize, usize, bool)> = refs.chain(patches).collect();
                     all.sort_unstable();
                     all
@@ -408,7 +438,11 @@ impl Editor {
     /// with the text, or with what was closed here while it shows, and with
     /// the references attached.
     pub fn height(&self, inner: usize) -> usize {
-        let text = if self.ghosted() { self.ghost_lines(inner).len() } else { self.visual(inner).0.len() };
+        let text = if self.ghosted() {
+            self.ghost_lines(inner).len()
+        } else {
+            self.visual(inner).0.len()
+        };
         text.max(1) + self.under.len()
     }
 
@@ -472,7 +506,12 @@ impl Editor {
     /// its column there. Nothing before the box is drawn.
     pub fn scroll(&mut self, n: isize) {
         if self.ghosted() {
-            self.ghost_top.set(self.ghost_top.get().saturating_add_signed(n).min(self.ghost_end.get()));
+            self.ghost_top.set(
+                self.ghost_top
+                    .get()
+                    .saturating_add_signed(n)
+                    .min(self.ghost_end.get()),
+            );
             return;
         }
         let (inner, text_h) = self.shown.get();
@@ -480,7 +519,11 @@ impl Editor {
             return;
         }
         let (vis, cur_vrow, cur_vcol) = self.visual(inner);
-        let top = self.vtop.get().saturating_add_signed(n).min(vis.len().saturating_sub(text_h));
+        let top = self
+            .vtop
+            .get()
+            .saturating_add_signed(n)
+            .min(vis.len().saturating_sub(text_h));
         self.vtop.set(top);
         let kept = cur_vrow.clamp(top, top + text_h - 1);
         if kept != cur_vrow {
@@ -492,7 +535,17 @@ impl Editor {
     /// on its top edge, the text inside (scrolled when taller), the keys on
     /// its bottom edge, `esc` saying what Esc does. Where the cursor goes.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, buf: &mut Buffer, area: Rect, x: usize, y: usize, w: usize, h: usize, title: &str, esc: &str) -> (u16, u16) {
+    pub fn draw(
+        &self,
+        buf: &mut Buffer,
+        area: Rect,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+        title: &str,
+        esc: &str,
+    ) -> (u16, u16) {
         let (w, h) = (w.max(8), h.max(3));
         let (inner, text_h, under) = self.inside(w, h);
         self.shown.set((inner, text_h));
@@ -501,57 +554,82 @@ impl Editor {
         // ↑↓ as far as its last line at the box's bottom, the cursor at its
         // start; ↑↓ said only when there is that to scroll. Else the text,
         // scrolled to the cursor, its mentions drawn as links, or as broken.
-        let (vis, vtop, (cur_row, cur_vcol), foot): (Vec<Spans>, usize, (usize, usize), String) = if self.ghosted() {
-            let vis: Vec<Spans> = self.ghost_lines(inner).into_iter().map(|l| vec![(l, color::dim())]).collect();
-            let end = vis.len().saturating_sub(text_h);
-            let top = self.ghost_top.get().min(end);
-            self.ghost_top.set(top);
-            self.ghost_page.set(text_h);
-            self.ghost_end.set(end);
-            let foot = match end {
-                0 => format!(" enter: a new line · {esc} "),
-                _ => format!(" ↑↓: read the last one closed here · enter: a new line · {esc} "),
+        let (vis, vtop, (cur_row, cur_vcol), foot): (Vec<Spans>, usize, (usize, usize), String) =
+            if self.ghosted() {
+                let vis: Vec<Spans> = self
+                    .ghost_lines(inner)
+                    .into_iter()
+                    .map(|l| vec![(l, color::dim())])
+                    .collect();
+                let end = vis.len().saturating_sub(text_h);
+                let top = self.ghost_top.get().min(end);
+                self.ghost_top.set(top);
+                self.ghost_page.set(text_h);
+                self.ghost_end.set(end);
+                let foot = match end {
+                    0 => format!(" enter: a new line · {esc} "),
+                    _ => format!(" ↑↓: read the last one closed here · enter: a new line · {esc} "),
+                };
+                (vis, top, (0, 0), foot)
+            } else {
+                let (vis, cur_vrow, cur_vcol) = self.visual(inner);
+                let mut vtop = self.vtop.get().min(vis.len().saturating_sub(text_h));
+                if cur_vrow < vtop {
+                    vtop = cur_vrow;
+                } else if cur_vrow >= vtop + text_h {
+                    vtop = cur_vrow + 1 - text_h;
+                }
+                self.vtop.set(vtop);
+                let link =
+                    ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::UNDERLINED);
+                let vis = vis
+                    .into_iter()
+                    .map(|(seg, role, marks)| {
+                        let st = match role {
+                            LineRole::You => ratatui::style::Style::new(),
+                            LineRole::Agent => color::agent(),
+                            LineRole::Reviewer => color::reviewer(),
+                            LineRole::Fence => color::meta(),
+                        };
+                        let chars: Vec<char> = seg.chars().collect();
+                        let (mut spans, mut at) = (Vec::new(), 0);
+                        for (a, b, ok) in marks {
+                            spans.push((chars[at..a].iter().collect(), st));
+                            spans.push((
+                                chars[a..b].iter().collect(),
+                                if ok {
+                                    link
+                                } else {
+                                    color::warn().add_modifier(ratatui::style::Modifier::UNDERLINED)
+                                },
+                            ));
+                            at = b;
+                        }
+                        spans.push((chars[at..].iter().collect(), st));
+                        spans
+                    })
+                    .collect();
+                let foot = if self.single {
+                    format!(" {esc} ")
+                } else {
+                    format!(" enter: a new line · {esc} ")
+                };
+                (vis, vtop, (cur_vrow - vtop, cur_vcol), foot)
             };
-            (vis, top, (0, 0), foot)
-        } else {
-            let (vis, cur_vrow, cur_vcol) = self.visual(inner);
-            let mut vtop = self.vtop.get().min(vis.len().saturating_sub(text_h));
-            if cur_vrow < vtop {
-                vtop = cur_vrow;
-            } else if cur_vrow >= vtop + text_h {
-                vtop = cur_vrow + 1 - text_h;
-            }
-            self.vtop.set(vtop);
-            let link = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::UNDERLINED);
-            let vis = vis
-                .into_iter()
-                .map(|(seg, role, marks)| {
-                    let st = match role {
-                        LineRole::You => ratatui::style::Style::new(),
-                        LineRole::Agent => color::agent(),
-                        LineRole::Reviewer => color::reviewer(),
-                        LineRole::Fence => color::meta(),
-                    };
-                    let chars: Vec<char> = seg.chars().collect();
-                    let (mut spans, mut at) = (Vec::new(), 0);
-                    for (a, b, ok) in marks {
-                        spans.push((chars[at..a].iter().collect(), st));
-                        spans.push((chars[a..b].iter().collect(), if ok { link } else { color::warn().add_modifier(ratatui::style::Modifier::UNDERLINED) }));
-                        at = b;
-                    }
-                    spans.push((chars[at..].iter().collect(), st));
-                    spans
-                })
-                .collect();
-            let foot = if self.single { format!(" {esc} ") } else { format!(" enter: a new line · {esc} ") };
-            (vis, vtop, (cur_vrow - vtop, cur_vcol), foot)
-        };
         window(buf, area, x, y, w, h, title, color::note());
         // The keys on the bottom edge, cut short of the ▼ that says the text
         // goes on below, so that neither hides the other.
         let below = vtop + text_h < vis.len();
         let room = inner.saturating_sub(if below { 5 } else { 2 });
-        put(buf, area, x + 2, y + h - 1, room, &foot.chars().take(room).collect::<String>(), color::meta());
+        put(
+            buf,
+            area,
+            x + 2,
+            y + h - 1,
+            room,
+            &foot.chars().take(room).collect::<String>(),
+            color::meta(),
+        );
         if vtop > 0 {
             put(buf, area, x + w - 4, y, 1, "▲", color::meta());
         }
@@ -559,7 +637,9 @@ impl Editor {
             put(buf, area, x + w - 4, y + h - 1, 1, "▼", color::meta());
         }
         for i in 0..text_h {
-            let Some(spans) = vis.get(vtop + i) else { break };
+            let Some(spans) = vis.get(vtop + i) else {
+                break;
+            };
             let mut col = 0;
             for (s, st) in spans {
                 let n = s.chars().count();
@@ -570,7 +650,15 @@ impl Editor {
             }
         }
         for (k, l) in self.under.iter().take(under).enumerate() {
-            put(buf, area, x + 1, y + 1 + text_h + k, inner, &l.chars().take(inner).collect::<String>(), color::meta());
+            put(
+                buf,
+                area,
+                x + 1,
+                y + 1 + text_h + k,
+                inner,
+                &l.chars().take(inner).collect::<String>(),
+                color::meta(),
+            );
         }
         (
             area.x + (x + 1 + cur_vcol.min(inner.saturating_sub(1))) as u16,
@@ -603,7 +691,11 @@ mod tests {
 
     /// What the box at `buf`'s top shows on its inside row `y`.
     fn inside(buf: &Buffer, y: u16) -> String {
-        (1..buf.area.width - 1).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_string()
+        (1..buf.area.width - 1)
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_string()
     }
 
     #[test]
@@ -617,7 +709,11 @@ mod tests {
             let at = e.draw(&mut buf, area, 0, 0, w.into(), h.into(), "t", "esc: close");
             (buf, at)
         };
-        let row = |buf: &Buffer, y: u16| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>();
+        let row = |buf: &Buffer, y: u16| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        };
         // In a box of 3 lines inside: dimmed, from its first line, the
         // cursor at its start; ↑↓ said, with more of it below.
         let (buf, at) = draw(&e, 70, 5);
@@ -625,7 +721,10 @@ mod tests {
         assert!(buf[(1, 1)].modifier.contains(ratatui::style::Modifier::DIM));
         assert_eq!(at, (1, 1));
         let foot = row(&buf, 4);
-        assert!(foot.contains("↑↓: read the last one closed here") && foot.contains('▼'), "{foot}");
+        assert!(
+            foot.contains("↑↓: read the last one closed here") && foot.contains('▼'),
+            "{foot}"
+        );
         assert!(e.ghost_scrolls());
         // ↓ scrolls it a line, a page key a box's worth; no further than its
         // end.
@@ -643,8 +742,15 @@ mod tests {
         // In a box tall enough for all of it: all of it, from its first line,
         // with nothing to scroll, and ↑↓ not said.
         let (buf, _) = draw(&e, 70, 12);
-        assert_eq!((inside(&buf, 1), inside(&buf, 10)), ("line 1".to_string(), "line 10".to_string()));
-        assert!(row(&buf, 11).starts_with("└─ enter: a new line · esc: close ─"), "{}", row(&buf, 11));
+        assert_eq!(
+            (inside(&buf, 1), inside(&buf, 10)),
+            ("line 1".to_string(), "line 10".to_string())
+        );
+        assert!(
+            row(&buf, 11).starts_with("└─ enter: a new line · esc: close ─"),
+            "{}",
+            row(&buf, 11)
+        );
         assert!(!e.ghost_scrolls());
         // Written on, it is gone: the text is what is written; taken back, it
         // stays gone.
@@ -666,7 +772,12 @@ mod tests {
             let at = e.draw(&mut buf, area, 0, 0, 20, 5, "t", "esc: close");
             (buf, at)
         };
-        let mut e = Editor::new(&(1..=10).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n"));
+        let mut e = Editor::new(
+            &(1..=10)
+                .map(|n| format!("line {n}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
         // Before the box is drawn, nothing to scroll.
         e.scroll(-3);
         // In a box of 3 lines inside: the last three, the cursor at the end.
@@ -676,7 +787,10 @@ mod tests {
         // line, at its column there, the end of line 5.
         e.scroll(-5);
         let (buf, at) = draw(&e);
-        assert_eq!((inside(&buf, 1), inside(&buf, 3), at), ("line 3".to_string(), "line 5".to_string(), (7, 3)));
+        assert_eq!(
+            (inside(&buf, 1), inside(&buf, 3), at),
+            ("line 3".to_string(), "line 5".to_string(), (7, 3))
+        );
         // No further up than its first line, nor down than its last on the
         // box's bottom one.
         e.scroll(-50);
@@ -736,10 +850,17 @@ mod tests {
 
     #[test]
     fn words_are_gone_over_with_ctrl_or_alt_and_the_arrows() {
-        let lines: Vec<Vec<char>> = ["ab cd", "ef"].iter().map(|l| l.chars().collect()).collect();
+        let lines: Vec<Vec<char>> = ["ab cd", "ef"]
+            .iter()
+            .map(|l| l.chars().collect())
+            .collect();
         assert_eq!(word_left(&lines, 0, 5), (0, 3));
         assert_eq!(word_right(&lines, 0, 0), (0, 2));
-        assert_eq!(word_right(&lines, 0, 5), (1, 0), "from a line's end, the next line");
+        assert_eq!(
+            word_right(&lines, 0, 5),
+            (1, 0),
+            "from a line's end, the next line"
+        );
         assert_eq!(word_left(&lines, 1, 0), (0, 5));
         let mut e = Editor::new("why so loud?");
         with(&mut e, KeyCode::Left, KeyModifiers::CONTROL);
@@ -757,7 +878,11 @@ mod tests {
     #[test]
     fn edits_lines_and_says_when_it_changed() {
         let mut e = Editor::new("");
-        assert_eq!(press(&mut e, KeyCode::Esc), Op::Close, "nothing written: esc closes");
+        assert_eq!(
+            press(&mut e, KeyCode::Esc),
+            Op::Close,
+            "nothing written: esc closes"
+        );
         for c in "why so".chars() {
             press(&mut e, KeyCode::Char(c));
         }

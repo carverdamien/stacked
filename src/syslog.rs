@@ -29,7 +29,11 @@ pub fn opening(front: Front, exe: Option<&std::path::Path>) -> String {
         Front::Window => "in a window of its own (StackED)",
     };
     match exe {
-        Some(exe) => format!("stacked {} opens {in_}, run from {}.", crate::VERSION, exe.display()),
+        Some(exe) => format!(
+            "stacked {} opens {in_}, run from {}.",
+            crate::VERSION,
+            exe.display()
+        ),
         None => format!("stacked {} opens {in_}.", crate::VERSION),
     }
 }
@@ -63,7 +67,11 @@ mod tests {
     #[test]
     fn the_version_starts_with_cargos() {
         let cargo = env!("CARGO_PKG_VERSION");
-        assert!(crate::VERSION == cargo || crate::VERSION.starts_with(&format!("{cargo} (")), "{}", crate::VERSION);
+        assert!(
+            crate::VERSION == cargo || crate::VERSION.starts_with(&format!("{cargo} (")),
+            "{}",
+            crate::VERSION
+        );
     }
 
     #[test]
@@ -71,9 +79,15 @@ mod tests {
         let exe = std::path::Path::new("/opt/stacked/bin/stacked");
         assert_eq!(
             opening(Front::Terminal, Some(exe)),
-            format!("stacked {} opens in a terminal, run from /opt/stacked/bin/stacked.", crate::VERSION)
+            format!(
+                "stacked {} opens in a terminal, run from /opt/stacked/bin/stacked.",
+                crate::VERSION
+            )
         );
-        assert_eq!(opening(Front::Browser, None), format!("stacked {} opens in a browser.", crate::VERSION));
+        assert_eq!(
+            opening(Front::Browser, None),
+            format!("stacked {} opens in a browser.", crate::VERSION)
+        );
         assert!(opening(Front::Window, None).contains("in a window of its own (StackED)."));
     }
 }

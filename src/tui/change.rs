@@ -42,7 +42,13 @@ pub(super) struct On {
 impl On {
     /// What it is known by, among the changes read.
     fn key(&self) -> String {
-        format!("{}\0{}\0{}\0{}", self.repo, self.base, self.below.join(","), self.id)
+        format!(
+            "{}\0{}\0{}\0{}",
+            self.repo,
+            self.base,
+            self.below.join(","),
+            self.id
+        )
     }
 }
 
@@ -78,7 +84,9 @@ pub(super) fn change_said(two: &Two, how: Layout, rebased: bool, only: bool) -> 
             "The code is the change from {old} to {new} as a patch of its own, each file as {old} leaves it on its base on the left, and as {new} leaves it on its own on the right."
         ),
     };
-    said += &format!(" Where the messages differ, their lines are over the code, - for those of {old}, + for those of {new}.");
+    said += &format!(
+        " Where the messages differ, their lines are over the code, - for those of {old}, + for those of {new}."
+    );
     if rebased && only {
         said += &format!(
             " The two are on other bases. Only what the patches changed is drawn: the lines the change of base made, not either patch, are left out, one taken out that the base of {old} has and the base of {new} has not, or one put in that only the base of {new} has, and so is a hunk or a file with nothing else; where lines are left out, a line says how many. A file only the change of base touches is left out."
@@ -93,17 +101,24 @@ pub(super) fn change_said(two: &Two, how: Layout, rebased: bool, only: bool) -> 
 
 /// What the change says in place of its code, drawn with only what the
 /// patches changed, when every line it has is one the change of base made.
-pub(super) const CHANGE_NOTHING_LEFT: &str = "The two versions differ only in what the change of base made, which is left out.";
+pub(super) const CHANGE_NOTHING_LEFT: &str =
+    "The two versions differ only in what the change of base made, which is left out.";
 
 /// The rows of change `c`, as the middle draws a patch's files, folded `w`
 /// wide: each file's name, its hunks, or each file whole (`whole`), what
 /// changed in a line marked. Drawn only.
 fn change_rows(c: &Change, w: usize, whole: bool) -> Vec<Row> {
     let p = Patch::new("change".into(), None, None, String::new(), c.diff.clone());
-    let deco = Deco { whole: whole.then(|| Ok(c.files.clone())), ..Default::default() };
+    let deco = Deco {
+        whole: whole.then(|| Ok(c.files.clone())),
+        ..Default::default()
+    };
     let all = patch_rows(&p, &[], w, &deco);
     // Its message's rows, empty, left out.
-    let from = all.iter().position(|r| r.kind == Kind::Blank).map_or(0, |k| k + 1);
+    let from = all
+        .iter()
+        .position(|r| r.kind == Kind::Blank)
+        .map_or(0, |k| k + 1);
     all.into_iter().skip(from).collect()
 }
 
@@ -128,11 +143,18 @@ impl Near {
     /// in each version's code, the first of them at `first` among what is
     /// drawn.
     pub(super) fn new(places: &[[Option<CodePlace>; 2]], first: usize, none: usize) -> Near {
-        let mut out = Near { none, ..Default::default() };
+        let mut out = Near {
+            none,
+            ..Default::default()
+        };
         for (k, at) in places.iter().enumerate() {
             for (side, place) in at.iter().enumerate() {
                 if let Some(p) = place {
-                    out.sides[side].entry(p.path.clone()).or_default().push((p.line, p.gone, first + k));
+                    out.sides[side].entry(p.path.clone()).or_default().push((
+                        p.line,
+                        p.gone,
+                        first + k,
+                    ));
                 }
             }
         }
@@ -146,7 +168,9 @@ impl Near {
     pub(super) fn find(&self, path: &str, lines: [Option<usize>; 2]) -> usize {
         let mut best: Option<(usize, bool, usize)> = None;
         for (side, line) in lines.iter().enumerate() {
-            let (Some(n), Some(all)) = (line, self.sides[side].get(path)) else { continue };
+            let (Some(n), Some(all)) = (line, self.sides[side].get(path)) else {
+                continue;
+            };
             for &(l, gone, at) in all {
                 let d = (l.abs_diff(*n), gone, at);
                 if best.is_none_or(|b| d < b) {
@@ -172,7 +196,10 @@ impl Near {
 /// no file is kept.
 fn changed_rows(rows: &[Row], dim: &HashSet<usize>) -> Option<Vec<(Row, bool)>> {
     let changing = |r: &Row| matches!(r.kind, Kind::Add | Kind::Del);
-    let mut gone: Vec<bool> = rows.iter().map(|r| changing(r) && r.diff_at.is_some_and(|at| dim.contains(&at))).collect();
+    let mut gone: Vec<bool> = rows
+        .iter()
+        .map(|r| changing(r) && r.diff_at.is_some_and(|at| dim.contains(&at)))
+        .collect();
     // Each hunk, from its header to the next hunk's, file's or blank row;
     // then each file, from its name to its blank row: all of it left out
     // where it has lines taken out or put in, each of them left out.
@@ -180,14 +207,19 @@ fn changed_rows(rows: &[Row], dim: &HashSet<usize>) -> Option<Vec<(Row, bool)>> 
         let mut lines = span.filter(|&i| changing(&rows[i])).peekable();
         lines.peek().is_some() && lines.all(|i| gone[i])
     };
-    for (head, ends) in [(Kind::Hunk, &[Kind::Hunk, Kind::File, Kind::Blank][..]), (Kind::File, &[Kind::Blank][..])] {
+    for (head, ends) in [
+        (Kind::Hunk, &[Kind::Hunk, Kind::File, Kind::Blank][..]),
+        (Kind::File, &[Kind::Blank][..]),
+    ] {
         let mut i = 0;
         while i < rows.len() {
             if rows[i].kind != head {
                 i += 1;
                 continue;
             }
-            let end = (i + 1..rows.len()).find(|&j| ends.contains(&rows[j].kind)).map_or(rows.len(), |j| if head == Kind::File { j + 1 } else { j });
+            let end = (i + 1..rows.len())
+                .find(|&j| ends.contains(&rows[j].kind))
+                .map_or(rows.len(), |j| if head == Kind::File { j + 1 } else { j });
             if all_gone(i..end, &gone) {
                 gone[i..end].fill(true);
             }
@@ -198,7 +230,14 @@ fn changed_rows(rows: &[Row], dim: &HashSet<usize>) -> Option<Vec<(Row, bool)>> 
     /// the blank row of a file left out, `blank`, if there is one.
     fn mark(out: &mut Vec<(Row, bool)>, n: &mut usize, blank: &mut Option<Row>) {
         if *n > 0 {
-            out.push((Row { kind: Kind::Meta, text: left_out_said(std::mem::take(n)), ..Default::default() }, true));
+            out.push((
+                Row {
+                    kind: Kind::Meta,
+                    text: left_out_said(std::mem::take(n)),
+                    ..Default::default()
+                },
+                true,
+            ));
         }
         if let Some(b) = blank.take() {
             out.push((b, false));
@@ -216,7 +255,11 @@ fn changed_rows(rows: &[Row], dim: &HashSet<usize>) -> Option<Vec<(Row, bool)>> 
             n += (start..i).filter(|&j| gone[j] && !rows[j].cont).count();
             if (start..i).any(|j| !gone[j]) {
                 mark(&mut out, &mut n, &mut blank);
-                out.extend((start..i).filter(|&j| !gone[j]).map(|j| (rows[j].clone(), false)));
+                out.extend(
+                    (start..i)
+                        .filter(|&j| !gone[j])
+                        .map(|j| (rows[j].clone(), false)),
+                );
             }
             continue;
         }
@@ -243,7 +286,9 @@ fn changed_rows(rows: &[Row], dim: &HashSet<usize>) -> Option<Vec<(Row, bool)>> 
 fn row_place(r: &Row, lines: &HashMap<usize, (char, usize, usize)>) -> [Option<usize>; 2] {
     match (r.kind, r.diff_at) {
         (Kind::Ctx, _) if r.outside => [None, r.new_no],
-        (Kind::Hunk, Some(at)) => lines.get(&(at + 1)).map_or([Some(0), Some(0)], |&(_, o, n)| [Some(o), Some(n)]),
+        (Kind::Hunk, Some(at)) => lines
+            .get(&(at + 1))
+            .map_or([Some(0), Some(0)], |&(_, o, n)| [Some(o), Some(n)]),
         (Kind::Ctx | Kind::Add | Kind::Del, Some(at)) => match lines.get(&at) {
             Some(&('-', o, _)) => [Some(o), None],
             Some(&('+', _, n)) => [None, Some(n)],
@@ -269,7 +314,15 @@ fn row_place(r: &Row, lines: &HashMap<usize, (char, usize, usize)>) -> [Option<u
 /// (`changed_rows`), and with no file left, that said (`CHANGE_NOTHING_LEFT`)
 /// alone. Each stop shows the line of the interdiff nearest it (`near`),
 /// and the lines of the change it shows (`Stop::rows`).
-pub(super) fn change_stops(c: &Change, how: Layout, (whole, only): (bool, bool), w: usize, indent: usize, slot: usize, near: &Near) -> Vec<Stop> {
+pub(super) fn change_stops(
+    c: &Change,
+    how: Layout,
+    (whole, only): (bool, bool),
+    w: usize,
+    indent: usize,
+    slot: usize,
+    near: &Near,
+) -> Vec<Stop> {
     let block = w.saturating_sub(indent);
     let half = half_of(block);
     let fold = match how {
@@ -310,14 +363,22 @@ pub(super) fn change_stops(c: &Change, how: Layout, (whole, only): (bool, bool),
         if let Some(p) = &r.path {
             path.clone_from(p);
         }
-        let dim = r.diff_at.is_some_and(|at| c.dim.contains(&at)) && matches!(r.kind, Kind::Add | Kind::Del);
+        let dim = r.diff_at.is_some_and(|at| c.dim.contains(&at))
+            && matches!(r.kind, Kind::Add | Kind::Del);
         let parts = row_parts(r, false);
         cells.push(match dim {
-            true => parts.into_iter().map(|(t, st)| (t, st.add_modifier(Modifier::DIM))).collect::<Parts>(),
+            true => parts
+                .into_iter()
+                .map(|(t, st)| (t, st.add_modifier(Modifier::DIM)))
+                .collect::<Parts>(),
             false => parts,
         });
         nears.push(Some(near.find(&path, row_place(r, &lines))));
-        keys.push(r.diff_at.filter(|_| matches!(r.kind, Kind::Add | Kind::Del | Kind::Ctx) && !r.outside).map(|at| (slot, at)));
+        keys.push(
+            r.diff_at
+                .filter(|_| matches!(r.kind, Kind::Add | Kind::Del | Kind::Ctx) && !r.outside)
+                .map(|at| (slot, at)),
+        );
     }
     let lead = || vec![(" ".repeat(indent), Style::new())];
     let changed = |i: usize| matches!(rows[i].kind, Kind::Add | Kind::Del);
@@ -344,7 +405,12 @@ pub(super) fn change_stops(c: &Change, how: Layout, (whole, only): (bool, bool),
                         s.shows.extend(more.shows);
                         s.shows.sort_unstable();
                         s.shows.dedup();
-                        s.rows.extend(more.rows.into_iter().filter(|r| !s.rows.contains(r)).collect::<Vec<_>>());
+                        s.rows.extend(
+                            more.rows
+                                .into_iter()
+                                .filter(|r| !s.rows.contains(r))
+                                .collect::<Vec<_>>(),
+                        );
                         s.changed |= more.changed;
                     }
                     _ => out.push(stop_of(&at, vec![parts])),
@@ -358,7 +424,9 @@ pub(super) fn change_stops(c: &Change, how: Layout, (whole, only): (bool, bool),
                 let mut parts = lead();
                 let at: Vec<usize> = l.into_iter().chain(r).collect();
                 match (l, r) {
-                    (Some(i), Some(j)) if i == j && crate::panes::spans(rows[i].kind) => parts.extend(cut(&cells[i], block).0),
+                    (Some(i), Some(j)) if i == j && crate::panes::spans(rows[i].kind) => {
+                        parts.extend(cut(&cells[i], block).0)
+                    }
                     _ => {
                         for (k, side) in [l, r].into_iter().enumerate() {
                             if k == 1 {
@@ -395,8 +463,15 @@ pub(super) fn change_stops(c: &Change, how: Layout, (whole, only): (bool, bool),
 /// left out, when one of them differs; none else. Each a stop showing its
 /// line, by its place among what is drawn from `first`.
 pub(super) fn message_stops(lines: &[&InterLine], first: usize, indent: usize) -> Vec<Stop> {
-    let names = lines.iter().take_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ ")).count();
-    let mail: Vec<&InterLine> = lines[names..].iter().take_while(|l| !l.code()).copied().collect();
+    let names = lines
+        .iter()
+        .take_while(|l| l.text.starts_with("--- ") || l.text.starts_with("+++ "))
+        .count();
+    let mail: Vec<&InterLine> = lines[names..]
+        .iter()
+        .take_while(|l| !l.code())
+        .copied()
+        .collect();
     if !mail.iter().any(|l| l.text.starts_with(['-', '+'])) {
         return vec![];
     }
@@ -433,11 +508,19 @@ pub(super) fn code_stops(
     as_interdiff: impl FnOnce() -> Vec<Stop>,
 ) -> Vec<Stop> {
     match changed {
-        Changed::Read(c) if c.diff.is_empty() => vec![instead("The two versions leave each file they touch the same.", w, indent)],
+        Changed::Read(c) if c.diff.is_empty() => vec![instead(
+            "The two versions leave each file they touch the same.",
+            w,
+            indent,
+        )],
         Changed::Read(c) => change_stops(c, how, (whole, only), w, indent, slot, near),
         Changed::Reading => vec![instead("Reading the files of both versions…", w, indent)],
         Changed::Cannot(why) | Changed::Failed(why) => {
-            let mut out = vec![instead(&format!("The change cannot be drawn: {why}. Here is the interdiff instead."), w, indent)];
+            let mut out = vec![instead(
+                &format!("The change cannot be drawn: {why}. Here is the interdiff instead."),
+                w,
+                indent,
+            )];
             out.extend(as_interdiff());
             out
         }
@@ -462,12 +545,23 @@ pub(super) fn one_change_stops(
 ) -> Vec<Stop> {
     let how = code_view(v);
     let rebased = matches!(changed, Changed::Read(c) if c.rebased);
-    let mut out = vec![said_stop(&change_said(two, how, rebased, only), w.saturating_sub(indent), indent)];
+    let mut out = vec![said_stop(
+        &change_said(two, how, rebased, only),
+        w.saturating_sub(indent),
+        indent,
+    )];
     // Where it is drawn, the messages over it; else the interdiff has them.
     if matches!(changed, Changed::Read(_) | Changed::Reading) {
         out.extend(message_stops(lines, 0, indent));
     }
-    out.extend(code_stops(changed, how, (near, 0), (whole, only), (w, indent), || super::interdiffs::interdiff_stops(lines, InterLayout::Interdiff, two, only, w, indent)));
+    out.extend(code_stops(
+        changed,
+        how,
+        (near, 0),
+        (whole, only),
+        (w, indent),
+        || super::interdiffs::interdiff_stops(lines, InterLayout::Interdiff, two, only, w, indent),
+    ));
     out
 }
 
@@ -477,7 +571,12 @@ impl App {
     /// Mercurial changeset as Phabricator names one, as git-cinnabar has it
     /// (`git cinnabar hg2git`, as moz-phab maps them); asked once. Why not,
     /// said of `name`, the version on it.
-    pub(super) fn commit_named(&self, repo: &str, named: &str, name: &str) -> std::result::Result<String, String> {
+    pub(super) fn commit_named(
+        &self,
+        repo: &str,
+        named: &str,
+        name: &str,
+    ) -> std::result::Result<String, String> {
         let key = (repo.to_string(), named.to_string());
         let known = self.bases_read.borrow().get(&key).cloned();
         let read = known.unwrap_or_else(|| {
@@ -487,7 +586,11 @@ impl App {
                 Err(e) => crate::git::git(at, &["cinnabar", "hg2git", named])
                     .ok()
                     .map(|sha| sha.trim().to_string())
-                    .filter(|sha| !sha.is_empty() && sha.bytes().any(|b| b != b'0') && crate::check::reachable(at, sha).is_ok())
+                    .filter(|sha| {
+                        !sha.is_empty()
+                            && sha.bytes().any(|b| b != b'0')
+                            && crate::check::reachable(at, sha).is_ok()
+                    })
                     .ok_or(e.0),
             };
             self.bases_read.borrow_mut().insert(key, r.clone());
@@ -499,27 +602,52 @@ impl App {
     /// Patch `at` (from 0) of stack `s`, named `name`, on its base: the
     /// stack's repository and base commit, the patches below it. Why not,
     /// when the stack has no base, or its base cannot be read.
-    pub(super) fn on_stack(&self, s: &Stack, at: usize, name: &str) -> std::result::Result<On, String> {
+    pub(super) fn on_stack(
+        &self,
+        s: &Stack,
+        at: usize,
+        name: &str,
+    ) -> std::result::Result<On, String> {
         let (Some(repo), Some(base)) = (&s.repo, &s.base) else {
             return Err(format!("{name} has no base commit to read its files on"));
         };
         let base = self.commit_named(repo, base, name)?;
-        let id = s.patches.get(at).ok_or_else(|| format!("{name} has no patch {}", at + 1))?;
-        Ok(On { repo: repo.clone(), base, below: s.patches[..at].to_vec(), id: id.clone(), raw: None })
+        let id = s
+            .patches
+            .get(at)
+            .ok_or_else(|| format!("{name} has no patch {}", at + 1))?;
+        Ok(On {
+            repo: repo.clone(),
+            base,
+            below: s.patches[..at].to_vec(),
+            id: id.clone(),
+            raw: None,
+        })
     }
 
     /// Version `p` of a patch, named `name`, on the base of the first stack
     /// that held it (`Db::first_use`), as the versions of a patch say each
     /// came in. Why not, when no stack held it.
     pub(super) fn on_first(&self, p: &Patch, name: &str) -> std::result::Result<On, String> {
-        let (_, s) = self.db.first_use(&p.id).ok_or_else(|| format!("{name} was never in a stack, so it has no base to read its files on"))?;
-        let at = s.patches.iter().position(|id| *id == p.id).unwrap_or_default();
+        let (_, s) = self.db.first_use(&p.id).ok_or_else(|| {
+            format!("{name} was never in a stack, so it has no base to read its files on")
+        })?;
+        let at = s
+            .patches
+            .iter()
+            .position(|id| *id == p.id)
+            .unwrap_or_default();
         self.on_stack(s, at, name)
     }
 
     /// The change from version `old` to `new`, named `names`: read, being
     /// read, away from the screen (`change::Reader`), or why it cannot be.
-    pub(super) fn changed(&self, old: std::result::Result<On, String>, new: std::result::Result<On, String>, names: [&str; 2]) -> Changed {
+    pub(super) fn changed(
+        &self,
+        old: std::result::Result<On, String>,
+        new: std::result::Result<On, String>,
+        names: [&str; 2],
+    ) -> Changed {
         let (old, new) = match (old, new) {
             (Err(why), _) | (_, Err(why)) => return Changed::Cannot(why),
             (Ok(o), Ok(n)) => (o, n),
@@ -528,11 +656,21 @@ impl App {
         let side = |on: &On| Side {
             repo: PathBuf::from(&on.repo),
             base: on.base.clone(),
-            below: on.below.iter().map(|id| self.db.patch(id).diff.clone()).collect(),
-            diff: on.raw.clone().unwrap_or_else(|| self.db.patch(&on.id).diff.clone()),
+            below: on
+                .below
+                .iter()
+                .map(|id| self.db.patch(id).diff.clone())
+                .collect(),
+            diff: on
+                .raw
+                .clone()
+                .unwrap_or_else(|| self.db.patch(&on.id).diff.clone()),
             or_alone: on.raw.is_some(),
         };
-        match self.changes.get(&key, || (side(&old), side(&new), names.map(String::from))) {
+        match self
+            .changes
+            .get(&key, || (side(&old), side(&new), names.map(String::from)))
+        {
             None => Changed::Reading,
             Some(Ok(c)) => Changed::Read(c),
             Some(Err(why)) => Changed::Failed(why),
@@ -543,9 +681,22 @@ impl App {
     /// versions of a patch list them, each on the stack that first held it
     /// (`on_first`), named `names`; with the lines of their interdiff,
     /// `lines`, by their places among them, nearest each line of it.
-    pub(super) fn versions_change(&self, old: &Patch, new: &Patch, lines: &[&InterLine], names: [&str; 2]) -> (Changed, Near) {
+    pub(super) fn versions_change(
+        &self,
+        old: &Patch,
+        new: &Patch,
+        lines: &[&InterLine],
+        names: [&str; 2],
+    ) -> (Changed, Near) {
         let near = Near::new(&crate::ops::code_places(lines, old, new), 0, 0);
-        (self.changed(self.on_first(old, names[0]), self.on_first(new, names[1]), names), near)
+        (
+            self.changed(
+                self.on_first(old, names[0]),
+                self.on_first(new, names[1]),
+                names,
+            ),
+            near,
+        )
     }
 
     /// Of stack diff `diff`, from stack `before` to `after`, its versions
@@ -553,12 +704,27 @@ impl App {
     /// by its line's place (`changed`), with the lines of its interdiff, by
     /// their places, nearest each line of it (`Near`). None while the view
     /// drawn is not one of the change.
-    pub(super) fn stack_changes(&self, diff: &[Diffed], (before, after): (Option<&Stack>, Option<&Stack>), names: [&str; 2], v: InterLayout) -> HashMap<usize, (Changed, Near)> {
-        let (Some(before), Some(after)) = (before, after) else { return HashMap::new() };
-        let patches = |s: &Stack| -> Vec<&Patch> { s.patches.iter().map(|id| self.db.patch(id)).collect() };
+    pub(super) fn stack_changes(
+        &self,
+        diff: &[Diffed],
+        (before, after): (Option<&Stack>, Option<&Stack>),
+        names: [&str; 2],
+        v: InterLayout,
+    ) -> HashMap<usize, (Changed, Near)> {
+        let (Some(before), Some(after)) = (before, after) else {
+            return HashMap::new();
+        };
+        let patches =
+            |s: &Stack| -> Vec<&Patch> { s.patches.iter().map(|id| self.db.patch(id)).collect() };
         let old_on = |i: usize| self.on_stack(before, i, names[0]);
         let new_on = |i: usize| self.on_stack(after, i, names[1]);
-        self.patches_changes(diff, (&patches(before), &patches(after)), (&old_on, &new_on), names, v)
+        self.patches_changes(
+            diff,
+            (&patches(before), &patches(after)),
+            (&old_on, &new_on),
+            names,
+            v,
+        )
     }
 
     /// As `stack_changes`, of the stack diff `diff` from the patches `old`
@@ -577,10 +743,28 @@ impl App {
             return out;
         }
         for (k, d) in diff.iter().enumerate() {
-            let Diffed::Patch { at, changed: true, .. } = d else { continue };
-            let Some(next) = new.get(at.wrapping_sub(1)) else { continue };
-            let Some(i) = old.iter().position(|p| p.change == next.change) else { continue };
-            let code: Vec<&InterLine> = diff[k + 1..].iter().map_while(|d| if let Diffed::Code(l) = d { Some(l) } else { None }).collect();
+            let Diffed::Patch {
+                at, changed: true, ..
+            } = d
+            else {
+                continue;
+            };
+            let Some(next) = new.get(at.wrapping_sub(1)) else {
+                continue;
+            };
+            let Some(i) = old.iter().position(|p| p.change == next.change) else {
+                continue;
+            };
+            let code: Vec<&InterLine> = diff[k + 1..]
+                .iter()
+                .map_while(|d| {
+                    if let Diffed::Code(l) = d {
+                        Some(l)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             let near = Near::new(&crate::ops::code_places(&code, old[i], next), k + 1, k);
             let changed = self.changed(on.0(i), on.1(at - 1), names);
             out.insert(k, (changed, near));
@@ -628,7 +812,18 @@ mod tests {
 
     /// The text of each line drawn, the spaces at its end left out.
     fn said(stops: &[Stop]) -> Vec<String> {
-        stops.iter().flat_map(|s| s.lines.iter().map(|l| l.iter().map(|(t, _)| t.as_str()).collect::<String>().trim_end().to_string())).collect()
+        stops
+            .iter()
+            .flat_map(|s| {
+                s.lines.iter().map(|l| {
+                    l.iter()
+                        .map(|(t, _)| t.as_str())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string()
+                })
+            })
+            .collect()
     }
 
     /// The change of three files across a change of base: f.txt, where the
@@ -671,21 +866,38 @@ mod tests {
             "+new",
         ];
         let text: String = diff.iter().map(|l| format!("{l}\n")).collect();
-        Change { diff: text, dim: [5, 6, 13, 14, 21, 22].into_iter().collect(), rebased: true, ..Default::default() }
+        Change {
+            diff: text,
+            dim: [5, 6, 13, 14, 21, 22].into_iter().collect(),
+            rebased: true,
+            ..Default::default()
+        }
     }
 
     /// Change `c`'s lines drawn in view `how`, 200 wide, every line or only
     /// what the patches changed (`only`).
     fn drawn(c: &Change, how: Layout, only: bool) -> Vec<String> {
-        said(&change_stops(c, how, (false, only), 200, 0, 0, &Near::default()))
+        said(&change_stops(
+            c,
+            how,
+            (false, only),
+            200,
+            0,
+            0,
+            &Near::default(),
+        ))
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_the_lines_the_change_of_base_made_are_left_out_and_each_place_says_how_many() {
+    fn with_only_what_the_patches_changed_the_lines_the_change_of_base_made_are_left_out_and_each_place_says_how_many()
+     {
         let c = rebased();
         // Every line: the change of base's dim, as ever.
         let every = drawn(&c, Layout::Unified, false);
-        assert!(every.contains(&"-two".to_string()) && every.contains(&"g.txt".to_string()), "{every:#?}");
+        assert!(
+            every.contains(&"-two".to_string()) && every.contains(&"g.txt".to_string()),
+            "{every:#?}"
+        );
         // Only what the patches changed: the change of base's lines beside
         // the patch's own left out; the hunk with nothing else, and the file
         // too, its blank line once after the line saying how many.
@@ -715,36 +927,98 @@ mod tests {
         // Side by side, each line saying how many across both halves, the
         // patch's own lines paired as ever.
         let sides = drawn(&c, Layout::Split, true);
-        assert!(sides.contains(&"⋯ 2 lines are left out here.".to_string()) && sides.contains(&"⋯ 5 lines are left out here.".to_string()), "{sides:#?}");
-        assert!(sides.iter().any(|l| l.starts_with("-x") && l.ends_with("│+y")), "{sides:#?}");
-        assert!(!sides.iter().any(|l| l.contains("two") || l.contains("TWO") || l.contains("gee")), "{sides:#?}");
+        assert!(
+            sides.contains(&"⋯ 2 lines are left out here.".to_string())
+                && sides.contains(&"⋯ 5 lines are left out here.".to_string()),
+            "{sides:#?}"
+        );
+        assert!(
+            sides
+                .iter()
+                .any(|l| l.starts_with("-x") && l.ends_with("│+y")),
+            "{sides:#?}"
+        );
+        assert!(
+            !sides
+                .iter()
+                .any(|l| l.contains("two") || l.contains("TWO") || l.contains("gee")),
+            "{sides:#?}"
+        );
         let compact = drawn(&c, Layout::Compact, true);
-        assert!(compact.contains(&"⋯ 6 lines are left out here.".to_string()) && !compact.iter().any(|l| l.contains("base")), "{compact:#?}");
+        assert!(
+            compact.contains(&"⋯ 6 lines are left out here.".to_string())
+                && !compact.iter().any(|l| l.contains("base")),
+            "{compact:#?}"
+        );
         // Each dim, a stop of its own that shows no line.
-        let stops = change_stops(&c, Layout::Unified, (false, true), 200, 0, 0, &Near::default());
-        let mark = stops.iter().find(|s| said(std::slice::from_ref(*s)) == ["⋯ 2 lines are left out here."]).unwrap();
-        assert_eq!((mark.lines[0].last().map(|(_, st)| *st), mark.shows.len(), mark.rows.len(), mark.changed), (Some(color::dim()), 0, 0, false));
+        let stops = change_stops(
+            &c,
+            Layout::Unified,
+            (false, true),
+            200,
+            0,
+            0,
+            &Near::default(),
+        );
+        let mark = stops
+            .iter()
+            .find(|s| said(std::slice::from_ref(*s)) == ["⋯ 2 lines are left out here."])
+            .unwrap();
+        assert_eq!(
+            (
+                mark.lines[0].last().map(|(_, st)| *st),
+                mark.shows.len(),
+                mark.rows.len(),
+                mark.changed
+            ),
+            (Some(color::dim()), 0, 0, false)
+        );
     }
 
     #[test]
-    fn with_only_what_the_patches_changed_a_change_the_change_of_base_made_alone_says_so_and_on_one_base_nothing_is_left_out() {
+    fn with_only_what_the_patches_changed_a_change_the_change_of_base_made_alone_says_so_and_on_one_base_nothing_is_left_out()
+     {
         // Every line the change of base's: nothing left, said.
-        let c = Change { dim: (0..40).collect(), ..rebased() };
+        let c = Change {
+            dim: (0..40).collect(),
+            ..rebased()
+        };
         assert_eq!(drawn(&c, Layout::Unified, true), [CHANGE_NOTHING_LEFT]);
-        assert_eq!(CHANGE_NOTHING_LEFT, "The two versions differ only in what the change of base made, which is left out.");
+        assert_eq!(
+            CHANGE_NOTHING_LEFT,
+            "The two versions differ only in what the change of base made, which is left out."
+        );
         // On one base, nothing dim, nothing left out.
-        let c = Change { dim: HashSet::new(), rebased: false, ..rebased() };
-        assert_eq!(drawn(&c, Layout::Unified, true), drawn(&c, Layout::Unified, false));
+        let c = Change {
+            dim: HashSet::new(),
+            rebased: false,
+            ..rebased()
+        };
+        assert_eq!(
+            drawn(&c, Layout::Unified, true),
+            drawn(&c, Layout::Unified, false)
+        );
         // What the views say: on other bases, what is left out rather than
         // what is dim.
-        let two = Two { old: "v2", new: "v3", one_base: false };
+        let two = Two {
+            old: "v2",
+            new: "v3",
+            one_base: false,
+        };
         let said = change_said(&two, Layout::Unified, true, true);
         assert!(
             said.contains(" The two are on other bases. Only what the patches changed is drawn: the lines the change of base made, not either patch, are left out,")
                 && !said.contains("drawn dim"),
             "{said}"
         );
-        assert!(change_said(&two, Layout::Unified, true, false).contains("a line drawn dim is one the change of base made"));
-        assert_eq!(change_said(&two, Layout::Unified, false, true), change_said(&two, Layout::Unified, false, false), "on one base, nothing is left out");
+        assert!(
+            change_said(&two, Layout::Unified, true, false)
+                .contains("a line drawn dim is one the change of base made")
+        );
+        assert_eq!(
+            change_said(&two, Layout::Unified, false, true),
+            change_said(&two, Layout::Unified, false, false),
+            "on one base, nothing is left out"
+        );
     }
 }

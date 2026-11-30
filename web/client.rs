@@ -62,8 +62,8 @@ const CROSSED_OUT: u32 = 256;
 
 /// The terminal's sixteen colours, as a dark terminal has them.
 const PALETTE: [&str; 16] = [
-    "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#767676", "#f14c4c",
-    "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
+    "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
+    "#767676", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
 ];
 
 /// The pixels the wheel turns for a line.
@@ -117,7 +117,9 @@ fn bell(b: &str) -> String {
         _ => return String::new(),
     };
     match level.parse::<u8>() {
-        Ok(n @ 1..=100) if level.bytes().all(|c| c.is_ascii_digit()) => format!("bell {n}{}", if test { " test" } else { "" }),
+        Ok(n @ 1..=100) if level.bytes().all(|c| c.is_ascii_digit()) => {
+            format!("bell {n}{}", if test { " test" } else { "" })
+        }
         _ => String::new(),
     }
 }
@@ -132,7 +134,9 @@ fn bell(b: &str) -> String {
 /// which the line for the server could not say.
 fn notice(n: &str) -> String {
     let mut fields = n.split('\u{1f}');
-    let (Some(run), Some(title), Some(body)) = (fields.next(), fields.next(), fields.next()) else { return String::new() };
+    let (Some(run), Some(title), Some(body)) = (fields.next(), fields.next(), fields.next()) else {
+        return String::new();
+    };
     let test = match (fields.next(), fields.next()) {
         (None, _) => false,
         (Some("test"), None) => true,
@@ -142,7 +146,12 @@ fn notice(n: &str) -> String {
         return String::new();
     }
     let line = |s: &str| s.replace(['\n', '\r'], " ");
-    format!("notice\n{run}\n{}\n{}\nn {run}{}", line(title), line(body), if test { "\ntest" } else { "" })
+    format!(
+        "notice\n{run}\n{}\n{}\nn {run}{}",
+        line(title),
+        line(body),
+        if test { "\ntest" } else { "" }
+    )
 }
 
 /// What the page keeps of the stacked serving it, `BUILD LAUNCH KEPT`:
@@ -153,7 +162,9 @@ fn notice(n: &str) -> String {
 /// page could not say again in an address.
 fn version(v: &str) -> String {
     let fields: Vec<&str> = v.split(' ').collect();
-    let [build, launch, kept] = fields[..] else { return String::new() };
+    let [build, launch, kept] = fields[..] else {
+        return String::new();
+    };
     let plain = |f: &str| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric());
     if !plain(build) || !plain(launch) || !matches!(kept, "0" | "1") {
         return String::new();
@@ -165,8 +176,14 @@ fn version(v: &str) -> String {
 /// StackED's words over its window (src/app.rs `waiting`): where it runs,
 /// and that stacked waits for it.
 fn editing(program: &str) -> String {
-    let program = if program.trim().is_empty() { "the editor" } else { program };
-    format!("The text is open in {program}, in the terminal `stacked web` was started from if {program} runs in one.\nstacked goes on once {program} exits.")
+    let program = if program.trim().is_empty() {
+        "the editor"
+    } else {
+        program
+    };
+    format!(
+        "The text is open in {program}, in the terminal `stacked web` was started from if {program} runs in one.\nstacked goes on once {program} exits."
+    )
 }
 
 /// A colour of the server's: the page's own (none), one of the sixteen, or
@@ -178,7 +195,10 @@ fn colour(c: &str) -> Option<String> {
     if c.starts_with('#') {
         return Some(c.to_string());
     }
-    c.parse::<usize>().ok().and_then(|i| PALETTE.get(i)).map(|p| p.to_string())
+    c.parse::<usize>()
+        .ok()
+        .and_then(|i| PALETTE.get(i))
+        .map(|p| p.to_string())
 }
 
 /// `text` safe in HTML.
@@ -201,7 +221,9 @@ fn escape(text: &str) -> String {
 pub fn row_html(runs: &str) -> String {
     let mut out = String::new();
     for run in runs.split('\u{1e}') {
-        let Some((style, text)) = run.split_once('\u{1f}') else { continue };
+        let Some((style, text)) = run.split_once('\u{1f}') else {
+            continue;
+        };
         let mut it = style.split(',');
         let fg = colour(it.next().unwrap_or(""));
         let bg = colour(it.next().unwrap_or(""));
@@ -210,7 +232,10 @@ pub fn row_html(runs: &str) -> String {
             out.push_str(&escape(text));
             continue;
         }
-        let (mut fg, mut bg) = (fg.unwrap_or("var(--fg)".into()), bg.unwrap_or("var(--bg)".into()));
+        let (mut fg, mut bg) = (
+            fg.unwrap_or("var(--fg)".into()),
+            bg.unwrap_or("var(--bg)".into()),
+        );
         if mods & REVERSED != 0 {
             std::mem::swap(&mut fg, &mut bg);
         }
@@ -232,8 +257,15 @@ pub fn row_html(runs: &str) -> String {
         if !lines.is_empty() {
             css.push_str(&format!(";text-decoration:{}", lines.join(" ")));
         }
-        let class = if mods & CURSOR != 0 { " class=\"cur\"" } else { "" };
-        out.push_str(&format!("<span{class} style=\"{css}\">{}</span>", escape(text)));
+        let class = if mods & CURSOR != 0 {
+            " class=\"cur\""
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "<span{class} style=\"{css}\">{}</span>",
+            escape(text)
+        ));
     }
     out
 }
@@ -270,15 +302,28 @@ pub struct Held {
 /// same whether the screen is stacked's own or the editor's, so that both
 /// are given the same characters.
 pub fn key(key: &str, code: &str, held: Held, mac: bool, terminal: bool) -> String {
-    let Held { ctrl, alt, shift, meta, altgr } = held;
+    let Held {
+        ctrl,
+        alt,
+        shift,
+        meta,
+        altgr,
+    } = held;
     if meta {
         return String::new();
     }
     let mods = |ctrl: bool, alt: bool, shift: bool| -> String {
-        let m: String = [(ctrl, 'c'), (alt, 'a'), (shift, 's')].iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+        let m: String = [(ctrl, 'c'), (alt, 'a'), (shift, 's')]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, m)| *m)
+            .collect();
         if m.is_empty() { "-".into() } else { m }
     };
-    let function = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+    let function = key
+        .strip_prefix('F')
+        .and_then(|n| n.parse::<u8>().ok())
+        .is_some_and(|n| (1..=12).contains(&n));
     if terminal && (function || key == "Insert") {
         return format!("k {key} {}", mods(ctrl, alt, shift));
     }
@@ -300,7 +345,9 @@ pub fn key(key: &str, code: &str, held: Held, mac: bool, terminal: bool) -> Stri
         other => {
             // A character, shifted already if it is: by its code.
             let mut cs = other.chars();
-            let (Some(c), None) = (cs.next(), cs.next()) else { return String::new() };
+            let (Some(c), None) = (cs.next(), cs.next()) else {
+                return String::new();
+            };
             let made = own(code) != Some(c.to_ascii_lowercase());
             let (ctrl, alt) = match (made, mac, altgr) {
                 // Option's, on a Mac: as it is.
@@ -361,10 +408,16 @@ fn cell(x: f64, y: f64, cw: f64, ch: f64) -> Option<(u32, u32)> {
 /// leaves a window in the background on macOS: the mouse is not said over
 /// a cell before it.
 pub fn click(mouse: &mut Mouse, x: f64, y: f64, cw: f64, ch: f64, right: bool) -> String {
-    let Some(at) = cell(x, y, cw, ch) else { return String::new() };
+    let Some(at) = cell(x, y, cw, ch) else {
+        return String::new();
+    };
     let click = format!("m {} {} {}", at.0, at.1, if right { "r" } else { "l" });
     let over = if right { String::new() } else { focus(mouse) };
-    if over.is_empty() { click } else { format!("{over}\n{click}") }
+    if over.is_empty() {
+        click
+    } else {
+        format!("{over}\n{click}")
+    }
 }
 
 /// The mouse at `(x, y)` pixels of the screen, its cells `cw` by `ch`, made
@@ -378,7 +431,11 @@ pub fn moved(mouse: &mut Mouse, x: f64, y: f64, cw: f64, ch: f64, focused: bool)
     let at = cell(x, y, cw, ch);
     if !focused {
         mouse.seen = at;
-        return if mouse.over.take().is_some() { "o".into() } else { String::new() };
+        return if mouse.over.take().is_some() {
+            "o".into()
+        } else {
+            String::new()
+        };
     }
     // Followed again: where the mouse was seen without the focus is past.
     mouse.seen = None;
@@ -437,7 +494,9 @@ pub fn blur(mouse: &mut Mouse) -> String {
 /// over the screen meanwhile, or left the screen since, nothing is said,
 /// and the mouse is followed from its next movement.
 pub fn focus(mouse: &mut Mouse) -> String {
-    let Some(at) = mouse.seen.take() else { return String::new() };
+    let Some(at) = mouse.seen.take() else {
+        return String::new();
+    };
     mouse.over = Some(at);
     format!("v {} {}", at.0, at.1)
 }
@@ -506,7 +565,10 @@ mod wasm {
 
     static OUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
     static TURNED: Mutex<f64> = Mutex::new(0.0);
-    static MOUSE: Mutex<super::Mouse> = Mutex::new(super::Mouse { over: None, seen: None });
+    static MOUSE: Mutex<super::Mouse> = Mutex::new(super::Mouse {
+        over: None,
+        seen: None,
+    });
 
     /// Room for `n` bytes, the text of the call after.
     #[unsafe(no_mangle)]
@@ -542,10 +604,26 @@ mod wasm {
     /// modifiers held, AltGr last, whether the page is on a Mac, and whether
     /// the screen is the editor's own.
     #[unsafe(no_mangle)]
-    pub extern "C" fn key(p: *mut u8, n: usize, ctrl: u32, alt: u32, shift: u32, meta: u32, altgr: u32, mac: u32, terminal: u32) -> usize {
+    pub extern "C" fn key(
+        p: *mut u8,
+        n: usize,
+        ctrl: u32,
+        alt: u32,
+        shift: u32,
+        meta: u32,
+        altgr: u32,
+        mac: u32,
+        terminal: u32,
+    ) -> usize {
         let text = text(p, n);
         let (code, key) = text.split_once(' ').unwrap_or(("", &text));
-        let held = super::Held { ctrl: ctrl != 0, alt: alt != 0, shift: shift != 0, meta: meta != 0, altgr: altgr != 0 };
+        let held = super::Held {
+            ctrl: ctrl != 0,
+            alt: alt != 0,
+            shift: shift != 0,
+            meta: meta != 0,
+            altgr: altgr != 0,
+        };
         give(super::key(key, code, held, mac != 0, terminal != 0))
     }
 
@@ -621,7 +699,10 @@ mod tests {
             screen(row),
             "row 3\n a &lt;b&gt;<span style=\"color:#0dbc79;background:var(--bg);font-weight:bold\">+x</span><span class=\"cur\" style=\"color:var(--bg);background:var(--fg)\"> </span>"
         );
-        assert!(row_html("#102030,4,10\u{1f}d").contains("color:#102030;background:#2472c8;opacity:.6;text-decoration:underline"));
+        assert!(
+            row_html("#102030,4,10\u{1f}d")
+                .contains("color:#102030;background:#2472c8;opacity:.6;text-decoration:underline")
+        );
         assert_eq!(screen("bye"), "bye");
         assert_eq!(screen("what"), "");
     }
@@ -630,11 +711,18 @@ mod tests {
     fn a_notice_is_a_banner_for_the_page_its_click_a_line_for_the_server() {
         // Its tag, its title, its body, and the line its click sends, each
         // on a line of its own, whatever spaces they hold.
-        let n = "n run-1\u{1f}stacked: bug-2084854\u{1f}A landed ask waits for your review: 1 reply.";
-        assert_eq!(screen(n), "notice\nrun-1\nstacked: bug-2084854\nA landed ask waits for your review: 1 reply.\nn run-1");
+        let n =
+            "n run-1\u{1f}stacked: bug-2084854\u{1f}A landed ask waits for your review: 1 reply.";
+        assert_eq!(
+            screen(n),
+            "notice\nrun-1\nstacked: bug-2084854\nA landed ask waits for your review: 1 reply.\nn run-1"
+        );
         // A new line in a title or a body is a space, so that each stays on
         // its own line.
-        assert_eq!(screen("n r\u{1f}a\nb\u{1f}c\r\nd"), "notice\nr\na b\nc  d\nn r");
+        assert_eq!(
+            screen("n r\u{1f}a\nb\u{1f}c\r\nd"),
+            "notice\nr\na b\nc  d\nn r"
+        );
         // One short of a field, or whose run is empty or holds a space:
         // nothing.
         assert_eq!(screen("n run-1\u{1f}stacked: s"), "");
@@ -643,7 +731,10 @@ mod tests {
         // A test's: `test` after the line its click sends; any other field
         // more, nothing.
         let n = "n stacked-test\u{1f}stacked\u{1f}This is a test notice from stacked.\u{1f}test";
-        assert_eq!(screen(n), "notice\nstacked-test\nstacked\nThis is a test notice from stacked.\nn stacked-test\ntest");
+        assert_eq!(
+            screen(n),
+            "notice\nstacked-test\nstacked\nThis is a test notice from stacked.\nn stacked-test\ntest"
+        );
         assert_eq!(screen("n r\u{1f}t\u{1f}b\u{1f}tested"), "");
         assert_eq!(screen("n r\u{1f}t\u{1f}b\u{1f}test\u{1f}test"), "");
     }
@@ -658,7 +749,17 @@ mod tests {
         // The editor gone is still that; `b` alone, at 0, which never
         // rings, past 100, or with anything else, nothing.
         assert_eq!(screen("bye"), "bye");
-        for nothing in ["b", "b ", "b 0", "b 101", "b +5", "b loud", "b 5 tested", "b 5 test more", "bell"] {
+        for nothing in [
+            "b",
+            "b ",
+            "b 0",
+            "b 101",
+            "b +5",
+            "b loud",
+            "b 5 tested",
+            "b 5 test more",
+            "bell",
+        ] {
             assert_eq!(screen(nothing), "", "{nothing}");
         }
     }
@@ -691,8 +792,14 @@ mod tests {
     #[test]
     fn which_stacked_serves_the_page_is_kept_for_the_page_to_come_back() {
         // Its build, its launch, and whether its address is kept.
-        assert_eq!(screen("v 0a1b2c3d4e5f6a7b 9f8e7d 1"), "version 0a1b2c3d4e5f6a7b 9f8e7d 1");
-        assert_eq!(screen("v 0a1b2c3d4e5f6a7b 9f8e7d 0"), "version 0a1b2c3d4e5f6a7b 9f8e7d 0");
+        assert_eq!(
+            screen("v 0a1b2c3d4e5f6a7b 9f8e7d 1"),
+            "version 0a1b2c3d4e5f6a7b 9f8e7d 1"
+        );
+        assert_eq!(
+            screen("v 0a1b2c3d4e5f6a7b 9f8e7d 0"),
+            "version 0a1b2c3d4e5f6a7b 9f8e7d 0"
+        );
         // One short of a field, or with one more, an empty one, one the page
         // could not say again in its address, kept neither 1 nor 0: nothing.
         assert_eq!(screen("v 0a1b 9f8e"), "");
@@ -707,7 +814,13 @@ mod tests {
     /// (Option), `s` shift, then `m` ⌘ and `g` AltGr.
     fn held(mods: &str) -> Held {
         let on = |m: char| mods.contains(m);
-        Held { ctrl: on('c'), alt: on('a'), shift: on('s'), meta: on('m'), altgr: on('g') }
+        Held {
+            ctrl: on('c'),
+            alt: on('a'),
+            shift: on('s'),
+            meta: on('m'),
+            altgr: on('g'),
+        }
     }
 
     #[test]
@@ -723,12 +836,20 @@ mod tests {
         assert_eq!(k("?", "Slash", "s"), "k c 3f -", "shifted already");
         assert_eq!(k("c", "KeyC", "c"), "k c 63 c");
         assert_eq!(k(" ", "Space", ""), "k c 20 -");
-        assert_eq!(k("é", "Digit2", "a"), "k c e9 a", "alt-é, on a French keyboard");
+        assert_eq!(
+            k("é", "Digit2", "a"),
+            "k c e9 a",
+            "alt-é, on a French keyboard"
+        );
         assert_eq!(k("v", "KeyV", "m"), "", "⌘V, the browser's");
         assert_eq!(k("Shift", "ShiftLeft", "s"), "");
         // F1 to F12 and Insert: the browser's, but while the screen is the
         // editor's own, run in the page; ⌘ the browser's all the same.
-        assert_eq!(k("F5", "F5", ""), "", "the browser's: it loads the page again");
+        assert_eq!(
+            k("F5", "F5", ""),
+            "",
+            "the browser's: it loads the page again"
+        );
         assert_eq!(k("Insert", "Insert", ""), "");
         assert_eq!(t("F5", "F5", ""), "k F5 -");
         assert_eq!(t("F12", "F12", "cs"), "k F12 cs");
@@ -744,7 +865,11 @@ mod tests {
         assert_eq!(click(&mut mouse, 5.0, 5.0, 0.0, 20.0, false), "");
         // The mouse moved: said when it is over another cell.
         assert_eq!(moved(&mut mouse, 17.0, 41.0, 8.0, 20.0, true), "v 2 2");
-        assert_eq!(moved(&mut mouse, 20.0, 45.0, 8.0, 20.0, true), "", "the same cell");
+        assert_eq!(
+            moved(&mut mouse, 20.0, 45.0, 8.0, 20.0, true),
+            "",
+            "the same cell"
+        );
         assert_eq!(moved(&mut mouse, 25.0, 45.0, 8.0, 20.0, true), "v 3 2");
         // Gone from the screen: said; back over the same cell, said again.
         assert_eq!(left(&mut mouse), "o");
@@ -754,10 +879,26 @@ mod tests {
         // turned before; over no cell, the lines alone.
         let mut turned = 0.0;
         assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 30.0, PIXELS), "");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 30.0, PIXELS), "w 2 2 1", "a notch, with what it turned before");
-        assert_eq!(wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -100.0, PIXELS), "w 3 2 -2", "two notches up");
-        assert_eq!(wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -39.0, PIXELS), "", "short of a notch again");
-        assert_eq!(wheel(&mut turned, 5.0, 5.0, 0.0, 20.0, 119.0, PIXELS), "w 2", "over no cell");
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 30.0, PIXELS),
+            "w 2 2 1",
+            "a notch, with what it turned before"
+        );
+        assert_eq!(
+            wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -100.0, PIXELS),
+            "w 3 2 -2",
+            "two notches up"
+        );
+        assert_eq!(
+            wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -39.0, PIXELS),
+            "",
+            "short of a notch again"
+        );
+        assert_eq!(
+            wheel(&mut turned, 5.0, 5.0, 0.0, 20.0, 119.0, PIXELS),
+            "w 2",
+            "over no cell"
+        );
         assert_eq!(paste("a\r\nb\t"), "k c 61 -\nk Enter -\nk c 62 -\nk c 20 -");
         // While the screen is the editor's own: the text as it is, its
         // UTF-8 in hex, for the server to bracket it.
@@ -807,19 +948,34 @@ mod tests {
             ("ArrowLeft", "ArrowLeft", "a", "k Left a", "k Left a"),
             ("ArrowRight", "ArrowRight", "a", "k Right a", "k Right a"),
             ("ArrowUp", "ArrowUp", "as", "k Up as", "k Up as"),
-            ("Backspace", "Backspace", "a", "k Backspace a", "k Backspace a"),
+            (
+                "Backspace",
+                "Backspace",
+                "a",
+                "k Backspace a",
+                "k Backspace a",
+            ),
             ("Enter", "Enter", "a", "k Enter a", "k Enter a"),
         ];
         for (name, code, mods, on_a_mac, elsewhere) in cases {
             for terminal in [false, true] {
-                assert_eq!(key(name, code, held(mods), true, terminal), on_a_mac, "{name} {code} {mods} on a Mac");
-                assert_eq!(key(name, code, held(mods), false, terminal), elsewhere, "{name} {code} {mods} elsewhere");
+                assert_eq!(
+                    key(name, code, held(mods), true, terminal),
+                    on_a_mac,
+                    "{name} {code} {mods} on a Mac"
+                );
+                assert_eq!(
+                    key(name, code, held(mods), false, terminal),
+                    elsewhere,
+                    "{name} {code} {mods} elsewhere"
+                );
             }
         }
     }
 
     #[test]
-    fn a_character_altgr_makes_is_typed_as_it_is_without_ctrl_and_alt_and_alt_is_alt_elsewhere_than_on_a_mac() {
+    fn a_character_altgr_makes_is_typed_as_it_is_without_ctrl_and_alt_and_alt_is_alt_elsewhere_than_on_a_mac()
+     {
         // Each key pressed elsewhere than on a Mac, then its line, the
         // screen stacked's own or the editor's.
         let cases = [
@@ -844,7 +1000,11 @@ mod tests {
         ];
         for (name, code, mods, line) in cases {
             for terminal in [false, true] {
-                assert_eq!(key(name, code, held(mods), false, terminal), line, "{name} {code} {mods}");
+                assert_eq!(
+                    key(name, code, held(mods), false, terminal),
+                    line,
+                    "{name} {code} {mods}"
+                );
             }
         }
         // On a Mac, where Firefox says AltGr with Option, Option decides:
@@ -862,20 +1022,62 @@ mod tests {
         // down or up as it turns, whatever the lines it says, with nothing
         // kept: 39 pixels after them are short of a notch still.
         let mut turned = 0.0;
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 3.0, LINES), "w 2 2 1", "three lines");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, LINES), "w 2 2 1", "a line");
-        assert_eq!(wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -2.0, LINES), "w 3 2 -1", "two lines up");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 0.0, LINES), "", "turned sideways alone");
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 3.0, LINES),
+            "w 2 2 1",
+            "three lines"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, LINES),
+            "w 2 2 1",
+            "a line"
+        );
+        assert_eq!(
+            wheel(&mut turned, 25.0, 45.0, 8.0, 20.0, -2.0, LINES),
+            "w 3 2 -1",
+            "two lines up"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 0.0, LINES),
+            "",
+            "turned sideways alone"
+        );
         // In pages: a line for each turn as well; over no cell, the line alone.
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, PAGES), "w 2 2 1", "a page");
-        assert_eq!(wheel(&mut turned, 5.0, 5.0, 0.0, 20.0, -1.0, PAGES), "w -1", "a page up, over no cell");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 39.0, PIXELS), "", "nothing kept of the lines");
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, PAGES),
+            "w 2 2 1",
+            "a page"
+        );
+        assert_eq!(
+            wheel(&mut turned, 5.0, 5.0, 0.0, 20.0, -1.0, PAGES),
+            "w -1",
+            "a page up, over no cell"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 39.0, PIXELS),
+            "",
+            "nothing kept of the lines"
+        );
         // Turned in lines between turns in pixels: what the pixels kept, 39,
         // left as it was, so that a pixel more makes their notch.
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 3.0, LINES), "w 2 2 1");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, -3.0, LINES), "w 2 2 -1");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, PIXELS), "w 2 2 1", "39 pixels kept, and one");
-        assert_eq!(wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 39.0, PIXELS), "", "nothing more kept since");
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 3.0, LINES),
+            "w 2 2 1"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, -3.0, LINES),
+            "w 2 2 -1"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 1.0, PIXELS),
+            "w 2 2 1",
+            "39 pixels kept, and one"
+        );
+        assert_eq!(
+            wheel(&mut turned, 17.0, 41.0, 8.0, 20.0, 39.0, PIXELS),
+            "",
+            "nothing more kept since"
+        );
     }
 
     #[test]
@@ -885,7 +1087,11 @@ mod tests {
         // the button down: said as the mouse going by is, `d` for `v`.
         assert_eq!(click(&mut mouse, 17.0, 41.0, 8.0, 20.0, false), "m 2 2 l");
         assert_eq!(dragged(&mut mouse, 17.0, 41.0, 8.0, 20.0, true), "d 2 2");
-        assert_eq!(dragged(&mut mouse, 20.0, 45.0, 8.0, 20.0, true), "", "the same cell");
+        assert_eq!(
+            dragged(&mut mouse, 20.0, 45.0, 8.0, 20.0, true),
+            "",
+            "the same cell"
+        );
         assert_eq!(dragged(&mut mouse, 33.0, 45.0, 8.0, 20.0, true), "d 4 2");
         // The page without the focus: not followed, as the mouse is not.
         assert_eq!(dragged(&mut mouse, 41.0, 45.0, 8.0, 20.0, false), "o");
@@ -931,7 +1137,11 @@ mod tests {
         assert_eq!(moved(&mut mouse, 25.0, 45.0, 8.0, 20.0, false), "");
         assert_eq!(focus(&mut mouse), "v 3 2");
         assert_eq!(focus(&mut mouse), "", "said once");
-        assert_eq!(moved(&mut mouse, 26.0, 46.0, 8.0, 20.0, true), "", "the same cell");
+        assert_eq!(
+            moved(&mut mouse, 26.0, 46.0, 8.0, 20.0, true),
+            "",
+            "the same cell"
+        );
         assert_eq!(moved(&mut mouse, 33.0, 45.0, 8.0, 20.0, true), "v 4 2");
         // Gone from the screen since: forgotten, the focus back saying
         // nothing, and a click acting alone.
@@ -940,7 +1150,11 @@ mod tests {
         assert_eq!(left(&mut mouse), "o");
         assert_eq!(focus(&mut mouse), "");
         assert_eq!(click(&mut mouse, 25.0, 45.0, 8.0, 20.0, false), "m 3 2 l");
-        assert_eq!(moved(&mut mouse, 25.0, 45.0, 8.0, 20.0, true), "v 3 2", "followed from its next movement");
+        assert_eq!(
+            moved(&mut mouse, 25.0, 45.0, 8.0, 20.0, true),
+            "v 3 2",
+            "followed from its next movement"
+        );
         // Not seen since the page lost the focus: the focus back says
         // nothing, where the mouse is not known.
         assert_eq!(blur(&mut mouse), "o");
@@ -968,25 +1182,44 @@ mod tests {
             moved(&mut mouse, 25.0, 45.0, 8.0, 20.0, false);
             mouse
         };
-        let lines = |said: &[String]| said.iter().flat_map(|s| s.lines()).map(str::to_string).collect::<Vec<_>>();
+        let lines = |said: &[String]| {
+            said.iter()
+                .flat_map(|s| s.lines())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
         let mut m = background();
         let focus_first = [focus(&mut m), click(&mut m, 25.0, 45.0, 8.0, 20.0, false)];
         let mut m = background();
         let click_first = [click(&mut m, 25.0, 45.0, 8.0, 20.0, false), focus(&mut m)];
         let mut m = background();
-        let moved_first =
-            [moved(&mut m, 26.0, 46.0, 8.0, 20.0, true), click(&mut m, 25.0, 45.0, 8.0, 20.0, false), focus(&mut m)];
+        let moved_first = [
+            moved(&mut m, 26.0, 46.0, 8.0, 20.0, true),
+            click(&mut m, 25.0, 45.0, 8.0, 20.0, false),
+            focus(&mut m),
+        ];
         let mut m = background();
-        let moved_between =
-            [focus(&mut m), moved(&mut m, 26.0, 46.0, 8.0, 20.0, true), click(&mut m, 25.0, 45.0, 8.0, 20.0, false)];
-        for said in [&focus_first[..], &click_first[..], &moved_first[..], &moved_between[..]] {
+        let moved_between = [
+            focus(&mut m),
+            moved(&mut m, 26.0, 46.0, 8.0, 20.0, true),
+            click(&mut m, 25.0, 45.0, 8.0, 20.0, false),
+        ];
+        for said in [
+            &focus_first[..],
+            &click_first[..],
+            &moved_first[..],
+            &moved_between[..],
+        ] {
             assert_eq!(lines(said), ["v 3 2", "m 3 2 l"], "{said:?}");
         }
         // The click before the focus, and the mouse moving between the two:
         // the page still without the focus, the mouse is not followed, and
         // the focus then says the mouse over the cell where it was last seen.
         let mut m = background();
-        assert_eq!(click(&mut m, 25.0, 45.0, 8.0, 20.0, false), "v 3 2\nm 3 2 l");
+        assert_eq!(
+            click(&mut m, 25.0, 45.0, 8.0, 20.0, false),
+            "v 3 2\nm 3 2 l"
+        );
         assert_eq!(moved(&mut m, 33.0, 45.0, 8.0, 20.0, false), "o");
         assert_eq!(focus(&mut m), "v 4 2");
         // Later clicks act alone, as any click does.

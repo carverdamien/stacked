@@ -70,7 +70,8 @@ pub fn read(old: &Side, new: &Side, names: (&str, &str)) -> Result<Change, Strin
     let paths: Vec<String> = paths.into_iter().collect();
     let around = |s: &Side, name: &str| -> Result<(Vec<Left>, Vec<Left>), String> {
         let below: Vec<&str> = s.below.iter().map(String::as_str).collect();
-        let mut read = crate::check::around(&s.repo, &s.base, &below, &s.diff, &paths).map_err(|e| e.0)?;
+        let mut read =
+            crate::check::around(&s.repo, &s.base, &below, &s.diff, &paths).map_err(|e| e.0)?;
         if read.is_none() && s.or_alone && !below.is_empty() {
             read = crate::check::around(&s.repo, &s.base, &[], &s.diff, &paths).map_err(|e| e.0)?;
         }
@@ -78,7 +79,9 @@ pub fn read(old: &Side, new: &Side, names: (&str, &str)) -> Result<Change, Strin
             let base = &s.base[..12.min(s.base.len())];
             match s.below.len() {
                 0 => format!("{name} does not apply on its base, {base}"),
-                _ => format!("{name} does not apply on its base, {base}, with the patches below it"),
+                _ => {
+                    format!("{name} does not apply on its base, {base}, with the patches below it")
+                }
             }
         })
     };
@@ -89,22 +92,34 @@ pub fn read(old: &Side, new: &Side, names: (&str, &str)) -> Result<Change, Strin
 
 /// The lines of file `l`, none where it is not there or is not text.
 fn text_lines(l: &Left) -> Vec<&str> {
-    l.as_ref().and_then(|(_, t)| t.as_deref()).map_or_else(Vec::new, |t| t.lines().collect())
+    l.as_ref()
+        .and_then(|(_, t)| t.as_deref())
+        .map_or_else(Vec::new, |t| t.lines().collect())
 }
 
 /// The lines of file `l` as `whole` shows them: none where it is not there
 /// or is not text.
 fn shown_lines(l: &Left) -> Option<Vec<String>> {
-    l.as_ref().and_then(|(_, t)| t.as_deref()).map(|t| t.lines().map(String::from).collect())
+    l.as_ref()
+        .and_then(|(_, t)| t.as_deref())
+        .map(|t| t.lines().map(String::from).collect())
 }
 
 /// How the lines of `a` are those of `b`, as a diff matches them, in
 /// order: each op, its tag and the lines of each it takes.
-fn matched<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<(similar::DiffTag, Range<usize>, Range<usize>)> {
-    similar::capture_diff_slices_deadline(similar::Algorithm::Myers, a, b, Some(Instant::now() + MATCHED_IN))
-        .iter()
-        .map(|op| op.as_tag_tuple())
-        .collect()
+fn matched<'a>(
+    a: &[&'a str],
+    b: &[&'a str],
+) -> Vec<(similar::DiffTag, Range<usize>, Range<usize>)> {
+    similar::capture_diff_slices_deadline(
+        similar::Algorithm::Myers,
+        a,
+        b,
+        Some(Instant::now() + MATCHED_IN),
+    )
+    .iter()
+    .map(|op| op.as_tag_tuple())
+    .collect()
 }
 
 /// What a version's files are of its base: each line of each file after
@@ -121,20 +136,36 @@ struct Base {
 /// after it is of the base (`Base`), each file matched with the one it is
 /// renamed or copied from, as the diff says, else with itself. A file
 /// renamed away takes none of its lines out: they go with it.
-fn of_base(paths: &[String], at: &HashMap<&str, usize>, before: &[Left], after: &[Left], diff: &str) -> Base {
+fn of_base(
+    paths: &[String],
+    at: &HashMap<&str, usize>,
+    before: &[Left],
+    after: &[Left],
+    diff: &str,
+) -> Base {
     let mut from: HashMap<String, String> = HashMap::new();
     for fd in parse_diff(diff, "") {
-        if let Some(src) = fd.header.iter().find_map(|l| l.strip_prefix("rename from ").or_else(|| l.strip_prefix("copy from "))) {
+        if let Some(src) = fd.header.iter().find_map(|l| {
+            l.strip_prefix("rename from ")
+                .or_else(|| l.strip_prefix("copy from "))
+        }) {
             from.insert(fd.path.clone(), unquote(src, false));
         }
     }
     let away: HashSet<&str> = from.values().map(String::as_str).collect();
-    let mut out = Base { of: vec![Vec::new(); paths.len()], taken: vec![HashSet::new(); paths.len()] };
+    let mut out = Base {
+        of: vec![Vec::new(); paths.len()],
+        taken: vec![HashSet::new(); paths.len()],
+    };
     for (k, path) in paths.iter().enumerate() {
         if after[k].is_none() && away.contains(path.as_str()) {
             continue;
         }
-        let j = from.get(path).and_then(|s| at.get(s.as_str())).copied().unwrap_or(k);
+        let j = from
+            .get(path)
+            .and_then(|s| at.get(s.as_str()))
+            .copied()
+            .unwrap_or(k);
         let (x, y) = (text_lines(&before[j]), text_lines(&after[k]));
         let mut of = vec![None; y.len()];
         for (tag, o, n) in matched(&x, &y) {
@@ -197,28 +228,71 @@ fn rebased(a: &[&str], b: &[&str]) -> Rebased {
 /// and that the old base has not, while the old version takes out nothing
 /// of what the old base has in its place. Every line either patch puts in,
 /// or takes out, is its own.
-fn changed(paths: &[String], (a, b, old): (&[Left], &[Left], &str), (a2, c, new): (&[Left], &[Left], &str)) -> Change {
-    let at: HashMap<&str, usize> = paths.iter().enumerate().map(|(k, p)| (p.as_str(), k)).collect();
-    let diff: String = paths.iter().enumerate().filter_map(|(k, path)| crate::check::file_diff(path, &b[k], &c[k])).collect();
+fn changed(
+    paths: &[String],
+    (a, b, old): (&[Left], &[Left], &str),
+    (a2, c, new): (&[Left], &[Left], &str),
+) -> Change {
+    let at: HashMap<&str, usize> = paths
+        .iter()
+        .enumerate()
+        .map(|(k, p)| (p.as_str(), k))
+        .collect();
+    let diff: String = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(k, path)| crate::check::file_diff(path, &b[k], &c[k]))
+        .collect();
     let rebased_in: Vec<bool> = (0..paths.len()).map(|k| a[k] != a2[k]).collect();
-    let (was, is) = (of_base(paths, &at, a, b, old), of_base(paths, &at, a2, c, new));
-    let bases: Vec<Rebased> = (0..paths.len()).map(|k| if rebased_in[k] { rebased(&text_lines(&a[k]), &text_lines(&a2[k])) } else { Rebased::default() }).collect();
+    let (was, is) = (
+        of_base(paths, &at, a, b, old),
+        of_base(paths, &at, a2, c, new),
+    );
+    let bases: Vec<Rebased> = (0..paths.len())
+        .map(|k| {
+            if rebased_in[k] {
+                rebased(&text_lines(&a[k]), &text_lines(&a2[k]))
+            } else {
+                Rebased::default()
+            }
+        })
+        .collect();
     let none_of = |taken: &HashSet<usize>, r: &Range<usize>| !r.clone().any(|i| taken.contains(&i));
     let mut dim = HashSet::new();
     let mut files = HashMap::new();
     for fd in parse_diff(&diff, "") {
-        let Some(&k) = at.get(fd.path.as_str()) else { continue };
-        files.insert(fd.path.clone(), Sides { old: shown_lines(&b[k]), new: shown_lines(&c[k]) });
+        let Some(&k) = at.get(fd.path.as_str()) else {
+            continue;
+        };
+        files.insert(
+            fd.path.clone(),
+            Sides {
+                old: shown_lines(&b[k]),
+                new: shown_lines(&c[k]),
+            },
+        );
         for l in fd.hunks.iter().flat_map(|h| &h.lines) {
             let made = match l.origin {
-                '-' => was.of[k].get(l.old_no.wrapping_sub(1)).copied().flatten().is_some_and(|(j, x)| {
-                    let r = &bases[j];
-                    r.gone.get(&x).is_some_and(|&h| none_of(&is.taken[j], &r.hunks[h].1))
-                }),
-                '+' => is.of[k].get(l.new_no.wrapping_sub(1)).copied().flatten().is_some_and(|(j, y)| {
-                    let r = &bases[j];
-                    r.came.get(&y).is_some_and(|&h| none_of(&was.taken[j], &r.hunks[h].0))
-                }),
+                '-' => was.of[k]
+                    .get(l.old_no.wrapping_sub(1))
+                    .copied()
+                    .flatten()
+                    .is_some_and(|(j, x)| {
+                        let r = &bases[j];
+                        r.gone
+                            .get(&x)
+                            .is_some_and(|&h| none_of(&is.taken[j], &r.hunks[h].1))
+                    }),
+                '+' => is.of[k]
+                    .get(l.new_no.wrapping_sub(1))
+                    .copied()
+                    .flatten()
+                    .is_some_and(|(j, y)| {
+                        let r = &bases[j];
+                        r.came
+                            .get(&y)
+                            .is_some_and(|&h| none_of(&was.taken[j], &r.hunks[h].0))
+                    }),
                 _ => false,
             };
             if made {
@@ -226,7 +300,12 @@ fn changed(paths: &[String], (a, b, old): (&[Left], &[Left], &str), (a2, c, new)
             }
         }
     }
-    Change { diff, dim, rebased: rebased_in.contains(&true), files: Arc::new(files) }
+    Change {
+        diff,
+        dim,
+        rebased: rebased_in.contains(&true),
+        files: Arc::new(files),
+    }
 }
 
 /// What reading a change came to: the change, or why it could not be read.
@@ -261,7 +340,9 @@ impl Reader {
         if let Some(r) = self.read.borrow().get(key) {
             return Some(r.clone());
         }
-        if self.going.borrow().contains_key(key) || self.waiting.borrow().iter().any(|(k, _)| k == key) {
+        if self.going.borrow().contains_key(key)
+            || self.waiting.borrow().iter().any(|(k, _)| k == key)
+        {
             return None;
         }
         self.waiting.borrow_mut().push((key.to_string(), job()));
@@ -279,12 +360,17 @@ impl Reader {
     /// end.
     pub fn wait(&self) {
         loop {
-            let going: Vec<(String, std::thread::JoinHandle<Read>)> = self.going.borrow_mut().drain().collect();
+            let going: Vec<(String, std::thread::JoinHandle<Read>)> =
+                self.going.borrow_mut().drain().collect();
             if going.is_empty() {
                 return;
             }
             for (key, h) in going {
-                self.read.borrow_mut().insert(key, h.join().unwrap_or_else(|_| Err("reading them failed".into())));
+                self.read.borrow_mut().insert(
+                    key,
+                    h.join()
+                        .unwrap_or_else(|_| Err("reading them failed".into())),
+                );
                 self.ended.set(self.ended.get() + 1);
             }
             self.start();
@@ -293,10 +379,22 @@ impl Reader {
 
     /// The reads that ended, taken in, and the next ones started.
     fn reap(&self) {
-        let done: Vec<String> = self.going.borrow().iter().filter(|(_, h)| h.is_finished()).map(|(k, _)| k.clone()).collect();
+        let done: Vec<String> = self
+            .going
+            .borrow()
+            .iter()
+            .filter(|(_, h)| h.is_finished())
+            .map(|(k, _)| k.clone())
+            .collect();
         for key in done {
-            let Some(h) = self.going.borrow_mut().remove(&key) else { continue };
-            self.read.borrow_mut().insert(key, h.join().unwrap_or_else(|_| Err("reading them failed".into())));
+            let Some(h) = self.going.borrow_mut().remove(&key) else {
+                continue;
+            };
+            self.read.borrow_mut().insert(
+                key,
+                h.join()
+                    .unwrap_or_else(|_| Err("reading them failed".into())),
+            );
             self.ended.set(self.ended.get() + 1);
         }
         self.start();
@@ -314,7 +412,8 @@ impl Reader {
                 waiting.remove(0)
             };
             let (key, (old, new, names)) = next;
-            let h = std::thread::spawn(move || read(&old, &new, (&names[0], &names[1])).map(Arc::new));
+            let h =
+                std::thread::spawn(move || read(&old, &new, (&names[0], &names[1])).map(Arc::new));
             self.going.borrow_mut().insert(key, h);
         }
     }
@@ -326,7 +425,10 @@ mod tests {
 
     /// A file of these lines, as the check reads one.
     fn file(lines: &[&str]) -> Left {
-        Some(("100644".into(), Some(lines.iter().map(|l| format!("{l}\n")).collect())))
+        Some((
+            "100644".into(),
+            Some(lines.iter().map(|l| format!("{l}\n")).collect()),
+        ))
     }
 
     /// Each line of the change's diff under its file's header, as it is
@@ -335,7 +437,11 @@ mod tests {
         let mut out = Vec::new();
         for fd in parse_diff(&c.diff, "") {
             for l in fd.hunks.iter().flat_map(|h| &h.lines) {
-                out.push(format!("{}{}", if c.dim.contains(&l.at) { "~" } else { "" }, l.text));
+                out.push(format!(
+                    "{}{}",
+                    if c.dim.contains(&l.at) { "~" } else { "" },
+                    l.text
+                ));
             }
         }
         out
@@ -347,7 +453,11 @@ mod tests {
     fn one(a: &[&str], b: &[&str], a2: &[&str], c: &[&str]) -> Change {
         let paths = vec!["f".to_string()];
         let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n";
-        changed(&paths, (&[file(a)], &[file(b)], diff), (&[file(a2)], &[file(c)], diff))
+        changed(
+            &paths,
+            (&[file(a)], &[file(b)], diff),
+            (&[file(a2)], &[file(c)], diff),
+        )
     }
 
     #[test]
@@ -358,9 +468,18 @@ mod tests {
         assert_eq!(said(&c), [" a", "-B1", "+B2", " c", "+d"]);
         // Each file as each version leaves it, for 3.
         let sides = &c.files["f"];
-        assert_eq!((sides.old.as_deref().map(<[String]>::len), sides.new.as_deref().map(<[String]>::len)), (Some(3), Some(4)));
+        assert_eq!(
+            (
+                sides.old.as_deref().map(<[String]>::len),
+                sides.new.as_deref().map(<[String]>::len)
+            ),
+            (Some(3), Some(4))
+        );
         // The same files: no change.
-        assert_eq!(one(&base, &["a", "B", "c"], &base, &["a", "B", "c"]).diff, "");
+        assert_eq!(
+            one(&base, &["a", "B", "c"], &base, &["a", "B", "c"]).diff,
+            ""
+        );
     }
 
     #[test]
@@ -373,7 +492,12 @@ mod tests {
         let c = ["y", "one", "TWO", "three", "four", "five", "six", "seven"];
         let ch = one(&a, &b, &a2, &c);
         assert!(ch.rebased);
-        assert_eq!(said(&ch), ["-x", "+y", " one", "~-two", "~+TWO", " three", " four", " five"]);
+        assert_eq!(
+            said(&ch),
+            [
+                "-x", "+y", " one", "~-two", "~+TWO", " three", " four", " five"
+            ]
+        );
     }
 
     #[test]
@@ -390,9 +514,20 @@ mod tests {
         // Both take it out: nothing differs.
         assert_eq!(one(&a, &["one", "three"], &a2, &["one", "three"]).diff, "");
         // Both keep it: the change of base's alone.
-        assert_eq!(said(&one(&a, &a, &a2, &a2)), [" one", "~-two", "~+TWO", " three"]);
+        assert_eq!(
+            said(&one(&a, &a, &a2, &a2)),
+            [" one", "~-two", "~+TWO", " three"]
+        );
         // A line each puts in beside it: its own, the base's dim.
-        assert_eq!(said(&one(&a, &["one", "two", "x", "three"], &a2, &["one", "TWO", "y", "three"])), [" one", "~-two", "-x", "~+TWO", "+y", " three"]);
+        assert_eq!(
+            said(&one(
+                &a,
+                &["one", "two", "x", "three"],
+                &a2,
+                &["one", "TWO", "y", "three"]
+            )),
+            [" one", "~-two", "-x", "~+TWO", "+y", " three"]
+        );
     }
 
     #[test]
@@ -400,15 +535,30 @@ mod tests {
         let a = ["one", "two"];
         // The old version puts `z` in; the new one finds it in its base,
         // which a patch below now puts in, and keeps it.
-        let ch = one(&a, &["one", "z", "two"], &["one", "z", "two"], &["one", "z", "two", "w"]);
+        let ch = one(
+            &a,
+            &["one", "z", "two"],
+            &["one", "z", "two"],
+            &["one", "z", "two", "w"],
+        );
         assert_eq!(said(&ch), [" one", " z", " two", "+w"]);
         // Out of one: the old base has `z`, the new one has not, and the new
         // version puts it in itself.
-        let ch = one(&["one", "z", "two"], &["one", "z", "two"], &a, &["one", "z", "two"]);
+        let ch = one(
+            &["one", "z", "two"],
+            &["one", "z", "two"],
+            &a,
+            &["one", "z", "two"],
+        );
         assert_eq!(ch.diff, "", "{ch:?}");
         // Moved below, then changed there: the old version's line is its
         // own, the one of the new base dim.
-        let ch = one(&a, &["one", "z", "two"], &["one", "Z", "two"], &["one", "Z", "two"]);
+        let ch = one(
+            &a,
+            &["one", "z", "two"],
+            &["one", "Z", "two"],
+            &["one", "Z", "two"],
+        );
         assert_eq!(said(&ch), [" one", "-z", "~+Z", " two"]);
     }
 
@@ -425,18 +575,36 @@ mod tests {
         // the new base has not dim; `g` come: the new base's lines dim, the
         // new version's own not.
         assert_eq!(said(&ch), ["~-k", "-L", "~+k", "~+l", "+m"]);
-        assert!(ch.diff.contains("deleted file mode 100644") && ch.diff.contains("new file mode 100644"), "{}", ch.diff);
+        assert!(
+            ch.diff.contains("deleted file mode 100644")
+                && ch.diff.contains("new file mode 100644"),
+            "{}",
+            ch.diff
+        );
         // A file the new version alone touches: the old version leaves it as
         // its base has it, on one base.
         let (a, b) = ([file(&["k"]), file(&["p"])], [file(&["K"]), file(&["p"])]);
-        let (a2, c) = ([file(&["k"]), file(&["p"])], [file(&["K"]), file(&["p", "q"])]);
+        let (a2, c) = (
+            [file(&["k"]), file(&["p"])],
+            [file(&["K"]), file(&["p", "q"])],
+        );
         let ch = changed(&paths, (&a, &b, &touch("f")), (&a2, &c, &touch("g")));
-        assert_eq!((said(&ch), ch.dim.is_empty()), (vec![" p".to_string(), "+q".to_string()], true));
+        assert_eq!(
+            (said(&ch), ch.dim.is_empty()),
+            (vec![" p".to_string(), "+q".to_string()], true)
+        );
         // The old version renames `f` to `g`, the new one does not: `f`
         // put in again, `g` taken out, all of it its own.
         let renamed = "diff --git a/f b/g\nsimilarity index 100%\nrename from f\nrename to g\n";
-        let ch = changed(&paths, (&[file(&["k"]), None], &[None, file(&["k"])], renamed), (&[file(&["k"]), None], &[file(&["k"]), None], &touch("f")));
-        assert_eq!((said(&ch), ch.dim.is_empty()), (vec!["+k".to_string(), "-k".to_string()], true));
+        let ch = changed(
+            &paths,
+            (&[file(&["k"]), None], &[None, file(&["k"])], renamed),
+            (&[file(&["k"]), None], &[file(&["k"]), None], &touch("f")),
+        );
+        assert_eq!(
+            (said(&ch), ch.dim.is_empty()),
+            (vec!["+k".to_string(), "-k".to_string()], true)
+        );
     }
 
     fn git_ok(dir: &std::path::Path, args: &[&str]) -> String {
@@ -449,16 +617,26 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "a@b")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8(out.stdout).unwrap()
     }
 
     #[test]
-    fn the_files_are_read_from_the_repository_each_version_on_its_own_base_a_file_only_the_base_touches_left_out() {
+    fn the_files_are_read_from_the_repository_each_version_on_its_own_base_a_file_only_the_base_touches_left_out()
+     {
         let tmp = tempfile::tempdir().unwrap();
         let r = tmp.path().canonicalize().unwrap();
         git_ok(&r, &["init", "-q", "-b", "main"]);
-        let lines = |n: usize, top: &str| -> String { std::iter::once(top.to_string()).chain((1..n).map(|k| format!("line {k}"))).map(|l| l + "\n").collect() };
+        let lines = |n: usize, top: &str| -> String {
+            std::iter::once(top.to_string())
+                .chain((1..n).map(|k| format!("line {k}")))
+                .map(|l| l + "\n")
+                .collect()
+        };
         std::fs::write(r.join("a.txt"), lines(9, "start")).unwrap();
         std::fs::write(r.join("other.txt"), "other\n").unwrap();
         git_ok(&r, &["add", "."]);
@@ -466,27 +644,57 @@ mod tests {
         let one = git_ok(&r, &["rev-parse", "HEAD"]).trim().to_string();
         // The new base: a.txt's last line changed, and a file neither
         // version touches.
-        std::fs::write(r.join("a.txt"), lines(9, "start").replace("line 8", "LINE 8")).unwrap();
+        std::fs::write(
+            r.join("a.txt"),
+            lines(9, "start").replace("line 8", "LINE 8"),
+        )
+        .unwrap();
         std::fs::write(r.join("other.txt"), "OTHER\n").unwrap();
         git_ok(&r, &["-c", "commit.gpgsign=false", "commit", "-qam", "two"]);
         let two = git_ok(&r, &["rev-parse", "HEAD"]).trim().to_string();
         let edit = |base: &str, top: &str| -> String {
             git_ok(&r, &["checkout", "-q", base]);
-            std::fs::write(r.join("a.txt"), std::fs::read_to_string(r.join("a.txt")).unwrap().replacen("start", top, 1)).unwrap();
+            std::fs::write(
+                r.join("a.txt"),
+                std::fs::read_to_string(r.join("a.txt"))
+                    .unwrap()
+                    .replacen("start", top, 1),
+            )
+            .unwrap();
             let d = git_ok(&r, &["diff"]);
             git_ok(&r, &["checkout", "-q", "--", "a.txt"]);
             d
         };
         let (old, new) = (edit(&one, "OLD"), edit(&two, "NEW"));
-        let side = |base: &str, diff: &str| Side { repo: r.clone(), base: base.into(), below: vec![], diff: diff.into(), or_alone: false };
+        let side = |base: &str, diff: &str| Side {
+            repo: r.clone(),
+            base: base.into(),
+            below: vec![],
+            diff: diff.into(),
+            or_alone: false,
+        };
         let c = read(&side(&one, &old), &side(&two, &new), ("v1", "v2")).unwrap();
         assert!(c.rebased && !c.diff.contains("other.txt"), "{}", c.diff);
-        assert_eq!(said(&c), ["-OLD", "+NEW", " line 1", " line 2", " line 3", " line 5", " line 6", " line 7", "~-line 8", "~+LINE 8"]);
+        assert_eq!(
+            said(&c),
+            [
+                "-OLD", "+NEW", " line 1", " line 2", " line 3", " line 5", " line 6", " line 7",
+                "~-line 8", "~+LINE 8"
+            ]
+        );
         // On one base, nothing dim.
         let same = read(&side(&two, &old), &side(&two, &new), ("v1", "v2")).unwrap();
-        assert!(!same.rebased && same.dim.is_empty() && same.diff.contains("-OLD\n+NEW\n"), "{same:?}");
+        assert!(
+            !same.rebased && same.dim.is_empty() && same.diff.contains("-OLD\n+NEW\n"),
+            "{same:?}"
+        );
         // Not on its base: said so, by the name given.
-        let e = read(&side(&one, &old.replace("-start", "-nowhere")), &side(&two, &new), ("v1", "v2")).unwrap_err();
+        let e = read(
+            &side(&one, &old.replace("-start", "-nowhere")),
+            &side(&two, &new),
+            ("v1", "v2"),
+        )
+        .unwrap_err();
         assert!(e.starts_with("v1 does not apply on its base, "), "{e}");
     }
 }

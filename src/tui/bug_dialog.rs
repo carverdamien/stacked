@@ -60,7 +60,11 @@ impl BugDialog {
 
     /// Its buttons as drawn, from the left.
     pub fn drawn() -> [String; 3] {
-        ["< Put it in the title >".into(), "< Open the form again >".into(), "< Cancel >".into()]
+        [
+            "< Put it in the title >".into(),
+            "< Open the form again >".into(),
+            "< Cancel >".into(),
+        ]
     }
 }
 
@@ -82,7 +86,14 @@ impl App {
             self.status = reviewed;
         }
         if kept.is_none() {
-            self.mode = Mode::Bug(Box::new(BugDialog { draft, change, typed: String::new(), line: FIELD_LINE, button: CANCEL, at: None }));
+            self.mode = Mode::Bug(Box::new(BugDialog {
+                draft,
+                change,
+                typed: String::new(),
+                line: FIELD_LINE,
+                button: CANCEL,
+                at: None,
+            }));
         }
     }
 
@@ -93,7 +104,11 @@ impl App {
         #[cfg(feature = "moz-phab")]
         {
             let n = crate::bug::named_in(self.db.latest_version(change)?.title())?;
-            let at = self.current().and_then(|s| s.patches.iter().position(|p| self.db.patch(p).change == change));
+            let at = self.current().and_then(|s| {
+                s.patches
+                    .iter()
+                    .position(|p| self.db.patch(p).change == change)
+            });
             Some(match at {
                 Some(at) => format!("Patch {}'s title keeps bug {n}.", at + 1),
                 None => format!("The patch's title keeps bug {n}."),
@@ -119,7 +134,8 @@ impl App {
         let then = then.map_or(String::new(), |t| format!(" {t}"));
         let url = crate::bug::form_url(&self.cfg.reviews.bugzilla, draft);
         if self.bg.doing.contains(&OPENING) {
-            self.status = "a link is being opened already: wait for it, then open the form again".into();
+            self.status =
+                "a link is being opened already: wait for it, then open the form again".into();
             return;
         }
         self.bg.doing.push(OPENING);
@@ -128,7 +144,10 @@ impl App {
         self.spawn(move || {
             let done = match crate::refs::open_url(&url) {
                 Ok(_) => format!("The form to file the bug is open in your browser: {said}.{then}"),
-                Err(why) => why.replace("the link could not be opened", "the form to file the bug could not be opened"),
+                Err(why) => why.replace(
+                    "the link could not be opened",
+                    "the form to file the bug could not be opened",
+                ),
             };
             Done::Said(OPENING, done)
         });
@@ -138,7 +157,10 @@ impl App {
     /// stack as it is, and its title.
     fn bug_patch(&self, d: &BugDialog) -> Option<(usize, String)> {
         let s = self.current()?;
-        let at = s.patches.iter().position(|p| self.db.patch(p).change == d.change)?;
+        let at = s
+            .patches
+            .iter()
+            .position(|p| self.db.patch(p).change == d.change)?;
         Some((at, self.db.patch(&s.patches[at]).title().to_string()))
     }
 
@@ -172,7 +194,9 @@ impl App {
             KeyCode::Esc => return self.bug_cancel(&d),
             KeyCode::Enter if d.line == BUTTONS_LINE => return self.bug_press(d),
             KeyCode::Enter => return self.bug_put(d),
-            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => d.line = (d.line + 1) % 2,
+            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
+                d.line = (d.line + 1) % 2
+            }
             KeyCode::Left if d.line == BUTTONS_LINE => {
                 if let Some(b) = (0..d.button).rev().find(|b| d.pressable(*b)) {
                     d.button = b;
@@ -183,7 +207,11 @@ impl App {
                 d.typed.pop();
                 d.line = FIELD_LINE;
             }
-            KeyCode::Char(c) if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER) => {
+            KeyCode::Char(c)
+                if !k.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
+            {
                 d.typed.push(c);
                 d.line = FIELD_LINE;
             }
@@ -234,14 +262,23 @@ impl App {
         {
             let name = self.stack.clone();
             if let Some(at) = self.edit(|db| crate::bug::put_in_title(db, &name, change, n)) {
-                let title = self.current().and_then(|s| s.patches.get(at)).map(|p| self.db.patch(p).title().to_string()).unwrap_or_default();
-                self.status = format!("The title of patch {} names bug {n} now: “{title}”. The next submit to Phabricator sends it.", at + 1);
+                let title = self
+                    .current()
+                    .and_then(|s| s.patches.get(at))
+                    .map(|p| self.db.patch(p).title().to_string())
+                    .unwrap_or_default();
+                self.status = format!(
+                    "The title of patch {} names bug {n} now: “{title}”. The next submit to Phabricator sends it.",
+                    at + 1
+                );
             }
         }
         #[cfg(not(feature = "moz-phab"))]
         {
             let _ = (change, n);
-            self.status = "this stacked is built without the moz-phab feature: it puts no bug in a title".into();
+            self.status =
+                "this stacked is built without the moz-phab feature: it puts no bug in a title"
+                    .into();
         }
     }
 
@@ -249,8 +286,14 @@ impl App {
     /// bottom line saying so.
     pub(super) fn bug_cancel(&mut self, d: &BugDialog) -> Effect {
         self.mode = Mode::Normal;
-        let of = self.bug_patch(d).map_or("the patch".to_string(), |(at, _)| format!("patch {}", at + 1));
-        self.status = format!("Nothing changed: the title of {of} is as it was. The form stays open in your browser, to file the bug all the same.");
+        let of = self
+            .bug_patch(d)
+            .map_or("the patch".to_string(), |(at, _)| {
+                format!("patch {}", at + 1)
+            });
+        self.status = format!(
+            "Nothing changed: the title of {of} is as it was. The form stays open in your browser, to file the bug all the same."
+        );
         Effect::None
     }
 
@@ -270,7 +313,10 @@ impl App {
     /// The keys there are in dialog `d`.
     pub(super) fn bug_hint(d: &BugDialog) -> String {
         match d.line {
-            FIELD_LINE => "type the bug's number · enter: put it in the title · ↓: the buttons · esc: cancel".into(),
+            FIELD_LINE => {
+                "type the bug's number · enter: put it in the title · ↓: the buttons · esc: cancel"
+                    .into()
+            }
             _ => "←→: another button · enter: press it · ↑: the field · esc: cancel".into(),
         }
     }
@@ -281,7 +327,9 @@ impl App {
     /// cell clicked to open it. Where the terminal's cursor goes: at the end
     /// of what is typed, while the cursor is in the field.
     pub(super) fn draw_bug(&mut self, buf: &mut Buffer, body: Rect) -> Option<(u16, u16)> {
-        let Mode::Bug(d) = &self.mode else { return None };
+        let Mode::Bug(d) = &self.mode else {
+            return None;
+        };
         let d = (**d).clone();
         let title = match self.bug_patch(&d) {
             Some((at, _)) => format!("file the bug drafted for patch {}", at + 1),
@@ -289,7 +337,12 @@ impl App {
         };
         let screen = buf.area;
         let area = match d.at {
-            Some(_) => Rect::new(screen.x, screen.y + 1, screen.width, screen.height.saturating_sub(2)),
+            Some(_) => Rect::new(
+                screen.x,
+                screen.y + 1,
+                screen.width,
+                screen.height.saturating_sub(2),
+            ),
             None => body,
         };
         let (w, h) = (area.width as usize, area.height as usize);
@@ -302,7 +355,12 @@ impl App {
             Field,
             Buttons,
         }
-        let said = |text: &str, st: Style| -> Vec<Row> { wrap(text, text_w).into_iter().map(|l| Row::Said(l, st)).collect() };
+        let said = |text: &str, st: Style| -> Vec<Row> {
+            wrap(text, text_w)
+                .into_iter()
+                .map(|l| Row::Said(l, st))
+                .collect()
+        };
         let mut rows: Vec<Row> = Vec::new();
         for (k, line) in self.bug_lines(&d).iter().enumerate() {
             if k > 0 {
@@ -315,7 +373,11 @@ impl App {
         rows.push(Row::Said(String::new(), Style::new()));
         rows.push(Row::Buttons);
         rows.push(Row::Said(String::new(), Style::new()));
-        let st = if d.number().is_some() { Style::new() } else { color::note() };
+        let st = if d.number().is_some() {
+            Style::new()
+        } else {
+            color::note()
+        };
         rows.extend(said(&self.bug_note(&d), st));
         let bh = (rows.len() + 2).min(h);
         let (x, y) = self.boxed_at(area, bw, bh, d.at);
@@ -325,20 +387,45 @@ impl App {
         for (k, row) in rows.iter().enumerate().take(bh.saturating_sub(2)) {
             let r = y + 1 + k;
             match row {
-                Row::Said(text, st) => put(buf, area, x + 1, r, bw - 2, &fit(&format!(" {text}"), bw - 2), *st),
+                Row::Said(text, st) => put(
+                    buf,
+                    area,
+                    x + 1,
+                    r,
+                    bw - 2,
+                    &fit(&format!(" {text}"), bw - 2),
+                    *st,
+                ),
                 // The field, as wide as the box lets it be: what is typed, its
                 // end in sight; under the cursor while the cursor is in it,
                 // the terminal's cursor after what is typed.
                 Row::Field => {
                     let inner = text_w.saturating_sub(2).max(1);
                     let typed: Vec<char> = d.typed.chars().collect();
-                    let shown: String = typed[typed.len().saturating_sub(inner - 1)..].iter().collect();
-                    let st = if d.line == FIELD_LINE { on_cursor(Style::new()) } else { Style::new() };
+                    let shown: String = typed[typed.len().saturating_sub(inner - 1)..]
+                        .iter()
+                        .collect();
+                    let st = if d.line == FIELD_LINE {
+                        on_cursor(Style::new())
+                    } else {
+                        Style::new()
+                    };
                     put(buf, area, x + 1, r, 1, " ", Style::new());
-                    put(buf, area, x + 2, r, inner + 2, &format!("[{}]", fit(&shown, inner)), st);
+                    put(
+                        buf,
+                        area,
+                        x + 2,
+                        r,
+                        inner + 2,
+                        &format!("[{}]", fit(&shown, inner)),
+                        st,
+                    );
                     spot_in(&self.spots, area, (x + 2, r, inner + 2, 1), Spot::BugField);
                     if d.line == FIELD_LINE && r < area.height as usize {
-                        cursor = Some((area.x + (x + 3 + shown.chars().count()) as u16, area.y + r as u16));
+                        cursor = Some((
+                            area.x + (x + 3 + shown.chars().count()) as u16,
+                            area.y + r as u16,
+                        ));
                     }
                 }
                 // The buttons, each a spot of its own: Put it in the title dim
@@ -348,7 +435,13 @@ impl App {
                     let buttons: Vec<(String, bool, bool)> = BugDialog::drawn()
                         .into_iter()
                         .enumerate()
-                        .map(|(b, drawn)| (drawn, d.pressable(b), d.line == BUTTONS_LINE && d.button == b))
+                        .map(|(b, drawn)| {
+                            (
+                                drawn,
+                                d.pressable(b),
+                                d.line == BUTTONS_LINE && d.button == b,
+                            )
+                        })
                         .collect();
                     self.draw_buttons(buf, area, (x, r, bw), &buttons, Spot::BugButton);
                 }

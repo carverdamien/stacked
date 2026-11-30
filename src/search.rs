@@ -38,7 +38,11 @@ impl Scope {
     pub fn step(self, forward: bool) -> Scope {
         let k = Scope::ALL.iter().position(|s| *s == self).unwrap_or(0);
         let n = Scope::ALL.len();
-        Scope::ALL[if forward { (k + 1) % n } else { (k + n - 1) % n }]
+        Scope::ALL[if forward {
+            (k + 1) % n
+        } else {
+            (k + n - 1) % n
+        }]
     }
 }
 
@@ -46,13 +50,21 @@ impl Scope {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Place {
     /// A turn of a comment's thread, of all its turns.
-    Comment { change: String, id: String, turn: usize },
+    Comment {
+        change: String,
+        id: String,
+        turn: usize,
+    },
     /// A line of a patch's message, from 0.
     Message { change: String, line: usize },
     /// A line of a patch's diff, from 0.
     Diff { change: String, at: usize },
     /// A line of a file as patch `change` leaves it, from 1.
-    File { change: String, path: String, line: usize },
+    File {
+        change: String,
+        path: String,
+        line: usize,
+    },
     /// A record of the stack's history.
     History { rev: usize },
 }
@@ -167,18 +179,31 @@ impl Search<'_> {
             self.history(db, &q.stack);
         }
         if comments {
-            let rest: Vec<(String, String)> = db.stack_notes(&q.stack).iter().map(|n| (n.change.clone(), n.id.clone())).collect();
+            let rest: Vec<(String, String)> = db
+                .stack_notes(&q.stack)
+                .iter()
+                .map(|n| (n.change.clone(), n.id.clone()))
+                .collect();
             self.notes(db, q, &rest, &mut seen);
             for other in db.stacks().iter().filter(|o| o.name != q.stack) {
-                let theirs: Vec<(String, String)> =
-                    db.stack_notes(&other.name).iter().map(|n| (n.change.clone(), n.id.clone())).collect();
+                let theirs: Vec<(String, String)> = db
+                    .stack_notes(&other.name)
+                    .iter()
+                    .map(|n| (n.change.clone(), n.id.clone()))
+                    .collect();
                 self.notes(db, q, &theirs, &mut seen);
             }
         }
     }
 
     /// The comments `which`, but those `seen`: each line of each turn.
-    fn notes(&mut self, db: &Db, q: &Query, which: &[(String, String)], seen: &mut HashSet<(String, String)>) {
+    fn notes(
+        &mut self,
+        db: &Db,
+        q: &Query,
+        which: &[(String, String)],
+        seen: &mut HashSet<(String, String)>,
+    ) {
         for (change, id) in which {
             if !self.on() {
                 return;
@@ -186,7 +211,9 @@ impl Search<'_> {
             if !seen.insert((change.clone(), id.clone())) {
                 continue;
             }
-            let Some(n) = db.note(change, id) else { continue };
+            let Some(n) = db.note(change, id) else {
+                continue;
+            };
             let place = where_note(db, &q.stack, n);
             for (turn, t) in all_turns(&n.text).into_iter().enumerate() {
                 if t.deleted {
@@ -197,7 +224,12 @@ impl Search<'_> {
                     Role::Agent => crate::thread::agent_at(&t.agent_asked()),
                     Role::Reviewer => t.tag.clone().unwrap_or_else(|| "reviewer".into()),
                 };
-                let hits: Vec<String> = t.body.lines().filter(|l| self.matches(l)).map(|l| l.trim().to_string()).collect();
+                let hits: Vec<String> = t
+                    .body
+                    .lines()
+                    .filter(|l| self.matches(l))
+                    .map(|l| l.trim().to_string())
+                    .collect();
                 for line in hits {
                     let f = Found {
                         place: Place::Comment {
@@ -260,8 +292,12 @@ impl Search<'_> {
     /// whole stack's, as the stack leaves them, when no patch is shown): the
     /// lines its diff does not show.
     fn files(&mut self, s: &crate::db::Stack, patches: &[&Patch], here: Option<usize>) {
-        let Some(top) = here.or(patches.len().checked_sub(1)) else { return };
-        let Ok((repo, base)) = crate::ops::base_of(s) else { return };
+        let Some(top) = here.or(patches.len().checked_sub(1)) else {
+            return;
+        };
+        let Ok((repo, base)) = crate::ops::base_of(s) else {
+            return;
+        };
         let below = &patches[..=top];
         let touching: Vec<&Patch> = match here {
             Some(k) => vec![patches[k]],
@@ -270,7 +306,11 @@ impl Search<'_> {
         let mut paths: Vec<(String, &Patch)> = Vec::new();
         for p in &touching {
             for fd in crate::diff::parse_diff(&p.diff, "") {
-                if fd.header.iter().any(|l| l.starts_with("deleted file mode ")) {
+                if fd
+                    .header
+                    .iter()
+                    .any(|l| l.starts_with("deleted file mode "))
+                {
                     continue;
                 }
                 if !paths.iter().any(|(q, _)| *q == fd.path) {
@@ -280,7 +320,9 @@ impl Search<'_> {
         }
         let diffs: Vec<&str> = below.iter().map(|p| p.diff.as_str()).collect();
         let also: Vec<&str> = paths.iter().map(|(p, _)| p.as_str()).collect();
-        let Ok(pad) = crate::check::Pad::new(&repo, &base, &diffs, &also) else { return };
+        let Ok(pad) = crate::check::Pad::new(&repo, &base, &diffs, &also) else {
+            return;
+        };
         if !pad.apply(&diffs.concat()) {
             return;
         }
@@ -288,7 +330,9 @@ impl Search<'_> {
             if !self.on() {
                 return;
             }
-            let Ok(Some(text)) = pad.text(&path) else { continue };
+            let Ok(Some(text)) = pad.text(&path) else {
+                continue;
+            };
             let lines: Vec<&str> = text.lines().collect();
             let shown = shown_lines(&p.diff, &path);
             let k = patches.iter().position(|q| q.id == p.id).unwrap_or(top);
@@ -307,7 +351,10 @@ impl Search<'_> {
                     },
                     at: format!("patch {} · {path}:{no}", k + 1),
                     line: line.to_string(),
-                    context: Some((from + 1, lines[from..to].iter().map(|l| l.to_string()).collect())),
+                    context: Some((
+                        from + 1,
+                        lines[from..to].iter().map(|l| l.to_string()).collect(),
+                    )),
                 };
                 if !self.send(f) {
                     return;
@@ -324,9 +371,17 @@ impl Search<'_> {
                 return;
             }
             let mut lines = vec![e.text.clone()];
-            lines.extend(crate::history::stack_diff(db, e.from, e.to, true).iter().map(|d| d.text()));
-            let hits: Vec<String> =
-                lines.iter().flat_map(|l| l.lines()).filter(|l| self.matches(l)).map(|l| l.trim().to_string()).collect();
+            lines.extend(
+                crate::history::stack_diff(db, e.from, e.to, true)
+                    .iter()
+                    .map(|d| d.text()),
+            );
+            let hits: Vec<String> = lines
+                .iter()
+                .flat_map(|l| l.lines())
+                .filter(|l| self.matches(l))
+                .map(|l| l.trim().to_string())
+                .collect();
             for line in hits {
                 let f = Found {
                     place: Place::History { rev: e.rev },
@@ -347,11 +402,21 @@ impl Search<'_> {
 fn where_note(db: &Db, name: &str, n: &Note) -> String {
     for s in db.stacks() {
         let mine = s.name == name;
-        let theirs = |what: String| if mine { what } else { format!("{} · {what}", s.name) };
+        let theirs = |what: String| {
+            if mine {
+                what
+            } else {
+                format!("{} · {what}", s.name)
+            }
+        };
         if n.change == stack_change(&s.name) {
             return theirs("the stack".into());
         }
-        if let Some(k) = s.patches.iter().position(|id| db.patch(id).change == n.change) {
+        if let Some(k) = s
+            .patches
+            .iter()
+            .position(|id| db.patch(id).change == n.change)
+        {
             return theirs(format!("patch {}", k + 1));
         }
     }
@@ -367,8 +432,12 @@ fn shown_lines(diff: &str, path: &str) -> Vec<(usize, usize)> {
         if file.read(line) || file.path != path {
             continue;
         }
-        let Some(head) = line.strip_prefix("@@ ") else { continue };
-        let Some(new) = head.split_whitespace().find(|w| w.starts_with('+')) else { continue };
+        let Some(head) = line.strip_prefix("@@ ") else {
+            continue;
+        };
+        let Some(new) = head.split_whitespace().find(|w| w.starts_with('+')) else {
+            continue;
+        };
         let mut parts = new[1..].split(',');
         let start: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
         let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(1);

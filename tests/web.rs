@@ -19,7 +19,11 @@ fn git(dir: &Path, args: &[&str]) {
         .env("GIT_COMMITTER_EMAIL", "committer@example.com")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// stacked, as the tests run it: its own things (its settings, the
@@ -31,7 +35,10 @@ fn stacked(home: &Path) -> Command {
     let tmp = home.with_file_name("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_stacked"));
-    cmd.env("STACKED_HOME", home).env("TMPDIR", tmp).env_remove("STACKED_CONFIG").env_remove("STACKED_APP_STATE");
+    cmd.env("STACKED_HOME", home)
+        .env("TMPDIR", tmp)
+        .env_remove("STACKED_CONFIG")
+        .env_remove("STACKED_APP_STATE");
     cmd
 }
 
@@ -61,7 +68,11 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
         .args(["-f", db.to_str().unwrap(), "import", "s", "HEAD~2"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     (tmp, db)
 }
 
@@ -75,11 +86,19 @@ fn ask(port: u16, host: &str, request: &str, body: &str) -> (String, Vec<u8>) {
 /// As `ask`, the answer's whole head: its status line, then its headers.
 fn answered(port: u16, host: &str, request: &str, body: &str) -> (String, Vec<u8>) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "{request} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    write!(
+        s,
+        "{request} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
     let mut all = Vec::new();
     s.read_to_end(&mut all).unwrap();
     let at = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-    (String::from_utf8_lossy(&all[..at]).to_string(), all[at + 4..].to_vec())
+    (
+        String::from_utf8_lossy(&all[..at]).to_string(),
+        all[at + 4..].to_vec(),
+    )
 }
 
 /// How long a test waits for what it waits for before it fails: long, as
@@ -91,7 +110,11 @@ const PATIENCE: Duration = Duration::from_secs(120);
 /// The events' lines, read until one is as `wanted` says: what it is. The
 /// server says that it is still there every fifteen seconds, so the wait
 /// ends though nothing changes.
-fn until(events: &mut BufReader<TcpStream>, what: &str, wanted: impl Fn(&str) -> bool) -> Vec<String> {
+fn until(
+    events: &mut BufReader<TcpStream>,
+    what: &str,
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let started = Instant::now();
     let mut seen = Vec::new();
     while started.elapsed() < PATIENCE {
@@ -113,7 +136,11 @@ fn until(events: &mut BufReader<TcpStream>, what: &str, wanted: impl Fn(&str) ->
 /// as it changes.
 fn events(port: u16, token: &str, cols: u16) -> BufReader<TcpStream> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "GET /events?t={token}&cols={cols}&rows=30 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    write!(
+        s,
+        "GET /events?t={token}&cols={cols}&rows=30 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
     BufReader::new(s)
 }
 
@@ -123,7 +150,11 @@ fn events(port: u16, token: &str, cols: u16) -> BufReader<TcpStream> {
 fn made_ahead(tmp: &Path) -> PathBuf {
     let src = tmp.join("src");
     std::fs::create_dir_all(src.join(".stacked")).unwrap();
-    std::fs::write(src.join(".stacked/local.toml"), "[agent]\nanswer_only_worktree = \"precreate\"\nworktree = \"sometimes\"\n").unwrap();
+    std::fs::write(
+        src.join(".stacked/local.toml"),
+        "[agent]\nanswer_only_worktree = \"precreate\"\nworktree = \"sometimes\"\n",
+    )
+    .unwrap();
     src.join(".stacked/s/answer-only-agent")
 }
 
@@ -158,9 +189,23 @@ impl Drop for Running {
 /// sending it `signal` (as `kill` names it) as it runs, as a key pressed in
 /// that terminal would, and changing nothing but `tmp/edited`, which says
 /// it ran. It, what it says on stderr after where it is, and its events.
-fn web(tmp: &Path, db: &Path, signal: &str) -> (Running, BufReader<ChildStderr>, BufReader<TcpStream>, u16, String) {
+fn web(
+    tmp: &Path,
+    db: &Path,
+    signal: &str,
+) -> (
+    Running,
+    BufReader<ChildStderr>,
+    BufReader<TcpStream>,
+    u16,
+    String,
+) {
     let (editor, pid, edited) = (tmp.join("editor.sh"), tmp.join("pid"), tmp.join("edited"));
-    let script = format!("#!/bin/sh\nkill -{signal} \"$(cat '{}')\"\nsleep 0.2\ntouch '{}'\n", pid.display(), edited.display());
+    let script = format!(
+        "#!/bin/sh\nkill -{signal} \"$(cat '{}')\"\nsleep 0.2\ntouch '{}'\n",
+        pid.display(),
+        edited.display()
+    );
     std::fs::write(&editor, script).unwrap();
     std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
     settings_of(&tmp.join("home"), IN_THE_TERMINAL);
@@ -179,7 +224,10 @@ fn web(tmp: &Path, db: &Path, signal: &str) -> (Running, BufReader<ChildStderr>,
     // Where it is, as it says: "the editor is at http://127.0.0.1:PORT/?t=TOKEN".
     let mut line = String::new();
     said.read_line(&mut line).unwrap();
-    let url = line.split_whitespace().find_map(|w| w.strip_prefix("http://127.0.0.1:")).expect(&line);
+    let url = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("http://127.0.0.1:"))
+        .expect(&line);
     let (port, token) = url.split_once("/?t=").expect(&line);
     let port: u16 = port.parse().unwrap();
     let mut events = events(port, token, 400);
@@ -189,25 +237,40 @@ fn web(tmp: &Path, db: &Path, signal: &str) -> (Running, BufReader<ChildStderr>,
 
 /// `signal` (as `kill` names it) sent to `stacked web`.
 fn send(child: &Running, signal: &str) {
-    let sent = Command::new("kill").args([format!("-{signal}"), child.0.id().to_string()]).status().unwrap();
+    let sent = Command::new("kill")
+        .args([format!("-{signal}"), child.0.id().to_string()])
+        .status()
+        .unwrap();
     assert!(sent.success(), "kill -{signal}");
 }
 
 /// The text of row event `l`, without its styles.
 fn text(l: &str) -> String {
-    let runs = l.strip_prefix("data: r ").and_then(|r| r.split_once(' ')).map_or("", |(_, runs)| runs);
-    runs.split('\u{1e}').filter_map(|r| r.split_once('\u{1f}')).map(|(_, t)| t).collect()
+    let runs = l
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split_once(' '))
+        .map_or("", |(_, runs)| runs);
+    runs.split('\u{1e}')
+        .filter_map(|r| r.split_once('\u{1f}'))
+        .map(|(_, t)| t)
+        .collect()
 }
 
 /// The first patch's menu opened with a right click, and `Edit this patch
 /// in $EDITOR` clicked in it.
 fn edit_first_patch(port: u16, token: &str, events: &mut BufReader<TcpStream>) {
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     ask(port, &host, &input, "m 5 2 r\n");
     let item = "Edit this patch in $EDITOR";
     let seen = until(events, "the patch's menu", |l| text(l).contains(item));
     let row = seen.last().unwrap();
-    let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap();
+    let y = row
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
     let line = text(row);
     let x = line[..line.find(item).unwrap()].chars().count() + 1;
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
@@ -215,7 +278,12 @@ fn edit_first_patch(port: u16, token: &str, events: &mut BufReader<TcpStream>) {
 
 /// `stacked web` left as Quit leaves it: the page told, the process done,
 /// the worktree made ahead, `made`, removed.
-fn left(mut child: Running, mut said: BufReader<ChildStderr>, events: &mut BufReader<TcpStream>, made: &Path) {
+fn left(
+    mut child: Running,
+    mut said: BufReader<ChildStderr>,
+    events: &mut BufReader<TcpStream>,
+    made: &Path,
+) {
     until(events, "bye", |l| l == "data: bye");
     let started = Instant::now();
     let status = loop {
@@ -239,7 +307,10 @@ fn a_browser_sees_the_editor_and_drives_it() {
     let host = format!("127.0.0.1:{port}");
     // Without the token, or from another name, nothing.
     assert_eq!(ask(port, &host, "GET /", "").0, "HTTP/1.1 403 Forbidden");
-    assert_eq!(ask(port, "evil.example:80", &format!("GET /?t={token}"), "").0, "HTTP/1.1 403 Forbidden");
+    assert_eq!(
+        ask(port, "evil.example:80", &format!("GET /?t={token}"), "").0,
+        "HTTP/1.1 403 Forbidden"
+    );
     // The page, and its wasm.
     let (status, page) = ask(port, &host, &format!("GET /?t={token}"), "");
     assert_eq!(status, "HTTP/1.1 200 OK");
@@ -249,14 +320,25 @@ fn a_browser_sees_the_editor_and_drives_it() {
     assert_eq!(&wasm[..4], b"\0asm");
     // The screen as it changes: its size, every row, then what changes.
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "GET /events?t={token}&cols=100&rows=30 HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+    write!(
+        s,
+        "GET /events?t={token}&cols=100&rows=30 HTTP/1.1\r\nHost: {host}\r\n\r\n"
+    )
+    .unwrap();
     let mut events = BufReader::new(s);
-    let seen = until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    let seen = until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     assert!(seen.iter().any(|l| l == "data: s 100 30"), "{seen:#?}");
     // ↓: the second patch picked, its row redrawn reversed, and the middle
     // its patch.
-    assert_eq!(ask(port, &host, &format!("POST /input?t={token}"), "k Down -\n").0, "HTTP/1.1 204 No Content");
-    until(&mut events, "the second patch picked", |l| l.starts_with("data: r 3 ") && l.contains(",,64\u{1f}  2 Bug 2 - add b"));
+    assert_eq!(
+        ask(port, &host, &format!("POST /input?t={token}"), "k Down -\n").0,
+        "HTTP/1.1 204 No Content"
+    );
+    until(&mut events, "the second patch picked", |l| {
+        l.starts_with("data: r 3 ") && l.contains(",,64\u{1f}  2 Bug 2 - add b")
+    });
     until(&mut events, "its patch", |l| l.contains("+bee"));
     // A click on the first patch, the screen's third row, picks it.
     ask(port, &host, &format!("POST /input?t={token}"), "m 5 2 l\n");
@@ -267,14 +349,22 @@ fn a_browser_sees_the_editor_and_drives_it() {
     // list on grey (colour 238, the settings' `picked`), not reversed, and
     // underlined while the mouse is over it.
     ask(port, &host, &format!("POST /input?t={token}"), "v 5 3\n");
-    until(&mut events, "the second patch, hovered", |l| l.starts_with("data: r 3 ") && l.contains(",,8\u{1f}  2 Bug 2 - add b"));
+    until(&mut events, "the second patch, hovered", |l| {
+        l.starts_with("data: r 3 ") && l.contains(",,8\u{1f}  2 Bug 2 - add b")
+    });
     ask(port, &host, &format!("POST /input?t={token}"), "m 5 3 l\n");
-    until(&mut events, "the second patch picked", |l| l.contains("+bee"));
+    until(&mut events, "the second patch picked", |l| {
+        l.contains("+bee")
+    });
     ask(port, &host, &format!("POST /input?t={token}"), "m 5 3 l\n");
-    until(&mut events, "the second patch read", |l| l.starts_with("data: r 3 ") && l.contains(",#444444,8\u{1f}  2 Bug 2 - add b"));
+    until(&mut events, "the second patch read", |l| {
+        l.starts_with("data: r 3 ") && l.contains(",#444444,8\u{1f}  2 Bug 2 - add b")
+    });
     // The mouse gone from the page: nothing underlined.
     ask(port, &host, &format!("POST /input?t={token}"), "o\n");
-    until(&mut events, "the mouse gone", |l| l.starts_with("data: r 3 ") && l.contains(",#444444,0\u{1f}  2 Bug 2 - add b"));
+    until(&mut events, "the mouse gone", |l| {
+        l.starts_with("data: r 3 ") && l.contains(",#444444,0\u{1f}  2 Bug 2 - add b")
+    });
 }
 
 #[test]
@@ -288,21 +378,45 @@ fn the_page_s_tab_has_stacked_s_icon_asked_for_with_the_token_as_all_else_is() {
     let (status, page) = ask(port, &host, &format!("GET /?t={token}"), "");
     assert_eq!(status, "HTTP/1.1 200 OK");
     let page = String::from_utf8(page).unwrap();
-    assert!(page.contains("icon.href = icon.dataset.path + location.search"), "{page}");
+    assert!(
+        page.contains("icon.href = icon.dataset.path + location.search"),
+        "{page}"
+    );
     for size in [32, 64] {
         let path = format!("/icon-{size}.png");
-        let link = format!(r#"<link rel="icon" type="image/png" sizes="{size}x{size}" data-path="{path}">"#);
+        let link = format!(
+            r#"<link rel="icon" type="image/png" sizes="{size}x{size}" data-path="{path}">"#
+        );
         assert!(page.contains(&link), "{link}: {page}");
         // Asked so, the icon drawn at that size, as a PNG.
         let (head, png) = answered(port, &host, &format!("GET {path}?t={token}"), "");
-        assert!(head.starts_with("HTTP/1.1 200 OK\r\n") && head.contains("\r\nContent-Type: image/png\r\n"), "{head}");
+        assert!(
+            head.starts_with("HTTP/1.1 200 OK\r\n")
+                && head.contains("\r\nContent-Type: image/png\r\n"),
+            "{head}"
+        );
         assert!(png == stacked::icon::png(size), "{size}: not the icon");
         // Without the token, or from another name, nothing.
-        assert_eq!(ask(port, &host, &format!("GET {path}"), "").0, "HTTP/1.1 403 Forbidden");
-        assert_eq!(ask(port, "evil.example:80", &format!("GET {path}?t={token}"), "").0, "HTTP/1.1 403 Forbidden");
+        assert_eq!(
+            ask(port, &host, &format!("GET {path}"), "").0,
+            "HTTP/1.1 403 Forbidden"
+        );
+        assert_eq!(
+            ask(
+                port,
+                "evil.example:80",
+                &format!("GET {path}?t={token}"),
+                ""
+            )
+            .0,
+            "HTTP/1.1 403 Forbidden"
+        );
     }
     // The icon a browser may ask for on its own, never with the token: nothing.
-    assert_eq!(ask(port, &host, "GET /favicon.ico", "").0, "HTTP/1.1 403 Forbidden");
+    assert_eq!(
+        ask(port, &host, "GET /favicon.ico", "").0,
+        "HTTP/1.1 403 Forbidden"
+    );
 }
 
 /// A stand-in for a browser, for node to run the page's own scripts in, as
@@ -520,21 +634,36 @@ vm.runInContext(`(async () => {\n${process.env.STACKED_SCENARIO}\n})()`, window)
 fn in_the_page(scenario: &str) {
     let mut node = Command::new("node")
         .arg("-")
-        .env("STACKED_PAGE", concat!(env!("CARGO_MANIFEST_DIR"), "/web/index.html"))
+        .env(
+            "STACKED_PAGE",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/web/index.html"),
+        )
         .env("STACKED_SCENARIO", scenario)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("node, which these tests run the page's scripts in");
-    node.stdin.take().unwrap().write_all(BROWSER.as_bytes()).unwrap();
+    node.stdin
+        .take()
+        .unwrap()
+        .write_all(BROWSER.as_bytes())
+        .unwrap();
     let out = node.wait_with_output().unwrap();
-    let (said, failed) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success() && said.trim_end() == "ok" && failed.is_empty(), "{}\n{said}{failed}", out.status);
+    let (said, failed) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(
+        out.status.success() && said.trim_end() == "ok" && failed.is_empty(),
+        "{}\n{said}{failed}",
+        out.status
+    );
 }
 
 #[test]
-fn a_notice_while_the_page_is_not_looked_at_counts_on_the_tab_s_icon_until_the_page_is_looked_at_again() {
+fn a_notice_while_the_page_is_not_looked_at_counts_on_the_tab_s_icon_until_the_page_is_looked_at_again()
+ {
     in_the_page(
         r#"
         const {assert} = t;
@@ -609,7 +738,8 @@ fn a_notice_while_the_page_is_looked_at_counts_nothing_and_past_9_the_badge_says
 }
 
 #[test]
-fn a_badge_drawn_after_the_page_was_looked_at_again_is_dropped_and_banners_shown_or_not_each_notice_counts() {
+fn a_badge_drawn_after_the_page_was_looked_at_again_is_dropped_and_banners_shown_or_not_each_notice_counts()
+ {
     in_the_page(
         r#"
         const {assert} = t;
@@ -631,7 +761,8 @@ fn a_badge_drawn_after_the_page_was_looked_at_again_is_dropped_and_banners_shown
 }
 
 #[test]
-fn an_installed_app_s_badge_says_the_count_where_the_browser_has_one_and_without_one_nothing_throws() {
+fn an_installed_app_s_badge_says_the_count_where_the_browser_has_one_and_without_one_nothing_throws()
+ {
     // No setAppBadge, as in Firefox: the tab's icon alone, nothing thrown.
     in_the_page(
         r#"
@@ -676,7 +807,8 @@ fn an_installed_app_s_badge_says_the_count_where_the_browser_has_one_and_without
 }
 
 #[test]
-fn the_page_moved_to_a_screen_of_another_density_without_a_resize_measures_itself_again_and_says_its_new_size_once() {
+fn the_page_moved_to_a_screen_of_another_density_without_a_resize_measures_itself_again_and_says_its_new_size_once()
+ {
     in_the_page(
         r#"
         const {assert} = t;
@@ -781,7 +913,8 @@ fn a_click_after_a_move_to_a_screen_of_another_density_is_on_the_cell_the_displa
 }
 
 #[test]
-fn a_tab_looked_at_again_says_its_size_if_another_tab_s_was_said_since_and_never_on_the_server_s_size_alone() {
+fn a_tab_looked_at_again_says_its_size_if_another_tab_s_was_said_since_and_never_on_the_server_s_size_alone()
+ {
     in_the_page(
         r#"
         const {assert} = t;
@@ -823,7 +956,8 @@ await t.settle();
 "#;
 
 #[test]
-fn the_bell_s_strike_is_scaled_by_the_square_of_its_level_and_a_test_rings_while_the_page_is_looked_at() {
+fn the_bell_s_strike_is_scaled_by_the_square_of_its_level_and_a_test_rings_while_the_page_is_looked_at()
+ {
     // Each partial's peak, the loudest's at 100, a quarter of it at 50, a
     // hundredth at 10; none at 0, nor while the page is looked at, but for
     // a test's.
@@ -854,7 +988,8 @@ fn the_bell_s_strike_is_scaled_by_the_square_of_its_level_and_a_test_rings_while
 }
 
 #[test]
-fn a_test_notice_is_a_banner_even_while_the_page_is_looked_at_counted_nowhere_the_permission_asked_first() {
+fn a_test_notice_is_a_banner_even_while_the_page_is_looked_at_counted_nowhere_the_permission_asked_first()
+ {
     let test = "notice('stacked-test', 'stacked', 'This is a test notice from stacked.', 'n stacked-test', 'test');";
     // Allowed: its banner, the page looked at, and the tab's icon plain; a
     // notice not a test's shows none then.
@@ -904,15 +1039,24 @@ fn one_submit() -> std::sync::MutexGuard<'static, ()> {
 /// fetches first: D11 in work, its latest diff that first version, and its
 /// repository. What was asked of it.
 #[cfg(feature = "moz-phab")]
-fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
-    let (tmp, db) = setup_with("Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11");
+fn d11_in_work() -> (
+    tempfile::TempDir,
+    PathBuf,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let (tmp, db) = setup_with(
+        "Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11",
+    );
     let raw = {
         let d = stacked::db::Db::load(&db).unwrap();
         d.patch(&d.stack("s").unwrap().patches[0]).diff.clone()
     };
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
@@ -921,14 +1065,20 @@ fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex
     stacked::submit::stand_in(Some(Box::new(move |m, _| {
         seen.lock().unwrap().push(m.to_string());
         Ok(match m {
-            "differential.revision.search" => serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11", "fields": {
+            "differential.revision.search" => {
+                serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11", "fields": {
                 "title": "WIP: Bug 1 - shout two", "summary": "", "status": {"value": "changes-planned", "name": "Changes Planned"},
-                "isDraft": false, "bugzilla.bug-id": "1", "repositoryPHID": "PHID-REPO-1"}}]}),
+                "isDraft": false, "bugzilla.bug-id": "1", "repositoryPHID": "PHID-REPO-1"}}]})
+            }
             "edge.search" => serde_json::json!({"data": [], "cursor": {"after": null}}),
-            "differential.diff.search" => serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11", "refs": []}}], "cursor": {"after": null}}),
+            "differential.diff.search" => {
+                serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11", "refs": []}}], "cursor": {"after": null}})
+            }
             "differential.getrawdiff" => serde_json::Value::String(raw.clone()),
             "transaction.search" => serde_json::json!({"data": [], "cursor": {"after": null}}),
-            "diffusion.repository.search" => serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]}),
+            "diffusion.repository.search" => {
+                serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]})
+            }
             _ => return Err(format!("{m}: not asked in this test")),
         })
     })));
@@ -937,14 +1087,20 @@ fn d11_in_work() -> (tempfile::TempDir, PathBuf, std::sync::Arc<std::sync::Mutex
 
 #[cfg(feature = "moz-phab")]
 #[test]
-fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_in_the_view_its_dialog_sets_in_the_browser_too() {
+fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_in_the_view_its_dialog_sets_in_the_browser_too()
+ {
     let _one = one_submit();
     let (_tmp, db, asked) = d11_in_work();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the patches", |l| l.starts_with("data: r ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r ") && l.contains("Bug 2 - add b")
+    });
     let click = |events: &mut BufReader<TcpStream>, what: &str, item: &str| {
         let seen = until(events, what, |l| text(l).contains(item));
         let (x, y) = cell_of(seen.last().unwrap(), item);
@@ -956,13 +1112,21 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     // screen of its own.
     ask(port, &host, &input, "m 5 2 r\n");
     click(&mut events, "the patch's menu", "Phabricator ");
-    click(&mut events, "the patch's Phabricator menu", "Submit to Phabricator as WIP");
+    click(
+        &mut events,
+        "the patch's Phabricator menu",
+        "Submit to Phabricator as WIP",
+    );
     // Read, it waits in the banner: Esc goes there, a click on its line
     // opens it.
-    until(&mut events, "the banner", |l| text(l).contains("1 submit is ready to send"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 submit is ready to send")
+    });
     ask(port, &host, &input, "k Esc -\n");
     click(&mut events, "the submit's line", "⇡ The submit of patch 1");
-    until(&mut events, "the review of the submit", |l| text(l).contains("D11: what is sent to Phabricator, for your review"));
+    until(&mut events, "the review of the submit", |l| {
+        text(l).contains("D11: what is sent to Phabricator, for your review")
+    });
     // A right click there opens its menu, as Esc does: its view of the
     // code, clicked, opens the dialog of the views of the interdiffs.
     ask(port, &host, &input, "m 60 12 r\n");
@@ -970,9 +1134,15 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     // A click on what is compared opens its list; one on the code there
     // sets it, the code unified at once, as the middle draws a patch; Done
     // keeps it.
-    click(&mut events, "what is compared, in the dialog", "Compare: [the two diffs]");
+    click(
+        &mut events,
+        "what is compared, in the dialog",
+        "Compare: [the two diffs]",
+    );
     click(&mut events, "the code in the list", "│ the code ");
-    let mut seen = until(&mut events, "the code set", |l| text(l).contains("Compare: [the code]"));
+    let mut seen = until(&mut events, "the code set", |l| {
+        text(l).contains("Compare: [the code]")
+    });
     ask(port, &host, &input, "k End -\nk Enter -\n");
     let unified = |l: &str| text(l).contains(" · change unified");
     if !seen.iter().any(|l| unified(l)) {
@@ -981,9 +1151,16 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
     // Esc opens the menu again; Go back there sends nothing.
     ask(port, &host, &input, "k Esc -\n");
     click(&mut events, "the review's menu again", "Go back");
-    until(&mut events, "nothing sent", |l| text(l).contains("nothing was sent to Phabricator"));
+    until(&mut events, "nothing sent", |l| {
+        text(l).contains("nothing was sent to Phabricator")
+    });
     let asked = asked.lock().unwrap().clone();
-    assert!(!asked.iter().any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"), "{asked:?}");
+    assert!(
+        !asked
+            .iter()
+            .any(|m| m.starts_with("differential.revision.edit") || m == "differential.creatediff"),
+        "{asked:?}"
+    );
     stacked::submit::stand_in(None);
 }
 
@@ -992,7 +1169,8 @@ fn the_review_of_a_submit_opens_its_menu_with_a_right_click_and_draws_its_code_i
 fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_browser_too() {
     let _one = one_submit();
     let (tmp, db) = setup();
-    let arc = r#"{"phabricator.uri": "https://phabricator.example.com/", "repository.callsign": "TEST"}"#;
+    let arc =
+        r#"{"phabricator.uri": "https://phabricator.example.com/", "repository.callsign": "TEST"}"#;
     std::fs::write(tmp.path().join("src/.arcconfig"), arc).unwrap();
     // The editor served from this process: a stand-in for Phabricator,
     // which knows the repository alone, and says what was asked of it.
@@ -1001,15 +1179,22 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_browser_too() {
     stacked::submit::stand_in(Some(Box::new(move |m, _| {
         seen.lock().unwrap().push(m.to_string());
         match m {
-            "diffusion.repository.search" => Ok(serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]})),
+            "diffusion.repository.search" => {
+                Ok(serde_json::json!({"data": [{"phid": "PHID-REPO-1", "fields": {"vcs": "git"}}]}))
+            }
             _ => Err(format!("{m}: not asked in this test")),
         }
     })));
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     // The first patch's menu, opened with a right click, its `Phabricator`
     // item clicked, then the submit in that menu: what is sent is read,
     // then the dialog says it.
@@ -1017,24 +1202,42 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_browser_too() {
     let click = |events: &mut BufReader<TcpStream>, what: &str, item: &str| {
         let seen = until(events, what, |l| text(l).contains(item));
         let row = seen.last().unwrap();
-        let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap().to_string();
+        let y = row
+            .strip_prefix("data: r ")
+            .and_then(|r| r.split(' ').next())
+            .unwrap()
+            .to_string();
         let line = text(row);
         let x = line[..line.find(item).unwrap()].chars().count() + 1;
         ask(port, &host, &input, &format!("m {x} {y} l\n"));
     };
     click(&mut events, "the patch's menu", "Phabricator ");
-    click(&mut events, "the patch's Phabricator menu", "Submit to Phabricator as WIP");
+    click(
+        &mut events,
+        "the patch's Phabricator menu",
+        "Submit to Phabricator as WIP",
+    );
     // Read, it waits in the banner: Esc goes there, a click on its line
     // opens it.
-    until(&mut events, "the banner", |l| text(l).contains("1 submit is ready to send"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 submit is ready to send")
+    });
     ask(port, &host, &input, "k Esc -\n");
     click(&mut events, "the submit's line", "⇡ The submit of patch 1");
     let title = "send patch 1 to Phabricator as a new revision?";
     let seen_dialog = until(&mut events, "the dialog", |l| text(l).contains(title));
-    let row = seen_dialog.last().unwrap().strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap().to_string();
+    let row = seen_dialog
+        .last()
+        .unwrap()
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap()
+        .to_string();
     // Esc: nothing is sent, nothing having been but read.
     ask(port, &host, &input, "k Esc -\n");
-    until(&mut events, "the dialog closed", |l| l.starts_with(&format!("data: r {row} ")) && !text(l).contains(title));
+    until(&mut events, "the dialog closed", |l| {
+        l.starts_with(&format!("data: r {row} ")) && !text(l).contains(title)
+    });
     assert_eq!(*asked.lock().unwrap(), ["diffusion.repository.search"]);
     stacked::submit::stand_in(None);
 }
@@ -1046,25 +1249,40 @@ fn a_patch_is_submitted_to_phabricator_from_its_menu_in_the_browser_too() {
 #[cfg(feature = "moz-phab")]
 fn d11_needs_review(db: &Path) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     let d = stacked::db::Db::load(db).unwrap();
-    let raw = d.patch(&d.stack("s").unwrap().patches[0]).diff.replace("+TWO", "+Two");
+    let raw = d
+        .patch(&d.stack("s").unwrap().patches[0])
+        .diff
+        .replace("+TWO", "+Two");
     let commented = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let said = commented.clone();
     stacked::phab::statuses_stand_in(
         db,
         Some(Box::new(move |m, _| match m {
-            "differential.revision.search" => Ok(serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11",
-                "fields": {"status": {"value": "needs-review"}, "title": "Bug 1 - shout two", "summary": ""}}]})),
+            "differential.revision.search" => Ok(
+                serde_json::json!({"data": [{"id": 11, "phid": "PHID-DREV-11",
+                "fields": {"status": {"value": "needs-review"}, "title": "Bug 1 - shout two", "summary": ""}}]}),
+            ),
             "edge.search" => Ok(serde_json::json!({"data": []})),
-            "differential.diff.search" => Ok(serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11"}}]})),
-            "differential.querydiffs" => Ok(serde_json::json!({"5": {"sourceControlBaseRevision": "", "properties": {}}})),
+            "differential.diff.search" => Ok(
+                serde_json::json!({"data": [{"id": 5, "fields": {"revisionPHID": "PHID-DREV-11"}}]}),
+            ),
+            "differential.querydiffs" => {
+                Ok(serde_json::json!({"5": {"sourceControlBaseRevision": "", "properties": {}}}))
+            }
             "differential.getrawdiff" => Ok(serde_json::Value::String(raw.clone())),
             "transaction.search" => {
                 let ann = serde_json::json!({"type": "comment", "authorPHID": "PHID-USER-ann", "fields": {},
                     "comments": [{"phid": "c1", "version": 1, "dateCreated": 1, "content": {"raw": "Why shout?"}}]});
-                let data = if said.load(std::sync::atomic::Ordering::SeqCst) { vec![ann] } else { vec![] };
+                let data = if said.load(std::sync::atomic::Ordering::SeqCst) {
+                    vec![ann]
+                } else {
+                    vec![]
+                };
                 Ok(serde_json::json!({"data": data, "cursor": {"after": null}}))
             }
-            "user.search" => Ok(serde_json::json!({"data": [{"phid": "PHID-USER-ann", "fields": {"username": "ann"}}]})),
+            "user.search" => Ok(
+                serde_json::json!({"data": [{"phid": "PHID-USER-ann", "fields": {"username": "ann"}}]}),
+            ),
             _ => Err(format!("{m}: not asked in this test").into()),
         })),
     );
@@ -1074,51 +1292,81 @@ fn d11_needs_review(db: &Path) -> std::sync::Arc<std::sync::atomic::AtomicBool> 
 #[cfg(feature = "moz-phab")]
 #[test]
 fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_browser_too() {
-    let (_tmp, db) = setup_with("Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11");
+    let (_tmp, db) = setup_with(
+        "Bug 1 - shout two\n\nDifferential Revision: https://phabricator.example.com/D11",
+    );
     let commented = d11_needs_review(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
     // Nothing read as the page opens: the Phabricator line says that D11
     // is not fetched yet.
-    until(&mut events, "the line, not fetched yet", |l| text(l).contains("Phabricator: D11 · not fetched yet:"));
+    until(&mut events, "the line, not fetched yet", |l| {
+        text(l).contains("Phabricator: D11 · not fetched yet:")
+    });
     // Fetched from the stack's `Phabricator` menu, its items clicked.
     ask(port, &host, &input, "k Up -\n");
     ask(port, &host, &input, "k c 20 -\n");
     let click = |events: &mut BufReader<TcpStream>, what: &str, item: &str| {
-        let seen = until(events, what, |l| text(l).contains(item) && text(l).contains('│'));
+        let seen = until(events, what, |l| {
+            text(l).contains(item) && text(l).contains('│')
+        });
         let row = seen.last().unwrap();
-        let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap();
+        let y = row
+            .strip_prefix("data: r ")
+            .and_then(|r| r.split(' ').next())
+            .unwrap();
         let said = text(row);
         let x = said[..said.find(item).unwrap()].chars().count() + 1;
         ask(port, &host, &input, &format!("m {x} {y} l\n"));
     };
     click(&mut events, "the stack's menu", "Phabricator ");
-    click(&mut events, "the stack's Phabricator menu", "Fetch the latest from Phabricator");
+    click(
+        &mut events,
+        "the stack's Phabricator menu",
+        "Fetch the latest from Phabricator",
+    );
     ask(port, &host, &input, "k Down -\n");
     // The Phabricator line over the message, in the middle; and, on the
     // rows under it as they come with it, a letter after the number, then
     // ✗, as the line says D11's diff is otherwise; the patch naming no
     // revision blank, its title after the column all the same.
     let line = "Phabricator: D11 · Needs Review · the diff differs · no new comments";
-    until(&mut events, "the Phabricator line", |l| text(l).contains(line));
-    until(&mut events, "the status", |l| l.starts_with("data: r 2 ") && text(l).starts_with("  1 [R]✗ Bug 1 - shout two"));
-    until(&mut events, "the title after it", |l| l.starts_with("data: r 3 ") && text(l).starts_with("  2      Bug 2 - add b"));
+    until(&mut events, "the Phabricator line", |l| {
+        text(l).contains(line)
+    });
+    until(&mut events, "the status", |l| {
+        l.starts_with("data: r 2 ") && text(l).starts_with("  1 [R]✗ Bug 1 - shout two")
+    });
+    until(&mut events, "the title after it", |l| {
+        l.starts_with("data: r 3 ") && text(l).starts_with("  2      Bug 2 - add b")
+    });
     // Listing files, a letter and a mark too, the title folded under itself
     // where the pane, as wide as listing files needs, is narrower.
     ask(port, &host, &input, "k Left -\n");
     until(&mut events, "the letter", |l| {
-        l.starts_with("data: r 2 ") && text(l).starts_with("  1 [R]✗ Bug 1 - shout ") && !text(l).starts_with("  1 [R]✗ Bug 1 - shout two")
+        l.starts_with("data: r 2 ")
+            && text(l).starts_with("  1 [R]✗ Bug 1 - shout ")
+            && !text(l).starts_with("  1 [R]✗ Bug 1 - shout two")
     });
-    until(&mut events, "the title folded", |l| l.starts_with("data: r 3 ") && text(l).starts_with("         two "));
+    until(&mut events, "the title folded", |l| {
+        l.starts_with("data: r 3 ") && text(l).starts_with("         two ")
+    });
     // Space on the line: what differs, on a screen of its own, Phabricator's
     // line of the diff taken out; Esc, back on the line.
     for k in ["k Right -\n", "k Up -\n", "k c 20 -\n"] {
         ask(port, &host, &input, k);
     }
-    until(&mut events, "what differs", |l| text(l).contains("D11 on Phabricator, then patch 1 as it is"));
-    until(&mut events, "the line of Phabricator's diff", |l| text(l).starts_with("-+Two"));
+    until(&mut events, "what differs", |l| {
+        text(l).contains("D11 on Phabricator, then patch 1 as it is")
+    });
+    until(&mut events, "the line of Phabricator's diff", |l| {
+        text(l).starts_with("-+Two")
+    });
     ask(port, &host, &input, "k Esc -\n");
     until(&mut events, "the line again", |l| text(l).contains(line));
     // Its menu: what differs, and D11 pulled, clicked: ann's comment, and
@@ -1127,19 +1375,34 @@ fn the_status_of_each_patch_s_revision_and_its_phabricator_line_show_in_the_brow
     ask(port, &host, &input, "k Enter -\n");
     let item = "Pull D11 from Phabricator";
     let seen = until(&mut events, "the line's menu", |l| text(l).contains(item));
-    assert!(seen.iter().any(|l| text(l).contains("What differs from D11 on Phabricator…")), "{seen:#?}");
+    assert!(
+        seen.iter()
+            .any(|l| text(l).contains("What differs from D11 on Phabricator…")),
+        "{seen:#?}"
+    );
     let row = seen.last().unwrap();
-    let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap();
+    let y = row
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
     let said = text(row);
     let x = said[..said.find(item).unwrap()].chars().count() + 1;
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "what the pull brought", |l| text(l).contains("1 new version and 1 new comment from D11: they wait for your review"));
+    until(&mut events, "what the pull brought", |l| {
+        text(l).contains("1 new version and 1 new comment from D11: they wait for your review")
+    });
     // Its review opens from the banner: the new version, an operation of
     // the stack's change, and the comment.
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
-    let seen = until(&mut events, "the pull's review", |l| text(l).contains("· modify  1 Bug 1 - shout two"));
-    assert!(seen.iter().any(|l| text(l).starts_with(" pulled from Phabricator: ")), "{seen:#?}");
+    let seen = until(&mut events, "the pull's review", |l| {
+        text(l).contains("· modify  1 Bug 1 - shout two")
+    });
+    assert!(
+        seen.iter()
+            .any(|l| text(l).starts_with(" pulled from Phabricator: ")),
+        "{seen:#?}"
+    );
     stacked::phab::statuses_stand_in(&db, None);
 }
 
@@ -1175,7 +1438,11 @@ fn stand_in_opener(dir: &Path) -> PathBuf {
 fn links_opened(log: &Path, n: usize) -> Vec<String> {
     let started = Instant::now();
     loop {
-        let all: Vec<String> = std::fs::read_to_string(log).unwrap_or_default().lines().map(String::from).collect();
+        let all: Vec<String> = std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect();
         if all.len() >= n || started.elapsed() > PATIENCE {
             return all;
         }
@@ -1186,7 +1453,11 @@ fn links_opened(log: &Path, n: usize) -> Vec<String> {
 /// A cell of `said` in row event `l`, the second of it: its column and its
 /// row.
 fn cell_of(l: &str, said: &str) -> (usize, String) {
-    let y = l.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap().to_string();
+    let y = l
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap()
+        .to_string();
     let line = text(l);
     (line[..line.find(said).unwrap()].chars().count() + 1, y)
 }
@@ -1210,9 +1481,15 @@ fn on_title(db: &Path, said: &str) {
 }
 
 #[test]
-fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_a_message_with_o_in_the_browser_too() {
+fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_a_message_with_o_in_the_browser_too()
+ {
     let (tmp, db) = setup();
-    let here = tmp.path().file_name().unwrap().to_string_lossy().to_string();
+    let here = tmp
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
     let why = format!("https://example.com/{here}/why");
     let docs = format!("https://example.com/{here}/docs");
     reworded(&db, &format!("Bug 1 - shout two\n\nSee {why}"));
@@ -1220,22 +1497,35 @@ fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_
     let log = stand_in_opener(tmp.path());
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
     // A right click on the line of the message opens its menu, and its item
     // opens the link, the status line saying so.
-    let seen = until(&mut events, "the line", |l| text(l).contains("See https://"));
+    let seen = until(&mut events, "the line", |l| {
+        text(l).contains("See https://")
+    });
     let (x, y) = cell_of(seen.last().unwrap(), "See https://");
     // The comment, under the title, is drawn above it.
     let comment = "▎   Read the docs";
     let line = seen.iter().find(|l| text(l).contains(comment)).cloned();
-    let line = line.unwrap_or_else(|| until(&mut events, "the comment's line", |l| text(l).contains(comment)).pop().unwrap());
+    let line = line.unwrap_or_else(|| {
+        until(&mut events, "the comment's line", |l| {
+            text(l).contains(comment)
+        })
+        .pop()
+        .unwrap()
+    });
     ask(port, &host, &input, &format!("m {x} {y} r\n"));
     let item = format!("Open {why} in your browser");
     let seen = until(&mut events, "the line's menu", |l| text(l).contains(&item));
     let (x, y) = cell_of(seen.last().unwrap(), &item);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the link opened", |l| text(l).contains(&format!("opened {why} in your browser")));
+    until(&mut events, "the link opened", |l| {
+        text(l).contains(&format!("opened {why} in your browser"))
+    });
     assert_eq!(links_opened(&log, 1), std::slice::from_ref(&why));
     // o, the cursor on the line, opens it again: the status line says so
     // while the stand-in is held, then once it has, the editor free to open
@@ -1243,19 +1533,27 @@ fn a_link_of_a_line_of_a_message_or_of_a_comment_opens_from_its_menu_and_one_of_
     let hold = tmp.path().join("hold");
     std::fs::write(&hold, "").unwrap();
     ask(port, &host, &input, "k c 6f -\n");
-    until(&mut events, "the link opening", |l| text(l).contains(&format!("opening {why}…")));
+    until(&mut events, "the link opening", |l| {
+        text(l).contains(&format!("opening {why}…"))
+    });
     std::fs::remove_file(&hold).unwrap();
-    until(&mut events, "the link opened again", |l| text(l).contains(&format!("opened {why} in your browser")));
+    until(&mut events, "the link opened again", |l| {
+        text(l).contains(&format!("opened {why} in your browser"))
+    });
     assert_eq!(links_opened(&log, 2), [why.clone(), why.clone()]);
     // A right click on the line of the comment: its menu has the link,
     // named by its text, which opens it.
     let (x, y) = cell_of(&line, comment);
     ask(port, &host, &input, &format!("m {x} {y} r\n"));
     let item = "Open \"the docs\" in your browser";
-    let seen = until(&mut events, "the comment's menu", |l| text(l).contains(item));
+    let seen = until(&mut events, "the comment's menu", |l| {
+        text(l).contains(item)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), item);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the comment's link opened", |l| text(l).contains(&format!("opened {docs} in your browser")));
+    until(&mut events, "the comment's link opened", |l| {
+        text(l).contains(&format!("opened {docs} in your browser"))
+    });
     assert_eq!(links_opened(&log, 3), [why.clone(), why, docs]);
 }
 
@@ -1271,25 +1569,38 @@ fn a_message_s_long_lines_are_wrapped_from_its_patch_s_menu_in_the_browser_too()
     assert!(before.contains("which made it slow"), "{before}");
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     // The first patch's menu, opened with a right click, offers it; its item
     // clicked, the edit lands for review, its review open at once.
     ask(port, &host, &input, "m 5 2 r\n");
     let item = "Wrap the long lines of this patch's message at 72 columns";
     let seen = until(&mut events, "the patch's menu", |l| text(l).contains(item));
     let row = seen.last().unwrap();
-    let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap();
+    let y = row
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
     let line = text(row);
     let x = line[..line.find(item).unwrap()].chars().count() + 1;
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the edit landed", |l| text(l).contains("at 72 columns: it waits for your review"));
+    until(&mut events, "the edit landed", |l| {
+        text(l).contains("at 72 columns: it waits for your review")
+    });
     // Nothing changes in the stack before the review accepts it.
     assert_eq!(message(&db), before);
     let d = stacked::db::Db::load(&db).unwrap();
     let queue = stacked::held::queue(&d, "s");
-    assert!(queue.len() == 1 && stacked::held::by_hand(queue[0]), "{queue:?}");
+    assert!(
+        queue.len() == 1 && stacked::held::by_hand(queue[0]),
+        "{queue:?}"
+    );
 }
 
 #[test]
@@ -1314,10 +1625,17 @@ fn move_head_says_why_it_does_not_move_head_in_the_browser_too() {
     let _child = Running(child);
     let mut line = String::new();
     said.read_line(&mut line).unwrap();
-    let url = line.split_whitespace().find_map(|w| w.strip_prefix("http://127.0.0.1:")).expect(&line).to_string();
+    let url = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("http://127.0.0.1:"))
+        .expect(&line)
+        .to_string();
     let (port, token) = url.split_once("/?t=").unwrap();
     let port: u16 = port.parse().unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, token, 100);
     until(&mut events, "HEAD forked", |l| text(l).contains("└○ Mine"));
     // The stack's menu, opened with a right click on its header: Move HEAD…
@@ -1328,17 +1646,26 @@ fn move_head_says_why_it_does_not_move_head_in_the_browser_too() {
     let seen = until(&mut events, "the stack's menu", |l| text(l).contains(item));
     let row = seen.last().unwrap();
     assert!(row.contains(&format!(",,0\u{1f} {item}")), "{row}");
-    let y = row.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).unwrap();
+    let y = row
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
     let line = text(row);
     let x = line[..line.find(item).unwrap()].chars().count() + 1;
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the view", |l| text(l).contains(" why Move HEAD does not move HEAD"));
+    until(&mut events, "the view", |l| {
+        text(l).contains(" why Move HEAD does not move HEAD")
+    });
     // ↓: the commit, then what to do, the command on a line of its own.
     ask(port, &host, &input, "k Down -\n");
-    until(&mut events, "the command", |l| text(l).contains("      git branch my-work "));
+    until(&mut events, "the command", |l| {
+        text(l).contains("      git branch my-work ")
+    });
     // Esc: back to the patches. Then quit, in the page.
     ask(port, &host, &input, "k Esc -\n");
-    until(&mut events, "the patches again", |l| text(l).contains("└○ Mine"));
+    until(&mut events, "the patches again", |l| {
+        text(l).contains("└○ Mine")
+    });
     ask(port, &host, &input, "k c 63 c\n");
     until(&mut events, "bye", |l| l == "data: bye");
 }
@@ -1359,10 +1686,17 @@ fn head_s_row_dragged_onto_a_patch_puts_head_down_there_in_the_browser_too() {
     let _child = Running(child);
     let mut line = String::new();
     said.read_line(&mut line).unwrap();
-    let url = line.split_whitespace().find_map(|w| w.strip_prefix("http://127.0.0.1:")).expect(&line).to_string();
+    let url = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("http://127.0.0.1:"))
+        .expect(&line)
+        .to_string();
     let (port, token) = url.split_once("/?t=").unwrap();
     let port: u16 = port.parse().unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, token, 100);
     // HEAD's row after patch 2, and patch 1's line, in the patches.
     let found = std::cell::RefCell::new((None, None));
@@ -1381,8 +1715,15 @@ fn head_s_row_dragged_onto_a_patch_puts_head_down_there_in_the_browser_too() {
     // Pressed on HEAD's row, which the page says as a click, dragged onto
     // patch 1 with the button down, then let go there: HEAD put down under
     // patch 1, as Enter puts it down.
-    ask(port, &host, &input, &format!("v {hx} {hy}\nm {hx} {hy} l\nd {ox} {oy}\nu {ox} {oy}\n"));
-    until(&mut events, "HEAD moved", |l| text(l).contains("HEAD is at patch 1 of s, detached"));
+    ask(
+        port,
+        &host,
+        &input,
+        &format!("v {hx} {hy}\nm {hx} {hy} l\nd {ox} {oy}\nu {ox} {oy}\n"),
+    );
+    until(&mut events, "HEAD moved", |l| {
+        text(l).contains("HEAD is at patch 1 of s, detached")
+    });
     ask(port, &host, &input, "k c 63 c\n");
     until(&mut events, "bye", |l| l == "data: bye");
 }
@@ -1392,17 +1733,28 @@ fn the_stack_s_lint_is_offered_on_its_menu_in_the_browser_too() {
     let (tmp, db) = setup();
     let src = tmp.path().join("src");
     std::fs::create_dir_all(src.join(".stacked")).unwrap();
-    std::fs::write(src.join(".stacked/local.toml"), "[lint]\ncommand = \"./lint.sh --fix\"\n").unwrap();
+    std::fs::write(
+        src.join(".stacked/local.toml"),
+        "[lint]\ncommand = \"./lint.sh --fix\"\n",
+    )
+    .unwrap();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     // The stack's menu, opened with a right click on its header, names the
     // linter of the stack's checkout. Nothing is linted here: the item is
     // not clicked.
     ask(port, &host, &input, "m 5 1 r\n");
-    until(&mut events, "the stack's menu", |l| text(l).contains("Lint the stack (./lint.sh --fix)"));
+    until(&mut events, "the stack's menu", |l| {
+        text(l).contains("Lint the stack (./lint.sh --fix)")
+    });
 }
 
 #[test]
@@ -1430,8 +1782,15 @@ fn ctrl_c_where_it_runs_leaves_it_as_quit_does() {
     // A ctrl-c while $EDITOR runs is the editor's: the editor served stays,
     // ↓ picking the second patch once the edit is done.
     edit_first_patch(port, &token, &mut events);
-    until(&mut events, "the edit done", |l| text(l).contains("nothing changed"));
-    ask(port, &format!("127.0.0.1:{port}"), &format!("POST /input?t={token}"), "k Down -\n");
+    until(&mut events, "the edit done", |l| {
+        text(l).contains("nothing changed")
+    });
+    ask(
+        port,
+        &format!("127.0.0.1:{port}"),
+        &format!("POST /input?t={token}"),
+        "k Down -\n",
+    );
     until(&mut events, "the second patch", |l| l.contains("+bee"));
     assert!(tmp.path().join("edited").exists(), "$EDITOR ran");
     // Else, SIGINT leaves it as Quit does.
@@ -1461,15 +1820,25 @@ fn a_kill_or_its_terminal_closing_leaves_it_as_quit_does() {
 const NO_CLAUDE: &str = "stacked-no-such-claude";
 
 fn no_claude() {
-    stacked::ask::stand_in(Path::new(NO_CLAUDE), Path::new(env!("CARGO_BIN_EXE_stacked")));
+    stacked::ask::stand_in(
+        Path::new(NO_CLAUDE),
+        Path::new(env!("CARGO_BIN_EXE_stacked")),
+    );
 }
 
 /// Stack `s` of `db` served from this process, with a comment on the stack,
 /// its menu opened on its header: the server's port, its token, and its
 /// events, 120 columns wide. Its claude is `NO_CLAUDE`.
 fn served_with_a_stack_comment(home: &Path, db: &Path) -> (u16, String, BufReader<TcpStream>) {
-    let out = stacked(home).args(["-f", db.to_str().unwrap(), "comment", "s", "Why?"]).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = stacked(home)
+        .args(["-f", db.to_str().unwrap(), "comment", "s", "Why?"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     no_claude();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.to_path_buf()).unwrap();
@@ -1477,7 +1846,9 @@ fn served_with_a_stack_comment(home: &Path, db: &Path) -> (u16, String, BufReade
     until(&mut events, "the patches", |l| l.contains("Bug 2 - add b"));
     let input = format!("POST /input?t={token}");
     ask(port, &format!("127.0.0.1:{port}"), &input, "k Home -\n");
-    until(&mut events, "the stack in the middle", |l| text(l).contains("the stack s · 2 patches"));
+    until(&mut events, "the stack in the middle", |l| {
+        text(l).contains("the stack s · 2 patches")
+    });
     ask(port, &format!("127.0.0.1:{port}"), &input, "k c 20 -\n");
     (port, token, events)
 }
@@ -1487,66 +1858,121 @@ fn the_ask_dialog_opens_with_nothing_set_is_clicked_and_asks_later_in_the_browse
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     let (port, token, mut events) = served_with_a_stack_comment(&home, &db);
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let send = |lines: &[&str]| {
         for l in lines {
             ask(port, &host, &input, &format!("{l}\n"));
         }
     };
     let click = |seen: &[String], said: &str| {
-        let (x, y) = cell_of(seen.iter().rev().find(|l| text(l).contains(said)).unwrap(), said);
+        let (x, y) = cell_of(
+            seen.iter().rev().find(|l| text(l).contains(said)).unwrap(),
+            said,
+        );
         send(&[format!("m {x} {y} l").as_str()]);
     };
     // Ask agent about all…, clicked: its dialog, nothing set, Ask Now
     // grayed as claude is not found, Ask Later until both are set.
     let item = "Ask agent about all…";
-    click(&until(&mut events, "the stack's menu", |l| text(l).contains(item)), item);
-    let seen = until(&mut events, "the dialog", |l| text(l).contains("Permission: [ — ]"));
-    assert!(seen.iter().any(|l| text(l).contains("ask the agent about the comments listed on the stack")), "{seen:#?}");
-    until(&mut events, "its buttons", |l| text(l).contains("< Ask Now >   < Ask Later >   < Cancel >"));
-    until(&mut events, "why Ask Now is grayed", |l| text(l).contains(&format!("Ask Now is grayed: {NO_CLAUDE} is not found")));
+    click(
+        &until(&mut events, "the stack's menu", |l| text(l).contains(item)),
+        item,
+    );
+    let seen = until(&mut events, "the dialog", |l| {
+        text(l).contains("Permission: [ — ]")
+    });
+    assert!(
+        seen.iter()
+            .any(|l| text(l).contains("ask the agent about the comments listed on the stack")),
+        "{seen:#?}"
+    );
+    until(&mut events, "its buttons", |l| {
+        text(l).contains("< Ask Now >   < Ask Later >   < Cancel >")
+    });
+    until(&mut events, "why Ask Now is grayed", |l| {
+        text(l).contains(&format!("Ask Now is grayed: {NO_CLAUDE} is not found"))
+    });
     // A click on the permission's line opens the list of its options under
     // it, and a click on one of them picks it: answer only, then, the list
     // opened again, change stack.
     click(&seen, "Permission: [ — ]");
-    let seen = until(&mut events, "the permission's list", |l| text(l).contains("│ answer only "));
+    let seen = until(&mut events, "the permission's list", |l| {
+        text(l).contains("│ answer only ")
+    });
     click(&seen, "│ answer only ");
-    let seen = until(&mut events, "answer only", |l| text(l).contains("Permission: [answer only]"));
+    let seen = until(&mut events, "answer only", |l| {
+        text(l).contains("Permission: [answer only]")
+    });
     click(&seen, "Permission: [answer only]");
-    let seen = until(&mut events, "the list again", |l| text(l).contains("│ change stack "));
+    let seen = until(&mut events, "the list again", |l| {
+        text(l).contains("│ change stack ")
+    });
     click(&seen, "│ change stack ");
-    until(&mut events, "change stack", |l| text(l).contains("Permission: [change stack]"));
+    until(&mut events, "change stack", |l| {
+        text(l).contains("Permission: [change stack]")
+    });
     // → steps it to the next, ← back.
     send(&["k Right -"]);
-    until(&mut events, "build and test", |l| text(l).contains("Permission: [build and test]"));
+    until(&mut events, "build and test", |l| {
+        text(l).contains("Permission: [build and test]")
+    });
     send(&["k Left -"]);
-    until(&mut events, "change stack again", |l| text(l).contains("Permission: [change stack]"));
+    until(&mut events, "change stack again", |l| {
+        text(l).contains("Permission: [change stack]")
+    });
     // Enter on the model's line opens its list, of the full ids, on the
     // first: ↓ to the next, and Enter sets it.
     send(&["k Down -", "k Enter -"]);
-    until(&mut events, "the model's list", |l| text(l).contains("│ claude-opus-5-5   │"));
+    until(&mut events, "the model's list", |l| {
+        text(l).contains("│ claude-opus-5-5   │")
+    });
     send(&["k Down -", "k Enter -"]);
-    until(&mut events, "the model", |l| text(l).contains("Model: [claude-sonnet-5-5]"));
+    until(&mut events, "the model", |l| {
+        text(l).contains("Model: [claude-sonnet-5-5]")
+    });
     // Enter on the effort's line opens its list, on low: ↑ goes round to
     // max, ↓ back round to low, and Enter sets it.
     send(&["k Down -", "k Enter -"]);
-    until(&mut events, "the effort's list", |l| text(l).contains("│ xhigh  │"));
+    until(&mut events, "the effort's list", |l| {
+        text(l).contains("│ xhigh  │")
+    });
     send(&["k Up -", "k Down -", "k Enter -"]);
     until(&mut events, "low", |l| text(l).contains("Effort: [low]"));
     // The buttons: → from Ask Now, grayed, to Ask Later, which batches it.
     send(&["k Down -", "k Right -", "k Enter -"]);
-    until(&mut events, "batched", |l| text(l).contains("batched (may change the code): 1 ask in the batch"));
+    until(&mut events, "batched", |l| {
+        text(l).contains("batched (may change the code): 1 ask in the batch")
+    });
     let d = stacked::db::Db::load(&db).unwrap();
-    let q = d.stack_notes("s").into_iter().find_map(|n| n.queued.clone()).expect("batched");
-    assert_eq!((q.batched(), q.way, q.model.as_deref(), q.effort), (true, stacked::db::Way::Change, Some("claude-sonnet-5-5"), Some(stacked::db::Effort::Low)));
+    let q = d
+        .stack_notes("s")
+        .into_iter()
+        .find_map(|n| n.queued.clone())
+        .expect("batched");
+    assert_eq!(
+        (q.batched(), q.way, q.model.as_deref(), q.effort),
+        (
+            true,
+            stacked::db::Way::Change,
+            Some("claude-sonnet-5-5"),
+            Some(stacked::db::Effort::Low)
+        )
+    );
 }
 
 #[test]
-fn the_ask_dialog_s_esc_cancels_and_the_effort_of_send_it_now_stops_at_either_end_in_the_browser_too() {
+fn the_ask_dialog_s_esc_cancels_and_the_effort_of_send_it_now_stops_at_either_end_in_the_browser_too()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     let (port, token, mut events) = served_with_a_stack_comment(&home, &db);
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let send = |lines: &[&str]| {
         for l in lines {
             ask(port, &host, &input, &format!("{l}\n"));
@@ -1555,18 +1981,37 @@ fn the_ask_dialog_s_esc_cancels_and_the_effort_of_send_it_now_stops_at_either_en
     // Ask agent about all… with Enter, two lines set with →, then Esc:
     // closed, nothing asked, as Space opens the menu again; opened again,
     // nothing set.
-    until(&mut events, "the stack's menu", |l| text(l).contains("Ask agent about all…"));
+    until(&mut events, "the stack's menu", |l| {
+        text(l).contains("Ask agent about all…")
+    });
     send(&["k Down -", "k Enter -"]);
-    until(&mut events, "the dialog", |l| text(l).contains("Permission: [ — ]"));
+    until(&mut events, "the dialog", |l| {
+        text(l).contains("Permission: [ — ]")
+    });
     send(&["k Right -", "k Down -", "k Right -", "k Esc -", "k c 20 -"]);
-    until(&mut events, "the menu again", |l| text(l).contains("Ask agent about all…"));
+    until(&mut events, "the menu again", |l| {
+        text(l).contains("Ask agent about all…")
+    });
     send(&["k Down -", "k Enter -"]);
-    until(&mut events, "opened again, unset", |l| text(l).contains("Permission: [ — ]"));
+    until(&mut events, "opened again, unset", |l| {
+        text(l).contains("Permission: [ — ]")
+    });
     // Asked later, at low, from the dialog, each line set with →: the
     // comment's own menu, in the comments pane, then has Send it now, at
     // the effort it was batched at.
-    send(&["k Right -", "k Down -", "k Right -", "k Down -", "k Right -", "k Down -", "k Right -", "k Enter -"]);
-    until(&mut events, "batched", |l| text(l).contains("batched (answer only)"));
+    send(&[
+        "k Right -",
+        "k Down -",
+        "k Right -",
+        "k Down -",
+        "k Right -",
+        "k Down -",
+        "k Right -",
+        "k Enter -",
+    ]);
+    until(&mut events, "batched", |l| {
+        text(l).contains("batched (answer only)")
+    });
     send(&["k Right -", "k Right -", "k c 20 -"]);
     let sending = |l: &str, level: &str| {
         let t = text(l);
@@ -1587,7 +2032,10 @@ fn the_ask_dialog_s_esc_cancels_and_the_effort_of_send_it_now_stops_at_either_en
     click(until(&mut events, "max", |l| sending(l, "max")));
     until(&mut events, "low, clicked", |l| sending(l, "low"));
     // Nothing kept for the next runs: the state of this process is nowhere.
-    assert_eq!(stacked::home::get().state, Path::new(stacked::home::NOWHERE));
+    assert_eq!(
+        stacked::home::get().state,
+        Path::new(stacked::home::NOWHERE)
+    );
 }
 
 #[test]
@@ -1609,7 +2057,11 @@ fn the_database_the_editor_opens_is_on_the_list_stacked_s_open_recent_reads() {
         let child = Running(child);
         let mut line = String::new();
         said.read_line(&mut line).unwrap();
-        let url = line.split_whitespace().find_map(|w| w.strip_prefix("http://127.0.0.1:")).expect(&line).to_string();
+        let url = line
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("http://127.0.0.1:"))
+            .expect(&line)
+            .to_string();
         (child, url)
     };
     let both = [serve("db.jsonl"), serve("other.jsonl")];
@@ -1637,7 +2089,11 @@ fn the_database_the_editor_opens_is_on_the_list_stacked_s_open_recent_reads() {
 /// `home`, what it says on stderr piped.
 fn web_in(home: &Path, dir: &Path, db: &Path, args: &[&str]) -> Command {
     let mut cmd = stacked(home);
-    cmd.args(["-f", db.to_str().unwrap(), "web", "--no-open"]).args(args).current_dir(dir).stdin(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(["-f", db.to_str().unwrap(), "web", "--no-open"])
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
     cmd
 }
 
@@ -1676,10 +2132,19 @@ fn said_where(child: Running, mut said: BufReader<ChildStderr>) -> Result<Served
             return Err(before);
         }
         // "the editor is at http://127.0.0.1:PORT/?t=TOKEN".
-        if let Some(url) = line.split_whitespace().find_map(|w| w.strip_prefix("http://127.0.0.1:")) {
+        if let Some(url) = line
+            .split_whitespace()
+            .find_map(|w| w.strip_prefix("http://127.0.0.1:"))
+        {
             let (port, token) = url.split_once("/?t=").expect(&line);
             let (port, token) = (port.parse().unwrap(), token.to_string());
-            return Ok(Served { child, said, before, port, token });
+            return Ok(Served {
+                child,
+                said,
+                before,
+                port,
+                token,
+            });
         }
         before.push(line.trim_end().to_string());
     }
@@ -1687,7 +2152,8 @@ fn said_where(child: Running, mut said: BufReader<ChildStderr>) -> Result<Served
 
 /// As `try_served`, which is to say where it is.
 fn served(home: &Path, dir: &Path, db: &Path, args: &[&str]) -> Served {
-    try_served(home, dir, db, args).unwrap_or_else(|said| panic!("it never said where it is: {said:#?}"))
+    try_served(home, dir, db, args)
+        .unwrap_or_else(|said| panic!("it never said where it is: {said:#?}"))
 }
 
 /// What `stacked web` says as it ends when `port` is in use.
@@ -1709,20 +2175,33 @@ fn unless_taken(tried: Result<Served, Vec<String>>, port: u16) -> Option<Served>
 /// gives back None, as another process took the port first (`unless_taken`):
 /// up to ten times, so that only `stacked web` itself can fail it.
 fn while_taken<T>(mut attempt: impl FnMut() -> Option<T>) -> T {
-    (0..10).find_map(|_| attempt()).expect("another process took each of ten ports free a moment ago first")
+    (0..10)
+        .find_map(|_| attempt())
+        .expect("another process took each of ten ports free a moment ago first")
 }
 
 impl Served {
     /// The status line of the page it serves, asked for with `token`.
     fn page(&self, token: &str) -> String {
-        ask(self.port, &format!("127.0.0.1:{}", self.port), &format!("GET /?t={token}"), "").0
+        ask(
+            self.port,
+            &format!("127.0.0.1:{}", self.port),
+            &format!("GET /?t={token}"),
+            "",
+        )
+        .0
     }
 
     /// Quit in the page, as ctrl-c there quits: waited for until it has
     /// exited, and its port is free again.
     fn quit(mut self) {
         let host = format!("127.0.0.1:{}", self.port);
-        ask(self.port, &host, &format!("POST /input?t={}", self.token), "k c 63 c\n");
+        ask(
+            self.port,
+            &host,
+            &format!("POST /input?t={}", self.token),
+            "k c 63 c\n",
+        );
         let status = exit_of(&mut self.child);
         let mut rest = String::new();
         self.said.read_to_string(&mut rest).unwrap();
@@ -1739,7 +2218,12 @@ impl Served {
     /// is hidden for good.
     fn close(&self, page: BufReader<TcpStream>) {
         drop(page);
-        ask(self.port, &format!("127.0.0.1:{}", self.port), &format!("POST /input?t={}", self.token), "g\n");
+        ask(
+            self.port,
+            &format!("127.0.0.1:{}", self.port),
+            &format!("POST /input?t={}", self.token),
+            "g\n",
+        );
     }
 
     /// Left by itself as Quit leaves it, its last tab closed at `closed`:
@@ -1782,7 +2266,11 @@ fn exited(home: &Path, dir: &Path, db: &Path, args: &[&str]) -> (std::process::E
 /// A port of 127.0.0.1 that was free a moment ago: the one the system gives
 /// for 0, as `stacked web` takes any free one, given back at once.
 fn free_port() -> u16 {
-    TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()
+    TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 /// A port of 127.0.0.1 in use for as long as the listener this gives with
@@ -1823,7 +2311,11 @@ fn stacked_web_listens_on_any_free_port_each_time_unless_the_settings_say_otherw
         // Held here, unless another took it meanwhile: either way, not free.
         let _held = TcpListener::bind(("127.0.0.1", port)).ok();
         let next = served(&home, tmp.path(), &db, &[]);
-        assert!(next.before.is_empty() && next.port != port, "{:?}, on {port}", next.before);
+        assert!(
+            next.before.is_empty() && next.port != port,
+            "{:?}, on {port}",
+            next.before
+        );
         assert_eq!(next.page(&next.token), "HTTP/1.1 200 OK");
         next.quit();
         assert_eq!(std::fs::read_to_string(&settings).ok().as_deref(), written);
@@ -1833,7 +2325,8 @@ fn stacked_web_listens_on_any_free_port_each_time_unless_the_settings_say_otherw
 }
 
 #[test]
-fn fixed_random_takes_any_free_port_the_first_time_writes_it_in_the_settings_and_listens_on_it_after_on_any_database() {
+fn fixed_random_takes_any_free_port_the_first_time_writes_it_in_the_settings_and_listens_on_it_after_on_any_database()
+ {
     let (tmp, db) = setup();
     let other = tmp.path().join("other.jsonl");
     std::fs::copy(&db, &other).unwrap();
@@ -1851,10 +2344,14 @@ fn fixed_random_takes_any_free_port_the_first_time_writes_it_in_the_settings_and
         settings_of(&home, mine);
         let first = served(&home, tmp.path(), &db, &[]);
         assert!(first.before.is_empty(), "{:?}", first.before);
-        assert_eq!(std::fs::read_to_string(&settings).unwrap(), kept(first.port));
+        assert_eq!(
+            std::fs::read_to_string(&settings).unwrap(),
+            kept(first.port)
+        );
         let (port, token) = (first.port, first.token.clone());
         first.quit();
-        unless_taken(try_served(&home, tmp.path(), &other, &[]), port).map(|next| ((port, token), next))
+        unless_taken(try_served(&home, tmp.path(), &other, &[]), port)
+            .map(|next| ((port, token), next))
     });
     // The first one's token kept for the port: the tab opened with it given
     // 2 seconds to come back, and, none here, a new one, the browser opened
@@ -1871,8 +2368,13 @@ fn fixed_random_takes_any_free_port_the_first_time_writes_it_in_the_settings_and
     // databases opened, as ever.
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), kept(port));
     assert!(databases() == before, "a database was written");
-    let state: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(home.join("state.json")).unwrap()).unwrap();
-    assert_eq!(state.as_object().unwrap().keys().collect::<Vec<_>>(), ["recent", "open"], "{state}");
+    let state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(home.join("state.json")).unwrap()).unwrap();
+    assert_eq!(
+        state.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["recent", "open"],
+        "{state}"
+    );
 }
 
 #[test]
@@ -1884,10 +2386,16 @@ fn a_port_set_is_listened_on_and_one_given_with_port_goes_over_the_settings() {
     // fixed-random, in use, passed over.
     let (free, set) = while_taken(|| {
         let free = free_port();
-        settings_of(&home, &format!("[web]\nport = {free}\nkept_port = {used}\n"));
+        settings_of(
+            &home,
+            &format!("[web]\nport = {free}\nkept_port = {used}\n"),
+        );
         unless_taken(try_served(&home, tmp.path(), &db, &[]), free).map(|s| (free, s))
     });
-    assert_eq!((set.port, set.page(&set.token).as_str()), (free, "HTTP/1.1 200 OK"));
+    assert_eq!(
+        (set.port, set.page(&set.token).as_str()),
+        (free, "HTTP/1.1 200 OK")
+    );
     let token = set.token.clone();
     set.quit();
     // Its token kept for that port.
@@ -1897,7 +2405,10 @@ fn a_port_set_is_listened_on_and_one_given_with_port_goes_over_the_settings() {
     // --port giving that very port: a token of its own, the one kept
     // neither used nor waited for; unless another process took the port
     // meanwhile.
-    if let Some(s) = unless_taken(try_served(&home, tmp.path(), &db, &["--port", &free.to_string()]), free) {
+    if let Some(s) = unless_taken(
+        try_served(&home, tmp.path(), &db, &["--port", &free.to_string()]),
+        free,
+    ) {
         assert!(s.before.is_empty(), "{:?}", s.before);
         assert_ne!(s.token, token);
         s.quit();
@@ -1907,7 +2418,11 @@ fn a_port_set_is_listened_on_and_one_given_with_port_goes_over_the_settings() {
     let settings = settings_of(&home, &format!("[web]\nport = {used}\n"));
     let (given, s) = while_taken(|| {
         let given = free_port();
-        unless_taken(try_served(&home, tmp.path(), &db, &["--port", &given.to_string()]), given).map(|s| (given, s))
+        unless_taken(
+            try_served(&home, tmp.path(), &db, &["--port", &given.to_string()]),
+            given,
+        )
+        .map(|s| (given, s))
     });
     assert_eq!(s.port, given);
     s.quit();
@@ -1917,9 +2432,15 @@ fn a_port_set_is_listened_on_and_one_given_with_port_goes_over_the_settings() {
     // Over fixed-random, none kept yet: nothing kept by that launch.
     settings_of(&home, "[web]\nport = \"fixed-random\"\n");
     served(&home, tmp.path(), &db, &["--port", "0"]).quit();
-    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "[web]\nport = \"fixed-random\"\n");
+    assert_eq!(
+        std::fs::read_to_string(&settings).unwrap(),
+        "[web]\nport = \"fixed-random\"\n"
+    );
     // Nor any token: the one kept as it was.
-    assert!(std::fs::read(&tokens).unwrap() == kept_then, "--port wrote the token kept");
+    assert!(
+        std::fs::read(&tokens).unwrap() == kept_then,
+        "--port wrote the token kept"
+    );
 }
 
 #[test]
@@ -1931,12 +2452,19 @@ fn a_port_in_use_is_said_in_a_line_and_stacked_web_does_not_start() {
     let refused = |written: &str, args: &[&str]| {
         let settings = settings_of(&home, written);
         let (status, said) = exited(&home, tmp.path(), &db, args);
-        assert_eq!((status.code(), said), (Some(1), format!("{}\n", in_use(port))), "{written:?} {args:?}");
+        assert_eq!(
+            (status.code(), said),
+            (Some(1), format!("{}\n", in_use(port))),
+            "{written:?} {args:?}"
+        );
         assert_eq!(std::fs::read_to_string(&settings).unwrap(), written);
     };
     // Set, kept for fixed-random, or given.
     refused(&format!("[web]\nport = {port}\n"), &[]);
-    refused(&format!("[web]\nport = \"fixed-random\"\nkept_port = {port}\n"), &[]);
+    refused(
+        &format!("[web]\nport = \"fixed-random\"\nkept_port = {port}\n"),
+        &[],
+    );
     refused("", &["--port", &port.to_string()]);
 }
 
@@ -1954,8 +2482,18 @@ fn a_port_fixed_random_cannot_keep_in_the_settings_is_said_and_listened_on_all_t
         s.port,
         settings.display()
     );
-    assert!(s.before.first().is_some_and(|l| l.starts_with(&said)), "{:#?}", s.before);
-    assert!(s.before.last().is_some_and(|l| l.ends_with("; nothing written")), "{:#?}", s.before);
+    assert!(
+        s.before.first().is_some_and(|l| l.starts_with(&said)),
+        "{:#?}",
+        s.before
+    );
+    assert!(
+        s.before
+            .last()
+            .is_some_and(|l| l.ends_with("; nothing written")),
+        "{:#?}",
+        s.before
+    );
     assert_eq!(s.page(&s.token), "HTTP/1.1 200 OK");
     s.quit();
     assert_eq!(std::fs::read_to_string(&settings).unwrap(), written);
@@ -1970,8 +2508,12 @@ fn web_token(home: &Path) -> PathBuf {
 /// What the file at `file` keeps, as `stacked web` keeps it: the port and
 /// its token; none without the file.
 fn kept_in(file: &Path) -> Option<(u16, String)> {
-    let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).unwrap();
-    Some((kept["port"].as_u64().unwrap() as u16, kept["token"].as_str().unwrap().to_string()))
+    let kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).ok()?).unwrap();
+    Some((
+        kept["port"].as_u64().unwrap() as u16,
+        kept["token"].as_str().unwrap().to_string(),
+    ))
 }
 
 /// The mode of the file at `file`, its permissions alone.
@@ -1991,7 +2533,11 @@ fn version(l: &str) -> (String, String, String) {
 /// What `stacked web` says as it starts on `port` with the token the
 /// launch before kept for it, opening the browser (`open`) or not.
 fn waiting(port: u16, open: bool) -> String {
-    let then = if open { "else a new tab is opened on a new address" } else { "else the address is given a new token" };
+    let then = if open {
+        "else a new tab is opened on a new address"
+    } else {
+        "else the address is given a new token"
+    };
     format!("stacked: a tab already open on port {port} has 2 seconds to come back, {then}")
 }
 
@@ -2005,7 +2551,11 @@ const CLOSED: &str = "stacked: the last tab of the editor was closed, and no tab
 
 /// What a tab come back from another launch is told, as a notice.
 fn running_again() -> (String, String, String) {
-    notice("stacked-web", "stacked", "stacked web is running again: click to switch to this tab.")
+    notice(
+        "stacked-web",
+        "stacked",
+        "stacked web is running again: click to switch to this tab.",
+    )
 }
 
 /// How long a test lets a tab be gone before it looks whether `stacked
@@ -2019,7 +2569,11 @@ const PAST: Duration = Duration::from_secs(3);
 fn opener_in(dir: &Path) -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(dir).unwrap();
     let (path, log) = (dir.join("open.sh"), dir.join("opened.txt"));
-    std::fs::write(&path, format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\n", log.display())).unwrap();
+    std::fs::write(
+        &path,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     (path, log)
 }
@@ -2028,7 +2582,11 @@ fn opener_in(dir: &Path) -> (PathBuf, PathBuf) {
 /// it, but opening the browser, with the stand-in `opener` (`opener_in`).
 fn web_opening(home: &Path, dir: &Path, db: &Path, opener: &Path) -> Command {
     let mut cmd = stacked(home);
-    cmd.args(["-f", db.to_str().unwrap(), "web"]).env("STACKED_OPEN", opener).current_dir(dir).stdin(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(["-f", db.to_str().unwrap(), "web"])
+        .env("STACKED_OPEN", opener)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
     cmd
 }
 
@@ -2041,7 +2599,11 @@ fn address(port: u16, token: &str) -> String {
 /// `/events?`, and with `header`, its line ended, if any.
 fn events_with(port: u16, query: &str, header: &str) -> BufReader<TcpStream> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "GET /events?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{header}\r\n").unwrap();
+    write!(
+        s,
+        "GET /events?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{header}\r\n"
+    )
+    .unwrap();
     BufReader::new(s)
 }
 
@@ -2049,7 +2611,11 @@ fn events_with(port: u16, query: &str, header: &str) -> BufReader<TcpStream> {
 /// as the browser asks once it lost them, saying `had`, the launch it had
 /// them from (`Last-Event-ID`).
 fn events_again(port: u16, token: &str, had: &str) -> BufReader<TcpStream> {
-    events_with(port, &format!("t={token}&cols=100&rows=30"), &format!("Last-Event-ID: {had}\r\n"))
+    events_with(
+        port,
+        &format!("t={token}&cols=100&rows=30"),
+        &format!("Last-Event-ID: {had}\r\n"),
+    )
 }
 
 /// `stacked web`, as `cmd` runs it, on `port`, where the launch before
@@ -2059,7 +2625,12 @@ fn events_again(port: u16, token: &str, had: &str) -> BufReader<TcpStream> {
 /// it is, and those events, their status line read; None if another
 /// process took the port first, or if the events were asked for too late,
 /// the token renewed first, as a machine this loaded may make them.
-fn come_back(mut cmd: Command, port: u16, token: &str, had: &str) -> Option<(Served, BufReader<TcpStream>)> {
+fn come_back(
+    mut cmd: Command,
+    port: u16,
+    token: &str,
+    had: &str,
+) -> Option<(Served, BufReader<TcpStream>)> {
     let mut child = cmd.spawn().unwrap();
     let said = BufReader::new(child.stderr.take().unwrap());
     let mut child = Running(child);
@@ -2086,7 +2657,11 @@ fn come_back(mut cmd: Command, port: u16, token: &str, had: &str) -> Option<(Ser
 /// server is gone, or ends them first.
 fn back(port: u16, token: &str) -> Option<BufReader<TcpStream>> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
-    write!(s, "GET /events?t={token}&cols=100&rows=30 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").ok()?;
+    write!(
+        s,
+        "GET /events?t={token}&cols=100&rows=30 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .ok()?;
     let mut events = BufReader::new(s);
     loop {
         let mut line = String::new();
@@ -2103,7 +2678,9 @@ fn back(port: u16, token: &str) -> Option<BufReader<TcpStream>> {
 /// gives back None, as `why` says why it could not be tried: up to ten
 /// times, so that only stacked can fail it.
 fn tried_again<T>(why: &str, mut attempt: impl FnMut() -> Option<T>) -> T {
-    (0..10).find_map(|_| attempt()).unwrap_or_else(|| panic!("each of ten tries {why}"))
+    (0..10)
+        .find_map(|_| attempt())
+        .unwrap_or_else(|| panic!("each of ten tries {why}"))
 }
 
 #[test]
@@ -2112,35 +2689,51 @@ fn the_next_launch_on_a_fixed_port_has_the_tab_already_open_come_back_and_opens_
     let home = tmp.path().join("home");
     let tokens = web_token(&home);
     let mut tries = 0;
-    let (port, first, (build, had), log, next, mut page) = tried_again("found its port taken first, or came back too late", || {
-        tries += 1;
-        let (opener, log) = opener_in(&tmp.path().join(format!("try-{tries}")));
-        let port = free_port();
-        settings_of(&home, &format!("[web]\nport = {port}\n"));
-        // No token kept yet: one of its own, kept for its port in a file
-        // only you may read, beside the state, and the browser opened on its
-        // address at once, nothing said before where the editor is.
-        let s = unless_taken(started(web_opening(&home, tmp.path(), &db, &opener)), port)?;
-        assert!(s.before.is_empty(), "{:?}", s.before);
-        assert_eq!(kept_in(&tokens), Some((port, s.token.clone())));
-        assert_eq!(mode_of(&tokens), 0o600);
-        assert_eq!(links_opened(&log, 1), [address(port, &s.token)]);
-        // Its tab, told which launch sends its events, which keeps its
-        // address for the next.
-        let mut tab = events(port, &s.token, 100);
-        let (build, had, kept) = version(until(&mut tab, "which stacked", |l| l.starts_with("data: v ")).last().unwrap());
-        assert_eq!(kept, "1");
-        let first = s.token.clone();
-        s.quit();
-        // The next launch, the tab asking for its events again as soon as it
-        // listens, as the browser does each second, saying the launch it had
-        // them from.
-        let (next, page) = come_back(web_opening(&home, tmp.path(), &db, &opener), port, &first, &had)?;
-        Some((port, first, (build, had), log, next, page))
-    });
+    let (port, first, (build, had), log, next, mut page) =
+        tried_again("found its port taken first, or came back too late", || {
+            tries += 1;
+            let (opener, log) = opener_in(&tmp.path().join(format!("try-{tries}")));
+            let port = free_port();
+            settings_of(&home, &format!("[web]\nport = {port}\n"));
+            // No token kept yet: one of its own, kept for its port in a file
+            // only you may read, beside the state, and the browser opened on its
+            // address at once, nothing said before where the editor is.
+            let s = unless_taken(started(web_opening(&home, tmp.path(), &db, &opener)), port)?;
+            assert!(s.before.is_empty(), "{:?}", s.before);
+            assert_eq!(kept_in(&tokens), Some((port, s.token.clone())));
+            assert_eq!(mode_of(&tokens), 0o600);
+            assert_eq!(links_opened(&log, 1), [address(port, &s.token)]);
+            // Its tab, told which launch sends its events, which keeps its
+            // address for the next.
+            let mut tab = events(port, &s.token, 100);
+            let (build, had, kept) = version(
+                until(&mut tab, "which stacked", |l| l.starts_with("data: v "))
+                    .last()
+                    .unwrap(),
+            );
+            assert_eq!(kept, "1");
+            let first = s.token.clone();
+            s.quit();
+            // The next launch, the tab asking for its events again as soon as it
+            // listens, as the browser does each second, saying the launch it had
+            // them from.
+            let (next, page) = come_back(
+                web_opening(&home, tmp.path(), &db, &opener),
+                port,
+                &first,
+                &had,
+            )?;
+            Some((port, first, (build, had), log, next, page))
+        });
     // Come back: said so, where the editor is said after it, the first
     // one's token, kept as it was; no new tab opened.
-    assert_eq!(next.before, [waiting(port, true), "stacked: the tab already open came back".to_string()]);
+    assert_eq!(
+        next.before,
+        [
+            waiting(port, true),
+            "stacked: the tab already open came back".to_string()
+        ]
+    );
     assert_eq!(next.token, first);
     assert_eq!(kept_in(&tokens), Some((port, first.clone())));
     // The tab told first which launch sends its events, the browser to ask
@@ -2151,17 +2744,25 @@ fn the_next_launch_on_a_fixed_port_has_the_tab_already_open_come_back_and_opens_
     let data: Vec<&String> = seen.iter().filter(|l| l.starts_with("data: ")).collect();
     let (same, launch, kept) = version(data[0]);
     assert!(same == build && launch != had && kept == "1", "{seen:#?}");
-    assert!(seen.contains(&"retry: 1000".to_string()) && seen.contains(&format!("id: {launch}")), "{seen:#?}");
+    assert!(
+        seen.contains(&"retry: 1000".to_string()) && seen.contains(&format!("id: {launch}")),
+        "{seen:#?}"
+    );
     assert_eq!(notices(&seen), [running_again()]);
     assert_eq!(data.len(), 3, "{seen:#?}");
     until(&mut page, "the patches", |l| l.contains("Bug 2 - add b"));
     assert_eq!(next.page(&first), "HTTP/1.1 200 OK");
-    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1, "a new tab opened");
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap().lines().count(),
+        1,
+        "a new tab opened"
+    );
     next.quit();
 }
 
 #[test]
-fn with_no_tab_back_within_2_seconds_the_next_launch_on_a_fixed_port_renews_its_token_and_opens_a_new_tab() {
+fn with_no_tab_back_within_2_seconds_the_next_launch_on_a_fixed_port_renews_its_token_and_opens_a_new_tab()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     let tokens = web_token(&home);
@@ -2187,19 +2788,32 @@ fn with_no_tab_back_within_2_seconds_the_next_launch_on_a_fixed_port_renews_its_
     assert_ne!(next.token, first);
     assert_eq!(kept_in(&tokens), Some((port, next.token.clone())));
     assert_eq!(mode_of(&tokens), 0o600);
-    assert_eq!(links_opened(&log, 2), [address(port, &first), address(port, &next.token)]);
+    assert_eq!(
+        links_opened(&log, 2),
+        [address(port, &first), address(port, &next.token)]
+    );
     // The first one's token refused from then on, the events its tab asks
     // for again too, which its page then says it can be closed; the new one
     // served.
     let host = format!("127.0.0.1:{port}");
     assert_eq!(next.page(&first), "HTTP/1.1 403 Forbidden");
-    assert_eq!(ask(port, &host, &format!("GET /events?t={first}&cols=100&rows=30"), "").0, "HTTP/1.1 403 Forbidden");
+    assert_eq!(
+        ask(
+            port,
+            &host,
+            &format!("GET /events?t={first}&cols=100&rows=30"),
+            ""
+        )
+        .0,
+        "HTTP/1.1 403 Forbidden"
+    );
     assert_eq!(next.page(&next.token), "HTTP/1.1 200 OK");
     next.quit();
 }
 
 #[test]
-fn a_tab_come_back_from_another_launch_is_told_stacked_web_runs_again_unless_notifications_are_off() {
+fn a_tab_come_back_from_another_launch_is_told_stacked_web_runs_again_unless_notifications_are_off()
+{
     let (tmp, db) = setup();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
@@ -2220,10 +2834,22 @@ fn a_tab_come_back_from_another_launch_is_told_stacked_web_runs_again_unless_not
     // alone; and so too a page loaded again, saying it in its address.
     let mut again = events_again(port, &token, "0123456789abcdef");
     let seen = until(&mut again, "the screen", screen);
-    assert_eq!((notices(&seen), bells(&seen)), (vec![running_again()], 0), "{seen:#?}");
-    let mut loaded = events_with(port, &format!("t={token}&cols=100&rows=30&l=0123456789abcdef"), "");
+    assert_eq!(
+        (notices(&seen), bells(&seen)),
+        (vec![running_again()], 0),
+        "{seen:#?}"
+    );
+    let mut loaded = events_with(
+        port,
+        &format!("t={token}&cols=100&rows=30&l=0123456789abcdef"),
+        "",
+    );
     let seen = until(&mut loaded, "the screen", screen);
-    assert_eq!((notices(&seen), bells(&seen)), (vec![running_again()], 0), "{seen:#?}");
+    assert_eq!(
+        (notices(&seen), bells(&seen)),
+        (vec![running_again()], 0),
+        "{seen:#?}"
+    );
     // `web.notifications = false` in the settings: none.
     let home = tmp.path().join("home");
     settings_of(&home, "[web]\nnotifications = false\n");
@@ -2269,7 +2895,12 @@ fn a_tab_loaded_again_says_it_goes_comes_back_within_2_seconds_and_quits_nothing
     std::thread::sleep(PAST);
     assert!(s.running(), "it quit");
     until(&mut page, "the patches", |l| l.contains("Bug 2 - add b"));
-    ask(s.port, &format!("127.0.0.1:{}", s.port), &format!("POST /input?t={}", s.token), "k Down -\n");
+    ask(
+        s.port,
+        &format!("127.0.0.1:{}", s.port),
+        &format!("POST /input?t={}", s.token),
+        "k Down -\n",
+    );
     until(&mut page, "the second patch", |l| l.contains("+bee"));
     s.quit();
 }
@@ -2280,7 +2911,12 @@ fn a_tab_cut_off_without_saying_it_goes_quits_nothing_nor_does_a_page_going_befo
     let mut s = served(&tmp.path().join("home"), tmp.path(), &db, &[]);
     // Before any page came: one says it goes, as a page closed before it
     // asked for its events does, and nothing quits.
-    ask(s.port, &format!("127.0.0.1:{}", s.port), &format!("POST /input?t={}", s.token), "g\n");
+    ask(
+        s.port,
+        &format!("127.0.0.1:{}", s.port),
+        &format!("POST /input?t={}", s.token),
+        "g\n",
+    );
     std::thread::sleep(PAST);
     assert!(s.running(), "it quit");
     // A page come, then cut off without saying it goes, as when the machine
@@ -2292,7 +2928,9 @@ fn a_tab_cut_off_without_saying_it_goes_quits_nothing_nor_does_a_page_going_befo
     assert!(s.running(), "it quit");
     // It comes back, as the browser asks again, and is served.
     let mut page = events(s.port, &s.token, 100);
-    until(&mut page, "the patches again", |l| l.contains("Bug 2 - add b"));
+    until(&mut page, "the patches again", |l| {
+        l.contains("Bug 2 - add b")
+    });
     s.quit();
 }
 
@@ -2308,7 +2946,12 @@ fn closing_one_of_two_tabs_quits_nothing_while_the_other_stays_and_closing_the_o
     s.close(one);
     std::thread::sleep(PAST);
     assert!(s.running(), "it quit");
-    ask(s.port, &format!("127.0.0.1:{}", s.port), &format!("POST /input?t={}", s.token), "k Down -\n");
+    ask(
+        s.port,
+        &format!("127.0.0.1:{}", s.port),
+        &format!("POST /input?t={}", s.token),
+        "k Down -\n",
+    );
     until(&mut other, "the second patch", |l| l.contains("+bee"));
     // The other closed too, the last: left.
     let closed = Instant::now();
@@ -2326,7 +2969,9 @@ fn refused_work(db: &Path) {
             what: "answer".into(),
             stack: "s".into(),
             state: stacked::db::RunState::Done,
-            ask: Some(serde_json::json!({"way": "answer", "scope": "stack", "from": from, "notes": []})),
+            ask: Some(
+                serde_json::json!({"way": "answer", "scope": "stack", "from": from, "notes": []}),
+            ),
             held: Some(stacked::held::Held {
                 at: stacked::db::now(),
                 tools: vec![stacked::refusals::Refusal {
@@ -2350,26 +2995,47 @@ fn the_tools_the_agent_could_not_use_are_reviewed_in_the_browser_too() {
     refused_work(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the banner", |l| text(l).contains("1 tool the agent could not use"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 tool the agent could not use")
+    });
     // From the banner, its review: the section, the item refused, what the
     // agent said of it beside them.
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
-    let seen = until(&mut events, "the item", |l| text(l).contains("✗ Bash(searchfox-cli *) · refused"));
-    assert!(seen.iter().any(|l| text(l).contains(" tools the agent could not use")), "{seen:#?}");
-    until(&mut events, "the agent's word", |l| text(l).contains("To find Foo; I used rg instead."));
+    let seen = until(&mut events, "the item", |l| {
+        text(l).contains("✗ Bash(searchfox-cli *) · refused")
+    });
+    assert!(
+        seen.iter()
+            .any(|l| text(l).contains(" tools the agent could not use")),
+        "{seen:#?}"
+    );
+    until(&mut events, "the agent's word", |l| {
+        text(l).contains("To find Foo; I used rg instead.")
+    });
     // Enter: allowed from now on.
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "allowed", |l| text(l).contains("✓ Bash(searchfox-cli *) · from now on"));
+    until(&mut events, "allowed", |l| {
+        text(l).contains("✓ Bash(searchfox-cli *) · from now on")
+    });
 }
 
 /// The runs of row event `l`: each its style, `FG,BG,MODS` as
 /// web/client.rs reads it, and its text.
 fn runs(l: &str) -> Vec<(String, String)> {
-    let runs = l.strip_prefix("data: r ").and_then(|r| r.split_once(' ')).map_or("", |(_, runs)| runs);
-    runs.split('\u{1e}').filter_map(|r| r.split_once('\u{1f}')).map(|(s, t)| (s.to_string(), t.to_string())).collect()
+    let runs = l
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split_once(' '))
+        .map_or("", |(_, runs)| runs);
+    runs.split('\u{1e}')
+        .filter_map(|r| r.split_once('\u{1f}'))
+        .map(|(s, t)| (s.to_string(), t.to_string()))
+        .collect()
 }
 
 #[test]
@@ -2378,28 +3044,58 @@ fn esc_in_a_review_marks_each_count_in_green_or_red_the_rest_dim_in_the_browser_
     refused_work(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the banner", |l| text(l).contains("1 tool the agent could not use"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 tool the agent could not use")
+    });
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "the item", |l| text(l).contains("✗ Bash(searchfox-cli *) · refused"));
+    until(&mut events, "the item", |l| {
+        text(l).contains("✗ Bash(searchfox-cli *) · refused")
+    });
     // Esc: what the review marks, said, the count red, as the terminal's
     // colour 1, the rest dim (ratatui's modifier 2), as the terminal draws
     // them; then, allowed, green, its colour 2.
-    let row = |events: &mut BufReader<TcpStream>, said: &str| runs(until(events, said, |l| text(l).contains(said)).last().unwrap());
+    let row = |events: &mut BufReader<TcpStream>, said: &str| {
+        runs(
+            until(events, said, |l| text(l).contains(said))
+                .last()
+                .unwrap(),
+        )
+    };
     ask(port, &host, &input, "k Esc -\n");
     let note = row(&mut events, "tools the agent could not use: ✗ 1 refused");
-    for run in [(",,2", "tools the agent could not use: "), ("1,,0", "✗ 1 refused")] {
-        assert!(note.contains(&(run.0.into(), run.1.into())), "{run:?} in {note:?}");
+    for run in [
+        (",,2", "tools the agent could not use: "),
+        ("1,,0", "✗ 1 refused"),
+    ] {
+        assert!(
+            note.contains(&(run.0.into(), run.1.into())),
+            "{run:?} in {note:?}"
+        );
     }
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "allowed", |l| text(l).contains("✓ Bash(searchfox-cli *) · from now on"));
+    until(&mut events, "allowed", |l| {
+        text(l).contains("✓ Bash(searchfox-cli *) · from now on")
+    });
     ask(port, &host, &input, "k Esc -\n");
-    let note = row(&mut events, "tools the agent could not use: ✓ 1 allowed from now on");
-    for run in [(",,2", "tools the agent could not use: "), ("2,,0", "✓ 1 allowed from now on")] {
-        assert!(note.contains(&(run.0.into(), run.1.into())), "{run:?} in {note:?}");
+    let note = row(
+        &mut events,
+        "tools the agent could not use: ✓ 1 allowed from now on",
+    );
+    for run in [
+        (",,2", "tools the agent could not use: "),
+        ("2,,0", "✓ 1 allowed from now on"),
+    ] {
+        assert!(
+            note.contains(&(run.0.into(), run.1.into())),
+            "{run:?} in {note:?}"
+        );
     }
 }
 
@@ -2412,8 +3108,16 @@ fn pulled_work(db: &Path) {
     use stacked::thread::fenced;
     stacked::db::Db::edit(db, |d| {
         let s = d.stack("s").unwrap().clone();
-        let (first, second) = (d.patch(&s.patches[0]).clone(), d.patch(&s.patches[1]).clone());
-        let thread = [fenced("reviewer ann redacted", "Hi Da"), "Hi ann! My name is Damien".to_string(), fenced("reviewer ann edit Hi Da", "Hi Damien!")].join("\n");
+        let (first, second) = (
+            d.patch(&s.patches[0]).clone(),
+            d.patch(&s.patches[1]).clone(),
+        );
+        let thread = [
+            fenced("reviewer ann redacted", "Hi Da"),
+            "Hi ann! My name is Damien".to_string(),
+            fenced("reviewer ann edit Hi Da", "Hi Damien!"),
+        ]
+        .join("\n");
         let note = |p: &stacked::db::Patch, id: &str, text: String| Note {
             change: p.change.clone(),
             id: id.into(),
@@ -2433,7 +3137,11 @@ fn pulled_work(db: &Path) {
             state: RunState::Done,
             held: Some(stacked::held::Held {
                 at: stacked::db::now(),
-                opened: vec![note(&second, "phab:c2", fenced("reviewer ann", "Why add b?"))],
+                opened: vec![note(
+                    &second,
+                    "phab:c2",
+                    fenced("reviewer ann", "Why add b?"),
+                )],
                 ..Default::default()
             }),
             ..Default::default()
@@ -2449,22 +3157,46 @@ fn a_reviewer_s_edit_is_headed_so_and_a_pull_s_review_rejects_nothing_in_the_bro
     pulled_work(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
     // ann's comment as it was, redacted; her edit, by what it edits.
-    let seen = until(&mut events, "her edit", |l| text(l).contains("▎ ann's edit of the comment that said \"Hi Da\":"));
-    assert!(seen.iter().any(|l| text(l).contains("▎ ann (redacted):")), "{seen:#?}");
+    let seen = until(&mut events, "her edit", |l| {
+        text(l).contains("▎ ann's edit of the comment that said \"Hi Da\":")
+    });
+    assert!(
+        seen.iter().any(|l| text(l).contains("▎ ann (redacted):")),
+        "{seen:#?}"
+    );
     // The pull's review: its part accepted; Delete rejects nothing, and says
     // why; closing it, nothing to reject either.
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "the part", |l| text(l).contains("✓ ✉ message: Bug 2 - add b · Why add b?"));
+    until(&mut events, "the part", |l| {
+        text(l).contains("✓ ✉ message: Bug 2 - add b · Why add b?")
+    });
     ask(port, &host, &input, "k Delete -\n");
-    until(&mut events, "why", |l| text(l).contains("a comment pulled from Phabricator cannot be rejected: close the review to file it"));
+    until(&mut events, "why", |l| {
+        text(l).contains(
+            "a comment pulled from Phabricator cannot be rejected: close the review to file it",
+        )
+    });
     ask(port, &host, &input, "k Esc -\n");
-    let seen = until(&mut events, "the dialog", |l| text(l).contains("Keep reviewing"));
-    assert!(seen.iter().any(|l| text(l).contains("Close review")), "{seen:#?}");
-    assert!(!seen.iter().any(|l| text(l).contains("Reject all remaining")), "{seen:#?}");
+    let seen = until(&mut events, "the dialog", |l| {
+        text(l).contains("Keep reviewing")
+    });
+    assert!(
+        seen.iter().any(|l| text(l).contains("Close review")),
+        "{seen:#?}"
+    );
+    assert!(
+        !seen
+            .iter()
+            .any(|l| text(l).contains("Reject all remaining")),
+        "{seen:#?}"
+    );
 }
 
 /// On stack `s` of `db`, the agent's work at max: on its first patch's
@@ -2523,24 +3255,39 @@ fn the_effort_the_agent_was_asked_at_heads_its_turns_and_names_its_work_in_the_b
     at_max(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
     // The screen as the events leave it.
     let rows: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
-    let on_screen = |said: &[&str]| said.iter().all(|s| rows.borrow().iter().any(|r| r.contains(*s)));
+    let on_screen = |said: &[&str]| {
+        said.iter()
+            .all(|s| rows.borrow().iter().any(|r| r.contains(*s)))
+    };
     // The thread: the agent's turn at max headed with it, the one of before
     // as ever; the comments pane saying it before what the agent said last;
     // the banner, what landed at max.
     until(&mut events, "the turns", |l| {
         shown(&mut rows.borrow_mut(), l);
-        on_screen(&["▎ agent(max):", "▎ agent:", "agent(max): A shout.", "· the next: 1 reply, asked at max: \"Why add b?\""])
+        on_screen(&[
+            "▎ agent(max):",
+            "▎ agent:",
+            "agent(max): A shout.",
+            "· the next: 1 reply, asked at max: \"Why add b?\"",
+        ])
     });
     // Its review, from the banner: its title, and its reply headed so.
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Enter -\n");
     until(&mut events, "the review", |l| {
         shown(&mut rows.borrow_mut(), l);
-        on_screen(&[" the agent's work (max): 1 reply", "▎ agent(max):", "▎   For the bees."])
+        on_screen(&[
+            " the agent's work (max): 1 reply",
+            "▎ agent(max):",
+            "▎   For the bees.",
+        ])
     });
 }
 
@@ -2549,17 +3296,42 @@ fn the_effort_the_agent_was_asked_at_heads_its_turns_and_names_its_work_in_the_b
 fn closed_on_two(tmp: &Path, db: &Path) {
     let out = stacked(&tmp.join("home"))
         .current_dir(tmp.join("src"))
-        .args(["-f", db.to_str().unwrap(), "comment", "s", "--patch", "1", "--line", "a.txt:+TWO", "why so loud?"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "comment",
+            "s",
+            "--patch",
+            "1",
+            "--line",
+            "a.txt:+TWO",
+            "why so loud?",
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let answer: Vec<String> = (1..=30).map(|n| format!("reason {n}")).collect();
     stacked::db::Db::edit(db, |d| {
         let change = d.patch(&d.stack("s")?.patches[0]).change.clone();
         let note = d.notes(&change).into_iter().next().cloned().unwrap();
-        let text = stacked::thread::append_turn(&note.text, stacked::thread::Role::Agent, &answer.join("\n"), Some("answer"));
-        d.set_note(stacked::db::Note { text, ..note.clone() })?;
-        d.set_note(stacked::db::Note { text: String::new(), ..note })
+        let text = stacked::thread::append_turn(
+            &note.text,
+            stacked::thread::Role::Agent,
+            &answer.join("\n"),
+            Some("answer"),
+        );
+        d.set_note(stacked::db::Note {
+            text,
+            ..note.clone()
+        })?;
+        d.set_note(stacked::db::Note {
+            text: String::new(),
+            ..note
+        })
     })
     .unwrap();
 }
@@ -2640,8 +3412,17 @@ fn waiting_their_turn(db: &Path) {
 /// The screen `rows`, a row of text each, as event `l` leaves it.
 fn shown(rows: &mut Vec<String>, l: &str) {
     if let Some(size) = l.strip_prefix("data: s ") {
-        *rows = vec![String::new(); size.split(' ').nth(1).and_then(|r| r.parse().ok()).unwrap_or(0)];
-    } else if let Some(y) = l.strip_prefix("data: r ").and_then(|r| r.split(' ').next()).and_then(|y| y.parse::<usize>().ok())
+        *rows = vec![
+            String::new();
+            size.split(' ')
+                .nth(1)
+                .and_then(|r| r.parse().ok())
+                .unwrap_or(0)
+        ];
+    } else if let Some(y) = l
+        .strip_prefix("data: r ")
+        .and_then(|r| r.split(' ').next())
+        .and_then(|y| y.parse::<usize>().ok())
         && y < rows.len()
     {
         rows[y] = text(l);
@@ -2656,8 +3437,24 @@ fn editor_box(rows: &[String]) -> Option<(Vec<String>, String, usize)> {
     let left = lines[top].iter().position(|&c| c == '┌')?;
     let right = lines[top].iter().position(|&c| c == '┐')?;
     let bottom = (top + 1..lines.len()).find(|&y| lines[y].get(left) == Some(&'└'))?;
-    let inside = (top + 1..bottom).map(|y| lines[y].get(left + 1..right).unwrap_or_default().iter().collect::<String>().trim_end().to_string());
-    Some((inside.collect(), lines[bottom].get(left..=right).unwrap_or_default().iter().collect(), bottom))
+    let inside = (top + 1..bottom).map(|y| {
+        lines[y]
+            .get(left + 1..right)
+            .unwrap_or_default()
+            .iter()
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    });
+    Some((
+        inside.collect(),
+        lines[bottom]
+            .get(left..=right)
+            .unwrap_or_default()
+            .iter()
+            .collect(),
+        bottom,
+    ))
 }
 
 #[test]
@@ -2666,13 +3463,23 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     closed_on_two(tmp.path(), &db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(s, "GET /events?t={token}&cols=80&rows=16 HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
+    write!(
+        s,
+        "GET /events?t={token}&cols=80&rows=16 HTTP/1.1\r\nHost: {host}\r\n\r\n"
+    )
+    .unwrap();
     let mut events = BufReader::new(s);
     // The screen as the events leave it, and the box's first line there.
     let rows = std::cell::RefCell::new(Vec::new());
-    let first = |at: &str| editor_box(&rows.borrow()).is_some_and(|(inside, ..)| inside.first().is_some_and(|l| l == at));
+    let first = |at: &str| {
+        editor_box(&rows.borrow())
+            .is_some_and(|(inside, ..)| inside.first().is_some_and(|l| l == at))
+    };
     // The mouse over the line picks it, and a click on it is Enter: the box
     // opens on what was closed there, from its first line, ↑↓ said on the
     // bottom bar.
@@ -2684,7 +3491,11 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     ask(port, &host, &input, &format!("v {x} {y}\nm {x} {y} l\n"));
     until(&mut events, "what was closed there", |l| {
         shown(&mut rows.borrow_mut(), l);
-        first("you: why so loud?") && rows.borrow().get(15).is_some_and(|r| r.contains("↑↓: read the last comment closed here"))
+        first("you: why so loud?")
+            && rows
+                .borrow()
+                .get(15)
+                .is_some_and(|r| r.contains("↑↓: read the last comment closed here"))
     });
     // The mouse in use, the wheel over the box scrolls it, by the lines it
     // turned, which the page sends with the cell under the mouse: two, then
@@ -2692,10 +3503,21 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     // nothing.
     let (bx, by) = {
         let rows = rows.borrow();
-        let top = rows.iter().position(|r| r.contains("┌─ a comment on")).unwrap();
-        (rows[top].chars().position(|c| c == '┌').unwrap() + 3, top + 1)
+        let top = rows
+            .iter()
+            .position(|r| r.contains("┌─ a comment on"))
+            .unwrap();
+        (
+            rows[top].chars().position(|c| c == '┌').unwrap() + 3,
+            top + 1,
+        )
     };
-    ask(port, &host, &input, &format!("w {bx} {by} 2\nw 1 0 4\nw {bx} {by} 1\n"));
+    ask(
+        port,
+        &host,
+        &input,
+        &format!("w {bx} {by} 2\nw 1 0 4\nw {bx} {by} 1\n"),
+    );
     until(&mut events, "three lines down", |l| {
         shown(&mut rows.borrow_mut(), l);
         first("  reason 3")
@@ -2718,11 +3540,19 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
     until(&mut events, "its end", |l| {
         shown(&mut rows.borrow_mut(), l);
         editor_box(&rows.borrow()).is_some_and(|(inside, edge, bottom)| {
-            inside.first().is_some_and(|l| l == "  reason 26") && inside.last().is_some_and(|l| l == "  reason 30") && !edge.contains('▼') && bottom < 15
+            inside.first().is_some_and(|l| l == "  reason 26")
+                && inside.last().is_some_and(|l| l == "  reason 30")
+                && !edge.contains('▼')
+                && bottom < 15
         })
     });
     // The mouse moved again: the wheel over the box scrolls it, a line up.
-    ask(port, &host, &input, &format!("v {bx} {by}\nw {bx} {by} -1\n"));
+    ask(
+        port,
+        &host,
+        &input,
+        &format!("v {bx} {by}\nw {bx} {by} -1\n"),
+    );
     until(&mut events, "a line up", |l| {
         shown(&mut rows.borrow_mut(), l);
         first("  reason 25")
@@ -2730,21 +3560,31 @@ fn what_was_closed_here_scrolls_to_its_end_with_the_arrows_and_the_wheel_in_the_
 }
 
 #[test]
-fn up_on_a_patch_listing_files_goes_to_the_last_file_of_the_one_above_with_the_wheel_in_the_browser_too() {
+fn up_on_a_patch_listing_files_goes_to_the_last_file_of_the_one_above_with_the_wheel_in_the_browser_too()
+ {
     let (_tmp, db) = setup();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 100);
-    until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     // Listing files, down to patch 2's line, its file under it.
     ask(port, &host, &input, "k Left -\nk Down -\nk Down -\n");
-    until(&mut events, "patch 2's file", |l| l.starts_with("data: r 4 ") && text(l).contains("b.txt"));
+    until(&mut events, "patch 2's file", |l| {
+        l.starts_with("data: r 4 ") && text(l).contains("b.txt")
+    });
     // The wheel turned a notch up, which the page sends with the cell under
     // the mouse, over the middle: after those keys, ↑ where the cursor is,
     // patch 1's file listed in place of patch 2's, the cursor on it.
     ask(port, &host, &input, "w 60 10 -1\n");
-    until(&mut events, "patch 1's last file", |l| l.starts_with("data: r 3 ") && l.contains(",,64\u{1f}      a.txt"));
+    until(&mut events, "patch 1's last file", |l| {
+        l.starts_with("data: r 3 ") && l.contains(",,64\u{1f}      a.txt")
+    });
 }
 
 #[test]
@@ -2753,35 +3593,63 @@ fn what_waits_its_turn_is_taken_out_of_the_queue_from_the_banner_once_asked_in_t
     waiting_their_turn(&db);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 140);
-    until(&mut events, "the banner", |l| text(l).contains("Reconcile with HEAD waits its turn"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("Reconcile with HEAD waits its turn")
+    });
     // On the banner, its first line the reconcile's: Delete asks first, and
     // Drop it, over Keep it, drops it.
     ask(port, &host, &input, "k Esc -\n");
-    until(&mut events, "the reconcile's line", |l| text(l).contains("◌ Reconcile with HEAD, waiting its turn: the commit messages of patch 1 taken from HEAD"));
+    until(&mut events, "the reconcile's line", |l| {
+        text(l).contains("◌ Reconcile with HEAD, waiting its turn: the commit messages of patch 1 taken from HEAD")
+    });
     ask(port, &host, &input, "k Delete -\n");
-    until(&mut events, "the reconcile's drop asked", |l| text(l).contains("drop the reconcile with HEAD that waits its turn? Nothing was changed yet"));
+    until(&mut events, "the reconcile's drop asked", |l| {
+        text(l)
+            .contains("drop the reconcile with HEAD that waits its turn? Nothing was changed yet")
+    });
     ask(port, &host, &input, "k Up -\n");
     ask(port, &host, &input, "k Enter -\n");
     let dropped = "the waiting reconcile with HEAD was dropped: nothing was taken from HEAD, and the stack is as it was";
-    until(&mut events, "the reconcile dropped", |l| text(l).contains(dropped));
+    until(&mut events, "the reconcile dropped", |l| {
+        text(l).contains(dropped)
+    });
     // Then the lint job's line.
     ask(port, &host, &input, "k Delete -\n");
-    until(&mut events, "the lint job's drop asked", |l| text(l).contains("drop the lint job that waits its turn? Nothing was linted yet"));
+    until(&mut events, "the lint job's drop asked", |l| {
+        text(l).contains("drop the lint job that waits its turn? Nothing was linted yet")
+    });
     ask(port, &host, &input, "k Up -\n");
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "the lint job dropped", |l| text(l).contains("the waiting lint job was dropped: nothing was linted, and the stack is as it was"));
+    until(&mut events, "the lint job dropped", |l| {
+        text(l).contains(
+            "the waiting lint job was dropped: nothing was linted, and the stack is as it was",
+        )
+    });
     // Then the comment's: its ask taken back, the comment open.
     ask(port, &host, &input, "k Delete -\n");
-    until(&mut events, "the ask's take-back asked", |l| text(l).contains("take the edit ask on patch 1's comment out of the queue? The comment stays open"));
+    until(&mut events, "the ask's take-back asked", |l| {
+        text(l).contains(
+            "take the edit ask on patch 1's comment out of the queue? The comment stays open",
+        )
+    });
     ask(port, &host, &input, "k Up -\n");
     ask(port, &host, &input, "k Enter -\n");
     let taken = "the edit ask on patch 1's comment is taken out of the queue: the comment stays open, and is not sent";
-    until(&mut events, "the ask taken back", |l| text(l).contains(taken));
+    until(&mut events, "the ask taken back", |l| {
+        text(l).contains(taken)
+    });
     let d = stacked::db::Db::load(&db).unwrap();
-    assert!(stacked::reconcile::pending(&d, "s").is_none() && stacked::lint::pending(&d, "s").is_none());
-    let n = d.note(&d.patch(&d.stack("s").unwrap().patches[0]).change, "c-loud").unwrap();
+    assert!(
+        stacked::reconcile::pending(&d, "s").is_none() && stacked::lint::pending(&d, "s").is_none()
+    );
+    let n = d
+        .note(&d.patch(&d.stack("s").unwrap().patches[0]).change, "c-loud")
+        .unwrap();
     assert!(n.queued.is_none() && n.text == "Shout less.", "{n:?}");
     // The agent's change over, so that nothing is left running.
     stacked::db::Db::edit(&db, |d| {
@@ -2801,22 +3669,35 @@ fn right_opens_the_comments_pane_of_a_patch_with_none_saying_why_in_the_browser_
     let (_tmp, db) = setup();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 140);
-    until(&mut events, "the patches", |l| l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 3 ") && l.contains("Bug 2 - add b")
+    });
     // Into the middle, then the comments pane, though the patch has none:
     // its header, and why it lists nothing; Enter there, its menu, with the
     // filter.
     ask(port, &host, &input, "k Right -\n");
     ask(port, &host, &input, "k Right -\n");
-    until(&mut events, "its header", |l| l.starts_with("data: r 1 ") && text(l).contains("│ all · nothing listed"));
-    until(&mut events, "why", |l| text(l).contains("This patch has no comments."));
+    until(&mut events, "its header", |l| {
+        l.starts_with("data: r 1 ") && text(l).contains("│ all · nothing listed")
+    });
+    until(&mut events, "why", |l| {
+        text(l).contains("This patch has no comments.")
+    });
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "its menu", |l| text(l).contains("Filter comments…"));
+    until(&mut events, "its menu", |l| {
+        text(l).contains("Filter comments…")
+    });
     // ← out of it, once the menu is closed: the pane goes.
     ask(port, &host, &input, "k Esc -\n");
     ask(port, &host, &input, "k Left -\n");
-    until(&mut events, "the pane gone", |l| l.starts_with("data: r 1 ") && !text(l).contains("nothing listed"));
+    until(&mut events, "the pane gone", |l| {
+        l.starts_with("data: r 1 ") && !text(l).contains("nothing listed")
+    });
 }
 
 /// On stack `s` of `db`, under `tmp`: a comment on the first patch's
@@ -2828,10 +3709,24 @@ fn right_opens_the_comments_pane_of_a_patch_with_none_saying_why_in_the_browser_
 fn work_on_two(tmp: &Path, db: &Path, said: &str, add: bool, quiet: bool) -> stacked::db::Note {
     let out = stacked(&tmp.join("home"))
         .current_dir(tmp.join("src"))
-        .args(["-f", db.to_str().unwrap(), "comment", "s", "--patch", "1", "--line", "a.txt:+TWO", said])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "comment",
+            "s",
+            "--patch",
+            "1",
+            "--line",
+            "a.txt:+TWO",
+            said,
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let n = stacked::db::Db::edit(db, |d| {
         let (from, s) = d.head("s").map(|(r, s)| (r, s.clone())).unwrap();
         let old = d.patch(&s.patches[0]).clone();
@@ -2893,7 +3788,10 @@ fn work_on_two(tmp: &Path, db: &Path, said: &str, add: bool, quiet: bool) -> sta
 
 /// `said` typed in the page, a key for each of its characters.
 fn typed_in(port: u16, host: &str, input: &str, said: &str) {
-    let keys: String = said.chars().map(|c| format!("k c {:x} -\n", c as u32)).collect();
+    let keys: String = said
+        .chars()
+        .map(|c| format!("k c {:x} -\n", c as u32))
+        .collect();
     ask(port, host, input, &keys);
 }
 
@@ -2903,31 +3801,69 @@ fn a_comment_on_a_patch_the_work_adds_sends_it_back_from_its_review_in_the_brows
     work_on_two(tmp.path(), &db, "why so loud?", true, false);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     // Its review, from the banner; in its stack diff, Enter on the patch the
     // work adds, then on a line of it, a comment there, saved.
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "the review", |l| text(l).contains("add     2 Bug 1 - a c too"));
-    ask(port, &host, &input, "k Down -\nk Down -\nk Right -\nk Enter -\n");
-    until(&mut events, "the patch it adds", |l| text(l).contains(" patch 2 as the work leaves it: Bug 1 - a c too"));
-    ask(port, &host, &input, &format!("{}k Enter -\n", "k Down -\n".repeat(6)));
-    until(&mut events, "the editor", |l| text(l).contains("a comment on: cee"));
+    until(&mut events, "the review", |l| {
+        text(l).contains("add     2 Bug 1 - a c too")
+    });
+    ask(
+        port,
+        &host,
+        &input,
+        "k Down -\nk Down -\nk Right -\nk Enter -\n",
+    );
+    until(&mut events, "the patch it adds", |l| {
+        text(l).contains(" patch 2 as the work leaves it: Bug 1 - a c too")
+    });
+    ask(
+        port,
+        &host,
+        &input,
+        &format!("{}k Enter -\n", "k Down -\n".repeat(6)),
+    );
+    until(&mut events, "the editor", |l| {
+        text(l).contains("a comment on: cee")
+    });
     typed_in(port, &host, &input, "Why a c?");
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
     // Listed with what you wrote, it sends the work back, from the ask
     // dialog the review's Esc menu opens, nothing set in it.
-    until(&mut events, "what you wrote", |l| text(l).contains("✎ save · c.txt: cee · Why a c?"));
+    until(&mut events, "what you wrote", |l| {
+        text(l).contains("✎ save · c.txt: cee · Why a c?")
+    });
     // Saved, as it is when written: on its line, Enter marks it send back.
-    ask(port, &host, &input, "k Left -\nk Left -\nk End -\nk Enter -\n");
-    until(&mut events, "marked send back", |l| text(l).contains("⟲ send back · c.txt: cee · Why a c?"));
+    ask(
+        port,
+        &host,
+        &input,
+        "k Left -\nk Left -\nk End -\nk Enter -\n",
+    );
+    until(&mut events, "marked send back", |l| {
+        text(l).contains("⟲ send back · c.txt: cee · Why a c?")
+    });
     ask(port, &host, &input, "k Esc -\n");
-    until(&mut events, "the dialog", |l| text(l).contains("Send it back to the agent…"));
+    until(&mut events, "the dialog", |l| {
+        text(l).contains("Send it back to the agent…")
+    });
     ask(port, &host, &input, "k Enter -\n");
-    until(&mut events, "the ask dialog", |l| text(l).contains("send back the agent's work: a change of the stack"));
-    until(&mut events, "its buttons", |l| text(l).contains("< Send Now >   < Cancel >"));
-    until(&mut events, "its note", |l| text(l).contains("Send Now is grayed until the permission, the model and the effort"));
+    until(&mut events, "the ask dialog", |l| {
+        text(l).contains("send back the agent's work: a change of the stack")
+    });
+    until(&mut events, "its buttons", |l| {
+        text(l).contains("< Send Now >   < Cancel >")
+    });
+    until(&mut events, "its note", |l| {
+        text(l).contains("Send Now is grayed until the permission, the model and the effort")
+    });
 }
 
 #[test]
@@ -2936,22 +3872,36 @@ fn each_stack_operation_is_marked_on_its_own_in_the_browser_too() {
     work_on_two(tmp.path(), &db, "why so loud?", true, false);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     // Its review: two operations to review, the patch left as it was with
     // no mark.
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "the title", |l| text(l).contains(" stack operations · · 2 to review"));
-    for said in ["   · modify  1 Bug 1 - shout two", "   · add     2 Bug 1 - a c too", "     noop    3 Bug 2 - add b"] {
+    until(&mut events, "the title", |l| {
+        text(l).contains(" stack operations · · 2 to review")
+    });
+    for said in [
+        "   · modify  1 Bug 1 - shout two",
+        "   · add     2 Bug 1 - a c too",
+        "     noop    3 Bug 2 - add b",
+    ] {
         until(&mut events, said, |l| text(l).contains(said));
     }
     // The first accepted, alone, the cursor gone below it: its mark green,
     // the terminal's colour 2.
     ask(port, &host, &input, "k Down -\nk Enter -\nk Down -\n");
-    until(&mut events, "the title counted", |l| text(l).contains(" stack operations · ✓ 1 accepted, · 1 to review"));
+    until(&mut events, "the title counted", |l| {
+        text(l).contains(" stack operations · ✓ 1 accepted, · 1 to review")
+    });
     until(&mut events, "its mark, green", |l| {
-        text(l).contains("   ✓ modify  1 Bug 1 - shout two") && runs(l).contains(&("2,,0".to_string(), "✓".to_string()))
+        text(l).contains("   ✓ modify  1 Bug 1 - shout two")
+            && runs(l).contains(&("2,,0".to_string(), "✓".to_string()))
     });
 }
 
@@ -2961,22 +3911,36 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_a_click_picks_it_in_the_bro
     work_on_two(tmp.path(), &db, "why so loud?", true, false);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
     let add = "add     2 Bug 1 - a c too";
     let seen = until(&mut events, "the review", |l| text(l).contains(add));
     let (x, y) = cell_of(seen.last().unwrap(), add);
     let row = format!("data: r {y} ");
     // The modifiers of the line's run that names the patch.
-    let mods = |l: &str| runs(l).into_iter().find(|(_, t)| t.contains("Bug 1 - a c too")).and_then(|(s, _)| s.rsplit(',').next()?.parse::<u32>().ok());
+    let mods = |l: &str| {
+        runs(l)
+            .into_iter()
+            .find(|(_, t)| t.contains("Bug 1 - a c too"))
+            .and_then(|(s, _)| s.rsplit(',').next()?.parse::<u32>().ok())
+    };
     // The mouse over it: underlined (8), and not picked, not reversed (64).
     ask(port, &host, &input, &format!("v {x} {y}\n"));
-    until(&mut events, "the line marked", |l| l.starts_with(&row) && mods(l).is_some_and(|m| m & 8 != 0 && m & 64 == 0));
+    until(&mut events, "the line marked", |l| {
+        l.starts_with(&row) && mods(l).is_some_and(|m| m & 8 != 0 && m & 64 == 0)
+    });
     // A click: picked, under the cursor.
     ask(port, &host, &input, &format!("m {x} {y} l\nu {x} {y}\n"));
-    until(&mut events, "the line picked", |l| l.starts_with(&row) && mods(l).is_some_and(|m| m & 64 != 0));
+    until(&mut events, "the line picked", |l| {
+        l.starts_with(&row) && mods(l).is_some_and(|m| m & 64 != 0)
+    });
 }
 
 #[test]
@@ -2998,24 +3962,43 @@ fn the_mouse_over_the_runs_marks_a_run_and_a_click_picks_it_in_the_browser_too()
     .unwrap();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     // Runs…, the last item of the menu but Configure… and Quit: the runs,
     // the newest first, and picked.
-    ask(port, &host, &input, "k c 20 -\nk End -\nk Up -\nk Up -\nk Enter -\n");
+    ask(
+        port,
+        &host,
+        &input,
+        "k c 20 -\nk End -\nk Up -\nk Up -\nk Enter -\n",
+    );
     let seen = until(&mut events, "the runs", |l| text(l).contains("said 2"));
     let (x, y) = cell_of(seen.last().unwrap(), "said 2");
     let row = format!("data: r {y} ");
     // The modifiers of the run's row, one run of text.
-    let mods = |l: &str| runs(l).into_iter().find(|(_, t)| t.contains("said 2")).and_then(|(s, _)| s.rsplit(',').next()?.parse::<u32>().ok());
+    let mods = |l: &str| {
+        runs(l)
+            .into_iter()
+            .find(|(_, t)| t.contains("said 2"))
+            .and_then(|(s, _)| s.rsplit(',').next()?.parse::<u32>().ok())
+    };
     // The mouse over the second: underlined (8), and not picked, not
     // reversed (64).
     ask(port, &host, &input, &format!("v {x} {y}\n"));
-    until(&mut events, "the run marked", |l| l.starts_with(&row) && mods(l).is_some_and(|m| m & 8 != 0 && m & 64 == 0));
+    until(&mut events, "the run marked", |l| {
+        l.starts_with(&row) && mods(l).is_some_and(|m| m & 8 != 0 && m & 64 == 0)
+    });
     // A click: picked, under the cursor.
     ask(port, &host, &input, &format!("m {x} {y} l\nu {x} {y}\n"));
-    until(&mut events, "the run picked", |l| l.starts_with(&row) && mods(l).is_some_and(|m| m & 64 != 0));
+    until(&mut events, "the run picked", |l| {
+        l.starts_with(&row) && mods(l).is_some_and(|m| m & 64 != 0)
+    });
 }
 
 #[test]
@@ -3024,21 +4007,41 @@ fn a_review_closed_in_part_closes_once_its_check_away_from_the_screen_is_done_in
     work_on_two(tmp.path(), &db, "why so loud?", true, false);
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     // The patch the work adds rejected, alone: nothing needs it.
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "the title", |l| text(l).contains(" stack operations · · 2 to review"));
+    until(&mut events, "the title", |l| {
+        text(l).contains(" stack operations · · 2 to review")
+    });
     ask(port, &host, &input, "k Down -\nk Down -\nk Delete -\n");
-    until(&mut events, "the add rejected", |l| text(l).contains(" stack operations · ✗ 1 rejected, · 1 to review"));
+    until(&mut events, "the add rejected", |l| {
+        text(l).contains(" stack operations · ✗ 1 rejected, · 1 to review")
+    });
     // The rest accepted, closed: the stack the operations accepted leave is
     // checked away from the screen, then the review closes, as the page
     // shows once it is done.
-    ask(port, &host, &input, "k Esc -\nk Up -\nk Up -\nk Up -\nk Enter -\n");
-    until(&mut events, "the question", |l| text(l).contains("accept every part not marked yet?"));
+    ask(
+        port,
+        &host,
+        &input,
+        "k Esc -\nk Up -\nk Up -\nk Up -\nk Enter -\n",
+    );
+    until(&mut events, "the question", |l| {
+        text(l).contains("accept every part not marked yet?")
+    });
     ask(port, &host, &input, "k Up -\nk Enter -\n");
-    until(&mut events, "closed", |l| text(l).contains("reviewed: its change accepted in part, 1 operation accepted and 1 rejected (add 2)"));
+    until(&mut events, "closed", |l| {
+        text(l).contains(
+            "reviewed: its change accepted in part, 1 operation accepted and 1 rejected (add 2)",
+        )
+    });
 }
 
 #[test]
@@ -3049,32 +4052,69 @@ fn a_thread_the_agent_opened_written_in_its_review_sends_the_work_back_in_the_br
     // replies to nothing.
     let n = work_on_two(tmp.path(), &db, "Then quiet it.", false, true);
     stacked::db::Db::edit(&db, |d| {
-        let text = append_turn(&append_turn("", Role::Agent, "This shouts.", Some("change")), Role::You, "Then quiet it.", None);
-        d.set_note(stacked::db::Note { text, by: Some("agent".into()), ..n.clone() })
+        let text = append_turn(
+            &append_turn("", Role::Agent, "This shouts.", Some("change")),
+            Role::You,
+            "Then quiet it.",
+            None,
+        );
+        d.set_note(stacked::db::Note {
+            text,
+            by: Some("agent".into()),
+            ..n.clone()
+        })
     })
     .unwrap();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     // In the patch as the work leaves it, Enter on that thread, at its end:
     // what you said last, written again, added to.
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "the review", |l| text(l).contains("modify  1 Bug 1 - shout two"));
-    ask(port, &host, &input, "k Down -\nk Right -\nk Enter -\nk End -\nk Enter -\n");
-    until(&mut events, "the editor", |l| text(l).contains("your reply: edit it, or add to it"));
+    until(&mut events, "the review", |l| {
+        text(l).contains("modify  1 Bug 1 - shout two")
+    });
+    ask(
+        port,
+        &host,
+        &input,
+        "k Down -\nk Right -\nk Enter -\nk End -\nk Enter -\n",
+    );
+    until(&mut events, "the editor", |l| {
+        text(l).contains("your reply: edit it, or add to it")
+    });
     typed_in(port, &host, &input, " Now.");
     ask(port, &host, &input, "k Esc -\nk Enter -\n");
-    until(&mut events, "what you wrote", |l| text(l).contains("✎ save · a.txt: TWO · Then quiet it. Now."));
+    until(&mut events, "what you wrote", |l| {
+        text(l).contains("✎ save · a.txt: TWO · Then quiet it. Now.")
+    });
     // Saved, as it is when written: on its line, Enter marks it send back.
-    ask(port, &host, &input, "k Left -\nk Left -\nk End -\nk Enter -\n");
-    until(&mut events, "marked send back", |l| text(l).contains("⟲ send back · a.txt: TWO"));
+    ask(
+        port,
+        &host,
+        &input,
+        "k Left -\nk Left -\nk End -\nk Enter -\n",
+    );
+    until(&mut events, "marked send back", |l| {
+        text(l).contains("⟲ send back · a.txt: TWO")
+    });
     ask(port, &host, &input, "k Esc -\n");
-    until(&mut events, "the dialog", |l| text(l).contains("Send it back to the agent"));
+    until(&mut events, "the dialog", |l| {
+        text(l).contains("Send it back to the agent")
+    });
     let d = stacked::db::Db::load(&db).unwrap();
     let now = d.note(&n.change, &n.id).unwrap();
-    assert_eq!((now.by.as_deref(), now.review.as_deref()), (Some("agent"), Some("run-agent")));
+    assert_eq!(
+        (now.by.as_deref(), now.review.as_deref()),
+        (Some("agent"), Some("run-agent"))
+    );
 }
 
 #[test]
@@ -3082,38 +4122,56 @@ fn one_sets_the_change_from_a_version_to_the_next_as_a_patch_of_its_own_in_the_b
     let (_tmp, db) = setup();
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the patches", |l| l.starts_with("data: r ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r ") && l.contains("Bug 2 - add b")
+    });
     // The first patch's versions, from its menu, a right click opening it.
     ask(port, &host, &input, "m 5 2 r\n");
-    let seen = until(&mut events, "the patch's menu", |l| text(l).contains("Versions of this patch…"));
+    let seen = until(&mut events, "the patch's menu", |l| {
+        text(l).contains("Versions of this patch…")
+    });
     let (x, y) = cell_of(seen.last().unwrap(), "Versions of this patch…");
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the versions", |l| text(l).contains("what changed from the version before"));
+    until(&mut events, "the versions", |l| {
+        text(l).contains("what changed from the version before")
+    });
     // 1, the dialog of the views of the interdiffs; a click on what is
     // compared opens its list, and a click on the code there sets it: the
     // change from v1 to v2 as a patch of its own at once, its files read
     // away from the screen. Done keeps it.
     ask(port, &host, &input, "k c 31 -\n");
     let line = "Compare: [the two diffs]";
-    let seen = until(&mut events, "what is compared, in the dialog", |l| text(l).contains(line));
+    let seen = until(&mut events, "what is compared, in the dialog", |l| {
+        text(l).contains(line)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), line);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
     let value = "│ the code ";
-    let seen = until(&mut events, "the code in the list", |l| text(l).contains(value));
+    let seen = until(&mut events, "the code in the list", |l| {
+        text(l).contains(value)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), value);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
     // What the screen says of the change and its line may come before the
     // dialog says the code is set, or after Done, once the dialog no longer
     // hides them.
-    let mut seen = until(&mut events, "the code set", |l| text(l).contains("Compare: [the code]"));
+    let mut seen = until(&mut events, "the code set", |l| {
+        text(l).contains("Compare: [the code]")
+    });
     ask(port, &host, &input, "k End -\nk Enter -\n");
     let said = |l: &str| text(l).contains("The code is the change from v1 to v2");
     let line = |l: &str| text(l).trim_end().ends_with("+Two") && !text(l).contains("++Two");
@@ -3131,30 +4189,45 @@ fn one_sets_the_view_of_the_interdiffs_of_a_patch_s_versions_in_the_browser_too(
     reworded(&db, "Bug 1 - shout two, reworded");
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
     // The first patch's title, longer, over two rows.
-    until(&mut events, "the patches", |l| l.starts_with("data: r 4 ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r 4 ") && l.contains("Bug 2 - add b")
+    });
     // The first patch's versions, from its menu, a right click opening it.
     ask(port, &host, &input, "m 5 2 r\n");
-    let seen = until(&mut events, "the patch's menu", |l| text(l).contains("Versions of this patch…"));
+    let seen = until(&mut events, "the patch's menu", |l| {
+        text(l).contains("Versions of this patch…")
+    });
     let (x, y) = cell_of(seen.last().unwrap(), "Versions of this patch…");
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the versions", |l| text(l).contains("what changed from the version before"));
+    until(&mut events, "the versions", |l| {
+        text(l).contains("what changed from the version before")
+    });
     // 1: the dialog of the views of the interdiffs; a click on the view
     // opens its list, and a click on side by side there sets it, the
     // version's pane side by side at once, each half under a heading of its
     // version.
     ask(port, &host, &input, "k c 31 -\n");
     let line = "View: [interdiff]";
-    let seen = until(&mut events, "the view, in the dialog", |l| text(l).contains(line));
+    let seen = until(&mut events, "the view, in the dialog", |l| {
+        text(l).contains(line)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), line);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
     let value = "│ side by side ";
-    let seen = until(&mut events, "side by side in the list", |l| text(l).contains(value));
+    let seen = until(&mut events, "side by side in the list", |l| {
+        text(l).contains(value)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), value);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the versions side by side", |l| text(l).contains("│v2"));
+    until(&mut events, "the versions side by side", |l| {
+        text(l).contains("│v2")
+    });
 }
 
 #[test]
@@ -3162,38 +4235,56 @@ fn one_sets_only_what_the_patches_changed_of_a_patch_s_versions_in_the_browser_t
     let (_tmp, db) = setup();
     stacked::db::Db::edit(&db, |d| {
         let old = d.patch(&d.stack("s")?.patches[0]).clone();
-        let draft = stacked::mbox::Draft { diff: old.diff.replace("+TWO", "+Two"), ..stacked::mbox::Draft::from(&old) };
+        let draft = stacked::mbox::Draft {
+            diff: old.diff.replace("+TWO", "+Two"),
+            ..stacked::mbox::Draft::from(&old)
+        };
         stacked::ops::replace(d, "s", 0, draft, "edit").map(|_| ())
     })
     .unwrap();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    until(&mut events, "the patches", |l| l.starts_with("data: r ") && l.contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        l.starts_with("data: r ") && l.contains("Bug 2 - add b")
+    });
     // The first patch's versions, from its menu, a right click opening it.
     ask(port, &host, &input, "m 5 2 r\n");
-    let seen = until(&mut events, "the patch's menu", |l| text(l).contains("Versions of this patch…"));
+    let seen = until(&mut events, "the patch's menu", |l| {
+        text(l).contains("Versions of this patch…")
+    });
     let (x, y) = cell_of(seen.last().unwrap(), "Versions of this patch…");
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the versions", |l| text(l).contains("what changed from the version before"));
+    until(&mut events, "the versions", |l| {
+        text(l).contains("what changed from the version before")
+    });
     // 1, the dialog of the views of the interdiffs; a click on the lines
     // opens their list, and a click on only what changed there sets it:
     // the version's pane drawn at once without the lines the two versions
     // have alike, each place they were saying how many. Done keeps it.
     ask(port, &host, &input, "k c 31 -\n");
     let line = "Lines: [every line]";
-    let seen = until(&mut events, "the lines, in the dialog", |l| text(l).contains(line));
+    let seen = until(&mut events, "the lines, in the dialog", |l| {
+        text(l).contains(line)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), line);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
     let value = "│ only what changed ";
-    let seen = until(&mut events, "only what changed in the list", |l| text(l).contains(value));
+    let seen = until(&mut events, "only what changed in the list", |l| {
+        text(l).contains(value)
+    });
     let (x, y) = cell_of(seen.last().unwrap(), value);
     ask(port, &host, &input, &format!("m {x} {y} l\n"));
     // What the screen says of what is left out, and the line, may come
     // before the dialog says the lines are set, or after Done, once the
     // dialog no longer hides them.
-    let mut seen = until(&mut events, "the lines set", |l| text(l).contains("Lines: [only what changed]"));
+    let mut seen = until(&mut events, "the lines set", |l| {
+        text(l).contains("Lines: [only what changed]")
+    });
     ask(port, &host, &input, "k End -\nk Enter -\n");
     let said = |l: &str| text(l).contains("lines are left out here.");
     let line = |l: &str| text(l).trim_end().ends_with("++Two");
@@ -3237,14 +4328,29 @@ fn answer_landed(db: &Path, id: &str) {
 /// Run `id` of `d`, going on, landed as `answer_landed` lands it.
 fn lands_answer(d: &mut stacked::db::Db, id: &str) -> stacked::db::Result<()> {
     let r = d.run(id).cloned().unwrap();
-    let asking = stacked::db::Note { change: stacked::db::stack_change(&r.stack), id: format!("{id}-c1"), text: "Why add b?".into(), ..Default::default() };
+    let asking = stacked::db::Note {
+        change: stacked::db::stack_change(&r.stack),
+        id: format!("{id}-c1"),
+        text: "Why add b?".into(),
+        ..Default::default()
+    };
     d.set_note(asking.clone())?;
-    let reply = stacked::held::Reply { change: asking.change, id: asking.id, text: "For the bees.".into(), tag: r.what.clone(), ..Default::default() };
+    let reply = stacked::held::Reply {
+        change: asking.change,
+        id: asking.id,
+        text: "For the bees.".into(),
+        tag: r.what.clone(),
+        ..Default::default()
+    };
     d.add_run(stacked::db::Run {
         state: stacked::db::RunState::Done,
         pid: None,
         summary: "its work waits for your review: 1 reply".into(),
-        held: Some(stacked::held::Held { at: stacked::db::now(), replies: vec![reply], ..Default::default() }),
+        held: Some(stacked::held::Held {
+            at: stacked::db::now(),
+            replies: vec![reply],
+            ..Default::default()
+        }),
         ..r
     })
     .map(|_| ())
@@ -3258,7 +4364,13 @@ fn failed(db: &Path, id: &str, summary: &str) {
 /// Run `id` of `d`, going on, landed as `failed` lands it.
 fn fails(d: &mut stacked::db::Db, id: &str, summary: &str) -> stacked::db::Result<()> {
     let r = d.run(id).cloned().unwrap();
-    d.add_run(stacked::db::Run { state: stacked::db::RunState::Failed, pid: None, summary: summary.into(), ..r }).map(|_| ())
+    d.add_run(stacked::db::Run {
+        state: stacked::db::RunState::Failed,
+        pid: None,
+        summary: summary.into(),
+        ..r
+    })
+    .map(|_| ())
 }
 
 /// On `db`, runs `answer` and `change`, going on, landed at once, in one
@@ -3278,7 +4390,11 @@ fn notices(seen: &[String]) -> Vec<(String, String, String)> {
     seen.iter()
         .filter_map(|l| {
             let mut fields = l.strip_prefix("data: n ")?.split('\u{1f}');
-            Some((fields.next()?.to_string(), fields.next()?.to_string(), fields.next()?.to_string()))
+            Some((
+                fields.next()?.to_string(),
+                fields.next()?.to_string(),
+                fields.next()?.to_string(),
+            ))
         })
         .collect()
 }
@@ -3305,11 +4421,16 @@ fn bells(seen: &[String]) -> usize {
 
 /// The notice of run `run` on stack s, landed as `answer_landed` lands it.
 fn answer_notice(run: &str) -> (String, String, String) {
-    notice(run, "stacked: s", "A landed ask waits for your review: 1 reply, asked \"Why add b?\".")
+    notice(
+        run,
+        "stacked: s",
+        "A landed ask waits for your review: 1 reply, asked \"Why add b?\".",
+    )
 }
 
 #[test]
-fn what_lands_for_review_or_fails_on_any_stack_is_a_notice_and_a_click_on_one_opens_its_review_in_the_browser() {
+fn what_lands_for_review_or_fails_on_any_stack_is_a_notice_and_a_click_on_one_opens_its_review_in_the_browser()
+ {
     let (tmp, db) = setup();
     // Stack t too, made last: the one the editor shows.
     let out = stacked(&tmp.path().join("home"))
@@ -3317,28 +4438,53 @@ fn what_lands_for_review_or_fails_on_any_stack_is_a_notice_and_a_click_on_one_op
         .args(["-f", db.to_str().unwrap(), "import", "t", "HEAD~1"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     going_on(&db, "run-answer", "s", "answer");
     going_on(&db, "run-change", "t", "change");
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
-    let (host, input) = (format!("127.0.0.1:{port}"), format!("POST /input?t={token}"));
+    let (host, input) = (
+        format!("127.0.0.1:{port}"),
+        format!("POST /input?t={token}"),
+    );
     let mut events = events(port, &token, 120);
-    let seen = until(&mut events, "t's banner", |l| text(l).contains("the agent works on 1 ask"));
+    let seen = until(&mut events, "t's banner", |l| {
+        text(l).contains("the agent works on 1 ask")
+    });
     assert!(notices(&seen).is_empty(), "{seen:#?}");
     // The answer on s, the stack not shown, lands for your review: its
     // notice, titled with its stack, says so as the banner would.
     answer_landed(&db, "run-answer");
     let seen = until(&mut events, "the answer's notice", is_notice);
-    assert_eq!(notices(&seen), [notice("run-answer", "stacked: s", "A landed ask waits for your review: 1 reply, asked \"Why add b?\".")]);
+    assert_eq!(
+        notices(&seen),
+        [notice(
+            "run-answer",
+            "stacked: s",
+            "A landed ask waits for your review: 1 reply, asked \"Why add b?\"."
+        )]
+    );
     // The change on t fails: as the bottom line says it.
     failed(&db, "run-change", "the agent failed (1): rate limited");
     let seen = until(&mut events, "the failure's notice", is_notice);
-    assert_eq!(notices(&seen), [notice("run-change", "stacked: t", "The agent's change failed: the agent failed (1): rate limited.")]);
+    assert_eq!(
+        notices(&seen),
+        [notice(
+            "run-change",
+            "stacked: t",
+            "The agent's change failed: the agent failed (1): rate limited."
+        )]
+    );
     // The answer's notice clicked: stack s shown, the review of its work
     // open.
     ask(port, &host, &input, "n run-answer\n");
-    until(&mut events, "the review", |l| text(l).contains(" the agent's work: 1 reply"));
+    until(&mut events, "the review", |l| {
+        text(l).contains(" the agent's work: 1 reply")
+    });
 }
 
 #[test]
@@ -3355,24 +4501,45 @@ fn what_was_there_when_a_page_came_is_told_it_by_no_notice_in_the_browser() {
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
     let mut first = events(port, &token, 120);
-    let mut seen = until(&mut first, "the banner", |l| text(l).contains("1 landed ask waits for your review"));
+    let mut seen = until(&mut first, "the banner", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     // What lands next: its notice alone.
     answer_landed(&db, "run-first");
     seen.extend(until(&mut first, "the notice", is_notice));
-    assert_eq!(notices(&seen), [notice("run-first", "stacked: s", "A landed ask waits for your review: 1 reply, asked \"Why add b?\".")]);
+    assert_eq!(
+        notices(&seen),
+        [notice(
+            "run-first",
+            "stacked: s",
+            "A landed ask waits for your review: 1 reply, asked \"Why add b?\"."
+        )]
+    );
     // A second page, come after it landed: none of it, but the next landing,
     // as the first page is told it too.
     let mut second = events(port, &token, 120);
-    let mut seen = until(&mut second, "its banner", |l| text(l).contains("2 landed asks wait for your review"));
+    let mut seen = until(&mut second, "its banner", |l| {
+        text(l).contains("2 landed asks wait for your review")
+    });
     failed(&db, "run-next", "the agent failed (1): rate limited");
     seen.extend(until(&mut second, "its notice", is_notice));
-    let next = || notice("run-next", "stacked: s", "The agent's change failed: the agent failed (1): rate limited.");
+    let next = || {
+        notice(
+            "run-next",
+            "stacked: s",
+            "The agent's change failed: the agent failed (1): rate limited.",
+        )
+    };
     assert_eq!(notices(&seen), [next()]);
-    assert_eq!(notices(&until(&mut first, "the next notice", is_notice)), [next()]);
+    assert_eq!(
+        notices(&until(&mut first, "the next notice", is_notice)),
+        [next()]
+    );
 }
 
 #[test]
-fn what_lands_at_once_is_told_by_its_notices_then_one_bell_with_bell_true_in_the_settings_in_the_browser() {
+fn what_lands_at_once_is_told_by_its_notices_then_one_bell_with_bell_true_in_the_settings_in_the_browser()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     settings_of(&home, "[web]\nbell = true\n");
@@ -3381,24 +4548,44 @@ fn what_lands_at_once_is_told_by_its_notices_then_one_bell_with_bell_true_in_the
     going_on(&db, "run-next", "s", "answer");
     let s = served(&home, tmp.path(), &db, &[]);
     let mut events = events(s.port, &s.token, 120);
-    let seen = until(&mut events, "the banner", |l| text(l).contains("the agent works on 3 asks"));
+    let seen = until(&mut events, "the banner", |l| {
+        text(l).contains("the agent works on 3 asks")
+    });
     assert_eq!(bells(&seen), 0, "{seen:#?}");
     // An answer and a failure landed at once: their notices, then the bell,
     // once for both, before the screen that says what landed.
-    landed_at_once(&db, "run-answer", "run-change", "the agent failed (1): rate limited");
-    let seen = until(&mut events, "the landing", |l| text(l).contains("1 landed ask waits for your review"));
+    landed_at_once(
+        &db,
+        "run-answer",
+        "run-change",
+        "the agent failed (1): rate limited",
+    );
+    let seen = until(&mut events, "the landing", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     let mut told = notices(&seen);
     told.sort();
-    let failure = notice("run-change", "stacked: s", "The agent's change failed: the agent failed (1): rate limited.");
+    let failure = notice(
+        "run-change",
+        "stacked: s",
+        "The agent's change failed: the agent failed (1): rate limited.",
+    );
     assert_eq!(told, [answer_notice("run-answer"), failure]);
     assert_eq!(bells(&seen), 1, "{seen:#?}");
     let bell = seen.iter().position(|l| is_bell(l)).unwrap();
     // true, as a file of before says it: the loudest, 100.
     assert_eq!(seen[bell], "data: b 100");
-    assert!(seen.iter().enumerate().all(|(i, l)| !is_notice(l) || i < bell), "{seen:#?}");
+    assert!(
+        seen.iter()
+            .enumerate()
+            .all(|(i, l)| !is_notice(l) || i < bell),
+        "{seen:#?}"
+    );
     // The next landing, alone: its notice, then the bell again.
     answer_landed(&db, "run-next");
-    let seen = until(&mut events, "the next landing", |l| text(l).contains("2 landed asks wait for your review"));
+    let seen = until(&mut events, "the next landing", |l| {
+        text(l).contains("2 landed asks wait for your review")
+    });
     assert_eq!(notices(&seen), [answer_notice("run-next")]);
     assert_eq!(bells(&seen), 1, "{seen:#?}");
     s.quit();
@@ -3412,41 +4599,73 @@ fn a_notice_comes_with_no_bell_with_bell_false_in_the_settings_in_the_browser() 
     going_on(&db, "run-answer", "s", "answer");
     let s = served(&home, tmp.path(), &db, &[]);
     let mut events = events(s.port, &s.token, 120);
-    until(&mut events, "the banner", |l| text(l).contains("the agent works on 1 ask"));
+    until(&mut events, "the banner", |l| {
+        text(l).contains("the agent works on 1 ask")
+    });
     // Its notice, as ever, and no bell, which would come before the screen
     // that says what landed.
     answer_landed(&db, "run-answer");
-    let seen = until(&mut events, "the landing", |l| text(l).contains("1 landed ask waits for your review"));
+    let seen = until(&mut events, "the landing", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     assert_eq!(notices(&seen), [answer_notice("run-answer")]);
     assert_eq!(bells(&seen), 0, "{seen:#?}");
     s.quit();
 }
 
 #[test]
-fn the_stacked_button_opens_configure_whose_test_buttons_send_a_test_notice_and_the_bell_in_the_browser() {
+fn the_stacked_button_opens_configure_whose_test_buttons_send_a_test_notice_and_the_bell_in_the_browser()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     settings_of(&home, "[web]\nbell = 40\n");
     let s = served(&home, tmp.path(), &db, &[]);
-    let (host, input) = (format!("127.0.0.1:{}", s.port), format!("POST /input?t={}", s.token));
+    let (host, input) = (
+        format!("127.0.0.1:{}", s.port),
+        format!("POST /input?t={}", s.token),
+    );
     let mut events = events_with(s.port, &format!("t={}&cols=200&rows=120", s.token), "");
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     // A click on the button at the top left: its menu, Configure… in it.
     ask(s.port, &host, &input, "m 3 0 l\n");
-    let seen = until(&mut events, "the button's menu", |l| text(l).contains("Configure…"));
-    let (x, y) = cell_of(seen.iter().rev().find(|l| text(l).contains("Configure…")).unwrap(), "Configure…");
+    let seen = until(&mut events, "the button's menu", |l| {
+        text(l).contains("Configure…")
+    });
+    let (x, y) = cell_of(
+        seen.iter()
+            .rev()
+            .find(|l| text(l).contains("Configure…"))
+            .unwrap(),
+        "Configure…",
+    );
     ask(s.port, &host, &input, &format!("m {x} {y} l\n"));
     // Its rows, sent from the top, then its bottom line.
-    let seen = until(&mut events, "the Configure screen", |l| text(l).contains("enter: change it · esc: back"));
+    let seen = until(&mut events, "the Configure screen", |l| {
+        text(l).contains("enter: change it · esc: back")
+    });
     // Its rows: the bell's level in the global file, in effect.
-    let bell_row = seen.iter().rev().find(|l| text(l).starts_with(" web.bell ")).unwrap().clone();
+    let bell_row = seen
+        .iter()
+        .rev()
+        .find(|l| text(l).starts_with(" web.bell "))
+        .unwrap()
+        .clone();
     assert!(text(&bell_row).contains("│ 40"), "{}", text(&bell_row));
     // The notice's test: a notice with the test flag, for the page to show
     // even while it is looked at.
-    let row = seen.iter().rev().find(|l| text(l).starts_with(" web.notifications ")).unwrap().clone();
+    let row = seen
+        .iter()
+        .rev()
+        .find(|l| text(l).starts_with(" web.notifications "))
+        .unwrap()
+        .clone();
     let (x, y) = cell_of(&row, "< Test >");
     ask(s.port, &host, &input, &format!("m {x} {y} l\n"));
-    until(&mut events, "the test notice", |l| l == "data: n stacked-test\u{1f}stacked\u{1f}This is a test notice from stacked.\u{1f}test");
+    until(&mut events, "the test notice", |l| {
+        l == "data: n stacked-test\u{1f}stacked\u{1f}This is a test notice from stacked.\u{1f}test"
+    });
     // The bell's: rung once, at its level, with the test flag.
     let (x, y) = cell_of(&bell_row, "< Test >");
     ask(s.port, &host, &input, &format!("m {x} {y} l\n"));
@@ -3455,7 +4674,8 @@ fn the_stacked_button_opens_configure_whose_test_buttons_send_a_test_notice_and_
 }
 
 #[test]
-fn with_notifications_false_in_the_settings_no_notice_is_sent_but_the_bell_rings_at_its_level_for_each_landing_in_the_browser() {
+fn with_notifications_false_in_the_settings_no_notice_is_sent_but_the_bell_rings_at_its_level_for_each_landing_in_the_browser()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     settings_of(&home, "[web]\nnotifications = false\nbell = 50\n");
@@ -3463,25 +4683,32 @@ fn with_notifications_false_in_the_settings_no_notice_is_sent_but_the_bell_rings
     going_on(&db, "run-change", "s", "change");
     let s = served(&home, tmp.path(), &db, &[]);
     let mut events = events(s.port, &s.token, 120);
-    let seen = until(&mut events, "the banner", |l| text(l).contains("the agent works on 2 asks"));
+    let seen = until(&mut events, "the banner", |l| {
+        text(l).contains("the agent works on 2 asks")
+    });
     assert_eq!(bells(&seen), 0, "{seen:#?}");
     // Each said on the screen as ever, with no notice, a banner's, but the
     // bell, at its level: both would come before the screen that says what
     // landed.
     answer_landed(&db, "run-answer");
-    let seen = until(&mut events, "the landing", |l| text(l).contains("1 landed ask waits for your review"));
+    let seen = until(&mut events, "the landing", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    });
     assert!(notices(&seen).is_empty(), "{seen:#?}");
     assert_eq!(bells(&seen), 1, "{seen:#?}");
     assert!(seen.iter().any(|l| l == "data: b 50"), "{seen:#?}");
     failed(&db, "run-change", "the agent failed (1): rate limited");
-    let seen = until(&mut events, "the failure", |l| text(l).contains("the agent's change failed: the agent failed (1): rate limited"));
+    let seen = until(&mut events, "the failure", |l| {
+        text(l).contains("the agent's change failed: the agent failed (1): rate limited")
+    });
     assert!(notices(&seen).is_empty(), "{seen:#?}");
     assert_eq!(bells(&seen), 1, "{seen:#?}");
     s.quit();
 }
 
 #[test]
-fn neither_notice_nor_bell_is_sent_with_notifications_and_bell_false_in_the_settings_in_the_browser() {
+fn neither_notice_nor_bell_is_sent_with_notifications_and_bell_false_in_the_settings_in_the_browser()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     settings_of(&home, "[web]\nnotifications = false\nbell = false\n");
@@ -3489,13 +4716,19 @@ fn neither_notice_nor_bell_is_sent_with_notifications_and_bell_false_in_the_sett
     going_on(&db, "run-change", "s", "change");
     let s = served(&home, tmp.path(), &db, &[]);
     let mut events = events(s.port, &s.token, 120);
-    let mut seen = until(&mut events, "the banner", |l| text(l).contains("the agent works on 2 asks"));
+    let mut seen = until(&mut events, "the banner", |l| {
+        text(l).contains("the agent works on 2 asks")
+    });
     // Each said on the screen as ever, and nothing else, though a notice
     // and the bell would come before the screen that says what landed.
     answer_landed(&db, "run-answer");
-    seen.extend(until(&mut events, "the landing", |l| text(l).contains("1 landed ask waits for your review")));
+    seen.extend(until(&mut events, "the landing", |l| {
+        text(l).contains("1 landed ask waits for your review")
+    }));
     failed(&db, "run-change", "the agent failed (1): rate limited");
-    seen.extend(until(&mut events, "the failure", |l| text(l).contains("the agent's change failed: the agent failed (1): rate limited")));
+    seen.extend(until(&mut events, "the failure", |l| {
+        text(l).contains("the agent's change failed: the agent failed (1): rate limited")
+    }));
     assert!(notices(&seen).is_empty(), "{seen:#?}");
     assert_eq!(bells(&seen), 0, "{seen:#?}");
     s.quit();
@@ -3574,19 +4807,29 @@ fn pushed_to_try(db: &Path) {
 
 #[cfg(feature = "try-push")]
 #[test]
-fn a_try_push_followed_done_on_treeherder_is_a_notice_saying_how_many_of_its_tasks_failed_in_the_browser() {
+fn a_try_push_followed_done_on_treeherder_is_a_notice_saying_how_many_of_its_tasks_failed_in_the_browser()
+ {
     let (_tmp, db) = setup();
     lando_and_treeherder();
     stacked::config::init(stacked::config::Config::default());
     let (port, token) = stacked::web::start(db.clone()).unwrap();
     let mut events = events(port, &token, 120);
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     // Pushed, then followed once the editor knows of it: done on
     // Treeherder, one of its two tasks failed, its summary waiting for your
     // review.
     pushed_to_try(&db);
     let seen = until(&mut events, "the push's notice", is_notice);
-    assert_eq!(notices(&seen), [notice("run-push", "stacked: s", "The try push is done: 1 of its 2 tasks failed. Its summary waits for your review.")]);
+    assert_eq!(
+        notices(&seen),
+        [notice(
+            "run-push",
+            "stacked: s",
+            "The try push is done: 1 of its 2 tasks failed. Its summary waits for your review."
+        )]
+    );
 }
 
 /// A stand-in for the editor at `dir/NAME`, which writes `ran` beside it as
@@ -3594,7 +4837,11 @@ fn a_try_push_followed_done_on_treeherder_is_a_notice_saying_how_many_of_its_tas
 /// to be done, and exits, what it was given to edit as it was.
 fn waiting_editor(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
-    let script = format!("#!/bin/sh\ntouch '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n", dir.join("ran").display(), dir.join("exit").display());
+    let script = format!(
+        "#!/bin/sh\ntouch '{}'\nwhile [ ! -e '{}' ]; do sleep 0.05; done\n",
+        dir.join("ran").display(),
+        dir.join("exit").display()
+    );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     path
@@ -3631,7 +4878,8 @@ const IN_THE_TERMINAL: &str = "[web]\neditor = \"terminal\"\n";
 const ELSEWHERE: [(&str, &str); 2] = [(IN_THE_TERMINAL, "slowedit"), ("", "code")];
 
 #[test]
-fn while_the_editor_runs_elsewhere_than_in_the_page_the_page_says_so_over_its_screen_a_page_come_meanwhile_too_until_the_screen_after() {
+fn while_the_editor_runs_elsewhere_than_in_the_page_the_page_says_so_over_its_screen_a_page_come_meanwhile_too_until_the_screen_after()
+ {
     for (settings, name) in ELSEWHERE {
         let (tmp, db) = setup();
         let home = tmp.path().join("home");
@@ -3639,7 +4887,9 @@ fn while_the_editor_runs_elsewhere_than_in_the_page_the_page_says_so_over_its_sc
         let editor = waiting_editor(tmp.path(), name);
         let s = served_editing(&home, tmp.path(), &db, &editor);
         let mut first = events(s.port, &s.token, 400);
-        until(&mut first, "the patches", |l| text(l).contains("Bug 2 - add b"));
+        until(&mut first, "the patches", |l| {
+            text(l).contains("Bug 2 - add b")
+        });
         // The first patch edited in $EDITOR: the page told first, the
         // program it runs named.
         edit_first_patch(s.port, &s.token, &mut first);
@@ -3648,36 +4898,52 @@ fn while_the_editor_runs_elsewhere_than_in_the_page_the_page_says_so_over_its_sc
         // A page come while the editor runs: told it at once, after which
         // stacked serves it, before any screen, as the editor's thread reads
         // nothing meanwhile.
-        assert!(there(&tmp.path().join("ran")), "{name}: the editor never ran");
+        assert!(
+            there(&tmp.path().join("ran")),
+            "{name}: the editor never ran"
+        );
         let mut second = events(s.port, &s.token, 400);
-        let seen = until(&mut second, "its word", |l| l.starts_with("data: ") && !l.starts_with("data: v "));
+        let seen = until(&mut second, "its word", |l| {
+            l.starts_with("data: ") && !l.starts_with("data: v ")
+        });
         assert_eq!(seen.last(), Some(&said), "{seen:#?}");
-        assert_eq!(seen.iter().filter(|l| l.starts_with("data: ")).count(), 2, "{seen:#?}");
+        assert_eq!(
+            seen.iter().filter(|l| l.starts_with("data: ")).count(),
+            2,
+            "{seen:#?}"
+        );
         // The editor done: each page sent the screen whole, which takes the
         // place of the word, the bottom line saying what came of it.
         std::fs::write(tmp.path().join("exit"), "").unwrap();
         for page in [&mut first, &mut second] {
             let seen = until(page, "the screen after", |l| l.starts_with("data: s "));
             assert!(!seen.iter().any(|l| l.starts_with("data: r ")), "{seen:#?}");
-            until(page, "what came of it", |l| text(l).contains("nothing changed"));
+            until(page, "what came of it", |l| {
+                text(l).contains("nothing changed")
+            });
         }
         s.quit();
     }
 }
 
 #[test]
-fn an_editor_that_cannot_run_in_the_terminal_is_said_over_the_screen_until_the_screen_after_says_why_in_the_browser() {
+fn an_editor_that_cannot_run_in_the_terminal_is_said_over_the_screen_until_the_screen_after_says_why_in_the_browser()
+ {
     let (tmp, db) = setup();
     let home = tmp.path().join("home");
     settings_of(&home, IN_THE_TERMINAL);
     let editor = tmp.path().join("nowhere").join("noedit");
     let s = served_editing(&home, tmp.path(), &db, &editor);
     let mut events = events(s.port, &s.token, 400);
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     edit_first_patch(s.port, &s.token, &mut events);
     until(&mut events, "the editor's word", |l| l == "data: e noedit");
     // Over at once: the screen whole, the bottom line saying why.
-    let seen = until(&mut events, "the screen after", |l| l.starts_with("data: s "));
+    let seen = until(&mut events, "the screen after", |l| {
+        l.starts_with("data: s ")
+    });
     assert!(!seen.iter().any(|l| l.starts_with("data: r ")), "{seen:#?}");
     let why = format!("{} failed; nothing changed", editor.display());
     until(&mut events, "why", |l| text(l).contains(&why));
@@ -3685,20 +4951,29 @@ fn an_editor_that_cannot_run_in_the_terminal_is_said_over_the_screen_until_the_s
 }
 
 #[test]
-fn what_the_pages_send_while_the_editor_runs_elsewhere_than_in_the_page_is_dropped_but_a_new_size_and_what_they_send_after_is_done_in_the_browser() {
+fn what_the_pages_send_while_the_editor_runs_elsewhere_than_in_the_page_is_dropped_but_a_new_size_and_what_they_send_after_is_done_in_the_browser()
+ {
     for (settings, name) in ELSEWHERE {
         let (tmp, db) = setup();
         let home = tmp.path().join("home");
         settings_of(&home, settings);
         let editor = waiting_editor(tmp.path(), name);
         let s = served_editing(&home, tmp.path(), &db, &editor);
-        let (host, input) = (format!("127.0.0.1:{}", s.port), format!("POST /input?t={}", s.token));
+        let (host, input) = (
+            format!("127.0.0.1:{}", s.port),
+            format!("POST /input?t={}", s.token),
+        );
         let mut first = events(s.port, &s.token, 400);
-        until(&mut first, "the patches", |l| text(l).contains("Bug 2 - add b"));
+        until(&mut first, "the patches", |l| {
+            text(l).contains("Bug 2 - add b")
+        });
         edit_first_patch(s.port, &s.token, &mut first);
         let said = format!("data: e {name}");
         until(&mut first, "the editor's word", |l| l == said);
-        assert!(there(&tmp.path().join("ran")), "{name}: the editor never ran");
+        assert!(
+            there(&tmp.path().join("ran")),
+            "{name}: the editor never ran"
+        );
         let mut second = events(s.port, &s.token, 400);
         until(&mut second, "its word", |l| l == said);
         // While the editor runs: from the first page, keys that would write
@@ -3718,19 +4993,34 @@ fn what_the_pages_send_while_the_editor_runs_elsewhere_than_in_the_page_is_dropp
         std::fs::write(tmp.path().join("exit"), "").unwrap();
         for page in [&mut first, &mut second] {
             let seen = until(page, "the screen after", |l| l.starts_with("data: s "));
-            assert_eq!(seen.last().map(String::as_str), Some("data: s 300 30"), "{seen:#?}");
+            assert_eq!(
+                seen.last().map(String::as_str),
+                Some("data: s 300 30"),
+                "{seen:#?}"
+            );
             let rows = std::cell::RefCell::new(vec![String::new(); 30]);
             until(page, "the screen's last row", |l| {
                 shown(&mut rows.borrow_mut(), l);
                 l.starts_with("data: r 29 ")
             });
             let rows = rows.into_inner();
-            assert!(rows[29].contains("nothing changed") && rows.iter().any(|r| r.contains("+TWO")), "{rows:#?}");
-            for done in ["+bee", "Edit this patch in $EDITOR", "dropped", "┌─ a comment on"] {
+            assert!(
+                rows[29].contains("nothing changed") && rows.iter().any(|r| r.contains("+TWO")),
+                "{rows:#?}"
+            );
+            for done in [
+                "+bee",
+                "Edit this patch in $EDITOR",
+                "dropped",
+                "┌─ a comment on",
+            ] {
                 assert!(!rows.iter().any(|r| r.contains(done)), "{done}: {rows:#?}");
             }
         }
-        assert!(std::fs::read(&db).unwrap() == before, "{name}: the database was written");
+        assert!(
+            std::fs::read(&db).unwrap() == before,
+            "{name}: the database was written"
+        );
         // What is sent after: done.
         ask(s.port, &host, &input, "k Down -\n");
         until(&mut first, "the key after", |l| text(l).contains("+bee"));
@@ -3750,13 +5040,17 @@ fn editor_script(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// size; and whether it is the editor's own, run in the page, `t` after its
 /// size.
 fn last_whole(seen: &[String]) -> (usize, bool) {
-    let at = seen.iter().rposition(|l| l.starts_with("data: s ")).unwrap_or_else(|| panic!("no screen whole: {seen:#?}"));
+    let at = seen
+        .iter()
+        .rposition(|l| l.starts_with("data: s "))
+        .unwrap_or_else(|| panic!("no screen whole: {seen:#?}"));
     let next = seen[at + 1..].iter().find(|l| l.starts_with("data: "));
     (at, next.is_some_and(|l| l == "data: t"))
 }
 
 #[test]
-fn a_terminal_editor_runs_in_the_page_its_screen_sent_as_rows_and_the_line_typed_there_is_what_stacked_takes_of_the_edit() {
+fn a_terminal_editor_runs_in_the_page_its_screen_sent_as_rows_and_the_line_typed_there_is_what_stacked_takes_of_the_edit()
+ {
     let (tmp, db) = setup();
     // Its screen: red, bold and underlined, then 256's 196, then on RGB, a
     // wide character; its size; then the line typed in the page, put in the
@@ -3771,32 +5065,72 @@ fn a_terminal_editor_runs_in_the_page_its_screen_sent_as_rows_and_the_line_typed
          sed \"s/shout two/$line/\" \"$1\" > \"$1.new\" && mv \"$1.new\" \"$1\"",
     );
     let s = served_editing(&tmp.path().join("home"), tmp.path(), &db, &editor);
-    let (host, input) = (format!("127.0.0.1:{}", s.port), format!("POST /input?t={}", s.token));
+    let (host, input) = (
+        format!("127.0.0.1:{}", s.port),
+        format!("POST /input?t={}", s.token),
+    );
     let mut events = events(s.port, &s.token, 120);
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     edit_first_patch(s.port, &s.token, &mut events);
     // Nothing said over the screen: the editor's own, whole, its size, the
     // page's, then `t`, then its rows, as the editor drew them, the cursor
     // where it left it.
-    let seen = until(&mut events, "its screen", |l| text(l).starts_with("title: "));
+    let seen = until(&mut events, "its screen", |l| {
+        text(l).starts_with("title: ")
+    });
     assert!(!seen.iter().any(|l| l.starts_with("data: e ")), "{seen:#?}");
     let (at, its) = last_whole(&seen);
     assert!(its && seen[at] == "data: s 120 30", "{seen:#?}");
-    let row = |y: usize| seen[at..].iter().rev().find(|l| l.starts_with(&format!("data: r {y} "))).map(|l| runs(l)).unwrap_or_default();
+    let row = |y: usize| {
+        seen[at..]
+            .iter()
+            .rev()
+            .find(|l| l.starts_with(&format!("data: r {y} ")))
+            .map(|l| runs(l))
+            .unwrap_or_default()
+    };
     let first = row(0);
-    let styles: Vec<(&str, &str)> = first.iter().map(|(s, t)| (s.as_str(), t.as_str())).take(4).collect();
-    assert_eq!(styles, [("1,,9", "red"), (",,0", " "), ("#ff0000,,0", "x"), (",#102030,0", "y")], "{first:?}");
+    let styles: Vec<(&str, &str)> = first
+        .iter()
+        .map(|(s, t)| (s.as_str(), t.as_str()))
+        .take(4)
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            ("1,,9", "red"),
+            (",,0", " "),
+            ("#ff0000,,0", "x"),
+            (",#102030,0", "y")
+        ],
+        "{first:?}"
+    );
     // Then the wide character, and the blanks after it, which `until` trims.
-    assert_eq!(first[4], (",,0".to_string(), " 日".to_string()), "{first:?}");
+    assert_eq!(
+        first[4],
+        (",,0".to_string(), " 日".to_string()),
+        "{first:?}"
+    );
     assert_eq!(first.len(), 5, "{first:?}");
-    assert!(row(1).iter().any(|(_, t)| t.starts_with("size 30 120")), "{seen:#?}");
-    assert!(row(2).iter().any(|(s, t)| s == ",,65536" && t == " "), "the cursor after `title: `: {:?}", row(2));
+    assert!(
+        row(1).iter().any(|(_, t)| t.starts_with("size 30 120")),
+        "{seen:#?}"
+    );
+    assert!(
+        row(2).iter().any(|(s, t)| s == ",,65536" && t == " "),
+        "the cursor after `title: `: {:?}",
+        row(2)
+    );
     // A line typed in the page: the editor's, which writes it in the title.
     typed_in(s.port, &host, &input, "typed in the page");
     ask(s.port, &host, &input, "k Enter -\n");
     // Stacked's screen whole after, the editor exited: the edit taken, as
     // an edit of the patch is, waiting for your review.
-    let seen = until(&mut events, "the edit taken", |l| text(l).contains("it waits for your review"));
+    let seen = until(&mut events, "the edit taken", |l| {
+        text(l).contains("it waits for your review")
+    });
     assert!(!last_whole(&seen).1, "stacked's own: {seen:#?}");
     let titled = |l: &str| text(l).contains("Bug 1 - typed in the page");
     if !seen.iter().any(|l| titled(l)) {
@@ -3804,12 +5138,16 @@ fn a_terminal_editor_runs_in_the_page_its_screen_sent_as_rows_and_the_line_typed
     }
     let d = stacked::db::Db::load(&db).unwrap();
     let queue = stacked::held::queue(&d, "s");
-    assert!(queue.len() == 1 && stacked::held::by_hand(queue[0]), "{queue:?}");
+    assert!(
+        queue.len() == 1 && stacked::held::by_hand(queue[0]),
+        "{queue:?}"
+    );
     s.quit();
 }
 
 #[test]
-fn a_size_a_page_sends_reaches_the_editor_in_the_page_and_a_page_come_meanwhile_is_sent_its_screen_whole() {
+fn a_size_a_page_sends_reaches_the_editor_in_the_page_and_a_page_come_meanwhile_is_sent_its_screen_whole()
+ {
     let (tmp, db) = setup();
     let exit = tmp.path().join("exit");
     // The size of its terminal, said on its first row each tenth of a
@@ -3817,34 +5155,61 @@ fn a_size_a_page_sends_reaches_the_editor_in_the_page_and_a_page_come_meanwhile_
     let editor = editor_script(
         tmp.path(),
         "sizes",
-        &format!("while [ ! -e '{}' ]; do printf '\\033[H\\033[Ksize %s' \"$(stty size)\"; sleep 0.1; done", exit.display()),
+        &format!(
+            "while [ ! -e '{}' ]; do printf '\\033[H\\033[Ksize %s' \"$(stty size)\"; sleep 0.1; done",
+            exit.display()
+        ),
     );
     let s = served_editing(&tmp.path().join("home"), tmp.path(), &db, &editor);
-    let (host, input) = (format!("127.0.0.1:{}", s.port), format!("POST /input?t={}", s.token));
+    let (host, input) = (
+        format!("127.0.0.1:{}", s.port),
+        format!("POST /input?t={}", s.token),
+    );
     let mut first = events(s.port, &s.token, 120);
-    until(&mut first, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut first, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     edit_first_patch(s.port, &s.token, &mut first);
-    until(&mut first, "its size", |l| text(l).starts_with("size 30 120"));
+    until(&mut first, "its size", |l| {
+        text(l).starts_with("size 30 120")
+    });
     // A new size, the page's: its terminal's, which the editor reads, its
     // screen sent whole at that size.
     ask(s.port, &host, &input, "s 100 20\n");
-    let seen = until(&mut first, "the size it reads", |l| text(l).starts_with("size 20 100"));
-    assert!(seen.windows(4).any(|w| w[0] == "data: s 100 20" && w[2] == "data: t"), "{seen:#?}");
+    let seen = until(&mut first, "the size it reads", |l| {
+        text(l).starts_with("size 20 100")
+    });
+    assert!(
+        seen.windows(4)
+            .any(|w| w[0] == "data: s 100 20" && w[2] == "data: t"),
+        "{seen:#?}"
+    );
     // A page come meanwhile: sent the editor's screen whole at once, as
     // the first page has it, before any other screen.
     let mut second = events(s.port, &s.token, 100);
-    let seen = until(&mut second, "the editor's screen", |l| text(l).starts_with("size 20 100"));
+    let seen = until(&mut second, "the editor's screen", |l| {
+        text(l).starts_with("size 20 100")
+    });
     let data: Vec<&String> = seen.iter().filter(|l| l.starts_with("data: ")).collect();
-    assert!(data[0].starts_with("data: v ") && data[1] == "data: s 100 20" && data[2] == "data: t", "{seen:#?}");
+    assert!(
+        data[0].starts_with("data: v ") && data[1] == "data: s 100 20" && data[2] == "data: t",
+        "{seen:#?}"
+    );
     // Its own size, 100 by 30, the editor's from then on, as the last size
     // a page sent.
-    until(&mut second, "its size", |l| text(l).starts_with("size 30 100"));
-    until(&mut first, "the second page's size", |l| text(l).starts_with("size 30 100"));
+    until(&mut second, "its size", |l| {
+        text(l).starts_with("size 30 100")
+    });
+    until(&mut first, "the second page's size", |l| {
+        text(l).starts_with("size 30 100")
+    });
     // The editor done: each page sent stacked's screen whole, at that size,
     // the bottom line saying what came of the edit.
     std::fs::write(&exit, "").unwrap();
     for page in [&mut first, &mut second] {
-        let seen = until(page, "what came of it", |l| text(l).contains("nothing changed"));
+        let seen = until(page, "what came of it", |l| {
+            text(l).contains("nothing changed")
+        });
         let (at, its) = last_whole(&seen);
         assert!(!its && seen[at] == "data: s 100 30", "{seen:#?}");
     }
@@ -3863,7 +5228,8 @@ fn ended(pids: &[libc::pid_t]) -> bool {
 }
 
 #[test]
-fn stacked_web_going_while_the_editor_runs_in_the_page_hangs_it_up_and_leaves_nothing_of_it_running() {
+fn stacked_web_going_while_the_editor_runs_in_the_page_hangs_it_up_and_leaves_nothing_of_it_running()
+ {
     // A ctrl-c where it runs; a kill, the editor deaf to the hangup; its
     // last tab closed.
     for (how, deaf) in [("INT", false), ("TERM", true), ("closed", false)] {
@@ -3871,14 +5237,27 @@ fn stacked_web_going_while_the_editor_runs_in_the_page_hangs_it_up_and_leaves_no
         let pids = tmp.path().join("pids");
         // It, and a process it started, both waiting.
         let trap = if deaf { "trap '' HUP\n" } else { "" };
-        let editor = editor_script(tmp.path(), "stays", &format!("{trap}sleep 300 &\necho \"$$ $!\" > '{}'\nwait", pids.display()));
+        let editor = editor_script(
+            tmp.path(),
+            "stays",
+            &format!(
+                "{trap}sleep 300 &\necho \"$$ $!\" > '{}'\nwait",
+                pids.display()
+            ),
+        );
         let mut s = served_editing(&tmp.path().join("home"), tmp.path(), &db, &editor);
         let mut page = events(s.port, &s.token, 120);
-        until(&mut page, "the patches", |l| text(l).contains("Bug 2 - add b"));
+        until(&mut page, "the patches", |l| {
+            text(l).contains("Bug 2 - add b")
+        });
         edit_first_patch(s.port, &s.token, &mut page);
         let started = Instant::now();
         let running: Vec<libc::pid_t> = loop {
-            let read: Vec<libc::pid_t> = std::fs::read_to_string(&pids).unwrap_or_default().split_whitespace().filter_map(|w| w.parse().ok()).collect();
+            let read: Vec<libc::pid_t> = std::fs::read_to_string(&pids)
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect();
             if read.len() == 2 {
                 break read;
             }
@@ -3909,7 +5288,9 @@ fn an_editor_that_cannot_run_in_the_page_says_why_in_the_bottom_line_and_nothing
     let editor = tmp.path().join("nowhere").join("noedit");
     let s = served_editing(&tmp.path().join("home"), tmp.path(), &db, &editor);
     let mut events = events(s.port, &s.token, 400);
-    until(&mut events, "the patches", |l| text(l).contains("Bug 2 - add b"));
+    until(&mut events, "the patches", |l| {
+        text(l).contains("Bug 2 - add b")
+    });
     edit_first_patch(s.port, &s.token, &mut events);
     // The screen whole, stacked's, the bottom line saying why; no word said
     // over it.

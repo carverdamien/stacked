@@ -30,7 +30,10 @@ impl App {
         self.mouse = true;
         self.held = None;
         if self.drags_at(x, y) {
-            self.held = Some(Held { at: (x, y), dragging: false });
+            self.held = Some(Held {
+                at: (x, y),
+                dragging: false,
+            });
             return Effect::None;
         }
         self.click(x, y, false)
@@ -44,8 +47,14 @@ impl App {
     /// it.
     pub fn drag(&mut self, x: u16, y: u16) {
         match self.held {
-            Some(Held { at, dragging: false }) if at == (x, y) => self.mouse = true,
-            Some(Held { at, dragging: false }) => {
+            Some(Held {
+                at,
+                dragging: false,
+            }) if at == (x, y) => self.mouse = true,
+            Some(Held {
+                at,
+                dragging: false,
+            }) => {
                 self.mouse = true;
                 self.perform(Action::MoveHead(None));
                 match self.mode {
@@ -56,7 +65,9 @@ impl App {
                     _ => self.held = None,
                 }
             }
-            Some(Held { dragging: true, .. }) if matches!(self.mode, Mode::MovingHead { .. }) => self.hover(x, y),
+            Some(Held { dragging: true, .. }) if matches!(self.mode, Mode::MovingHead { .. }) => {
+                self.hover(x, y)
+            }
             Some(_) => {
                 self.held = None;
                 self.hover(x, y);
@@ -75,7 +86,10 @@ impl App {
     /// Esc leaves it. Else nothing.
     pub fn up(&mut self, at: Option<(u16, u16)>) -> Effect {
         match self.held.take() {
-            Some(Held { at: (x, y), dragging: false }) => self.click(x, y, false),
+            Some(Held {
+                at: (x, y),
+                dragging: false,
+            }) => self.click(x, y, false),
             Some(Held { dragging: true, .. }) if matches!(self.mode, Mode::MovingHead { .. }) => {
                 let Some((x, y)) = at.filter(|&(x, y)| self.over_patches(x, y)) else {
                     self.mode = Mode::Normal;
@@ -88,7 +102,10 @@ impl App {
                     let low = self.head_here().map_or(0, crate::head::Head::locked);
                     let there = under.map_or(0, |under| under + 1);
                     if there < low {
-                        self.status = self.head_here().and_then(crate::head::Head::lock_said).unwrap_or_default();
+                        self.status = self
+                            .head_here()
+                            .and_then(crate::head::Head::lock_said)
+                            .unwrap_or_default();
                         return Effect::None;
                     }
                     if let Mode::MovingHead { to } = &mut self.mode {
@@ -108,7 +125,12 @@ impl App {
         if !self.drags_here() {
             return Vec::new();
         }
-        self.spots.borrow().iter().filter(|(_, s)| *s == Spot::HeadRow).map(|(r, _)| *r).collect()
+        self.spots
+            .borrow()
+            .iter()
+            .filter(|(_, s)| *s == Spot::HeadRow)
+            .map(|(r, _)| *r)
+            .collect()
     }
 
     /// Whether a press is held for a drag anywhere: on the main screen, in
@@ -126,6 +148,9 @@ impl App {
     /// Whether `(x, y)` is in the patches pane, as it was last drawn.
     fn over_patches(&self, x: u16, y: u16) -> bool {
         let at = ratatui::layout::Position::new(x, y);
-        self.scrolls.borrow().iter().any(|(r, place)| *place == Wheeled::Patches && r.contains(at))
+        self.scrolls
+            .borrow()
+            .iter()
+            .any(|(r, place)| *place == Wheeled::Patches && r.contains(at))
     }
 }

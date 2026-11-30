@@ -105,8 +105,8 @@ const GIT_CONFIG_READS: [&str; 4] = ["--get", "--get-all", "--get-regexp", "--li
 
 /// What runs another program (`awk`'s `system`, `fd -x`) is not here.
 pub const READ_COMMANDS: [&str; 20] = [
-    "grep", "rg", "find", "ls", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "sed", "tree", "which",
-    "file", "stat", "dirname", "basename", "realpath",
+    "grep", "rg", "find", "ls", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "sed",
+    "tree", "which", "file", "stat", "dirname", "basename", "realpath",
 ];
 
 /// The commands that only read, whatever they are given, but for the
@@ -119,16 +119,26 @@ pub const READ_COMMANDS: [&str; 20] = [
 /// given can write a file (sed's `w`, `uniq IN OUT`, `tree -o`); nor awk,
 /// whose `system` runs a program.
 pub const ONLY_READ: [&str; 18] = [
-    "grep", "rg", "cat", "head", "tail", "wc", "ls", "find", "cut", "tr", "stat", "which", "dirname", "basename",
-    "realpath", "diff", "cmp", "comm",
+    "grep", "rg", "cat", "head", "tail", "wc", "ls", "find", "cut", "tr", "stat", "which",
+    "dirname", "basename", "realpath", "diff", "cmp", "comm",
 ];
 
 /// What git does that only reads, which an ask that only reads may run,
 /// but for the option that `read_refused` refuses, `--output`. Not grep,
 /// whose `-O` runs the pager stuck to it, any command, bundled after
 /// another option too (`git grep -nOCMD`), so that no rule refuses it.
-pub const GIT_READS: [&str; 10] =
-    ["show", "log", "diff", "ls-files", "rev-parse", "blame", "cat-file", "ls-tree", "merge-base", "describe"];
+pub const GIT_READS: [&str; 10] = [
+    "show",
+    "log",
+    "diff",
+    "ls-files",
+    "rev-parse",
+    "blame",
+    "cat-file",
+    "ls-tree",
+    "merge-base",
+    "describe",
+];
 
 /// The git history operations, git's commands that only read
 /// (`GIT_READS`, each once), and read-only tools, an editing ask may run
@@ -140,7 +150,11 @@ pub fn allowed_tools() -> String {
         .chain(GIT_READS.iter().filter(|r| !GIT_SUBCOMMANDS.contains(r)))
         .map(|s| format!("Bash(git {s} *)"))
         .collect();
-    tools.extend(GIT_CONFIG_READS.iter().map(|r| format!("Bash(git config {r} *)")));
+    tools.extend(
+        GIT_CONFIG_READS
+            .iter()
+            .map(|r| format!("Bash(git config {r} *)")),
+    );
     tools.extend(["Read", "Grep", "Glob", "LS"].map(String::from));
     tools.extend(READ_COMMANDS.iter().map(|c| format!("Bash({c} *)")));
     tools.join(",")
@@ -183,11 +197,18 @@ pub fn refused_tools() -> String {
 /// (`sort -uo`) are not caught: claude's rules are what it is let do, not a
 /// wall around what it runs.
 pub fn read_refused() -> String {
-    ["git *--output*", "sort *-o*", "file *-C*", "file *--co*", "git grep *-O*", "git grep *--op*"]
-        .iter()
-        .map(|r| format!("Bash({r})"))
-        .collect::<Vec<_>>()
-        .join(",")
+    [
+        "git *--output*",
+        "sort *-o*",
+        "file *-C*",
+        "file *--co*",
+        "git grep *-O*",
+        "git grep *--op*",
+    ]
+    .iter()
+    .map(|r| format!("Bash({r})"))
+    .collect::<Vec<_>>()
+    .join(",")
 }
 
 /// Text with a leading ```lang and a trailing ``` taken off, as
@@ -238,7 +259,9 @@ pub fn last_object(text: &str) -> Option<Map<String, Value>> {
 /// Best-effort extraction of an {id: reply} map from claude's output.
 pub fn parse_claude_replies(text: &str) -> Option<Map<String, Value>> {
     let text = unfence(text);
-    let obj: Value = serde_json::from_str(&text).ok().or_else(|| last_object(&text).map(Value::Object))?;
+    let obj: Value = serde_json::from_str(&text)
+        .ok()
+        .or_else(|| last_object(&text).map(Value::Object))?;
     let obj = obj.as_object()?;
     Some(
         obj.iter()
@@ -398,7 +421,12 @@ fn message_lines(message: &Value) -> Vec<String> {
             }
             Some("tool_result") => out.push(format!("  ↳ {}", result_summary(b.get("content")))),
             // What it thinks, when it is not kept from the stream.
-            Some("thinking") => out.extend(text_of(b.get("thinking")).lines().filter(|l| !l.trim().is_empty()).map(|l| format!("✻ {l}"))),
+            Some("thinking") => out.extend(
+                text_of(b.get("thinking"))
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| format!("✻ {l}")),
+            ),
             _ => {}
         }
     }
@@ -418,8 +446,13 @@ pub fn format_event(event: &Value) -> Vec<String> {
             }]
         }
         // How far its thinking has gone, its words kept from the stream.
-        Some("system") if event.get("subtype").and_then(Value::as_str) == Some("thinking_tokens") => {
-            let n = event.get("estimated_tokens").and_then(Value::as_u64).unwrap_or(0);
+        Some("system")
+            if event.get("subtype").and_then(Value::as_str) == Some("thinking_tokens") =>
+        {
+            let n = event
+                .get("estimated_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             vec![format!("✻ thinking · ~{n} tokens")]
         }
         Some("assistant") | Some("user") => {
@@ -435,7 +468,11 @@ pub fn format_event(event: &Value) -> Vec<String> {
             } else {
                 "✓ the agent finished".to_string()
             }];
-            out.extend(denials(event).into_iter().map(|d| format!("⛔ not allowed: {d}")));
+            out.extend(
+                denials(event)
+                    .into_iter()
+                    .map(|d| format!("⛔ not allowed: {d}")),
+            );
             out
         }
         _ => Vec::new(),
@@ -451,7 +488,10 @@ pub fn denials(result: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .map(|d| {
-            let name = d.get("tool_name").and_then(Value::as_str).unwrap_or("a tool");
+            let name = d
+                .get("tool_name")
+                .and_then(Value::as_str)
+                .unwrap_or("a tool");
             match tool_summary(d.get("tool_input")) {
                 what if what.is_empty() => name.to_string(),
                 what => format!("{name}: {what}"),
@@ -486,7 +526,10 @@ mod tests {
         assert_eq!(last_object(text).unwrap()["replies"]["c1"], "Done.");
         // The comments it opened, as its replies.
         assert_eq!(parse_review_notes(text).unwrap().len(), 1);
-        assert_eq!(parse_claude_replies("Sure, `${x}`: {\"a\": \"x\"} then {y}.").unwrap()["a"], "x");
+        assert_eq!(
+            parse_claude_replies("Sure, `${x}`: {\"a\": \"x\"} then {y}.").unwrap()["a"],
+            "x"
+        );
         // An object in one that does not parse is no answer of its own.
         assert_eq!(objects("{\"replies\": {\"c1\": \"x\"}, oops}").len(), 1);
         assert!(objects("no object { here }, nor {}").is_empty());
@@ -540,16 +583,30 @@ mod tests {
     #[test]
     fn allowed_tools_has_no_network() {
         let t = allowed_tools();
-        assert!(t.contains("Bash(git rebase -i *)") && t.contains("Bash(rg *)") && t.contains("Read"));
+        assert!(
+            t.contains("Bash(git rebase -i *)") && t.contains("Bash(rg *)") && t.contains("Read")
+        );
         assert!(!t.contains("push") && !t.contains("fetch"));
         // Each of git's that only read, once.
         let once: Vec<&str> = t.split(',').collect();
         for r in GIT_READS {
-            assert_eq!(once.iter().filter(|x| **x == format!("Bash(git {r} *)")).count(), 1, "{r}");
+            assert_eq!(
+                once.iter()
+                    .filter(|x| **x == format!("Bash(git {r} *)"))
+                    .count(),
+                1,
+                "{r}"
+            );
         }
         // Nothing that would run another program, nor set what does.
         let tools: Vec<&str> = t.split(',').collect();
-        for no in ["Bash(git -c *)", "Bash(git config *)", "Bash(git rebase *)", "Bash(awk *)", "Bash(fd *)"] {
+        for no in [
+            "Bash(git -c *)",
+            "Bash(git config *)",
+            "Bash(git rebase *)",
+            "Bash(awk *)",
+            "Bash(fd *)",
+        ] {
             assert!(!tools.contains(&no), "{no}");
         }
         assert!(tools.contains(&"Bash(git config --get *)"));

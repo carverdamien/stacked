@@ -198,7 +198,10 @@ pub fn unquote(p: &str, sided: bool) -> String {
             i += 1;
             continue;
         }
-        if let Some(o) = b.get(i + 1..i + 4).filter(|o| o.iter().all(|d| (b'0'..=b'7').contains(d))) {
+        if let Some(o) = b
+            .get(i + 1..i + 4)
+            .filter(|o| o.iter().all(|d| (b'0'..=b'7').contains(d)))
+        {
             out.push(u8::from_str_radix(std::str::from_utf8(o).unwrap(), 8).unwrap_or(b'?'));
             i += 4;
             continue;
@@ -225,7 +228,11 @@ pub fn unquote(p: &str, sided: bool) -> String {
 /// One side of a `diff --git` line as written, bare or quoted, its
 /// `prefix` (`a/`, `b/`) taken off; none if it has not that prefix.
 fn sided(p: &str, prefix: &str) -> Option<String> {
-    let p = if p.starts_with('"') { unquote(p, false) } else { p.to_string() };
+    let p = if p.starts_with('"') {
+        unquote(p, false)
+    } else {
+        p.to_string()
+    };
     p.strip_prefix(prefix).map(String::from)
 }
 
@@ -257,14 +264,20 @@ pub fn header_path(rest: &str) -> String {
 /// The path a `--- ` or `+++ ` line names, unquoted, its side's `a/` or
 /// `b/` taken off, what follows a tab left out; none for `/dev/null`.
 pub fn side_path(line: &str) -> Option<String> {
-    let p = line.strip_prefix("--- ").or_else(|| line.strip_prefix("+++ "))?;
+    let p = line
+        .strip_prefix("--- ")
+        .or_else(|| line.strip_prefix("+++ "))?;
     let p = p.split('\t').next().unwrap_or(p);
     if p == "/dev/null" {
         return None;
     }
     Some(match p.starts_with('"') {
         true => unquote(p, true),
-        false => p.strip_prefix("a/").or_else(|| p.strip_prefix("b/")).unwrap_or(p).to_string(),
+        false => p
+            .strip_prefix("a/")
+            .or_else(|| p.strip_prefix("b/"))
+            .unwrap_or(p)
+            .to_string(),
     })
 }
 
@@ -275,7 +288,9 @@ fn new_side(line: &str) -> Option<String> {
     if line.starts_with("+++ ") {
         return side_path(line);
     }
-    let p = line.strip_prefix("rename to ").or_else(|| line.strip_prefix("copy to "))?;
+    let p = line
+        .strip_prefix("rename to ")
+        .or_else(|| line.strip_prefix("copy to "))?;
     Some(unquote(p, false))
 }
 
@@ -436,14 +451,20 @@ diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrena
 diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n";
         let files = parse_diff(diff, "m");
         let want = ["café.txt", "plan b/x.txt", "new.txt", "gone.txt"];
-        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), want);
+        assert_eq!(
+            files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            want
+        );
         assert_eq!(paths(diff), want);
         // A line added that reads as a header is the file's still.
         let added = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+++ b/other.txt\n";
         assert_eq!(paths(added), ["a.txt"]);
         assert_eq!(parse_diff(added, "m")[0].hunks[0].lines.len(), 2);
         // Renamed from a name git quotes; the sides of a line, as written.
-        assert_eq!(header_path("\"a/caf\\303\\251.txt\" b/cafe.txt"), "cafe.txt");
+        assert_eq!(
+            header_path("\"a/caf\\303\\251.txt\" b/cafe.txt"),
+            "cafe.txt"
+        );
         assert_eq!(side_path("--- \"a/sp\\tace\""), Some("sp\tace".to_string()));
         assert_eq!(side_path("+++ /dev/null"), None);
     }
@@ -515,7 +536,13 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
     /// first and last lines.
     fn numbers(diff: &str) -> (Vec<Numbered>, (usize, usize)) {
         let h = parse_diff(diff, "m").remove(0).hunks.remove(0);
-        (h.lines.iter().map(|l| (l.origin, l.old_no, l.new_no)).collect(), (h.first_new, h.last_new))
+        (
+            h.lines
+                .iter()
+                .map(|l| (l.origin, l.old_no, l.new_no))
+                .collect(),
+            (h.first_new, h.last_new),
+        )
     }
 
     #[test]
@@ -523,7 +550,16 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
         // Under the old side's last line, in the middle of the hunk: the
         // lines added after it are the new file's lines 2 and 3.
         let (lines, ends) = numbers(NO_NEWLINE_BEFORE);
-        assert_eq!(lines, [(' ', 1, 1), ('-', 2, 2), ('\\', 3, 2), ('+', 3, 2), ('+', 3, 3)]);
+        assert_eq!(
+            lines,
+            [
+                (' ', 1, 1),
+                ('-', 2, 2),
+                ('\\', 3, 2),
+                ('+', 3, 2),
+                ('+', 3, 3)
+            ]
+        );
         assert_eq!(ends, (1, 3));
         // Under the new side's last line, at the hunk's end.
         let (lines, ends) = numbers(NO_NEWLINE_AFTER);
@@ -531,11 +567,29 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
         assert_eq!(ends, (1, 2));
         // Under each side's.
         let (lines, ends) = numbers(NO_NEWLINE_BOTH);
-        assert_eq!(lines, [(' ', 1, 1), ('-', 2, 2), ('\\', 3, 2), ('+', 3, 2), ('\\', 3, 3)]);
+        assert_eq!(
+            lines,
+            [
+                (' ', 1, 1),
+                ('-', 2, 2),
+                ('\\', 3, 2),
+                ('+', 3, 2),
+                ('\\', 3, 3)
+            ]
+        );
         assert_eq!(ends, (1, 2));
         // Under a line both sides have: once, for both.
         let (lines, ends) = numbers(NO_NEWLINE_KEPT);
-        assert_eq!(lines, [('-', 1, 1), ('+', 2, 1), (' ', 2, 2), (' ', 3, 3), ('\\', 4, 4)]);
+        assert_eq!(
+            lines,
+            [
+                ('-', 1, 1),
+                ('+', 2, 1),
+                (' ', 2, 2),
+                (' ', 3, 3),
+                ('\\', 4, 4)
+            ]
+        );
         assert_eq!(ends, (1, 3));
     }
 
@@ -545,16 +599,34 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
         // keys that comments and read marks are on in the databases of
         // then. They are made of the lines' text and ordinals, the hunk's
         // changed lines and its header, never of a line's number.
-        let key = |origin: char, ordinal: usize, sha: &str| format!("m\0f.txt\0{origin}\0{ordinal}\0{sha}");
-        let (one, two, three, upper, marker) = ("fe05bcdcdc49", "ad782ecdac77", "b802f384302c", "b10e0da85e90", "d4c749a24fbe");
+        let key = |origin: char, ordinal: usize, sha: &str| {
+            format!("m\0f.txt\0{origin}\0{ordinal}\0{sha}")
+        };
+        let (one, two, three, upper, marker) = (
+            "fe05bcdcdc49",
+            "ad782ecdac77",
+            "b802f384302c",
+            "b10e0da85e90",
+            "d4c749a24fbe",
+        );
         let keys = |diff: &str| {
             let h = parse_diff(diff, "m").remove(0).hunks.remove(0);
-            (h.lines.iter().map(|l| l.key.clone()).collect::<Vec<_>>(), h.hkey, h.hid)
+            (
+                h.lines.iter().map(|l| l.key.clone()).collect::<Vec<_>>(),
+                h.hkey,
+                h.hid,
+            )
         };
         assert_eq!(
             keys(NO_NEWLINE_BEFORE),
             (
-                vec![key(' ', 0, one), key('-', 0, two), key('\\', 0, marker), key('+', 0, two), key('+', 0, three)],
+                vec![
+                    key(' ', 0, one),
+                    key('-', 0, two),
+                    key('\\', 0, marker),
+                    key('+', 0, two),
+                    key('+', 0, three)
+                ],
                 "m\0f.txt\00\090ce83c08201".to_string(),
                 "m\0f.txt\01\01".to_string()
             )
@@ -562,7 +634,13 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
         assert_eq!(
             keys(NO_NEWLINE_BOTH),
             (
-                vec![key(' ', 0, one), key('-', 0, two), key('\\', 0, marker), key('+', 0, upper), key('\\', 1, marker)],
+                vec![
+                    key(' ', 0, one),
+                    key('-', 0, two),
+                    key('\\', 0, marker),
+                    key('+', 0, upper),
+                    key('\\', 1, marker)
+                ],
                 "m\0f.txt\00\059e9452ec980".to_string(),
                 "m\0f.txt\01\01".to_string()
             )

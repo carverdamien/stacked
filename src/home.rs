@@ -74,7 +74,9 @@ impl Home {
     /// does: each place named in its environment, so that it works out
     /// none of its own, and moves nothing.
     pub fn pass_on(&self, c: &mut Command) {
-        c.env("STACKED_HOME", &self.dir).env("STACKED_CONFIG", &self.config).env("STACKED_APP_STATE", &self.state);
+        c.env("STACKED_HOME", &self.dir)
+            .env("STACKED_CONFIG", &self.config)
+            .env("STACKED_APP_STATE", &self.state);
     }
 
     /// Where `stacked web` keeps the address it listened on, with a port the
@@ -117,7 +119,11 @@ pub fn get() -> &'static Home {
 /// moves nothing and says nothing: it reads a file of before where it is,
 /// until a run of yours moves it.
 pub fn resolve(var: impl Fn(&str) -> Option<OsString>, by_you: bool) -> (Home, Vec<String>) {
-    let named = |k: &str| var(k).filter(|v| !v.is_empty()).map(|v| absolute(Path::new(&v)));
+    let named = |k: &str| {
+        var(k)
+            .filter(|v| !v.is_empty())
+            .map(|v| absolute(Path::new(&v)))
+    };
     let (folder, home) = (named("STACKED_HOME"), named("HOME"));
     let mut h = match (&folder, &home) {
         (Some(dir), _) => Home::at(dir),
@@ -129,10 +135,22 @@ pub fn resolve(var: impl Fn(&str) -> Option<OsString>, by_you: bool) -> (Home, V
         && let Some(home) = &home
     {
         if named("STACKED_CONFIG").is_none() {
-            settle(&home.join(OLD_CONFIG), &mut h.config, by_you, Old::Settings, &mut said);
+            settle(
+                &home.join(OLD_CONFIG),
+                &mut h.config,
+                by_you,
+                Old::Settings,
+                &mut said,
+            );
         }
         if named("STACKED_APP_STATE").is_none() {
-            settle(&home.join(OLD_STATE), &mut h.state, by_you, Old::State, &mut said);
+            settle(
+                &home.join(OLD_STATE),
+                &mut h.state,
+                by_you,
+                Old::State,
+                &mut said,
+            );
         }
     }
     if let Some(file) = named("STACKED_CONFIG") {
@@ -161,7 +179,9 @@ impl Old {
     fn moved(self, old: &Path, new: &Path) -> String {
         let (old, new) = (old.display(), new.display());
         match self {
-            Old::Settings => format!("your settings were moved from {old} to {new}, where stacked reads them from now on"),
+            Old::Settings => format!(
+                "your settings were moved from {old} to {new}, where stacked reads them from now on"
+            ),
             Old::State => format!(
                 "StackED's list of the databases opened last was moved from {old} to {new}, where StackED and stacked's editor keep it from now on"
             ),
@@ -175,7 +195,9 @@ impl Old {
             Old::Settings => format!(
                 "{old} is no longer read, as stacked reads its settings from {new}: copy there what you still want from {old}, then delete it"
             ),
-            Old::State => format!("{old} is no longer read, as StackED keeps the databases opened last in {new}: it can be deleted"),
+            Old::State => format!(
+                "{old} is no longer read, as StackED keeps the databases opened last in {new}: it can be deleted"
+            ),
         }
     }
 }
@@ -211,7 +233,11 @@ fn settle(old: &Path, new: &mut PathBuf, by_you: bool, what: Old, said: &mut Vec
         // Made meanwhile, by another run: never written over.
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => said.push(what.unread(old, new)),
         Err(e) => {
-            said.push(format!("{} cannot be moved to {} ({e}), so it is read where it is", old.display(), new.display()));
+            said.push(format!(
+                "{} cannot be moved to {} ({e}), so it is read where it is",
+                old.display(),
+                new.display()
+            ));
             *new = old.to_path_buf();
         }
     }
@@ -241,7 +267,10 @@ mod tests {
 
     /// An environment of `pairs` alone.
     fn env(pairs: &[(&str, &Path)]) -> impl Fn(&str) -> Option<OsString> + use<> {
-        let pairs: Vec<(String, OsString)> = pairs.iter().map(|(k, v)| (k.to_string(), v.as_os_str().to_owned())).collect();
+        let pairs: Vec<(String, OsString)> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.as_os_str().to_owned()))
+            .collect();
         move |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
     }
 
@@ -256,7 +285,10 @@ mod tests {
                 let name = p.strip_prefix(dir).unwrap().display().to_string();
                 let kind = e.file_type().unwrap();
                 if kind.is_symlink() {
-                    out.push((name, format!("-> {}", std::fs::read_link(&p).unwrap().display())));
+                    out.push((
+                        name,
+                        format!("-> {}", std::fs::read_link(&p).unwrap().display()),
+                    ));
                 } else if kind.is_dir() {
                     out.push((name, "/".into()));
                     todo.push(p);
@@ -295,18 +327,46 @@ mod tests {
         assert!(listing(&home).is_empty(), "{:?}", listing(&home));
         // The folder $STACKED_HOME names, from where stacked runs.
         let elsewhere = tmp.path().join("elsewhere");
-        assert_eq!(at(&[("HOME", &home), ("STACKED_HOME", &elsewhere)]), Home::at(&elsewhere));
+        assert_eq!(
+            at(&[("HOME", &home), ("STACKED_HOME", &elsewhere)]),
+            Home::at(&elsewhere)
+        );
         let here = std::env::current_dir().unwrap();
-        assert_eq!(at(&[("HOME", &home), ("STACKED_HOME", Path::new("mine"))]), Home::at(&here.join("mine")));
+        assert_eq!(
+            at(&[("HOME", &home), ("STACKED_HOME", Path::new("mine"))]),
+            Home::at(&here.join("mine"))
+        );
         // A file named is that one, the other in the folder.
-        let (settings, state) = (tmp.path().join("settings.toml"), tmp.path().join("kept.json"));
+        let (settings, state) = (
+            tmp.path().join("settings.toml"),
+            tmp.path().join("kept.json"),
+        );
         let h = at(&[("HOME", &home), ("STACKED_CONFIG", &settings)]);
-        assert_eq!((h.config, h.state), (settings.clone(), home.join(".stacked/state.json")));
-        let h = at(&[("HOME", &home), ("STACKED_HOME", &elsewhere), ("STACKED_APP_STATE", &state)]);
-        assert_eq!((h.dir, h.config, h.state), (elsewhere.clone(), elsewhere.join("config.toml"), state.clone()));
+        assert_eq!(
+            (h.config, h.state),
+            (settings.clone(), home.join(".stacked/state.json"))
+        );
+        let h = at(&[
+            ("HOME", &home),
+            ("STACKED_HOME", &elsewhere),
+            ("STACKED_APP_STATE", &state),
+        ]);
+        assert_eq!(
+            (h.dir, h.config, h.state),
+            (
+                elsewhere.clone(),
+                elsewhere.join("config.toml"),
+                state.clone()
+            )
+        );
         // Set to nothing: not set.
         let empty = Path::new("");
-        let h = at(&[("HOME", &home), ("STACKED_HOME", empty), ("STACKED_CONFIG", empty), ("STACKED_APP_STATE", empty)]);
+        let h = at(&[
+            ("HOME", &home),
+            ("STACKED_HOME", empty),
+            ("STACKED_CONFIG", empty),
+            ("STACKED_APP_STATE", empty),
+        ]);
         assert_eq!(h, Home::at(&home.join(".stacked")));
         // No folder at all: nowhere, but what is named.
         assert_eq!(at(&[]), Home::none());
@@ -318,27 +378,59 @@ mod tests {
     fn the_files_of_before_are_moved_into_the_folder_once_by_a_run_of_yours_and_said() {
         let tmp = tempfile::tempdir().unwrap();
         let state = r#"{"recent": ["/work/a.jsonl"]}"#;
-        let home = home_of(tmp.path(), &[(OLD_CONFIG, "editor = \"hx\"\n"), (OLD_STATE, state)]);
+        let home = home_of(
+            tmp.path(),
+            &[(OLD_CONFIG, "editor = \"hx\"\n"), (OLD_STATE, state)],
+        );
         let new = Home::at(&home.join(".stacked"));
         // As a stacked that stacked runs: read where they are, nothing
         // moved, nothing said.
         let before = listing(&home);
         let (h, said) = resolve(env(&[("HOME", &home)]), false);
-        assert_eq!((h.config, h.state), (home.join(OLD_CONFIG), home.join(OLD_STATE)));
+        assert_eq!(
+            (h.config, h.state),
+            (home.join(OLD_CONFIG), home.join(OLD_STATE))
+        );
         assert!(said.is_empty(), "{said:?}");
         assert_eq!(listing(&home), before);
         // A run of yours: each moved, as it was, and said.
         let (h, said) = resolve(env(&[("HOME", &home)]), true);
         assert_eq!(h, new);
         assert_eq!(said.len(), 2, "{said:?}");
-        assert!(said[0].starts_with(&format!("your settings were moved from {} to {}", home.join(OLD_CONFIG).display(), new.config.display())), "{said:?}");
-        assert!(said[1].contains(&format!("databases opened last was moved from {} to {}", home.join(OLD_STATE).display(), new.state.display())), "{said:?}");
-        assert_eq!(std::fs::read_to_string(&new.config).unwrap(), "editor = \"hx\"\n");
+        assert!(
+            said[0].starts_with(&format!(
+                "your settings were moved from {} to {}",
+                home.join(OLD_CONFIG).display(),
+                new.config.display()
+            )),
+            "{said:?}"
+        );
+        assert!(
+            said[1].contains(&format!(
+                "databases opened last was moved from {} to {}",
+                home.join(OLD_STATE).display(),
+                new.state.display()
+            )),
+            "{said:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&new.config).unwrap(),
+            "editor = \"hx\"\n"
+        );
         assert_eq!(std::fs::read_to_string(&new.state).unwrap(), state);
         // Nothing left where they were: StackED's folder, empty, gone too.
         let now = listing(&home);
         let names: Vec<&str> = now.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, [".stacked", ".stacked/config.toml", ".stacked/state.json", "Library", "Library/Application Support"]);
+        assert_eq!(
+            names,
+            [
+                ".stacked",
+                ".stacked/config.toml",
+                ".stacked/state.json",
+                "Library",
+                "Library/Application Support"
+            ]
+        );
         // Done once: the next run says nothing, and changes nothing.
         let (h, said) = resolve(env(&[("HOME", &home)]), true);
         assert_eq!(h, new);
@@ -363,8 +455,21 @@ mod tests {
         assert_eq!(h, Home::at(&home.join(".stacked")), "the folder's read");
         assert_eq!(listing(&home), before, "neither written over, nor moved");
         assert_eq!(said.len(), 2, "{said:?}");
-        assert!(said[0].starts_with(&format!("{} is no longer read, as stacked reads its settings from {}", home.join(OLD_CONFIG).display(), h.config.display())), "{said:?}");
-        assert!(said[1].starts_with(&format!("{} is no longer read", home.join(OLD_STATE).display())), "{said:?}");
+        assert!(
+            said[0].starts_with(&format!(
+                "{} is no longer read, as stacked reads its settings from {}",
+                home.join(OLD_CONFIG).display(),
+                h.config.display()
+            )),
+            "{said:?}"
+        );
+        assert!(
+            said[1].starts_with(&format!(
+                "{} is no longer read",
+                home.join(OLD_STATE).display()
+            )),
+            "{said:?}"
+        );
         // Said each time, while both are there; by a run of yours alone.
         assert_eq!(resolve(env(&[("HOME", &home)]), true).1, said);
         assert!(resolve(env(&[("HOME", &home)]), false).1.is_empty());
@@ -373,7 +478,10 @@ mod tests {
     #[test]
     fn nothing_is_moved_that_an_override_names_the_place_of() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = home_of(tmp.path(), &[(OLD_CONFIG, "editor = \"hx\"\n"), (OLD_STATE, "{}")]);
+        let home = home_of(
+            tmp.path(),
+            &[(OLD_CONFIG, "editor = \"hx\"\n"), (OLD_STATE, "{}")],
+        );
         let before = listing(&home);
         // The folder named: nothing of the home's moved, nothing said.
         let elsewhere = tmp.path().join("elsewhere");
@@ -385,22 +493,39 @@ mod tests {
         // The settings named: those of before stay; the state moves.
         let settings = tmp.path().join("settings.toml");
         let (h, said) = resolve(env(&[("HOME", &home), ("STACKED_CONFIG", &settings)]), true);
-        assert_eq!((h.config, h.state.clone()), (settings, home.join(".stacked/state.json")));
+        assert_eq!(
+            (h.config, h.state.clone()),
+            (settings, home.join(".stacked/state.json"))
+        );
         assert_eq!(said.len(), 1, "{said:?}");
-        assert!(home.join(OLD_CONFIG).exists() && h.state.exists() && !home.join(OLD_STATE).exists());
+        assert!(
+            home.join(OLD_CONFIG).exists() && h.state.exists() && !home.join(OLD_STATE).exists()
+        );
     }
 
     #[test]
     fn a_link_of_before_is_moved_as_a_link_to_the_same_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = home_of(tmp.path(), &[("dotfiles/stacked.toml", "editor = \"hx\"\n")]);
+        let home = home_of(
+            tmp.path(),
+            &[("dotfiles/stacked.toml", "editor = \"hx\"\n")],
+        );
         // As the home's own folder reads it.
         std::os::unix::fs::symlink("dotfiles/stacked.toml", home.join(OLD_CONFIG)).unwrap();
         let (h, said) = resolve(env(&[("HOME", &home)]), true);
         assert_eq!(said.len(), 1, "{said:?}");
-        assert_eq!(std::fs::read_link(&h.config).unwrap(), home.join("dotfiles/stacked.toml"));
-        assert_eq!(std::fs::read_to_string(&h.config).unwrap(), "editor = \"hx\"\n");
-        assert!(std::fs::symlink_metadata(home.join(OLD_CONFIG)).is_err(), "the link of before gone");
+        assert_eq!(
+            std::fs::read_link(&h.config).unwrap(),
+            home.join("dotfiles/stacked.toml")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&h.config).unwrap(),
+            "editor = \"hx\"\n"
+        );
+        assert!(
+            std::fs::symlink_metadata(home.join(OLD_CONFIG)).is_err(),
+            "the link of before gone"
+        );
     }
 
     #[test]
@@ -413,8 +538,10 @@ mod tests {
         for given in [Home::at(&tmp.path().join("folder")), Home::none()] {
             let mut c = Command::new("true");
             given.pass_on(&mut c);
-            let told: Vec<(String, OsString)> =
-                c.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_owned()))).collect();
+            let told: Vec<(String, OsString)> = c
+                .get_envs()
+                .filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_owned())))
+                .collect();
             let var = |k: &str| match k {
                 "HOME" => Some(home.clone().into_os_string()),
                 _ => told.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()),
@@ -436,11 +563,20 @@ mod tests {
         assert!(listing(tmp.path()).is_empty());
         // Beside a state named elsewhere, whatever its name.
         let state = tmp.path().join("elsewhere/kept.json");
-        let (h, _) = resolve(env(&[("STACKED_HOME", &dir), ("STACKED_APP_STATE", &state)]), true);
+        let (h, _) = resolve(
+            env(&[("STACKED_HOME", &dir), ("STACKED_APP_STATE", &state)]),
+            true,
+        );
         assert_eq!(h.web_token(), tmp.path().join("elsewhere/web-token.json"));
         // The state nowhere: nowhere too, the folder there or not.
         assert_eq!(Home::none().web_token(), Path::new(NOWHERE));
-        let (h, _) = resolve(env(&[("STACKED_HOME", &dir), ("STACKED_APP_STATE", Path::new(NOWHERE))]), true);
+        let (h, _) = resolve(
+            env(&[
+                ("STACKED_HOME", &dir),
+                ("STACKED_APP_STATE", Path::new(NOWHERE)),
+            ]),
+            true,
+        );
         assert_eq!(h.web_token(), Path::new(NOWHERE));
     }
 
