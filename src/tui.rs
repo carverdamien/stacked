@@ -1584,6 +1584,9 @@ pub enum Action {
     /// In the review: your answer to its reply `0` written. (The work goes
     /// back to the agent from the dialog `AskAgent(AskOf::SendBack)` opens.)
     Answer(usize),
+    /// In the review: your reply to comment `0` the work opened written,
+    /// that comment yours from then on, as one you wrote in the review.
+    ReplyOpened(usize),
     /// In the review of a try push's work: your answer to why the agent
     /// selected its task `0` written; every task marked accepted (true), or
     /// rejected.
@@ -1925,6 +1928,9 @@ fn about(action: &Action) -> String {
         }
         Action::CloseAsking(_, false) => "keep this comment open when the review closes; its replies as they were".into(),
         Action::Answer(_) => "answer the agent's reply: the work goes back to the agent with your answer after the reply".into(),
+        Action::ReplyOpened(_) => {
+            "reply to this comment the agent opened: it is a comment you wrote in this review from then on, your reply after it, saved or sent back with the work as you mark it".into()
+        }
         #[cfg(feature = "try-push")]
         Action::AnswerTask(_) => {
             "answer why the agent selected this task: the work goes back to the agent with your answer, and asked as a try push again, the agent selects the tasks again".into()
@@ -7587,7 +7593,7 @@ impl App {
                 } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main) && self.review_on_diff() {
                     out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there.".into());
                 } else {
-                    out.push("Press Enter to accept the part the cursor is on, or, accepted, to put it back to review; Delete to reject it; Space for its menu, to reject it too, or to reply to the agent's reply; → to scroll what it looks like, → again to see it wide, the list out of sight, and ← to come back. On the stack operations, → goes into the stack diff, where Enter on a line goes to it in its patch as the work leaves it, to comment on it.".into());
+                    out.push("Press Enter to accept the part the cursor is on, or, accepted, to put it back to review; Delete to reject it; Space for its menu, to reject it too, or to reply to the agent's reply or to a comment it opened; → to scroll what it looks like, → again to see it wide, the list out of sight, and ← to come back. On the stack operations, → goes into the stack diff, where Enter on a line goes to it in its patch as the work leaves it, to comment on it.".into());
                 }
                 out.extend(self.inter_help());
                 out.extend(self.delete_help());
@@ -9577,6 +9583,7 @@ impl App {
             }
             Action::ReviewCloseStop(rest) => self.review_close(rest, true),
             Action::Answer(k) => self.review_answer(k),
+            Action::ReplyOpened(k) => self.review_reply_opened(k),
             #[cfg(feature = "try-push")]
             Action::AnswerTask(k) => self.review_task_answer(k),
             #[cfg(feature = "try-push")]
@@ -10953,7 +10960,13 @@ impl App {
                     },
                 },
                 Target::Reply { change, id } => {
-                    let n = db.note(change, id).cloned().ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
+                    // In a review, one the work opened: in the stack's
+                    // comments from now on, your reply its next turn.
+                    let opened = || {
+                        let h = db.run(review.as_deref()?)?.held.as_ref()?;
+                        h.opened.iter().find(|n| n.change == *change && n.id == *id).cloned()
+                    };
+                    let n = db.note(change, id).cloned().or_else(opened).ok_or_else(|| crate::db::Error("the comment is gone".into()))?;
                     Note {
                         text: append_turn(&n.text, Role::You, &text, None),
                         failed: None,

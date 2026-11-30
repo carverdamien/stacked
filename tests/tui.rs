@@ -20209,6 +20209,58 @@ fn the_review_marks_its_opened_comments_and_its_replies_apart() {
 }
 
 #[test]
+fn a_comment_the_agent_opened_is_replied_to_in_the_review_and_is_yours_then() {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    answered(&db, "run-1", &notes_of(&db, "s", 0));
+    app.fresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    // On the comment it opened, Space has Reply to it.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "· ✉ message: Bug 1");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert!(items(&app).contains(&("Reply to it".into(), true)), "{:?}", items(&app));
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Reply to it");
+    save(&mut app, "Yes, that too.");
+    // In the stack's comments now, your reply after the agent's turn,
+    // written in the review: no longer the work's to accept or reject.
+    let n = Db::load(&db).unwrap().note(&notes_of(&db, "s", 0)[0].change, "agent:run-1:0").cloned().expect("in the comments");
+    assert!(n.text.contains("And the title?") && n.text.find("And the title?") < n.text.find("Yes, that too."), "{}", n.text);
+    assert_eq!(n.review.as_deref(), Some("run-1"));
+    let screen = draw(&mut app);
+    assert!(!screen.contains(" comments opened"), "{screen}");
+    assert!(screen.contains("✎ save · ✉ message: Bug 1"), "{screen}");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    let all: Vec<String> = items(&app).into_iter().map(|(l, _)| l).collect();
+    assert!(!all.iter().any(|l| l == "Mark all opened comments accepted"), "{all:?}");
+    keys(&mut app, &[KeyCode::Esc]);
+    // Taken back, it is closed, and the work's again.
+    down_to_review(&mut app, "✎ save");
+    choose(&mut app, "Take it back");
+    assert!(Db::load(&db).unwrap().note(&n.change, &n.id).is_none());
+    assert!(draw(&mut app).contains(" comments opened"));
+    // Replied to again and saved: the review closes with it as you wrote it,
+    // the work's copy not written over it.
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "· ✉ message: Bug 1");
+    choose(&mut app, "Reply to it");
+    save(&mut app, "Yes, that too.");
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    choose(&mut app, "Mark all replies accepted");
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Close review");
+    assert_eq!(app.screen, Screen::Main, "{}", app.status);
+    let n = Db::load(&db).unwrap().note(&n.change, &n.id).cloned().expect("still open");
+    assert!(n.text.contains("And the title?") && n.text.contains("Yes, that too."), "{}", n.text);
+}
+
+#[test]
 fn the_banner_has_read_only_then_edits_then_comments_each_the_one_to_review_first() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();

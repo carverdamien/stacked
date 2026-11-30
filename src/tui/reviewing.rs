@@ -1319,7 +1319,8 @@ impl App {
                     ..n.clone()
                 })
                 .collect();
-            notes.extend(h.opened.iter().filter(|n| n.change == p.change).cloned());
+            let replied = crate::held::replied_opened(&self.db, r);
+            notes.extend(h.opened.iter().enumerate().filter(|(k, n)| n.change == p.change && !replied.contains(k)).map(|(_, n)| n.clone()));
         }
         let mut deco = Deco {
             pointed: self.pointed_of(&notes),
@@ -1424,9 +1425,10 @@ impl App {
             (None, Some(true)) => self.edit_mine(p.change, id, Focus::Diff),
             (None, Some(false)) => self.write(Target::Reply { change: p.change, id }, Focus::Diff, ""),
             // Not written yet: one the work opened.
-            (None, None) => {
-                self.status = "the work opened this comment: it is accepted or rejected in the list, with the comments the work opened".into();
-            }
+            (None, None) => match self.work(&rv.run).and_then(|(_, h)| h.opened.iter().position(|n| n.change == p.change && n.id == id)) {
+                Some(k) => self.review_reply_opened(k),
+                None => self.status = "this comment is gone".into(),
+            },
         }
     }
 
@@ -1450,6 +1452,18 @@ impl App {
         }
         let was = self.work(&run).and_then(|(_, h)| h.replies.get(k)?.answer.clone()).unwrap_or_default();
         self.write(Target::Answer { run, k }, Focus::Diff, &was);
+    }
+
+    /// Your reply to comment `k` the work opened, written in the review:
+    /// saved, the comment is in the stack's comments, your reply its next
+    /// turn, a comment you wrote in the review from then on.
+    pub(super) fn review_reply_opened(&mut self, k: usize) {
+        if !self.review_writable() {
+            self.status = "only the agent's work goes back to the agent with your comments: this work is not the agent's".into();
+            return;
+        }
+        let Some(n) = self.reviewing.as_ref().and_then(|rv| self.work(&rv.run)).and_then(|(_, h)| h.opened.get(k).cloned()) else { return };
+        self.write(Target::Reply { change: n.change, id: n.id }, Focus::Diff, "");
     }
 
     /// Your answer to why the agent selected task `k` of the try push work,
@@ -2023,7 +2037,8 @@ impl App {
             if held.contains(c.as_str()) {
                 continue;
             }
-            let opened = if pulled { 0 } else { h.opened.iter().filter(|o| o.change == *c).count() };
+            // One you replied to is among the patch's comments already.
+            let opened = if pulled { 0 } else { h.opened.iter().filter(|o| o.change == *c && self.db.note(&o.change, &o.id).is_none()).count() };
             let n = self.db.notes(c).len() + opened;
             if n > 0 {
                 out.insert(c.clone(), n);
@@ -4265,6 +4280,13 @@ impl App {
             let busy = h.replies.get(k).is_some_and(|rp| ask::following(&self.db, &rv.run).contains(&(rp.change.clone(), rp.id.clone())));
             let item = Item::new(if answered { "Edit your answer to it" } else { "Reply to it" }, Action::Answer(k));
             items.push(item.when(h.last_reply(k) && !busy));
+        }
+        // A comment the agent opened, to reply to: yours from then on, as a
+        // comment you write in the review is.
+        if self.review_writable()
+            && let Some(Part::Opened(k)) = lines.get(rv.sel).and_then(|l| l.part)
+        {
+            items.push(Item::new("Reply to it", Action::ReplyOpened(k)));
         }
         // A try push's task: why the agent selected it, answered, the work
         // goes back to the agent.

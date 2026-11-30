@@ -504,6 +504,11 @@ name, Space has `Comment on this line` (`Comment on this file`), which
 writes the same comment, here or in $EDITOR as the item's choice picks, as
 in the main view. On a reply in the list, Space has `Reply to it`, your answer
 to follow the reply in its thread (`Edit your answer to it` once written).
+On a comment the agent opened, Space has `Reply to it` too, and Enter on
+it in the patch as the work leaves it writes the same: saved, the comment
+is in the stack's comments from then on, your reply its next turn, a
+comment you wrote in the review, no longer the work's to accept or reject.
+Taken back, it is closed, and the work's again, to accept or reject.
 Nothing written there asks the agent at once, and the list shows it under
 `what you wrote`, each line marked `✎ save`, as it is when written, or
 `⟲ send back`: on one of its lines, the right pane shows it where it would

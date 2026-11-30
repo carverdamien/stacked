@@ -812,7 +812,27 @@ pub fn change_waiting<'a>(db: &'a Db, name: &str) -> Option<&'a Run> {
 pub fn parts_left(db: &Db, r: &Run) -> Vec<Part> {
     let Some(h) = &r.held else { return vec![] };
     let taken = db.review(&r.id).map(|v| v.taken.clone()).unwrap_or_default();
-    h.parts().into_iter().filter(|p| !matches!(p, Part::Reply(k) if taken.contains(k))).collect()
+    let replied = replied_opened(db, r);
+    h.parts()
+        .into_iter()
+        .filter(|p| !matches!(p, Part::Reply(k) if taken.contains(k)))
+        .filter(|p| !matches!(p, Part::Opened(k) if replied.contains(k)))
+        .collect()
+}
+
+/// The comments the work run `r` opened that you replied to in its review,
+/// by their places among them: each is in the stack's comments already,
+/// your reply its last turn, a comment you wrote in the review, saved or
+/// sent back as you mark it; no longer the work's to accept or reject.
+/// Taken back, it is closed, and the work's again.
+pub fn replied_opened(db: &Db, r: &Run) -> HashSet<usize> {
+    let Some(h) = &r.held else { return HashSet::new() };
+    h.opened
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| db.note(&n.change, &n.id).is_some_and(|d| d.review.as_deref() == Some(r.id.as_str())))
+        .map(|(k, _)| k)
+        .collect()
 }
 
 /// What is left to review of the work run `r` holds, said: its parts not
@@ -1487,8 +1507,9 @@ pub fn send_back(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>) -> Resul
             apply_reply(db, &r.stack, rp)?;
         }
     }
+    let replied = replied_opened(db, &r);
     for (k, n) in h.opened.iter().enumerate() {
-        if marks.get(&Part::Opened(k).key()) != Some(&false) {
+        if marks.get(&Part::Opened(k).key()) != Some(&false) && !replied.contains(&k) {
             db.set_note(Note { time: now(), ..n.clone() })?;
         }
     }
@@ -2027,8 +2048,10 @@ pub fn close_with(db: &mut Db, id: &str, marks: &BTreeMap<String, bool>, rest: O
     // its stack gone, as a whole.
     let ops = crate::operations::of_review(db, &r, &h).filter(|o| !o.whole());
     let mut all = BTreeMap::new();
+    // One the work opened that you replied to is yours, not the work's.
+    let replied = replied_opened(db, &r);
     for p in h.parts() {
-        if matches!(p, Part::Reply(k) if v.taken.contains(&k)) {
+        if matches!(p, Part::Reply(k) if v.taken.contains(&k)) || matches!(p, Part::Opened(k) if replied.contains(&k)) {
             continue;
         }
         let unmarked = || err("not every part is marked yet: mark each, or accept or reject all that remain");
