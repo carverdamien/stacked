@@ -15,7 +15,9 @@
 //! (`Spot::marked`), marks the line then under the mouse. A place with no
 //! cursor in it, a text on a screen of its own or the pane beside the one
 //! the cursor is in, scrolls alone, and stays where the wheel left it
-//! until the next key, which brings what it picked back into sight.
+//! until the next key, which brings what it picked back into sight; so do
+//! the review's pane on the right and a submit's review, which draw no
+//! line a click picks.
 
 use super::*;
 
@@ -174,22 +176,10 @@ fn row_kind(spot: Spot) -> bool {
             | Spot::HistRow(_)
             | Spot::BannerLine(_)
             | Spot::ReviewLine(_)
-            | Spot::ReviewRow(_)
-            | Spot::ReviewStop(_)
             | Spot::Found(_)
             | Spot::WhyLine(_)
             | Spot::Setting(..)
-    ) || submit_line(spot)
-}
-
-/// Whether `spot` is a line of what a submit sends, for your review.
-fn submit_line(spot: Spot) -> bool {
-    #[cfg(feature = "moz-phab")]
-    if matches!(spot, Spot::SubmitLine(_)) {
-        return true;
-    }
-    let _ = spot;
-    false
+    )
 }
 
 /// `top` moved `n` lines down (up, below 0): from 0 to `last` at most.

@@ -981,8 +981,6 @@ impl App {
                 true => put_parts(buf, area, 0, y + 1, lw, &on_cursor_parts(&sub.lines[k])),
                 false => put_parts(buf, area, 0, y + 1, lw, &sub.lines[k]),
             }
-            // What a click there picks, as the arrows would.
-            spot_in(&self.spots, area, (0, y + 1, lw, 1), Spot::SubmitLine(k));
         }
         self.pane_bar(Wheeled::Submit, area, buf.area, (1, rows_h), shown);
     }

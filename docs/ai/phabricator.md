@@ -689,9 +689,7 @@ changes as version 2 of patch 3, but it was made on the patches below
 patch 3 as they were before, and it no longer applies on them as they are
 now, so a new diff of patch 3 is sent, made on them.`), and the code is
 then each file as that version leaves it, then as the patch does, both on
-the patches below it as they are now. ↑↓ (pgup pgdn home end) scroll;
-in the browser and in StackED, a click picks a line, and the wheel
-scrolls the lines under the cursor, which stays on its line. 1
+the patches below it as they are now. ↑↓ (pgup pgdn home end) scroll. 1
 opens the dialog of the views of the interdiffs (The editor, above), as
 on every screen of them, and the code is drawn in the view it sets.
 Compared as two diffs, it is drawn as the screen of what differs from
