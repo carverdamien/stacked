@@ -2979,10 +2979,6 @@ pub struct App {
     /// What each part of the screen showed when it was last drawn, for a
     /// click: drawn later, on top.
     spots: std::cell::RefCell<Vec<(Rect, Spot)>>,
-    /// Where a row scrolled past is pinned over the rest, the patch's title
-    /// on the middle's first line: a line the wheel's cursor does not stay
-    /// on, the rows moving under it (`wheel::kept_row`).
-    pinned: std::cell::RefCell<Vec<Rect>>,
     /// Where the editor box was last drawn, on the screen: the menu Esc
     /// opens goes beside the box, not over it, and a click in the box puts
     /// the cursor where the click is.
@@ -3619,7 +3615,6 @@ impl App {
             on_added_memo: std::cell::RefCell::new(None),
             hist_memo: std::cell::RefCell::new(None),
             spots: std::cell::RefCell::new(Vec::new()),
-            pinned: std::cell::RefCell::new(Vec::new()),
             edit_box: std::cell::Cell::new(None),
             areas: std::cell::RefCell::new(Vec::new()),
             drawn: None,
@@ -6584,20 +6579,6 @@ impl App {
         }
         self.caught_up();
         self.undrawn = true;
-        // PgUp and PgDn scroll a page as the wheel does: the content moves,
-        // the cursor stays on its row of the screen; where it can move no
-        // further, the cursor goes a page, as it ever did.
-        if k.modifiers.is_empty()
-            && let Some(n) = match k.code {
-                KeyCode::PageUp => Some(-1),
-                KeyCode::PageDown => Some(1),
-                _ => None,
-            }
-            && self.kept_here(Turned::Pages(n))
-        {
-            self.status.clear();
-            return Effect::None;
-        }
         // The search reads every key: ? and space are typed.
         if self.screen == Screen::Search && matches!(self.mode, Mode::Normal) {
             self.status.clear();
@@ -14145,7 +14126,6 @@ impl App {
         }
         self.edit_box.set(None);
         self.spots.borrow_mut().clear();
-        self.pinned.borrow_mut().clear();
         self.areas.borrow_mut().clear();
         self.scrolls.borrow_mut().clear();
         self.bar.set(None);
@@ -16318,9 +16298,6 @@ impl App {
             color::header(),
         );
         self.spot(area, (0, 0, w), self.row_spot(t));
-        self.pinned
-            .borrow_mut()
-            .push(Rect::new(area.x, area.y, w as u16, 1));
     }
 
     /// Row `i` at `(x, y)`, `w` wide: in the reading mode after its margin,

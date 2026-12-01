@@ -2,22 +2,15 @@
 //! under the mouse and the lines it turned (`App::wheel`); a terminal sends
 //! none. While the mouse is in use, from a movement of it or a click until
 //! the next key, the wheel scrolls the pane or the box drawn under the
-//! mouse; else the pane the cursor is in. Its view moves by the lines
-//! turned, and stops at its first and its last lines, as the arrows stop
-//! it. The cursor in it stays on its line of the screen, the lines moving
-//! under it: what the view brings there is picked, as a click there picks
-//! it (`App::kept_row`); a pane's header, over its lines, is not one the
-//! cursor stays on. Where the lines move no further, the cursor goes on,
-//! as ↑↓ take it, while the mouse is not in use. PgUp and PgDn scroll a
-//! page so too. Where the cursor follows the mouse, it then goes on the
-//! line under the mouse, as the mouse over that line puts it; a side pane
-//! or a list, where the mouse only marks the line under it
-//! (`Spot::marked`), marks the line then under the mouse. A place with no
-//! cursor in it, a text on a screen of its own or the pane beside the one
-//! the cursor is in, scrolls alone, and stays where the wheel left it
-//! until the next key, which brings what it picked back into sight; so do
-//! the review's pane on the right and a submit's review, which draw no
-//! line a click picks.
+//! mouse: its view moves by the lines turned, and stops at its first and
+//! its last lines, as the arrows stop it. Where the cursor follows the
+//! mouse, the cursor goes on the line then under the mouse, as the mouse
+//! over that line puts it; a side pane or a list, where the mouse only
+//! marks the line under it (`Spot::marked`), keeps what it picked, in sight
+//! or not, and the line then under the mouse is marked. Each place stays
+//! where the wheel left it until the next key, which brings what it picked
+//! back into sight. While the mouse is not in use, the wheel is ↑↓ where
+//! the cursor is, as it ever was, until the mouse moves again.
 
 use super::*;
 
@@ -151,37 +144,6 @@ impl Wheeled {
     }
 }
 
-/// The lines `turned` is in `area`: a page its height, a line less.
-fn lines_of(turned: Turned, area: Rect) -> isize {
-    let page = (area.height as isize - 1).max(1);
-    match turned {
-        Turned::Lines(n) => n as isize,
-        Turned::Pages(n) => n as isize * page,
-    }
-}
-
-/// Whether `spot` is a line a cursor goes on, one of a pane's or a list's
-/// rows, which a click picks: not a box, a button, nor a pane's header,
-/// the stack's line over the patches or the comments' over them, which
-/// the rows scroll under.
-fn row_kind(spot: Spot) -> bool {
-    matches!(
-        spot,
-        Spot::Patch(Some(_))
-            | Spot::File(_)
-            | Spot::HeadRow
-            | Spot::Row(_)
-            | Spot::Note(_)
-            | Spot::Pick(_)
-            | Spot::HistRow(_)
-            | Spot::BannerLine(_)
-            | Spot::ReviewLine(_)
-            | Spot::Found(_)
-            | Spot::WhyLine(_)
-            | Spot::Setting(..)
-    )
-}
-
 /// `top` moved `n` lines down (up, below 0): from 0 to `last` at most.
 pub(super) fn moved(top: usize, n: isize, last: usize) -> usize {
     top.saturating_add_signed(n).min(last)
@@ -263,12 +225,6 @@ impl App {
     /// page, as those keys are, where the cursor is.
     pub fn wheel(&mut self, at: Option<(u16, u16)>, turned: Turned) -> Effect {
         if !self.mouse {
-            // The content moves, the cursor on its row of the screen
-            // (`kept_row`); where it cannot, ↑↓ as ever.
-            self.drawn_again();
-            if self.kept_here(turned) {
-                return Effect::None;
-            }
             let (n, up, down) = match turned {
                 Turned::Lines(n) => (n, KeyCode::Up, KeyCode::Down),
                 Turned::Pages(n) => (n, KeyCode::PageUp, KeyCode::PageDown),
@@ -291,120 +247,20 @@ impl App {
         let Some((place, area)) = self.scrolled_at(x, y) else {
             return Effect::None;
         };
-        if !self.kept_row(place, area, turned) {
-            self.scroll(place, lines_of(turned, area));
-            self.undrawn = true;
-            self.drawn_again();
-            self.wheel_turn.set(None);
-        }
+        // A page: the place's height, a line less.
+        let page = (area.height as isize - 1).max(1);
+        let lines = match turned {
+            Turned::Lines(n) => n as isize,
+            Turned::Pages(n) => n as isize * page,
+        };
+        self.scroll(place, lines);
+        self.undrawn = true;
+        self.drawn_again();
+        self.wheel_turn.set(None);
         // What is under the mouse now: marked, or picked, as the mouse over
         // it marks it or picks it.
         self.hover(x, y);
         Effect::None
-    }
-
-    /// The place the cursor is in scrolled `turned`, the cursor kept on its
-    /// row of the screen (`kept_row`): for the wheel while the mouse is not
-    /// in use, and for PgUp and PgDn. Whether it was.
-    pub(super) fn kept_here(&mut self, turned: Turned) -> bool {
-        if !matches!(self.mode, Mode::Normal) {
-            return false;
-        }
-        let Some((rect, _)) = self.cursor_spot(None) else {
-            return false;
-        };
-        let Some((place, area)) = self.scrolled_at(rect.x, rect.y) else {
-            return false;
-        };
-        if self.barred() != Some(place) {
-            return false;
-        }
-        self.kept_row(place, area, turned)
-    }
-
-    /// `place`, drawn at `area`, scrolled `turned`, and its cursor kept on
-    /// the row of the screen it was on: what the content moved under it
-    /// picked, as a click there picks it. Whether it was: not where the
-    /// place has no cursor drawn in it, nor where its content can move no
-    /// further that way, where it is left as it was.
-    fn kept_row(&mut self, place: Wheeled, area: Rect, turned: Turned) -> bool {
-        if !matches!(self.mode, Mode::Normal) || place.stays().is_none() {
-            return false;
-        }
-        let Some((rect, _)) = self.cursor_spot(Some(area)) else {
-            return false;
-        };
-        let before = self.spots_in(area);
-        let wheeled = self.wheeled.clone();
-        self.scroll(place, lines_of(turned, area));
-        self.undrawn = true;
-        self.drawn_again();
-        self.wheel_turn.set(None);
-        if self.spots_in(area) == before {
-            // At its end: nothing moved.
-            self.wheeled = wheeled;
-            self.undrawn = true;
-            return false;
-        }
-        if let Some(spot) = self.row_spot_near(area, rect) {
-            self.pick_spot(spot);
-        }
-        self.undrawn = true;
-        true
-    }
-
-    /// Where the cursor was last drawn, and on what, in `area` or
-    /// anywhere: its first line.
-    fn cursor_spot(&self, area: Option<Rect>) -> Option<(Rect, Spot)> {
-        let pinned = self.pinned.borrow();
-        self.spots
-            .borrow()
-            .iter()
-            .filter(|(r, s)| {
-                area.is_none_or(|a| a.contains(ratatui::layout::Position::new(r.x, r.y)))
-                    && !pinned.contains(r)
-                    && row_kind(*s)
-                    && self.on(*s)
-            })
-            .min_by_key(|(r, _)| (r.y, r.x))
-            .copied()
-    }
-
-    /// What was drawn in `area`, where, when the screen was last drawn:
-    /// but a row pinned over the rest (`pinned`).
-    fn spots_in(&self, area: Rect) -> Vec<(Rect, Spot)> {
-        let pinned = self.pinned.borrow();
-        self.spots
-            .borrow()
-            .iter()
-            .filter(|(r, _)| {
-                area.contains(ratatui::layout::Position::new(r.x, r.y)) && !pinned.contains(r)
-            })
-            .copied()
-            .collect()
-    }
-
-    /// The line drawn in `area` on the row of `at`, at its column if one
-    /// is, else on the nearest row that has one, a line the cursor goes on.
-    fn row_spot_near(&self, area: Rect, at: Rect) -> Option<Spot> {
-        let spots = self.spots_in(area);
-        let on_row = |y: u16| {
-            let mut on = spots
-                .iter()
-                .rev()
-                .filter(|(r, s)| row_kind(*s) && y >= r.y && y < r.y + r.height);
-            let first = on.clone().next().map(|(_, s)| *s);
-            on.find(|(r, _)| at.x >= r.x && at.x < r.x + r.width)
-                .map(|(_, s)| *s)
-                .or(first)
-        };
-        (0..area.height).find_map(|d| {
-            [at.y.checked_add(d), at.y.checked_sub(d)]
-                .into_iter()
-                .flatten()
-                .filter(|y| *y >= area.y && *y < area.y + area.height)
-                .find_map(on_row)
-        })
     }
 
     /// The screen drawn again away from the terminal, at the size it was

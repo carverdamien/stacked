@@ -326,7 +326,7 @@ list marks it, underlined, and picks nothing, the pane on the right going
 on showing the line picked, scrolled as it was: a click picks the line,
 the pane on the right showing it from its first line, and a second click
 on it is Enter, into that pane. The wheel over the list scrolls it, the
-cursor staying on its line of the screen, the line now there picked.
+line picked staying picked, in sight or not, until a key.
 
 `Reconcile with HEAD`, in the menu of each patch marked and of HEAD's
 line, takes the commits' messages into the stack: each patch marked, `≠` or
@@ -737,10 +737,7 @@ the help then names those:
 
 - The arrows move. ↑↓ go through the patches (the header is above the
   first), the lines of the patch, or the comments (their header above the
-  first); home and end go further. Pgup and pgdn scroll a page, as the
-  wheel does: the lines move under the cursor, which stays on its line of
-  the screen, a pane's header aside, and once they can move no further,
-  the cursor goes the rest of the way. A pane longer than the
+  first); pgup, pgdn, home and end go further. A pane longer than the
   screen stays as it is while the cursor moves within it, and scrolls
   only once the cursor would go past its top line or its bottom one, as
   far as it takes to show what the cursor goes to whole (a patch whose

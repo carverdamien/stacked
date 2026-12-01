@@ -721,31 +721,20 @@ fn the_wheel_scrolls_the_side_pane_under_the_mouse_which_keeps_its_pick_until_a_
         (Focus::List, 0, Some(0)),
         "{rows:#?}"
     );
-    // After a key, the wheel scrolls where the cursor is, wherever the
-    // mouse is: two lines down over the middle, the patches two further,
-    // the cursor on the line it was on, patch 3 now.
+    // After a key, the wheel is ↑↓ where the cursor is, wherever the mouse
+    // is: two lines down over the middle, two patches down.
     wheel(&mut app, (60, 5), 2);
-    let rows = shown(&mut app);
     assert_eq!((app.focus, app.sel), (Focus::List, 2));
-    assert_eq!((row_of(&rows, 1), row_of(&rows, 3)), (None, Some(0)));
-    // The mouse moved again: the wheel scrolls what is under it, the
-    // cursor in it on its line too, patch 6 now.
+    assert_eq!(row_of(&shown(&mut app), 1), Some(0));
+    // The mouse moved again: the wheel scrolls what is under it.
     app.hover(over.0, over.1);
     wheel(&mut app, over, 3);
     let rows = shown(&mut app);
-    assert_eq!((app.sel, row_of(&rows, 6)), (5, Some(0)), "{rows:#?}");
-    // At the list's end, where the patches move no further, the cursor
-    // goes on, as ↓ takes it.
-    key(&mut app, KeyCode::End);
-    shown(&mut app);
-    key(&mut app, KeyCode::Up);
-    shown(&mut app);
-    wheel(&mut app, (60, 5), 1);
-    assert_eq!(app.sel, 19);
+    assert_eq!((app.sel, row_of(&rows, 4)), (2, Some(0)), "{rows:#?}");
 }
 
 #[test]
-fn the_wheel_scrolls_the_comments_pane_the_cursor_on_its_line_of_the_screen() {
+fn the_wheel_scrolls_the_comments_pane_which_keeps_the_comment_picked_until_a_key() {
     let (_tmp, db, _src) = setup();
     for k in 1..=12 {
         stack_note(&db, &format!("n{k:02}"), &format!("comment number {k:02}"));
@@ -768,8 +757,8 @@ fn the_wheel_scrolls_the_comments_pane_the_cursor_on_its_line_of_the_screen() {
     app.hover(over.0, over.1);
     assert_eq!((app.hovered, app.note_sel), (Some(Spot::Note(1)), 0));
     // Four lines down: two comments further, the pane from the third, the
-    // one now under the mouse marked, the fourth; the cursor on the lines
-    // it was on, on the third now.
+    // one now under the mouse marked, the fourth; the first picked still,
+    // out of sight.
     wheel(&mut app, over, 4);
     let rows = shown(&mut app);
     assert_eq!(
@@ -782,26 +771,23 @@ fn the_wheel_scrolls_the_comments_pane_the_cursor_on_its_line_of_the_screen() {
     );
     assert_eq!(
         (app.hovered, app.note_sel, app.focus),
-        (Some(Spot::Note(3)), 2, Focus::Notes)
+        (Some(Spot::Note(3)), 0, Focus::Notes)
     );
-    // No further than the last on the bottom lines, nor up past the first,
-    // the cursor on the pane's top lines.
+    // No further than the last on the bottom lines, nor up past the first.
     wheel(&mut app, over, 40);
-    let rows = shown(&mut app);
-    assert_eq!(row_with(&rows, &said(&app, 11)), Some(7));
-    assert_eq!(row_with(&rows, &said(&app, app.note_sel)), Some(1));
+    assert_eq!(row_with(&shown(&mut app), &said(&app, 11)), Some(7));
     wheel(&mut app, over, -40);
     assert_eq!(row_with(&shown(&mut app), &said(&app, 0)), Some(1));
-    assert_eq!(app.note_sel, 0);
-    // The next key moves the cursor from there: ↓ picks the second.
+    // Scrolled past it again, the next key brings what is picked back into
+    // sight, as the pane keeps it in sight: ↓ picks the second, on the
+    // pane's top lines.
     wheel(&mut app, over, 6);
     assert_eq!(row_with(&shown(&mut app), &said(&app, 0)), None);
-    assert_eq!(app.note_sel, 3);
     key(&mut app, KeyCode::Down);
     let rows = shown(&mut app);
     assert_eq!(
-        (app.note_sel, row_with(&rows, &said(&app, 4))),
-        (4, Some(3)),
+        (app.note_sel, row_with(&rows, &said(&app, 1))),
+        (1, Some(1)),
         "{rows:#?}"
     );
 }
@@ -868,50 +854,25 @@ fn the_wheel_scrolls_the_middle_under_the_mouse_its_cursor_on_the_line_then_unde
     wheel(&mut app, (40, 0), 3);
     wheel(&mut app, (40, 11), 3);
     assert_eq!((app.top, app.cursor, app.sel), (0, 4, 0));
-    // After a key, the wheel scrolls where the cursor is, wherever the
-    // mouse is: over the patches pane, the middle two lines down, the
-    // cursor on the line of the screen it was on, a row further.
+    // After a key, the wheel is ↑↓ where the cursor is, wherever the mouse
+    // is: over the patches pane, two rows down the middle.
     key(&mut app, KeyCode::Up);
-    let screen = draw_sized(&mut app, 120, 12);
-    let on = |screen: &str| line_at(screen, MIDDLE, 88, 4);
-    assert_eq!(on(&screen), app.rows[3].text.trim_end(), "{screen}");
+    draw_sized(&mut app, 120, 12);
     wheel(&mut app, (5, 3), 2);
-    let screen = draw_sized(&mut app, 120, 12);
-    assert_eq!((app.focus, app.top, app.sel), (Focus::Diff, 2, 0));
-    assert!(app.cursor > 3, "{}", app.cursor);
-    assert_eq!(
-        on(&screen),
-        app.rows[app.cursor].text.trim_end(),
-        "{screen}"
-    );
+    assert_eq!((app.focus, app.cursor, app.sel), (Focus::Diff, 5, 0));
     // The mouse moved again: over the patches pane, which has nothing to
     // scroll, the wheel does nothing.
-    let (cursor, top) = (app.cursor, app.top);
     app.hover(5, 3);
     wheel(&mut app, (5, 3), 2);
     assert_eq!(
         (app.focus, app.cursor, app.sel, app.top),
-        (Focus::Diff, cursor, 0, top)
+        (Focus::Diff, 5, 0, 0)
     );
-    // After a key, a wheel that turns in pages is pgdn where the cursor is:
-    // a page further, the cursor on its line of the screen, or under the
-    // patch's title pinned over it; at the end, where the middle moves no
-    // further, the cursor goes a page.
-    key(&mut app, KeyCode::Home);
+    // After a key, a wheel that turns in pages is pgdn where the cursor is.
+    key(&mut app, KeyCode::Up);
     draw_sized(&mut app, 120, 12);
     app.wheel(Some((5, 3)), Turned::Pages(1));
-    let screen = draw_sized(&mut app, 120, 12);
-    assert_eq!(app.top, end.min(9));
-    assert_eq!(
-        line_at(&screen, MIDDLE, 88, 2),
-        app.rows[app.cursor].text.trim_end(),
-        "{screen}"
-    );
-    for _ in 0..20 {
-        app.wheel(Some((5, 3)), Turned::Pages(1));
-        draw_sized(&mut app, 120, 12);
-    }
-    assert_eq!(app.cursor, app.rows.len() - 1);
+    assert_eq!(app.cursor, (4 + 9).min(app.rows.len() - 1));
 }
 
 #[test]
@@ -1122,13 +1083,13 @@ fn the_wheel_scrolls_history_s_list_and_stack_diff_the_tree_and_a_text_each_unde
     app.hover(5, 4);
     assert_eq!((app.pick, app.hovered), (0, Some(Spot::Pick(2))));
     // Three lines down: the record now under the mouse marked, the sixth;
-    // no further than the oldest on the bottom line. The cursor on the line
-    // of the screen it was on, the list's first, the record there picked.
+    // no further than the oldest on the bottom line. The newest picked
+    // still, out of sight.
     wheel(&mut app, (5, 4), 3);
-    assert_eq!((app.pick, app.hovered), (3, Some(Spot::Pick(5))));
+    assert_eq!((app.pick, app.hovered), (0, Some(Spot::Pick(5))));
     let n = app.history().len();
     wheel(&mut app, (5, 4), 100);
-    assert_eq!((app.pick, app.hovered), (n - 9, Some(Spot::Pick(n - 7))));
+    assert_eq!((app.pick, app.hovered), (0, Some(Spot::Pick(n - 7))));
     // A click picks it, and a second goes to it in the tree, which has its
     // own pick in sight: what the wheel did on the history is the history's.
     let rev = app.history()[n - 7].to.unwrap();
@@ -1163,14 +1124,14 @@ fn the_wheel_scrolls_history_s_list_and_stack_diff_the_tree_and_a_text_each_unde
     assert_eq!(app.hist_cursor, lines - 8 + 2);
     // Enter on it in the list goes to it, in the tree, as ever; there, from
     // its top, the wheel scrolls the tree, the node under the mouse marked,
-    // the cursor on the line of the screen it was on, the first.
+    // the first picked still.
     keys(&mut app, &[KeyCode::Left, KeyCode::Enter]);
     key(&mut app, KeyCode::Home);
     draw_sized(&mut app, 120, 12);
     assert_eq!((app.screen, app.pick), (Screen::Tree, 0));
     app.hover(5, 3);
     wheel(&mut app, (5, 3), 3);
-    assert_eq!((app.pick, app.hovered), (3, Some(Spot::Pick(5))));
+    assert_eq!((app.pick, app.hovered), (0, Some(Spot::Pick(5))));
     // What the import changed, on a screen of its own: the wheel scrolls it,
     // as far as the arrows go, its last line the first shown.
     key(&mut app, KeyCode::End);
@@ -1282,7 +1243,7 @@ fn the_wheel_scrolls_what_the_question_mark_says_taller_than_its_box_and_nothing
 }
 
 #[test]
-fn the_wheel_scrolls_what_the_search_found_the_match_picked_on_its_line_and_the_one_under_the_mouse_marked()
+fn the_wheel_scrolls_what_the_search_found_the_match_picked_kept_and_the_one_under_the_mouse_marked()
  {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
@@ -1298,15 +1259,11 @@ fn the_wheel_scrolls_what_the_search_found_the_match_picked_on_its_line_and_the_
     app.hover(5, 4);
     assert_eq!((sel(&app), app.hovered), (0, Some(Spot::Found(2))));
     // Three lines down: the match now under the mouse marked; no further
-    // than the last on the bottom line. The cursor on the line of the screen
-    // it was on, the list's first, the match there picked.
+    // than the last on the bottom line. The first picked still.
     wheel(&mut app, (5, 4), 3);
-    assert_eq!((sel(&app), app.hovered), (3, Some(Spot::Found(5))));
+    assert_eq!((sel(&app), app.hovered), (0, Some(Spot::Found(5))));
     wheel(&mut app, (5, 4), 100);
-    assert_eq!(
-        (sel(&app), app.hovered),
-        (found - 8, Some(Spot::Found(found - 6)))
-    );
+    assert_eq!((sel(&app), app.hovered), (0, Some(Spot::Found(found - 6))));
     // Over the search's own line, which does not scroll, nothing.
     wheel(&mut app, (5, 1), -100);
     assert_eq!(app.hovered, Some(Spot::Found(found - 6)));
@@ -1638,9 +1595,9 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_picks_nothing_as_over_the_p
     assert!(matches!(app.mode, Mode::Menu(_)), "{:?}", app.mode);
     keys(&mut app, &[KeyCode::Esc]);
     // On a screen of 8 lines, 5 lines of the list under its title: the wheel
-    // two lines down over it scrolls it, the cursor on the line of the
-    // screen it was on, and the line now under the mouse marked; a key
-    // leaves the cursor there.
+    // two lines down over it scrolls it, keeping what is picked, out of
+    // sight now, and the line now under the mouse marked; a key brings what
+    // is picked back into sight.
     keys(&mut app, &[KeyCode::Home]);
     let small = |app: &mut App| {
         let mut buf = Buffer::empty(Rect::new(0, 0, 120, 8));
@@ -1656,21 +1613,23 @@ fn the_mouse_over_the_review_s_list_marks_a_line_and_picks_nothing_as_over_the_p
             .collect::<Vec<_>>()
     };
     let buf = small(&mut app);
-    let (before, picked, y) = (list(&buf), sel(&app), picked_at(&buf));
-    assert!(y.is_some_and(|y| y < 4), "{:?}", list(&buf));
+    let (before, picked) = (list(&buf), sel(&app));
+    assert!(picked_at(&buf).is_some_and(|y| y < 4), "{:?}", list(&buf));
     app.hover(5, 4);
     wheel(&mut app, (5, 4), 2);
     let buf = small(&mut app);
     assert_eq!(list(&buf)[..3], before[2..]);
-    // The cursor on the line it was on, the line there now picked.
-    assert_eq!(picked_at(&buf), y, "on its line: {:?}", list(&buf));
-    assert!(sel(&app).0 > picked.0, "{:?} after {picked:?}", sel(&app));
+    assert_eq!(
+        (sel(&app), picked_at(&buf)),
+        (picked, None),
+        "kept, out of sight"
+    );
     assert!(
         matches!(app.hovered, Some(Spot::ReviewLine(_)))
             && buf[(5, 4)].modifier.contains(Modifier::UNDERLINED)
     );
     key(&mut app, KeyCode::Char('x'));
-    assert_eq!(picked_at(&small(&mut app)), y);
+    assert!(picked_at(&small(&mut app)).is_some());
 }
 
 /// Whether cell `at` of `buf` is marked as the mouse marks the line it is
@@ -1764,22 +1723,26 @@ fn the_mouse_over_history_s_list_marks_a_record_and_picks_nothing_its_stack_diff
     app.click(5, 4, true);
     assert!(matches!(app.mode, Mode::Menu(_)), "{:?}", app.mode);
     keys(&mut app, &[KeyCode::Esc]);
-    // The wheel three lines down over the list scrolls it, the cursor on
-    // the line it was on, under the mouse: the record there now picked;
-    // a key leaves it there.
+    // The wheel three lines down over the list scrolls it: the record picked
+    // kept, out of sight, and the record now under the mouse marked; a key
+    // brings the one picked back into sight, on the list's first row.
     drawn(&mut app, 12);
     app.hover(5, 4);
     wheel(&mut app, (5, 4), 3);
     let buf = drawn(&mut app, 12);
-    assert_eq!((app.pick, app.hovered), (5, Some(Spot::Pick(5))));
-    assert!(picked_row(&buf, 0, 40, 4), "{}", text_of(&buf));
+    assert_eq!((app.pick, app.hovered), (2, Some(Spot::Pick(5))));
+    assert!(
+        marked_cell(&buf, (5, 4)) && (2..11).all(|y| !picked_row(&buf, 0, 40, y)),
+        "{}",
+        text_of(&buf)
+    );
     key(&mut app, KeyCode::Char('x'));
     let buf = drawn(&mut app, 12);
-    assert!(picked_row(&buf, 0, 40, 4), "{}", text_of(&buf));
+    assert!(picked_row(&buf, 0, 40, 2), "{}", text_of(&buf));
     // A second click on it is Enter: the stack it made, picked in the tree,
     // where the record marked on the history is marked no longer.
-    let rev = app.history()[5].to.unwrap();
-    app.click(5, 4, false);
+    let rev = app.history()[2].to.unwrap();
+    app.click(5, 2, false);
     assert_eq!(app.screen, Screen::Tree);
     let buf = drawn(&mut app, 12);
     let screen = text_of(&buf);
@@ -1825,28 +1788,32 @@ fn the_mouse_over_the_runs_marks_a_run_and_picks_nothing_a_click_picks_it_and_a_
         text_of(&buf)
     );
     assert_eq!(text_of(&buf), screen);
-    // A click picks it. The wheel four lines down over the list scrolls it,
-    // the cursor on the line it was on, under the mouse: the run there now
-    // picked, and marked.
+    // A click picks it. The wheel four lines down over the list scrolls it:
+    // the run picked kept, out of sight, and the run now under the mouse
+    // marked.
     app.click(5, 3, false);
     assert_eq!((app.screen, app.pick), (Screen::Runs, 2));
     drawn(&mut app, 12);
     wheel(&mut app, (5, 3), 4);
     let buf = drawn(&mut app, 12);
-    assert_eq!((app.pick, app.hovered), (6, Some(Spot::Pick(6))));
-    assert!(picked_row(&buf, 0, 100, 3), "{}", text_of(&buf));
-    // A key leaves it there; a second click on it is Enter: what its agent
-    // wrote, on a screen of its own.
-    key(&mut app, KeyCode::Char('x'));
-    let buf = drawn(&mut app, 12);
+    assert_eq!((app.pick, app.hovered), (2, Some(Spot::Pick(6))));
     assert!(
-        picked_row(&buf, 0, 100, 3) && text_of(&buf).contains("said 9"),
+        marked_cell(&buf, (5, 3)) && (1..11).all(|y| !picked_row(&buf, 0, 100, y)),
         "{}",
         text_of(&buf)
     );
-    app.click(5, 3, false);
+    // A key brings it back into sight, on the first row; a second click on
+    // it is Enter: what its agent wrote, on a screen of its own.
+    key(&mut app, KeyCode::Char('x'));
+    let buf = drawn(&mut app, 12);
+    assert!(
+        picked_row(&buf, 0, 100, 1) && text_of(&buf).contains("said 13"),
+        "{}",
+        text_of(&buf)
+    );
+    app.click(5, 1, false);
     assert_eq!(app.screen, Screen::Transcript);
-    assert!(draw(&mut app).contains("→ said 9"), "{}", draw(&mut app));
+    assert!(draw(&mut app).contains("→ said 13"), "{}", draw(&mut app));
 }
 
 #[test]
@@ -1897,26 +1864,27 @@ fn the_mouse_over_the_list_of_why_move_head_does_not_move_head_marks_a_line_and_
     app.click(mine.0, mine.1, false);
     assert_eq!(at(&app), (3, true, 0));
     // Back in the list, on a screen of 8 lines, 5 of its lines under its
-    // title: the wheel four lines down over it scrolls it, the cursor on
-    // the line it was on, under the mouse, the line there now picked; a key
-    // leaves it there.
+    // title: the wheel four lines down over it scrolls it, the line picked
+    // kept, out of sight, and the line now under the mouse marked; a key
+    // brings the line picked back into sight, on the list's first row.
     keys(&mut app, &[KeyCode::Left]);
-    let buf = drawn(&mut app, 8);
-    let y = (2..7)
-        .find(|&y| picked_row(&buf, 0, 40, y))
-        .unwrap_or_else(|| panic!("nothing picked:\n{}", text_of(&buf)));
-    app.hover(5, y);
-    wheel(&mut app, (5, y), 4);
+    drawn(&mut app, 8);
+    app.hover(5, 4);
+    wheel(&mut app, (5, 4), 4);
     let buf = drawn(&mut app, 8);
     assert_eq!(
         (at(&app), app.hovered),
-        ((7, false, 0), Some(Spot::WhyLine(7)))
+        ((3, false, 0), Some(Spot::WhyLine(6)))
     );
-    assert!(picked_row(&buf, 0, 40, y), "{}", text_of(&buf));
+    assert!(
+        marked_cell(&buf, (5, 4)) && (2..7).all(|y| !picked_row(&buf, 0, 40, y)),
+        "{}",
+        text_of(&buf)
+    );
     key(&mut app, KeyCode::Char('x'));
     let buf = drawn(&mut app, 8);
     assert!(
-        picked_row(&buf, 0, 40, y) && line_at(&text_of(&buf), 0, 48, y.into()).ends_with("Mine 6"),
+        picked_row(&buf, 0, 40, 2) && line_at(&text_of(&buf), 0, 48, 2).ends_with("Mine 2"),
         "{}",
         text_of(&buf)
     );
@@ -1952,18 +1920,22 @@ fn the_mouse_over_what_the_search_found_marks_a_match_and_picks_nothing_its_cont
     let buf = drawn(&mut app, 12);
     assert_eq!(sel(&app), 2);
     assert_ne!(beside(&buf, 49, 1..11), shown);
-    // The wheel three lines down over the list scrolls it, the cursor on
-    // the line it was on, under the mouse: the match there now picked; a
-    // key that types nothing leaves it there.
+    // The wheel three lines down over the list scrolls it: the match picked
+    // kept, out of sight, and the match now under the mouse marked; a key
+    // that types nothing brings the match picked back into sight.
     wheel(&mut app, (5, 4), 3);
     let buf = drawn(&mut app, 12);
-    assert_eq!((sel(&app), app.hovered), (5, Some(Spot::Found(5))));
-    assert!(picked_row(&buf, 0, 40, 4), "{}", text_of(&buf));
+    assert_eq!((sel(&app), app.hovered), (2, Some(Spot::Found(5))));
+    assert!(
+        marked_cell(&buf, (5, 4)) && (2..10).all(|y| !picked_row(&buf, 0, 40, y)),
+        "{}",
+        text_of(&buf)
+    );
     key(&mut app, KeyCode::Tab);
     let buf = drawn(&mut app, 12);
-    assert!(picked_row(&buf, 0, 40, 4), "{}", text_of(&buf));
+    assert!(picked_row(&buf, 0, 40, 2), "{}", text_of(&buf));
     // A second click on it is Enter: the patch, at the line it found.
-    app.click(5, 4, false);
+    app.click(5, 2, false);
     assert_eq!(app.screen, Screen::Main);
 }
 
@@ -2812,24 +2784,19 @@ fn the_scroll_bar_follows_the_view_as_the_wheel_scrolls_it_and_as_a_search_jumps
     // The cursor in the patches pane, on patch 1, on a screen of 12 lines.
     let bar = |app: &mut App| thumb_of(&column_of(&draw_sized(app, 120, 12), 30, 2..11));
     assert_eq!(bar(&mut app), Some((0, 4)));
-    // The wheel, the mouse over the pane: as far as its end, the cursor on
-    // the pane's first row, patch 12 there; the bar where the view is, at
-    // the bottom.
+    // The wheel, the mouse over the pane: as far as its end, patch 1 picked
+    // still, out of sight; the bar where the view is, at the bottom.
     let over = at(&draw_sized(&mut app, 120, 12), "Bug 3 - add 3");
     app.hover(over.0, over.1);
     wheel(&mut app, over, 30);
     assert_eq!(
         (app.focus, app.sel, bar(&mut app)),
-        (Focus::List, 11, Some((5, 4)))
+        (Focus::List, 0, Some((5, 4)))
     );
-    // The arrows from there, and the bar with the view: up past the first
-    // row, a line up.
-    key(&mut app, KeyCode::Up);
-    assert_eq!((app.sel, bar(&mut app)), (10, Some((4, 4))));
-    key(&mut app, KeyCode::Home);
+    // A key brings the pick back into sight, and the bar with it: patch 2
+    // on the pane's first row, a line down, a row down.
     key(&mut app, KeyCode::Down);
-    key(&mut app, KeyCode::Down);
-    assert_eq!((app.sel, bar(&mut app)), (1, Some((0, 4))));
+    assert_eq!((app.sel, bar(&mut app)), (1, Some((1, 4))));
     // The search of the middle, on a patch longer than the middle is high:
     // as it jumps to what is typed, a third of the way down the patch, so
     // does the bar; Esc puts both back.
@@ -12598,8 +12565,7 @@ fn choose_unseen(app: &mut App, label: &str) {
 }
 
 #[test]
-fn the_patches_pane_moves_with_the_arrows_only_when_the_cursor_would_leave_it_and_a_page_with_pgdn()
-{
+fn the_patches_pane_moves_only_when_the_cursor_would_leave_it() {
     let (_tmp, db, _src) = long_stack(
         20,
         |k| format!("add {k}"),
@@ -12643,20 +12609,18 @@ fn the_patches_pane_moves_with_the_arrows_only_when_the_cursor_would_leave_it_an
         key(&mut app, KeyCode::Up);
         at(&mut app, k, k.min(12), &format!("up to {k}"));
     }
-    // From the header, a page down or up at a time: the header, over the
-    // list, goes a page, to patch 1; from there, the list moves a page, the
-    // cursor on its line, as far as the list's end, where the cursor goes
-    // the rest of the page; and up again alike.
+    // From the header, a page down or up at a time: the list moves as far
+    // as the cursor needs, no further.
     key(&mut app, KeyCode::Up);
     assert!(app.on_stack);
     shown(&mut app);
     for (code, k, top) in [
         (KeyCode::PageDown, 1, 1),
-        (KeyCode::PageDown, 10, 10),
-        (KeyCode::PageDown, 12, 12),
+        (KeyCode::PageDown, 10, 2),
+        (KeyCode::PageDown, 19, 11),
         (KeyCode::PageDown, 20, 12),
-        (KeyCode::PageUp, 11, 3),
-        (KeyCode::PageUp, 9, 1),
+        (KeyCode::PageUp, 11, 11),
+        (KeyCode::PageUp, 2, 2),
         (KeyCode::PageUp, 1, 1),
         (KeyCode::End, 20, 12),
     ] {
