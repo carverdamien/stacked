@@ -168,19 +168,27 @@ pub fn hunk_key(mode: &str, path: &str, signature: &str, ordinal: usize) -> Stri
     format!("{mode}\0{path}\0{ordinal}\0{}", sha1_12(signature))
 }
 
-/// `@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@`: the old and new starts.
-fn hunk_starts(line: &str) -> Option<(usize, usize)> {
+/// `@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`: the old and new starts,
+/// and how many lines each side has, 1 when the header leaves it out.
+fn hunk_starts(line: &str) -> Option<(usize, usize, usize, usize)> {
     let rest = line.strip_prefix("@@ -")?;
     let (old, rest) = rest.split_once(' ')?;
-    let old: usize = old.split(',').next()?.parse().ok()?;
+    let (old, old_n) = start_and_count(old)?;
     let rest = rest.strip_prefix('+')?;
     let (new, rest) = rest.split_once(' ')?;
-    let mut parts = new.split(',');
+    let (start, new_n) = start_and_count(new)?;
+    rest.starts_with("@@").then_some((old, start, old_n, new_n))
+}
+
+/// `(\d+)(?:,(\d+))?`: a side's start and count, 1 when left out.
+fn start_and_count(side: &str) -> Option<(usize, usize)> {
+    let mut parts = side.split(',');
     let start: usize = parts.next()?.parse().ok()?;
-    if let Some(n) = parts.next() {
-        n.parse::<usize>().ok()?;
-    }
-    rest.starts_with("@@").then_some((old, start))
+    let n = match parts.next() {
+        Some(n) => n.parse().ok()?,
+        None => 1,
+    };
+    Some((start, n))
 }
 
 /// A path as git writes it in a header: bare, or quoted as C would,
@@ -346,6 +354,9 @@ pub fn parse_diff(text: &str, mode: &str) -> Vec<FileDiff> {
     let mut counts: HashMap<(char, String), usize> = HashMap::new();
     let mut in_hunk = false;
     let (mut new_no, mut old_no) = (0usize, 0usize);
+    // The lines the hunk's header says each side has still to come: None
+    // for a header that says nothing readable.
+    let mut left: Option<(usize, usize)> = None;
 
     for (at, line) in text.lines().enumerate() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
@@ -365,7 +376,9 @@ pub fn parse_diff(text: &str, mode: &str) -> Vec<FileDiff> {
             continue;
         };
         if line.starts_with("@@") {
-            let (old_start, new_start) = hunk_starts(line).unwrap_or((0, 0));
+            let parsed = hunk_starts(line);
+            let (old_start, new_start) = parsed.map_or((0, 0), |(o, n, _, _)| (o, n));
+            left = parsed.map(|(_, _, o, n)| (o, n));
             current.hunks.push(Hunk {
                 header: line.into(),
                 new_start,
@@ -388,6 +401,23 @@ pub fn parse_diff(text: &str, mode: &str) -> Vec<FileDiff> {
             continue;
         }
         let origin = line.chars().next().unwrap_or(' ');
+        // A line after all the lines its header counts is in no hunk: as
+        // the empty line a diff from Phabricator may end with, which would
+        // otherwise be read as a line of context the file does not have
+        // there. Only git's `\` line may follow them.
+        if origin != '\\' && left == Some((0, 0)) {
+            continue;
+        }
+        if let Some((o, n)) = &mut left {
+            if origin != '\\' {
+                if origin != '+' {
+                    *o = o.saturating_sub(1);
+                }
+                if origin != '-' {
+                    *n = n.saturating_sub(1);
+                }
+            }
+        }
         let content: String = line.chars().skip(1).collect();
         let slot = (origin, content.clone());
         let ordinal = *counts.get(&slot).unwrap_or(&0);
@@ -496,6 +526,24 @@ diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ 
             .map(|l| &l.key)
             .collect();
         assert_ne!(ys[0], ys[1]);
+    }
+
+    /// An empty line after a hunk's counted lines, as a diff from
+    /// Phabricator may end with, is not a line of context: the file shown
+    /// whole would lose the line after the hunk to it.
+    #[test]
+    fn a_line_past_the_hunks_count_is_in_no_hunk() {
+        let files = parse_diff(&format!("{DIFF}\n"), "unstaged");
+        let lens: Vec<_> = files[0].hunks.iter().map(|h| h.lines.len()).collect();
+        assert_eq!(lens, [4, 4]);
+        // An empty line the count takes in is still one of context.
+        let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n\n-b\n+B\n";
+        let h = &parse_diff(diff, "unstaged")[0].hunks[0];
+        assert_eq!(h.lines.len(), 4);
+        assert_eq!(h.lines[1].origin, ' ');
+        // A count left out is 1.
+        let diff = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+A\n\n";
+        assert_eq!(parse_diff(diff, "unstaged")[0].hunks[0].lines.len(), 2);
     }
 
     #[test]
