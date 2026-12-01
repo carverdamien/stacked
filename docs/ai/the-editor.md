@@ -742,7 +742,14 @@ the help then names those:
   only once the cursor would go past its top line or its bottom one, as
   far as it takes to show what the cursor goes to whole (a patch whose
   title folds, all of its lines): from the top line going up, down to the
-  bottom line going down. ← and → go from pane to
+  bottom line going down. In the terminal, whose wheel is ↑ and ↓, `0`
+  anchors the middle's cursor on its line of the screen: ↑↓, pgup and pgdn
+  then move the code under it, the cursor staying where it is, until the
+  code can go no further, where the cursor goes on to the first row or the
+  last; `0` again frees it. It is said as it changes, and `?` says which it
+  is. Not in the compact view, whose ↑↓ move its panes, nor in StackED or
+  the browser, whose wheel scrolls the pane under the mouse. ← and → go
+  from pane to
   pane, and past the side panes cycle what they show; in the unified view
   split in two (`1`, below), each half of the middle is a pane of its own
   for them. ← on the expanded

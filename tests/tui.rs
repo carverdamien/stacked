@@ -793,6 +793,68 @@ fn the_wheel_scrolls_the_comments_pane_which_keeps_the_comment_picked_until_a_ke
 }
 
 #[test]
+fn in_the_terminal_0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it()
+{
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    app.terminal = true;
+    // On a screen of 12 lines, the middle shows 10 of patch 1's rows: the
+    // line of the screen the cursor is drawn on, and the middle's top.
+    let at = |app: &mut App| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 120, 12));
+        app.draw(&mut buf);
+        let lit = |y: u16| {
+            buf[(MIDDLE as u16 + 2, y)]
+                .modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        };
+        let y = (1..11)
+            .find(|&y| lit(y))
+            .unwrap_or_else(|| panic!("the cursor not drawn: {}", app.cursor));
+        (y, app.top)
+    };
+    keys(&mut app, &[KeyCode::Right]);
+    for _ in 0..3 {
+        key(&mut app, KeyCode::Down);
+        at(&mut app);
+    }
+    let (y, top) = at(&mut app);
+    assert_eq!((app.cursor, top), (3, 0));
+    // Anchored: ↓ moves the code a row up under the cursor, which stays on
+    // its line of the screen; pgdn a page.
+    key(&mut app, KeyCode::Char('0'));
+    assert!(app.anchored);
+    assert!(app.status.contains("anchored"), "{}", app.status);
+    key(&mut app, KeyCode::Down);
+    assert_eq!((app.cursor, at(&mut app)), (4, (y, top + 1)));
+    key(&mut app, KeyCode::PageDown);
+    let (y2, _) = at(&mut app);
+    assert_eq!(y2, y, "on its line after pgdn, on row {}", app.cursor);
+    // At the end, where the code goes no further, the cursor goes on, down
+    // to the last row, on the bottom line.
+    let last = app.rows.len() - 1;
+    for _ in 0..last {
+        key(&mut app, KeyCode::Down);
+        at(&mut app);
+    }
+    assert_eq!((app.cursor, at(&mut app).0), (last, 10));
+    // ↑ from there: anchored on the bottom line now, the code a row down
+    // under it.
+    let top = app.top;
+    key(&mut app, KeyCode::Up);
+    assert_eq!(at(&mut app), (10, top - 1));
+    // 0 again frees it: ↑ moves it up the screen, the code where it is.
+    key(&mut app, KeyCode::Char('0'));
+    assert!(!app.anchored);
+    key(&mut app, KeyCode::Up);
+    assert_eq!(at(&mut app), (9, top - 1));
+    // Off the terminal, 0 does nothing.
+    app.terminal = false;
+    key(&mut app, KeyCode::Char('0'));
+    assert!(!app.anchored);
+}
+
+#[test]
 fn the_wheel_scrolls_the_middle_under_the_mouse_its_cursor_on_the_line_then_under_it() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();

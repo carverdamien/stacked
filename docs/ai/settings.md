@@ -320,7 +320,8 @@ settings:
   `stacked config` lists them: `screens`, the screens and the menus over
   them, wherever nothing is typed (`up`, `down`, `left`, `right`,
   `page_up`, `page_down`, `home`, `end`, `enter`, `menu`, `help`, `back`,
-  `delete`, `find`, `view`, `read`, `whole`, `open_link`, `quit`); `search`, the
+  `delete`, `find`, `view`, `read`, `whole`, `anchor`, `open_link`, `quit`);
+  `search`, the
   search of the middle while its bar is open (`find_next`, Tab, and
   `find_previous`, shift-Tab). `keep_stack` and `keep_workspace`, the keys
   of the sync of the commit messages, went with it: a settings' file that

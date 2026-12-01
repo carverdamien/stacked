@@ -81,6 +81,9 @@ pub enum Key {
     /// Each file whole rather than its hunks, or back: of the patch the
     /// middle shows, and, on a screen of interdiffs, of the change drawn.
     Whole,
+    /// In the terminal, the middle's cursor anchored on its line of the
+    /// screen, the code moving under it, or free again.
+    Anchor,
     /// The link of the line of a commit message the cursor is on, opened in
     /// the browser; of several, the menu of them.
     OpenLink,
@@ -102,7 +105,7 @@ pub const GONE: [(&str, &str); 2] = [
 ];
 
 impl Key {
-    pub const ALL: [Key; 21] = [
+    pub const ALL: [Key; 22] = [
         Key::Up,
         Key::Down,
         Key::Left,
@@ -122,6 +125,7 @@ impl Key {
         Key::View,
         Key::Read,
         Key::Whole,
+        Key::Anchor,
         Key::OpenLink,
         Key::Quit,
     ];
@@ -148,6 +152,7 @@ impl Key {
             Key::View => "view",
             Key::Read => "read",
             Key::Whole => "whole",
+            Key::Anchor => "anchor",
             Key::OpenLink => "open_link",
             Key::Quit => "quit",
         }
@@ -176,6 +181,7 @@ impl Key {
             Key::View => &["1"],
             Key::Read => &["2"],
             Key::Whole => &["3"],
+            Key::Anchor => &["0"],
             Key::OpenLink => &["o"],
             Key::Quit => &["ctrl-c"],
         }
@@ -203,6 +209,7 @@ impl Key {
             Key::View => (KeyCode::Char('1'), KeyModifiers::NONE),
             Key::Read => (KeyCode::Char('2'), KeyModifiers::NONE),
             Key::Whole => (KeyCode::Char('3'), KeyModifiers::NONE),
+            Key::Anchor => (KeyCode::Char('0'), KeyModifiers::NONE),
             Key::OpenLink => (KeyCode::Char('o'), KeyModifiers::NONE),
             Key::Quit => (KeyCode::Char('c'), KeyModifiers::CONTROL),
         };

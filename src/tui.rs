@@ -2819,6 +2819,13 @@ pub struct App {
     /// lines it had: where Space, reading on, takes the cursor.
     drawn_rows: Vec<(usize, usize)>,
     mid_h: usize,
+    /// In the terminal, whose wheel is ↑ and ↓: `0` anchors the middle's
+    /// cursor on its line of the screen, the arrows moving the code under
+    /// it rather than the cursor down the screen, as far as the code goes;
+    /// `0` again frees it (`anchor_key`). Only the terminal sets
+    /// `terminal`.
+    pub anchored: bool,
+    pub terminal: bool,
     /// Space moved the cursor on, reading: the row it went on to, drawn
     /// on the line the cursor was on, the rows coming up under it; or a
     /// file's name gone to from the patches pane, drawn on the first line.
@@ -3558,6 +3565,8 @@ impl App {
             cursor_y: None,
             drawn_rows: Vec::new(),
             mid_h: 0,
+            anchored: false,
+            terminal: false,
             keep: None,
             hidden: None,
             hovered: None,
@@ -6674,6 +6683,10 @@ impl App {
                     self.toggle_whole();
                     return Effect::None;
                 }
+                KeyCode::Char('0') if self.terminal => {
+                    self.anchor_key();
+                    return Effect::None;
+                }
                 // On the Phabricator line: what differs from Phabricator, on
                 // a screen of its own; nothing else, reading or not.
                 #[cfg(feature = "moz-phab")]
@@ -6835,6 +6848,7 @@ impl App {
             }
             (Focus::Diff, code) => {
                 let last = self.rows.len().saturating_sub(1);
+                let was = self.cursor;
                 self.cursor = match code {
                     KeyCode::Down => (self.cursor + 1).min(last),
                     KeyCode::Up => self.cursor.saturating_sub(1),
@@ -6844,6 +6858,9 @@ impl App {
                     KeyCode::End => last,
                     _ => self.cursor,
                 };
+                if self.cursor != was {
+                    self.anchor_moved(was);
+                }
             }
             (Focus::Notes, KeyCode::Left | KeyCode::Esc) => self.focus = Focus::Diff,
             // Further right than the comments: they say less, a line each,
@@ -7543,6 +7560,55 @@ impl App {
                 "the stack {} has no base commit to read them on",
                 s.name
             )),
+        })
+    }
+
+    /// `0` in the terminal: the middle's cursor anchored on its line of the
+    /// screen, or free again; said, the anchor's line the one the cursor is
+    /// on now.
+    fn anchor_key(&mut self) {
+        self.anchored = !self.anchored;
+        let key = self.cfg.keys.label(crate::keys::Key::Anchor);
+        self.status = if self.anchored {
+            format!(
+                "the cursor is anchored: ↑ and ↓ move the code under it, as far as the code goes; {key} frees it"
+            )
+        } else {
+            format!("the cursor is free: ↑ and ↓ move it down the screen; {key} anchors it")
+        };
+    }
+
+    /// The middle's cursor moved by the arrows from row `was`: anchored, its
+    /// new row drawn on the line of the screen `was` was drawn on, the code
+    /// moving under it (`keep`, as Space reading on does), but where the code
+    /// can go no further, the cursor going on down the screen, or up it.
+    /// Not in the compact layout, whose arrows move its panes.
+    fn anchor_moved(&mut self, was: usize) {
+        if !self.anchored || self.drawn_layout(self.mid_w) == Layout::Compact {
+            return;
+        }
+        let Some((built, y)) = self.built.clone().zip(
+            self.cursor_y
+                .filter(|&y| self.drawn_rows.contains(&(was, y))),
+        ) else {
+            return;
+        };
+        // As low as the last row on the bottom line leaves it.
+        let i = self.cursor;
+        let y = y
+            .max((i + self.mid_h).saturating_sub(self.rows.len()))
+            .min(i);
+        self.keep = Some((built, i, y));
+    }
+
+    /// What `0` does, in the terminal, as the help says it.
+    fn anchor_help(&self) -> Option<String> {
+        if !self.terminal || self.drawn_layout(self.mid_w) == Layout::Compact {
+            return None;
+        }
+        Some(match self.anchored {
+            true => "The cursor is anchored on its line of the screen: ↑↓, pgup and pgdn, and the wheel, which the terminal sends as ↑↓, move the code under it, as far as the code goes. Press 0 to free it.".into(),
+            false => "Press 0 to anchor the cursor on its line of the screen: ↑↓, pgup and pgdn, and the wheel, which the terminal sends as ↑↓, then move the code under it rather than the cursor down the screen.".into(),
         })
     }
 
@@ -8613,6 +8679,7 @@ impl App {
                 out.push(THREE_KEYS.into());
                 out.extend(self.view_help());
                 out.push(self.arrows_help());
+                out.extend(self.anchor_help());
             }
             // On the Phabricator line: what it says, and what Space does
             // there; Enter is the menu.
@@ -8675,7 +8742,10 @@ impl App {
                         out.push("This is HEAD's interdiff: the stack diff from the stack to HEAD, drawn as History… draws one. Press Enter on a line to write a comment on it, and on its header for a comment on HEAD's commit as a whole: each stays on that commit, by its hash, whatever HEAD does since. Press ← to go back to HEAD's line.".into());
                         out.push(self.arrows_help());
                     }
-                    Focus::Diff => out.push(self.arrows_help()),
+                    Focus::Diff => {
+                        out.push(self.arrows_help());
+                        out.extend(self.anchor_help());
+                    }
                     // Listing nothing: where ← goes, and whether the pane
                     // goes with it.
                     Focus::Notes if self.notes().is_empty() => out.push(if !self.notes_to_show() {
@@ -8858,6 +8928,7 @@ impl App {
             ("; 2 to", format!("; {} to", l(Key::Read))),
             ("Press 3 ", format!("Press {} ", l(Key::Whole))),
             ("; 3 to", format!("; {} to", l(Key::Whole))),
+            ("Press 0 ", format!("Press {} ", l(Key::Anchor))),
             (
                 "1, 2 and 3 go",
                 format!(
@@ -17573,6 +17644,8 @@ pub fn scope_said(db: &Db, name: &str, s: &Scope) -> String {
 
 pub fn run(path: &Path) -> Result<()> {
     let mut app = App::new(path)?;
+    // `0` anchors the middle's cursor here alone (`anchored`).
+    app.terminal = true;
     // Opened: on StackED's File → Open Recent too.
     crate::state::opened_in_editor(path);
     app.launch();
