@@ -364,8 +364,11 @@ keys.
 
 In the browser and in StackED the mouse works too: a click picks or opens
 what is under it, a right click opens its menu, and the wheel scrolls the
-pane under it. After a key, the wheel moves the cursor, as the arrows do,
-until the mouse moves again. Dragging HEAD's line onto a patch, and
+pane under it. After a key, the wheel scrolls the pane the cursor is in,
+until the mouse moves again. However the wheel scrolls a pane, the cursor
+in it stays on its line of the screen and the lines move under it; once
+they can go no further, the cursor goes on, as the arrows take it. Pgup
+and pgdn scroll a page so too. Dragging HEAD's line onto a patch, and
 letting go there, moves your checkout's HEAD there, as `Move HEAD…` does.
 
 ## Phabricator
@@ -507,7 +510,7 @@ an edit does.
 
 | Key | What it does |
 |-----|--------------|
-| ↑ ↓ | move through the patches, the lines of a patch, the comments; pgup, pgdn, home and end go further |
+| ↑ ↓ | move through the patches, the lines of a patch, the comments; pgup and pgdn scroll a page, the cursor on its line of the screen; home and end go further |
 | ← → | go from pane to pane |
 | Enter | the main thing to do where the cursor is: read a patch, comment on a line, reply to a comment |
 | Space | the menu: everything that can be done where the cursor is |
