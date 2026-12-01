@@ -1151,6 +1151,33 @@ impl App {
 
     /// Whether the right pane shows the stack diff of the change: the
     /// list's cursor on the stack operations.
+    /// Whether the cursor is on row `i` of the patch the pane on the right
+    /// looks at closer.
+    pub(super) fn on_review_row(&self, i: usize) -> bool {
+        self.reviewing
+            .as_ref()
+            .is_some_and(|rv| rv.in_main && rv.in_patch && rv.goto.is_none() && rv.row == i)
+    }
+
+    /// Row `i` of the patch looked at closer picked, as the arrows would.
+    pub(super) fn pick_review_row(&mut self, i: usize) {
+        if let Some(rv) = &mut self.reviewing {
+            (rv.in_main, rv.in_patch, rv.row, rv.goto) = (true, true, i, None);
+        }
+    }
+
+    /// The line of the stack diff that line `line` of the diff puts the
+    /// cursor on picked, the cursor in the pane on the right, as → and the
+    /// arrows would put it there.
+    pub(super) fn pick_review_stop(&mut self, line: usize) {
+        if let Some(rv) = &mut self.reviewing {
+            if !rv.in_main {
+                rv.wide = false;
+            }
+            (rv.in_main, rv.in_patch, rv.entry) = (true, false, line);
+        }
+    }
+
     pub(super) fn review_on_diff(&self) -> bool {
         let Some(rv) = &self.reviewing else {
             return false;
@@ -4088,6 +4115,8 @@ impl App {
                     main_w.saturating_sub(margin),
                     &row_parts(row, i == cur && !editing),
                 );
+                // What a click there picks, as the arrows would.
+                spot_in(&self.spots, main, (0, y, main_w, 1), Spot::ReviewRow(i));
                 y += 1;
                 if Some(i) == under {
                     cursor = self.draw_editor(buf, main, y, Focus::Diff);
@@ -4148,10 +4177,31 @@ impl App {
                 all: view.len(),
             },
         );
+        // The stack diff, the cursor in its pane or not: each of its lines
+        // what a click there picks, the line its stop is; and the one the
+        // cursor is on, for `App::on`.
+        let stops = self
+            .review_on_diff()
+            .then(|| self.review_diff(main_w.saturating_sub(1)))
+            .flatten();
+        let mut stop_of_line = vec![None; view.len()];
+        if let Some(v) = &stops {
+            for (k, span) in v.spans.iter().enumerate() {
+                for i in span.clone().filter(|i| *i < view.len()) {
+                    stop_of_line[i] = Some(v.line_of(k));
+                }
+            }
+            if rv.in_main {
+                self.review_stop.set(Some(v.line_of(v.stop_of(rv.entry))));
+            }
+        }
         for (i, parts) in view.iter().enumerate().skip(scroll) {
             let y = 1 + i - scroll + if i >= at.end { edit_h } else { 0 };
             if y > rows {
                 break;
+            }
+            if let Some(line) = stop_of_line[i] {
+                spot_in(&self.spots, main, (0, y, main_w, 1), Spot::ReviewStop(line));
             }
             match &picked {
                 Some(c) if c.contains(&i) => {

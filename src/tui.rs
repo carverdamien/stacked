@@ -883,6 +883,14 @@ pub enum Spot {
     BannerLine(usize),
     /// Line `i` of a review's list.
     ReviewLine(usize),
+    /// Row `i` of the patch the review's pane on the right looks at closer;
+    /// a line of the stack diff there, by the line of the diff that puts
+    /// the cursor on it (`Reviewing::entry`).
+    ReviewRow(usize),
+    ReviewStop(usize),
+    /// Line `i` of what a submit to Phabricator sends, for your review.
+    #[cfg(feature = "moz-phab")]
+    SubmitLine(usize),
     /// Match `i` of the search's; where it looks, its button.
     Found(usize),
     SearchScope,
@@ -2983,6 +2991,10 @@ pub struct App {
     /// on the middle's first line: a line the wheel's cursor does not stay
     /// on, the rows moving under it (`wheel::kept_row`).
     pinned: std::cell::RefCell<Vec<Rect>>,
+    /// The line of the stack diff the cursor was on in the review's pane on
+    /// the right when it was last drawn, as its spot has it
+    /// (`Spot::ReviewStop`): none, the cursor elsewhere.
+    review_stop: std::cell::Cell<Option<usize>>,
     /// Where the editor box was last drawn, on the screen: the menu Esc
     /// opens goes beside the box, not over it, and a click in the box puts
     /// the cursor where the click is.
@@ -3620,6 +3632,7 @@ impl App {
             hist_memo: std::cell::RefCell::new(None),
             spots: std::cell::RefCell::new(Vec::new()),
             pinned: std::cell::RefCell::new(Vec::new()),
+            review_stop: std::cell::Cell::new(None),
             edit_box: std::cell::Cell::new(None),
             areas: std::cell::RefCell::new(Vec::new()),
             drawn: None,
@@ -5507,6 +5520,10 @@ impl App {
                 .as_ref()
                 .is_some_and(|r| r.sel == i && !r.in_main),
             Spot::Found(i) => self.searching.as_ref().is_some_and(|s| s.sel == i),
+            Spot::ReviewRow(i) => self.on_review_row(i),
+            Spot::ReviewStop(line) => self.review_stop.get() == Some(line),
+            #[cfg(feature = "moz-phab")]
+            Spot::SubmitLine(i) => self.submitting.as_ref().is_some_and(|s| s.cursor == i),
             Spot::WhyLine(i) => self.on_why_line(i),
             Spot::Setting(i, column) => self.on_setting(i, column),
             Spot::Stacked
@@ -6017,6 +6034,14 @@ impl App {
                 }
             }
             Spot::SearchScope => self.step_scope(),
+            Spot::ReviewRow(i) => self.pick_review_row(i),
+            Spot::ReviewStop(line) => self.pick_review_stop(line),
+            #[cfg(feature = "moz-phab")]
+            Spot::SubmitLine(i) => {
+                if let Some(s) = &mut self.submitting {
+                    s.cursor = i;
+                }
+            }
             Spot::WhyLine(i) => self.pick_why_line(i),
             Spot::Patch(None) => {
                 self.half_beside(Focus::List);
@@ -14146,6 +14171,7 @@ impl App {
         self.edit_box.set(None);
         self.spots.borrow_mut().clear();
         self.pinned.borrow_mut().clear();
+        self.review_stop.set(None);
         self.areas.borrow_mut().clear();
         self.scrolls.borrow_mut().clear();
         self.bar.set(None);

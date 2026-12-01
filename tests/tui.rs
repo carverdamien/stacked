@@ -1352,6 +1352,69 @@ fn the_wheel_scrolls_the_review_s_pane_on_the_right_the_cursor_staying_on_its_li
     assert_eq!(right(&draw_sized(&mut app, 120, 10)), before);
 }
 
+#[test]
+fn a_click_picks_a_line_of_the_review_s_pane_on_the_right_a_second_is_enter_and_pgdn_keeps_the_cursor_s_line()
+ {
+    let (_tmp, db, _src) = setup();
+    let mut app = open(&db).unwrap();
+    keys(&mut app, &[KeyCode::Right]);
+    down_to(&mut app, "+TWO");
+    keys(&mut app, &[KeyCode::Enter]);
+    save(&mut app, "why so loud?");
+    let note = notes_of(&db, "s", 0).remove(0);
+    agent_changed_to(&db, "run-agent", &note, Some("Bug 1 - say two\n"));
+    app.fresh();
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Home]);
+    down_to_review(&mut app, "modify  1 Bug 1 - say two");
+    // The cursor in the list; the stack diff on the right, on a screen of 30
+    // lines. A click on its line `+Two` picks it, the cursor in the pane.
+    let screen = draw_sized(&mut app, 120, 30);
+    let two = (2..29)
+        .find(|&y| line_at(&screen, 49, 70, y.into()).contains("+Two"))
+        .unwrap_or_else(|| panic!("no +Two:\n{screen}"));
+    assert!(
+        matches!(app.spot_at(60, two), Some(Spot::ReviewStop(_))),
+        "{:?}",
+        app.spot_at(60, two)
+    );
+    app.click(60, two, false);
+    assert!(app.reviewing.as_ref().unwrap().in_main);
+    assert_eq!(review_cursor_at(&mut app, 30), Some(two));
+    // A second click on it is Enter: the line in the patch as the work
+    // leaves it, here on a screen of 9 lines.
+    app.click(60, two, false);
+    let screen = draw_sized(&mut app, 120, 9);
+    assert!(
+        screen.contains(" patch 1 as the work leaves it"),
+        "{screen}"
+    );
+    // There, a click on a row picks it: the one under the cursor's.
+    let y = review_cursor_at(&mut app, 9).expect("the cursor on a row") + 1;
+    assert!(
+        matches!(app.spot_at(60, y), Some(Spot::ReviewRow(_))),
+        "{:?}",
+        app.spot_at(60, y)
+    );
+    app.click(60, y, false);
+    assert_eq!(review_cursor_at(&mut app, 9), Some(y));
+    // PgDn: the rows move a page under the cursor, which stays on its line
+    // of the screen.
+    let rows = |app: &mut App| {
+        let screen = draw_sized(app, 120, 9);
+        (2..8)
+            .map(|y| line_at(&screen, 49, 70, y))
+            .collect::<Vec<_>>()
+    };
+    let before = rows(&mut app);
+    key(&mut app, KeyCode::PageDown);
+    assert_ne!(rows(&mut app), before);
+    assert_eq!(review_cursor_at(&mut app, 9), Some(y));
+    // A second click on the row is Enter: a comment written on it.
+    app.click(60, y, false);
+    assert!(matches!(app.mode, Mode::Edit(_)), "{:?}", app.mode);
+}
+
 /// The lines of a pane that `shown` reads off the screen, one under the
 /// other, as the wheel turns down over `over` a line at a time from where
 /// the pane is until it moves no more: every line from there, and how many
@@ -1480,13 +1543,13 @@ fn the_wheel_scrolls_the_middle_and_both_views_of_the_review_s_pane_on_the_right
         assert_eq!(right(&mut app), first, "{view}");
         wheel(&mut app, over, 3);
         assert_eq!(right(&mut app), all[rule(3, all.len())..][..rows], "{view}");
-        // Scrolled away from what the cursor is on, a key brings it back
-        // into sight.
+        // The cursor on its line of the screen as the lines move under it,
+        // the mouse's: in sight, a key moving it from there.
         wheel(&mut app, over, 100);
-        assert_eq!(
-            review_cursor_at(&mut app, 9),
-            None,
-            "{view}: {:#?}",
+        let at = review_cursor_at(&mut app, 9);
+        assert!(
+            at.is_some_and(|y| y <= over.1),
+            "{view}: {at:?} {:#?}",
             right(&mut app)
         );
         key(&mut app, KeyCode::Down);
@@ -36061,6 +36124,33 @@ fn a_submit_read_waits_in_the_banner_over_a_search_and_a_menu_its_line_opens_it_
     );
     assert_eq!(phab.lock().unwrap().writes().len(), writes);
     stacked::submit::stand_in(None);
+}
+
+#[cfg(feature = "moz-phab")]
+#[test]
+fn a_click_picks_a_line_of_what_a_submit_sends_and_the_wheel_and_pgdn_keep_the_cursor_s_line() {
+    let (_tmp, _db, _phab, _one, mut app) = reviewing_a_submit();
+    // On a screen of 10 lines: a click on its fourth line picks it.
+    let line = |app: &mut App, y: usize| line_at(&draw_sized(app, 120, 10), 0, 119, y);
+    let y = 5;
+    app.click(5, y, false);
+    assert!(
+        matches!(app.spot_at(5, y), Some(Spot::SubmitLine(_))),
+        "{:?}",
+        app.spot_at(5, y)
+    );
+    let was = app.submitting.as_ref().unwrap().cursor;
+    assert_eq!(line(&mut app, y.into()), submit_row(&mut app));
+    // The wheel two lines down over it: the lines move under the cursor,
+    // which stays on its line of the screen, two lines further on.
+    wheel(&mut app, (5, y), 2);
+    assert_eq!(app.submitting.as_ref().unwrap().cursor, was + 2);
+    assert_eq!(line(&mut app, y.into()), submit_row(&mut app));
+    // PgDn so too, after a key.
+    key(&mut app, KeyCode::Char('x'));
+    key(&mut app, KeyCode::PageDown);
+    assert!(app.submitting.as_ref().unwrap().cursor > was + 2);
+    assert_eq!(line(&mut app, y.into()), submit_row(&mut app));
 }
 
 #[cfg(feature = "moz-phab")]
