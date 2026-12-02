@@ -1649,7 +1649,18 @@ pub fn seen_of(rows: &[Map<String, Value>], p: &Push, revision: &str) -> Seen {
             seen.going = true;
         }
         let label = text(r, "job_type_name");
-        if p.labels.contains(&label) {
+        if p.labels.is_empty() {
+            // A push someone else made: every task is its own.
+            seen.total += 1;
+            if completed {
+                seen.done += 1;
+                let result = text(r, "result");
+                *seen.results.entry(result.clone()).or_default() += 1;
+                if result != "success" {
+                    seen.failed.push(shown(r));
+                }
+            }
+        } else if p.labels.contains(&label) {
             of.entry(label).or_default().push(r);
         } else if completed && text(r, "result") != "success" {
             seen.besides.push(shown(r));
@@ -1819,7 +1830,8 @@ pub fn follow(db_path: &Path, id: &str) -> Result<Option<String>> {
                         said.push(seen.said());
                     }
                     let done =
-                        (seen.done == seen.total && seen.unseen.is_empty()) || p.quiet >= QUIET;
+                        (seen.total > 0 && seen.done == seen.total && seen.unseen.is_empty())
+                            || p.quiet >= QUIET;
                     if done {
                         let link = p.link.clone().unwrap_or_default();
                         let first = crate::refs::next_of(
@@ -2742,21 +2754,113 @@ pub fn pushed_link(line: &str) -> Option<String> {
     crate::refs::link(&url).ok()
 }
 
+/// The value of `name` in the query of `link`.
+fn query_param(link: &str, name: &str) -> Option<String> {
+    let (_, query) = link.split_once('?')?;
+    query.split('&').find_map(|kv| {
+        kv.split_once('=')
+            .filter(|(k, _)| *k == name)
+            .map(|(_, v)| v.to_string())
+    })
+}
+
 /// Where Lando has the push of link `link`, as its query says it:
 /// `landoInstance` and `landoCommitID`.
 pub fn lando_of(link: &str) -> Option<Lando> {
-    let (_, query) = link.split_once('?')?;
-    let param = |name: &str| {
-        query.split('&').find_map(|kv| {
-            kv.split_once('=')
-                .filter(|(k, _)| *k == name)
-                .map(|(_, v)| v.to_string())
-        })
-    };
     Some(Lando {
-        instance: param("landoInstance")?,
-        job: param("landoCommitID")?.parse().ok()?,
+        instance: query_param(link, "landoInstance")?,
+        job: query_param(link, "landoCommitID")?.parse().ok()?,
     })
+}
+
+/// The try pushes `text` links to on Treeherder, each once, in the order
+/// they come: a link to its jobs that names the push, by its revision or by
+/// its Lando job, as mach says it and as a comment pastes it.
+pub fn try_links(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let words = text.split(|c: char| {
+        c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '(' | ')' | '[' | ']')
+    });
+    for word in words {
+        let word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        if !word.starts_with("https://treeherder.mozilla.org/") {
+            continue;
+        }
+        let Ok(link) = crate::refs::link(word) else {
+            continue;
+        };
+        let try_repo = query_param(&link, "repo").as_deref() == Some("try");
+        let named = query_param(&link, "revision").is_some_and(|r| !r.is_empty())
+            || lando_of(&link).is_some();
+        if try_repo && named && !out.contains(&link) {
+            out.push(link);
+        }
+    }
+    out
+}
+
+/// Which push `link` is, for a menu: its revision, shortened, else its Lando job.
+pub fn link_said(link: &str) -> String {
+    match (query_param(link, "revision"), lando_of(link)) {
+        (Some(r), _) if !r.is_empty() => r.chars().take(12).collect(),
+        (_, Some(l)) => format!("on Lando, job {}", l.job),
+        _ => "it links".into(),
+    }
+}
+
+/// Under the lock: follows the try push `link` names, one that someone
+/// else made, as a run of its own on comment (change, id) of stack `stack`,
+/// which it locks and which says so in a reply, as for a push stacked made:
+/// every task of the push counts, as it selected none. What came of it,
+/// said for the status line.
+pub fn monitor(db: &mut Db, stack: &str, change: &str, id: &str, link: &str) -> Result<String> {
+    if db.note(change, id).is_none_or(|n| n.text.is_empty()) {
+        return err("the comment is closed: the try push is not followed");
+    }
+    if locks(db).iter().any(|((c, i), _)| c == change && i == id) {
+        return err("the comment is locked by what is done on it: the try push is not followed");
+    }
+    let revision = query_param(link, "revision").filter(|r| !r.is_empty());
+    let lando = lando_of(link);
+    if revision.is_none() && lando.is_none() {
+        return err("the link names neither the push's revision nor its Lando job");
+    }
+    let p = Push {
+        change: change.into(),
+        id: id.into(),
+        step: Step::Pushed,
+        link: Some(link.into()),
+        lando,
+        revision,
+        ..Default::default()
+    };
+    if let Some(n) = db.note(change, id).cloned() {
+        let at = crate::refs::next_of(&n);
+        let said = crate::refs::attach(
+            &format!("stacked follows the try push, and tells here when it is done: @r{at}."),
+            &[Pointing {
+                n: Some(at),
+                to: Pointer::Link(link.to_string()),
+            }],
+        );
+        db.set_note(Note {
+            text: append_agent(&n.text, &said, "try", &p.asked_with()),
+            time: now(),
+            ..n
+        })?;
+    }
+    db.add_run(Run {
+        id: crate::db::unique(),
+        what: WHAT.into(),
+        stack: stack.into(),
+        state: RunState::Started,
+        request: "follow a try push".into(),
+        summary: format!("following the try push: {link}"),
+        starter: Some(std::process::id()),
+        push: Some(Box::new(p)),
+        ..Default::default()
+    })?;
+    Ok("following the try push: the comment is locked until you stop, and a reply on it tells when it is done".into())
 }
 
 /// A folder of stacked's own beside the database, `stacked-try/ID`, for
@@ -3306,6 +3410,34 @@ mod tests {
             )
         );
         assert_eq!(calculated(&lines[..2]), None);
+    }
+
+    #[test]
+    fn the_try_pushes_a_comment_links_to_are_found_and_followed_with_every_task_counted() {
+        let one = "https://treeherder.mozilla.org/jobs?repo=try&revision=abcdef0123456789";
+        let two = "https://treeherder.mozilla.org/jobs?repo=try&landoInstance=lando-prod-2025&landoCommitID=7";
+        let text = format!(
+            "see ({one}), and {two}. Not these: https://treeherder.mozilla.org/jobs?repo=autoland&revision=abc {one}"
+        );
+        assert_eq!(try_links(&text), vec![one.to_string(), two.to_string()]);
+        assert_eq!(link_said(one), "abcdef012345");
+        assert_eq!(link_said(two), "on Lando, job 7");
+        let row = |task: &str, state: &str, result: &str| {
+            let mut m = Map::new();
+            m.insert("task_id".into(), task.into());
+            m.insert("job_type_name".into(), format!("t-{task}").into());
+            m.insert("state".into(), state.into());
+            m.insert("result".into(), result.into());
+            m
+        };
+        let rows = vec![
+            row("a", "completed", "success"),
+            row("b", "completed", "testfailed"),
+            row("c", "running", "unknown"),
+        ];
+        let seen = seen_of(&rows, &Push::default(), "abc");
+        assert_eq!((seen.total, seen.done, seen.failed.len()), (3, 2, 1));
+        assert!(seen.going && seen.unseen.is_empty() && seen.besides.is_empty());
     }
 
     #[test]

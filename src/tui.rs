@@ -1851,6 +1851,8 @@ pub enum Action {
     OpenStream,
     AskStop(String),
     Stop(String),
+    /// The try push a comment links to, followed (`try_push::monitor`).
+    Monitor(String),
     /// The worktree run `0` worked in kept for you, as its agent left it,
     /// from its review (`ask::keep`).
     KeepWorkspace(String),
@@ -2204,6 +2206,7 @@ fn about(action: &Action) -> String {
         }
         Action::Toggle(..) => "put this comment in the batch, to be sent with it, or take it out".into(),
         Action::OpenStream => "read what the agent is writing".into(),
+        Action::Monitor(_) => "follow the try push this comment links to, as stacked follows its own: the comment is locked until you stop following it, and a reply on it tells when the push is done".into(),
         Action::AskStop(_) | Action::Stop(_) => "stop the agent: the ask lands as failed".into(),
         Action::KeepWorkspace(_) => {
             "keep the workspace this ask worked in for you, as its agent left it, to look at by hand: no ask takes it, stacked neither moves nor removes it, and the comments it was about stay locked, even once the review closes, until you unlock it from the comment's menu".into()
@@ -10414,6 +10417,17 @@ impl App {
             );
         }
         items.push(Item::line());
+        // A try push linked in it: followed as stacked follows its own.
+        #[cfg(feature = "try-push")]
+        for link in crate::try_push::try_links(&c.text).into_iter().take(3) {
+            items.push(
+                Item::new(
+                    format!("Follow the try push {}…", crate::try_push::link_said(&link)),
+                    Action::Monitor(link),
+                )
+                .when(open && w),
+            );
+        }
         if let Some(run) = &kept {
             items.extend(self.kept_items(run));
         }
@@ -11049,6 +11063,20 @@ impl App {
                     };
                 }
             }
+            #[cfg(feature = "try-push")]
+            Action::Monitor(link) => {
+                if let Some(c) = self.picked() {
+                    let stack = self.stack.clone();
+                    if let Some(said) = self
+                        .edit(|db| crate::try_push::monitor(db, &stack, &c.change, &c.id, &link))
+                    {
+                        self.status = said;
+                        self.follow_pushes();
+                    }
+                }
+            }
+            #[cfg(not(feature = "try-push"))]
+            Action::Monitor(_) => {}
             Action::AskStop(id) => match self.push_stop_menu(&id).or_else(|| self.lint_stop_menu(&id)) {
                 Some(m) => self.mode = Mode::Menu(m),
                 None => {
