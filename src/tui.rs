@@ -2823,7 +2823,7 @@ pub struct App {
     /// cursor on its line of the screen, the arrows moving the code under
     /// it rather than the cursor down the screen, as far as the code goes;
     /// `0` again frees it (`anchor_key`). Only the terminal sets
-    /// `terminal`.
+    /// `terminal`, so that the help says its wheel is ↑ and ↓.
     pub anchored: bool,
     pub terminal: bool,
     /// Space moved the cursor on, reading: the row it went on to, drawn
@@ -6683,7 +6683,7 @@ impl App {
                     self.toggle_whole();
                     return Effect::None;
                 }
-                KeyCode::Char('0') if self.terminal => {
+                KeyCode::Char('0') => {
                     self.anchor_key();
                     return Effect::None;
                 }
@@ -7563,7 +7563,7 @@ impl App {
         })
     }
 
-    /// `0` in the terminal: the middle's cursor anchored on its line of the
+    /// `0`: the middle's cursor anchored on its line of the
     /// screen, or free again; said, the anchor's line the one the cursor is
     /// on now.
     fn anchor_key(&mut self) {
@@ -7603,12 +7603,16 @@ impl App {
 
     /// What `0` does, in the terminal, as the help says it.
     fn anchor_help(&self) -> Option<String> {
-        if !self.terminal || self.drawn_layout(self.mid_w) == Layout::Compact {
+        if self.drawn_layout(self.mid_w) == Layout::Compact {
             return None;
         }
+        let keys = match self.terminal {
+            true => "↑↓, pgup and pgdn, and the wheel, which the terminal sends as ↑↓,",
+            false => "↑↓, pgup and pgdn",
+        };
         Some(match self.anchored {
-            true => "The cursor is anchored on its line of the screen: ↑↓, pgup and pgdn, and the wheel, which the terminal sends as ↑↓, move the code under it, as far as the code goes. Press 0 to free it.".into(),
-            false => "Press 0 to anchor the cursor on its line of the screen: ↑↓, pgup and pgdn, and the wheel, which the terminal sends as ↑↓, then move the code under it rather than the cursor down the screen.".into(),
+            true => format!("The cursor is anchored on its line of the screen: {keys} move the code under it, as far as the code goes. Press 0 to free it."),
+            false => format!("Press 0 to anchor the cursor on its line of the screen: {keys} then move the code under it rather than the cursor down the screen."),
         })
     }
 

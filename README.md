@@ -517,7 +517,7 @@ an edit does.
 | `1` | pick a view of the code: unified, side by side, compact, or unified split in two; where interdiffs are shown, a dialog sets what is compared, the two diffs or the code (the change from the old version to the new one as a patch of its own), how it is drawn (as an interdiff, in columns or side by side; the code unified, side by side or compact), and whether every line is drawn or only what the patches changed, the context, the index lines and what a change of base made left out, each place saying how many |
 | `2` | switch from commenting to reading by block, where Space marks the block at the cursor read, to reading by line, where it marks the line alone, and back to commenting; in a review, on the patch looked at closer, marked read once the review closes with the patch accepted |
 | `3` | switch between the hunks and each file whole |
-| `0` | in the terminal, anchor the middle's cursor on its line of the screen, so that ↑↓ (and the wheel, which the terminal sends as ↑↓) move the code under it rather than the cursor down the screen; `0` again frees it |
+| `0` | anchor the middle's cursor on its line of the screen, so that ↑↓, pgup and pgdn (and, in the terminal, the wheel, which it sends as ↑↓) move the code under it rather than the cursor down the screen; `0` again frees it |
 | `/` | search what the middle shows; Tab and shift-Tab go from match to match |
 | `o` | open the link on a line of a commit message |
 | ctrl-c | quit |

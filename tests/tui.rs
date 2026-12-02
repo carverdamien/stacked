@@ -793,7 +793,7 @@ fn the_wheel_scrolls_the_comments_pane_which_keeps_the_comment_picked_until_a_ke
 }
 
 #[test]
-fn in_the_terminal_0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it()
+fn _0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it()
 {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
@@ -848,10 +848,14 @@ fn in_the_terminal_0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_und
     assert!(!app.anchored);
     key(&mut app, KeyCode::Up);
     assert_eq!(at(&mut app), (9, top - 1));
-    // Off the terminal, 0 does nothing.
+    // Off the terminal, in the web page and StackED's window, 0 anchors it
+    // too: ↑ moves the code under it.
     app.terminal = false;
     key(&mut app, KeyCode::Char('0'));
-    assert!(!app.anchored);
+    assert!(app.anchored);
+    let (y, t) = at(&mut app);
+    key(&mut app, KeyCode::Up);
+    assert_eq!(at(&mut app), (y, t - 1));
 }
 
 #[test]
@@ -4228,11 +4232,11 @@ fn no_letter_is_a_shortcut() {
     let mut app = open(&db).unwrap();
     let before = std::fs::read(&db).unwrap();
     let first = draw(&mut app);
-    // Only 1, 2, 3, / and o are keys of their own: 1, 2 and / as in
+    // Only 0, 1, 2, 3, / and o are keys of their own: 1, 2 and / as in
     // self-review; o on a line of a commit message alone, which this is not.
     for c in ('a'..='z')
         .chain('A'..='Z')
-        .chain("0456789!@#$%^&*()-=_+[]{};:'\",.<>\\|`~".chars())
+        .chain("456789!@#$%^&*()-=_+[]{};:'\",.<>\\|`~".chars())
     {
         assert_eq!(key(&mut app, KeyCode::Char(c)), Effect::None, "{c:?}");
         assert_eq!(app.mode, Mode::Normal, "{c:?} did something");

@@ -81,7 +81,7 @@ pub enum Key {
     /// Each file whole rather than its hunks, or back: of the patch the
     /// middle shows, and, on a screen of interdiffs, of the change drawn.
     Whole,
-    /// In the terminal, the middle's cursor anchored on its line of the
+    /// The middle's cursor anchored on its line of the
     /// screen, the code moving under it, or free again.
     Anchor,
     /// The link of the line of a commit message the cursor is on, opened in
