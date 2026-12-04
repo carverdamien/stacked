@@ -576,6 +576,10 @@ enum Cmd {
     /// Append stdin to a run's events (for the ask's wrapper).
     #[command(hide = true)]
     Record { id: String },
+    /// What a finished ask's agent is told when its answer names what is not
+    /// there, a reference or a patch (for the ask's wrapper).
+    #[command(hide = true)]
+    Mend { id: String },
     /// File what a finished ask did (for the ask's wrapper).
     #[command(hide = true)]
     Land { id: String },
@@ -2768,6 +2772,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         }
         Cmd::Prompt { id } => print!("{}", ask::prompt_for(path, &id)?),
         Cmd::Record { id } => ask::record(path, &id, std::io::stdin().lock())?,
+        Cmd::Mend { id } => print!("{}", ask::mend(path, &id)?),
         Cmd::Land { id } => print_run(&ask::land(path, &id, None)?),
         Cmd::Fits { id } => println!("{}", ask::fits(path, &id)?),
         #[cfg(feature = "try-push")]

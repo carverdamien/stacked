@@ -458,6 +458,8 @@ pub fn format_event(event: &Value) -> Vec<String> {
         Some("assistant") | Some("user") => {
             message_lines(event.get("message").unwrap_or(&Value::Null))
         }
+        // What stacked told it of its answer, to answer again.
+        Some("mend") => vec![format!("↩ {}", text_of(event.get("text")))],
         Some("result") => {
             let mut out = vec![if event
                 .get("is_error")

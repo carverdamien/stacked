@@ -4020,12 +4020,24 @@ fn unsigned(c: &mut Command) {
 }
 
 /// Claude's lines, stdout and stderr, go to `stacked record`, then a line
-/// saying how it exited; then `stacked land` files what it did.
+/// saying how it exited; then, while its answer names what is not there,
+/// `stacked mend` has it answer again; then `stacked land` files what it
+/// did.
 const WRAPPER: &str = r#"trap '' HUP INT
 id="$1"; cwd="$2"; exe="$3"; db="$4"; shift 4
 cd "$cwd" || exit 1
 { "${STACKED_CLAUDE:-claude}" -p "$("$exe" -f "$db" prompt "$id")" "$@" < /dev/null 2>&1
   echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" record "$id"
+# An answer that names what is not there (`mend`) goes back to the agent, in
+# its own session, to answer again: twice at most.
+for _ in 1 2; do
+  fix=$("$exe" -f "$db" mend "$id" 2>/dev/null) || break
+  [ -n "$fix" ] || break
+  sid=$(printf '%s\n' "$fix" | head -n 1)
+  msg=$(printf '%s\n' "$fix" | tail -n +2)
+  { "${STACKED_CLAUDE:-claude}" -p "$msg" --resume "$sid" "$@" < /dev/null 2>&1
+    echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" record "$id"
+done
 "$exe" -f "$db" land "$id" > /dev/null 2>&1
 "#;
 
@@ -5298,6 +5310,100 @@ fn result_text(events: &[&Value]) -> String {
     results()
         .find_map(|v| v.get("result").and_then(Value::as_str).map(String::from))
         .unwrap_or_default()
+}
+
+/// What the mentions in the agent's answer to ask `i`, `result`, name that
+/// is not there, each said with why: an `@r1` of a reference its comment
+/// has not, attached or by the answer itself; an `@p2` of a patch the
+/// stack it read does not have (`patch_refs`). The same as would be wrong
+/// in what you write, which is refused before an ask is sent.
+fn broken_in_answer(db: &Db, i: &Info, result: &str) -> Vec<String> {
+    use crate::patch_refs::Left;
+    let Ok(from) = started_from(db, i) else {
+        return vec![];
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut check = |body: &str, ns: &[usize]| {
+        let (text, _) = crate::refs::split(body);
+        for m in crate::refs::broken(&text, ns) {
+            out.push(format!(
+                "{m} names no reference attached to the comment it is written on: attach it, or write it otherwise"
+            ));
+        }
+        for m in crate::patch_refs::mentions(&text) {
+            let why = match &m.left {
+                None if m.n > from.patches.len() => Some(format!(
+                    "the stack you read has {} patches",
+                    from.patches.len()
+                )),
+                Some(Left::At(rev)) if db.left_at(&from.name, *rev, m.n).is_none() => {
+                    Some(format!("no patch {} left the stack at @{rev}", m.n))
+                }
+                _ => None,
+            };
+            if let Some(why) = why {
+                out.push(format!("{} names no patch: {why}", &text[m.at]));
+            }
+        }
+    };
+    let replies = replies_of(result);
+    for r in held_replies(db, i, &replies) {
+        let Some(n) = db.note(&r.change, &r.id) else {
+            continue;
+        };
+        let mut ns = crate::refs::numbers(n);
+        ns.extend(crate::refs::split(&r.text).1.iter().filter_map(|p| p.n));
+        check(&r.text, &ns);
+    }
+    // The comments it opens: their references numbered from r1.
+    for note in parse_review_notes(result).unwrap_or_default() {
+        let given = crate::refs::resolved(crate::refs::of_json(note.get("refs")), Some(1), &|c| {
+            named_comment(db, i, &from.name, c)
+        });
+        let ns: Vec<usize> = given.iter().filter_map(|p| p.n).collect();
+        check(str_of(note.get("text")).trim(), &ns);
+    }
+    out.dedup();
+    out
+}
+
+/// For the ask's wrapper, once its agent is done: when what it answered
+/// names what is not there (`broken_in_answer`), the id of its session on a
+/// line, then what it is told, for it to answer again; nothing when its
+/// answer is fine, or it did not finish. What it is told is kept in the run's
+/// stream, to read.
+pub fn mend(db_path: &Path, id: &str) -> Result<String> {
+    let db = Db::load(db_path)?;
+    let Some(run) = db.run(id).filter(|r| r.state == RunState::Started) else {
+        return Ok(String::new());
+    };
+    let Some(i) = info(run) else {
+        return Ok(String::new());
+    };
+    if exit_code(&db, id, None) != "0" {
+        return Ok(String::new());
+    }
+    let events = db.events(id);
+    let broken = broken_in_answer(&db, &i, &result_text(&events));
+    let session = events
+        .iter()
+        .rev()
+        .find_map(|e| e.get("session_id").and_then(Value::as_str));
+    let (false, Some(session)) = (broken.is_empty(), session) else {
+        return Ok(String::new());
+    };
+    let told = format!(
+        "stacked cannot take your answer as it is: {}. Answer again, the whole of it, with each corrected or written otherwise.",
+        broken.join("; ")
+    );
+    Db::append(
+        db_path,
+        &[Record::Event {
+            run: id.into(),
+            event: serde_json::json!({"type": "mend", "text": told}),
+        }],
+    )?;
+    Ok(format!("{session}\n{told}"))
 }
 
 /// How the agent's stream ended, when it ended in an error: as its
