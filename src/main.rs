@@ -84,7 +84,7 @@ impl ShowArg {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Open the editor: `stacked FILE` is `stacked open FILE`, and
+    /// Open the editor: `stacked x.jsonl` is `stacked -f x.jsonl`, and
     /// `stacked` alone opens the default database.
     Open { file: Option<PathBuf> },
     /// The editor in a browser: a server on this machine, and the browser
@@ -2844,8 +2844,8 @@ fn main() {
     {
         return opened_as_app();
     }
-    // A first argument that is not a command is the file to open, if it
-    // names one: a file there, or a path to one. Any other word is a command
+    // A first argument that is not a command is the database, as if given
+    // to -f, if it names one: a file there, or a path to one. Any other word is a command
     // mistyped, which clap says, rather than a new database of its name.
     let mut argv: Vec<String> = std::env::args().collect();
     let commands: Vec<String> = <Cli as clap::CommandFactory>::command()
@@ -2862,7 +2862,9 @@ fn main() {
         };
     }
     if i < argv.len() && !commands.contains(&argv[i]) && names_database(&argv[i]) {
-        argv.insert(i, "open".into());
+        // `stacked x.jsonl [command…]` is `stacked -f x.jsonl [command…]`.
+        let f = argv.remove(i);
+        argv.splice(i..i, ["-f".to_string(), f]);
     }
     let cli = Cli::parse_from(argv);
     // The files of before moved by a run of yours, which says so; not by

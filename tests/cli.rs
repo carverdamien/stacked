@@ -10154,7 +10154,7 @@ fn a_word_that_is_no_command_is_not_taken_for_a_database() {
     let opens = |word: &str| {
         let (ok, out, err) = first(&[word, "--help"]);
         assert!(
-            ok && out.starts_with("Open the editor"),
+            ok && out.contains("Usage: stacked [OPTIONS] [COMMAND]"),
             "{word}: {out}{err}"
         );
     };
