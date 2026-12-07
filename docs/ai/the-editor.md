@@ -336,7 +336,16 @@ commits of its own on top of it, it takes those commits into the stack
 too, in the same edit: each a new patch on top, with its commit's message
 and diff, as an import takes a commit (a merge among them refuses it, as
 git gives no patch of a merge). Commits HEAD has after only some of the
-stack's patches fork from it, and are not taken. `?` on the item says
+stack's patches fork from it: Reconcile with HEAD then takes the stack as
+HEAD has it, as the stack diff to HEAD in the middle reads it
+(`head::as_stack`), when at least one patch of the stack is in HEAD's
+commits (by commit, or by title): a commit that is a version of a patch
+gives it that version (its message and diff), a commit that is none's is
+a new patch, in its place, and a patch of the stack that no commit is, is
+dropped; the patches' order is HEAD's. So HEAD replacing the first patch
+with two commits, the others unchanged, makes the stack those two patches
+and the others, as they are. Its review says what rejecting it leaves
+(nothing to run, HEAD stays forked). `?` on the item says
 what it takes then: the messages, the commits as patches (`take HEAD's
 commit on top of the stack into the stack, as patch 3, …`), or both. It
 joins the queue as an edit of the agent's does (Asking the agent, below), and is made at its turn, at once:
@@ -359,9 +368,7 @@ The work it went on from accepted, it goes on from the stack that made;
 rejected, accepted in part, sent back or edited by hand, it is dropped and made again at its
 next turn, from the stack as it then is. One at a time: while one is under
 way, the item is grayed, its menu saying why, as it is when no commit is
-marked and HEAD has no commit on top of the whole stack (`HEAD's own
-commits fork from the stack after patch 1`, if they do), or the stack
-cannot change.
+marked and HEAD has no commit of its own, or the stack cannot change.
 
 Its review shows what it takes from your checkout: the stack operations
 (`reword  2 Bug 2 - …`) and each new version's interdiff, its message

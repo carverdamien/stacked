@@ -39,6 +39,9 @@ pub(super) fn landed_how(r: &crate::db::Run, room: usize) -> String {
     }
     if crate::reconcile::is(r) {
         let job = r.reconcile.as_deref();
+        if job.is_some_and(|j| !j.restack.is_empty()) {
+            return ", reconciled with HEAD: the stack as HEAD has it".into();
+        }
         let (takes, adds) =
             job.map_or((true, false), |j| (!j.takes.is_empty(), !j.adds.is_empty()));
         return match (takes, adds) {

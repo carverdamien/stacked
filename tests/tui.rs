@@ -12347,7 +12347,7 @@ fn the_marks_of_head_s_commits_are_in_a_margin_and_question_mark_says_each() {
             "HEAD is locked below patch 2: the commit of patch 2 names D34, which the patch does not name. Move HEAD keeps every commit up to it as it is, and puts HEAD nowhere below it; editing in this checkout (pwd) is grayed meanwhile.".to_string(),
             "HEAD has commits stacked did not make, as 1 commit after patch 3 is not the stack's, the commit of patch 1 has a message other than the stack's and the commit of patch 2 names D34, which the patch does not name: Move HEAD moves HEAD only when HEAD is on the stack with no marks, or as stacked last left it, or when a branch or tag points to HEAD.".to_string(),
             "Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.".to_string(),
-            "Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".to_string(),
+            "Reconcile with HEAD, in HEAD's menu, takes the stack as HEAD has it, as the interdiff reads it, in one edit for your review: the patches HEAD does not have are dropped, its commits that are none's are added, accepted, HEAD is on the stack.".to_string(),
             "The middle shows HEAD's interdiff: the stack diff from the stack to HEAD, HEAD's commits since the stack's base read as a stack. Press Enter or → to go into it, where Enter on a line writes a comment on it; Space for HEAD's menu, with Comment on this commit…, Move HEAD… and Reconcile with HEAD; ↑↓ for a patch, or the stack's header.".to_string(),
         ]
     );
@@ -15968,9 +15968,10 @@ fn reconcile_with_head_takes_head_s_commits_on_top_of_the_whole_stack_as_new_pat
 }
 
 #[test]
-fn reconcile_with_head_takes_no_commit_forking_from_the_stack() {
+fn reconcile_with_head_takes_the_stack_as_head_has_it_when_head_forks_from_it() {
     let (_tmp, db, src) = setup();
-    // HEAD patch 1, then a commit of its own: it forks from the stack.
+    // HEAD patch 1, then a commit of its own: it forks from the stack, which
+    // has a patch 2 that HEAD does not.
     git(&src, &["checkout", "-q", "--detach", "main~1"]);
     std::fs::write(src.join("more.txt"), "more\n").unwrap();
     git(&src, &["add", "more.txt"]);
@@ -15981,14 +15982,98 @@ fn reconcile_with_head_takes_no_commit_forking_from_the_stack() {
         keys(&mut app, &[KeyCode::Down]);
     }
     keys(&mut app, &[KeyCode::Char(' ')]);
-    assert_eq!(offered(&app, "Reconcile with HEAD"), Some(false));
-    let why = "no commit of HEAD's is marked, and HEAD's own commits fork from the stack after patch 1: only commits on top of the whole stack are taken";
-    assert!(
-        menu_note(&app).contains(&format!("Reconcile with HEAD is grayed: {why}.")),
+    assert_eq!(
+        offered(&app, "Reconcile with HEAD"),
+        Some(true),
         "{}",
         menu_note(&app)
     );
-    assert_eq!(stacked::reconcile::ask(&db, "s", &src).unwrap_err().0, why);
+    choose(&mut app, "Reconcile with HEAD");
+    app.settle();
+    app.fresh();
+    assert_eq!(
+        Db::load(&db).unwrap().stack("s").unwrap().patches.len(),
+        2,
+        "nothing changed yet"
+    );
+    let d = Db::load(&db).unwrap();
+    let r = d
+        .runs()
+        .into_iter()
+        .find(|r| stacked::reconcile::is(r))
+        .unwrap();
+    assert_eq!(
+        r.request,
+        "the stack as HEAD has it: 1 patch added, 1 dropped"
+    );
+    drop(d);
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    assert_eq!(app.screen, Screen::Review);
+    app.settle();
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    app.settle();
+    let d = Db::load(&db).unwrap();
+    let ids = d.stack("s").unwrap().patches.clone();
+    assert_eq!(ids.len(), 2, "patch 1 kept, patch 2 dropped, Mine added");
+    assert_eq!(d.patch(&ids[1]).message.trim_end(), "Mine");
+}
+
+/// HEAD replaced the first patch with two, the last unchanged: the stack
+/// takes the two, and keeps the others as they are.
+#[test]
+fn reconcile_with_head_takes_two_commits_in_the_place_of_a_patch() {
+    let (_tmp, db, src) = setup();
+    // The stack: Bug 1, Bug 2. HEAD: two commits in place of Bug 1, then
+    // Bug 2 as it is.
+    git(&src, &["checkout", "-q", "--detach", "main~2"]);
+    std::fs::write(src.join("x.txt"), "x\n").unwrap();
+    git(&src, &["add", "x.txt"]);
+    git(&src, &["commit", "-q", "-m", "Bug 5 - x"]);
+    std::fs::write(src.join("y.txt"), "y\n").unwrap();
+    git(&src, &["add", "y.txt"]);
+    git(&src, &["commit", "-q", "-m", "Bug 6 - y"]);
+    git(&src, &["cherry-pick", "main"]);
+    let mut app = open_in(&db, &src);
+    keys(&mut app, &[KeyCode::Home]);
+    while !app.on_head() {
+        keys(&mut app, &[KeyCode::Down]);
+    }
+    keys(&mut app, &[KeyCode::Char(' ')]);
+    assert_eq!(
+        offered(&app, "Reconcile with HEAD"),
+        Some(true),
+        "{}",
+        menu_note(&app)
+    );
+    choose(&mut app, "Reconcile with HEAD");
+    app.settle();
+    app.fresh();
+    let d = Db::load(&db).unwrap();
+    let r = d
+        .runs()
+        .into_iter()
+        .find(|r| stacked::reconcile::is(r))
+        .unwrap();
+    assert_eq!(
+        r.request,
+        "the stack as HEAD has it: 2 patches added, 1 dropped"
+    );
+    let keep = d.stack("s").unwrap().patches[1].clone();
+    drop(d);
+    keys(&mut app, &[KeyCode::Esc, KeyCode::Enter]);
+    app.settle();
+    keys(&mut app, &[KeyCode::Esc]);
+    choose(&mut app, "Accept all remaining and Close");
+    choose(&mut app, "Accept them and close");
+    app.settle();
+    let d = Db::load(&db).unwrap();
+    let ids = d.stack("s").unwrap().patches.clone();
+    assert_eq!(ids.len(), 3, "{:?}", app.status);
+    assert_eq!(ids[2], keep, "the unchanged patch is the same patch");
+    assert!(d.patch(&ids[0]).message.starts_with("Bug 5"));
+    assert!(d.patch(&ids[1]).message.starts_with("Bug 6"));
 }
 
 /// The message of commit `rev` in the checkout at `src`.
