@@ -353,7 +353,12 @@ fn ask_restack(
 ) -> Result<String> {
     let patches: Vec<&crate::db::Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let recorded = crate::head::Recorded::of(db, &patches);
-    let Some(a) = crate::head::as_stack(h, s.base.as_deref().unwrap_or_default(), &patches, &recorded)?
+    let Some(a) = crate::head::as_stack(
+        h,
+        s.base.as_deref().unwrap_or_default(),
+        &patches,
+        &recorded,
+    )?
     else {
         return err("HEAD is not on the stack's base");
     };
@@ -364,7 +369,9 @@ fn ask_restack(
         ));
     }
     if a.commits.len() != on.commits.len() + on.above.len() {
-        return err("a commit of HEAD's is a merge: stacked cannot take it into the stack as a patch");
+        return err(
+            "a commit of HEAD's is a merge: stacked cannot take it into the stack as a patch",
+        );
     }
     let slots: Vec<Slot> = (0..a.patches.len())
         .map(|k| {
@@ -762,7 +769,11 @@ fn restack_counts_made(
     patches: &[String],
     places: &[usize],
 ) -> (usize, usize, usize) {
-    let dropped = from.patches.iter().filter(|id| !patches.contains(id)).count();
+    let dropped = from
+        .patches
+        .iter()
+        .filter(|id| !patches.contains(id))
+        .count();
     let changes: std::collections::HashSet<&str> = from
         .patches
         .iter()

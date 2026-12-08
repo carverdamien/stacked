@@ -793,8 +793,7 @@ fn the_wheel_scrolls_the_comments_pane_which_keeps_the_comment_picked_until_a_ke
 }
 
 #[test]
-fn _0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it()
-{
+fn _0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
     app.terminal = true;
@@ -16802,6 +16801,25 @@ fn landed_work_is_reviewed_from_the_banner_part_by_part() {
         screen.contains("what accepting it does to the stack"),
         "{screen}"
     );
+    // The patch the work drops can be looked at, as the stack has it: Enter
+    // on its line of the stack diff, no comment to write on it.
+    let first = app.reviewing.as_ref().unwrap().sel;
+    down_to_review(&mut app, "remove  2 Bug 2 - add b");
+    keys(&mut app, &[KeyCode::Right, KeyCode::Enter]);
+    assert!(
+        draw(&mut app).contains(" patch 2 as it is, the work drops it: Bug 2 - add b"),
+        "{}",
+        draw(&mut app)
+    );
+    keys(&mut app, &[KeyCode::Enter]);
+    assert!(
+        app.status.contains("no line to comment on"),
+        "{}",
+        app.status
+    );
+    keys(&mut app, &[KeyCode::Left, KeyCode::Left]);
+    assert!(!app.reviewing.as_ref().unwrap().in_main);
+    app.reviewing.as_mut().unwrap().sel = first;
     // Enter accepts; each comment is shown where it would be.
     assert_eq!(
         app.hint(),

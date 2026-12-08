@@ -1147,6 +1147,7 @@ impl App {
             .as_ref()
             .and_then(|rv| self.db.run(&rv.run))
             .is_some_and(|r| crate::ask::info(r).is_some() && !crate::held::pulled(r))
+            && !self.review_dropped()
     }
 
     /// Whether the right pane shows the stack diff of the change: the
@@ -1225,7 +1226,8 @@ impl App {
         let mut under = None;
         for d in diff.iter() {
             if !matches!(d, Diffed::Code(_)) {
-                under = matches!(d, Diffed::Patch { .. }).then_some(v.of_entry.len());
+                under = matches!(d, Diffed::Patch { .. } | Diffed::Dropped { .. })
+                    .then_some(v.of_entry.len());
                 v.of_entry.push(goes.len());
             }
             goes.push(under.map(|e| (e, None)));
@@ -1384,16 +1386,42 @@ impl App {
         self.entry_patch(entry)
     }
 
-    /// The patch of the stack the work makes that entry `entry` of the stack
-    /// operations is, with its place: none for the base, or a patch dropped.
+    /// The patch that entry `entry` of the stack operations is, with its
+    /// place: of the stack the work makes, or, for a patch dropped, of the
+    /// stack as it is, as the work takes it out. None for the base.
     fn entry_patch(&self, entry: usize) -> Option<(usize, Patch)> {
         let (now, next) = self.review_stacks()?;
         match self.stacks_diff(&now, &next, false).get(entry)? {
             Diffed::Patch { at, .. } => {
                 Some((at - 1, self.db.patch(next.patches.get(at - 1)?).clone()))
             }
+            Diffed::Dropped { was, .. } => {
+                Some((was - 1, self.db.patch(now.patches.get(was - 1)?).clone()))
+            }
             _ => None,
         }
+    }
+
+    /// Whether the patch looked at closer is one the work drops, shown as
+    /// the stack has it: it is not in the stack the work makes, so it has
+    /// no blocks to read there and no line to comment on.
+    pub(super) fn review_dropped(&self) -> bool {
+        let Some(rv) = self
+            .reviewing
+            .as_ref()
+            .filter(|rv| rv.in_main && rv.in_patch)
+        else {
+            return false;
+        };
+        let Some(entry) = self.review_lines().get(rv.sel).and_then(|l| l.entry) else {
+            return false;
+        };
+        self.review_stacks().is_some_and(|(now, next)| {
+            matches!(
+                self.stacks_diff(&now, &next, false).get(entry),
+                Some(Diffed::Dropped { .. })
+            )
+        })
     }
 
     /// On a patch of the stack the work makes looked at closer: its place,
@@ -1435,6 +1463,9 @@ impl App {
     /// The code blocks of the patch looked at closer, as the work leaves
     /// it, once found; looked for meanwhile.
     pub(super) fn review_blocks(&mut self) -> Option<Arc<Blocks>> {
+        if self.review_dropped() {
+            return None;
+        }
         let (_, next) = self.review_stacks()?;
         let (at, _) = self.review_patch()?;
         self.blocks_of(&next, at)
@@ -1447,6 +1478,9 @@ impl App {
     /// its place among them. None while the patch's blocks are looked for.
     pub(super) fn review_reading<T>(&self, f: impl FnOnce(&Reading, usize) -> T) -> Option<T> {
         let rv = self.reviewing.as_ref()?;
+        if self.review_dropped() {
+            return None;
+        }
         let (_, next) = self.review_stacks()?;
         let (at, p, rows, i) = self.review_place_rows()?;
         let blocks = self.blocks_found(self.finder.peek(&crate::reading::key(
@@ -1720,6 +1754,10 @@ impl App {
     /// said last written again if the last word is yours, else a reply; on
     /// one the work replied to, your answer to its reply.
     fn review_comment(&mut self) {
+        if self.review_dropped() {
+            self.status = "the work drops this patch: it is shown as the stack has it, with no line to comment on".into();
+            return;
+        }
         if !self.review_writable() {
             self.status = "only the agent's work goes back to the agent with your comments: this work is not the agent's".into();
             return;
@@ -4066,7 +4104,14 @@ impl App {
                 0,
                 main_w,
                 &fit(
-                    &format!(" patch {} as the work leaves it: {}", at + 1, p.title()),
+                    &match self.review_dropped() {
+                        true => format!(
+                            " patch {} as it is, the work drops it: {}",
+                            at + 1,
+                            p.title()
+                        ),
+                        false => format!(" patch {} as the work leaves it: {}", at + 1, p.title()),
+                    },
                     main_w,
                 ),
                 head,
@@ -4276,13 +4321,17 @@ impl App {
                 let to = stops
                     .as_ref()
                     .and_then(|v| v.goes.get(v.stop_of(rv.entry)).copied().flatten());
-                match to.and_then(|(e, m)| Some((lines.iter().position(|l| l.entry == Some(e))?, m))) {
+                match to
+                    .and_then(|(e, m)| Some((lines.iter().position(|l| l.entry == Some(e))?, m)))
+                {
                     Some((sel, m)) => {
                         rv.sel = sel;
                         rv.in_patch = true;
                         (rv.row, rv.row_top, rv.goto) = (0, 0, m);
                     }
-                    None => self.status = "this line is of a patch dropped, or of the base: there is no line of a patch to go to".into(),
+                    None => {
+                        self.status = "this line is of the base: there is no patch to go to".into()
+                    }
                 }
             }
             // From stop to stop: a line of the diff, or, side by side, a
