@@ -207,8 +207,7 @@ pub fn take(db_path: &Path, stack: &str) -> Result<Worktree, String> {
     drop(db);
     let (repo, base) = crate::ops::base_of(&s).map_err(|e| e.0)?;
     let (cfg, _) = crate::config::of(&repo);
-    let dir =
-        crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
+    let dir = crate::ask::agents_dir(&repo, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
     let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
     let listed = crate::ask::for_take(db_path, &repo, &|_| {}).map_err(|e| e.0)?;
     let db = Db::load(db_path).map_err(|e| e.0)?;
@@ -465,7 +464,11 @@ mod tests {
         let ours = |l: Option<Lock>| matches!(l, Some(Lock::Job { run, stack, pid, .. }) if run == HOLDER && stack == "s" && pid == std::process::id());
         // Made the first time, at the stack's base, and locked.
         let first = take(&db, "s").unwrap();
-        let top = dir.canonicalize().unwrap().join(".stacked").join("s");
+        let top = dir
+            .canonicalize()
+            .unwrap()
+            .join(".stacked")
+            .join("workspaces");
         assert_eq!(
             first.at.canonicalize().unwrap(),
             top.join("answer-only-agent")

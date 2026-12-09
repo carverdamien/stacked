@@ -390,11 +390,17 @@ enum Cmd {
         /// The agent only answers: nothing changes.
         #[arg(long, conflicts_with = "build_and_test")]
         answer_only: bool,
-        /// The agent builds and tests, in the stack's build worktree,
-        /// .stacked/NAME/build: on the stack's comments and patches' as a
-        /// whole.
+        /// The agent builds and tests, in a build workspace of the
+        /// repository, .stacked/builds/WORKSPACE, shared by its stacks: on
+        /// the stack's comments and patches' as a whole.
         #[arg(long)]
         build_and_test: bool,
+        /// The build workspace to work in, made if it is not there: a name
+        /// of letters, digits, . _ and -. The ask waits, in the queue, while
+        /// another ask works in it. Unless given, asked on a terminal, which
+        /// lists those made and offers a new one; else `build`.
+        #[arg(long, value_name = "NAME", requires = "build_and_test")]
+        workspace: Option<String>,
         /// A patch's comments, sent to the whole stack: the agent may change
         /// any patch, add patches anywhere, reorder them, as for the stack's
         /// own comments, not only the patch they are on.
@@ -1856,6 +1862,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             patch,
             answer_only,
             build_and_test,
+            workspace,
             whole_stack,
             later,
             batch,
@@ -1908,12 +1915,25 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     "no comment to send"
                 });
             }
+            let workspace = match (way, workspace, batch) {
+                (Way::Test, None, false) => Some(workspace_picked(&db, &name)?),
+                (_, w, _) => w,
+            };
             let ats: Vec<(String, String)> = picked
                 .iter()
                 .map(|n| (n.change.clone(), n.id.clone()))
                 .collect();
             if later {
-                ask::batch(path, &name, &ats, way, whole_stack, model, at)?;
+                ask::batch(
+                    path,
+                    &name,
+                    &ats,
+                    way,
+                    whole_stack,
+                    model,
+                    at,
+                    workspace.as_deref(),
+                )?;
                 let said = if whole_stack {
                     stacked::db::WHOLE
                 } else {
@@ -2005,7 +2025,16 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                 way.said()
             };
             for (_, these) in batches.iter().filter(|_| !batch) {
-                let waits = ask::send(path, &name, these, way, whole_stack, model, at)?;
+                let waits = ask::send(
+                    path,
+                    &name,
+                    these,
+                    way,
+                    whole_stack,
+                    model,
+                    at,
+                    workspace.as_deref(),
+                )?;
                 for (c, i) in these {
                     match &waits {
                         None => println!("{}\tsent ({said})", short_id(c, i)),
@@ -2833,6 +2862,53 @@ fn settle(by_you: bool) -> Vec<String> {
     stacked::home::set(home);
     stacked::ask::plans_in(stacked::ask::plans_from(|k| std::env::var_os(k)));
     said
+}
+
+/// The build workspace a build and test of stack `name` works in, when
+/// none is named: on a terminal, asked, from those the repository has and
+/// a new one; else the default.
+fn workspace_picked(db: &Db, name: &str) -> Result<String> {
+    use std::io::Write;
+    let default = || ask::DEFAULT_BUILD.to_string();
+    if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
+        return Ok(default());
+    }
+    let Ok((repo, _)) = stacked::ops::base_of(db.stack(name)?) else {
+        return Ok(default());
+    };
+    let (cfg, _) = stacked::config::of(&repo);
+    let made = ask::build_workspaces(&repo, cfg.agent.worktrees.as_deref());
+    loop {
+        eprintln!("The workspace to build in, shared by every stack of the repository:");
+        for (k, w) in made.iter().enumerate() {
+            let busy = if ask::workspace_in_use(db, name, w) {
+                "   (in use: the ask waits for it)"
+            } else {
+                ""
+            };
+            eprintln!("  {}) {w}{busy}", k + 1);
+        }
+        eprint!(
+            "A number, or the name of {} [{}]: ",
+            "a new one",
+            ask::DEFAULT_BUILD
+        );
+        let _ = std::io::stderr().flush();
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+            return err("no workspace picked");
+        }
+        let line = line.trim();
+        let picked = match line.parse::<usize>() {
+            Ok(k) if (1..=made.len()).contains(&k) => made[k - 1].clone(),
+            _ if line.is_empty() => default(),
+            _ => line.to_string(),
+        };
+        if ask::workspace_name_ok(&picked) {
+            return Ok(picked);
+        }
+        eprintln!("{picked:?} is not a name for a workspace: letters, digits, . _ and -");
+    }
 }
 
 /// Whether `word`, first on the command line and no command, names a

@@ -1982,7 +1982,8 @@ fn waiting_their_turn(db: &Path) {
             effort: None,
             model: None,
             follow: false,
-        };
+         workspace: None,
+};
         d.set_note(Note {
             change: first.change.clone(),
             id: "c-loud".into(),

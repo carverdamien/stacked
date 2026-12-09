@@ -214,6 +214,11 @@ pub struct Info {
     /// read.
     #[serde(default)]
     pub worktree: Option<String>,
+    /// A build and test's, or an experiment's, workspace, by its name: one
+    /// of the repository's builds, shared by its stacks, where it waits its
+    /// turn if another ask works in it. None: `DEFAULT_BUILD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
     /// Its worktree is one of the stack's own, kept once it lands for the
     /// next ask to take, while it holds nothing an agent left unfinished.
     #[serde(default)]
@@ -1250,6 +1255,7 @@ fn ask_again(db: &mut Db, i: &Info, was: Option<String>) -> Result<()> {
                 effort: i.effort,
                 model: i.model.clone(),
                 follow: i.follow,
+                workspace: i.workspace.clone(),
             }),
             failed: None,
             ..n
@@ -1533,9 +1539,10 @@ pub fn send(
     whole: bool,
     model: Option<Model>,
     effort: Effort,
+    workspace: Option<&str>,
 ) -> Result<Option<String>> {
     at_the_gate();
-    queue(db_path, name, notes, way, whole, model, effort)?;
+    queue(db_path, name, notes, way, whole, model, effort, workspace)?;
     launch(db_path)?;
     let db = Db::load(db_path)?;
     let waiting = notes.iter().any(|(c, i)| {
@@ -1565,6 +1572,7 @@ pub fn queue(
     whole: bool,
     model: Option<Model>,
     effort: Effort,
+    workspace: Option<&str>,
 ) -> Result<()> {
     if notes.is_empty() {
         return err("no comment to send");
@@ -1582,6 +1590,7 @@ pub fn queue(
             model.map(Model::id),
             Some(effort),
             false,
+            workspace,
         )
     })
 }
@@ -1625,6 +1634,7 @@ pub fn send_back(
             model,
             effort.or(round.effort),
             false,
+            workspace_of(db, id).as_deref(),
         )?;
         let n = round.notes.len();
         let said = if whole && way == Way::Change {
@@ -1699,6 +1709,7 @@ pub fn follow_up(
             model,
             Some(effort),
             true,
+            workspace_of(db, id).as_deref(),
         )?;
         let n = round.notes.len();
         let mut out = format!(
@@ -1752,9 +1763,18 @@ fn enqueue(
     model: Option<&str>,
     effort: Option<Effort>,
     follow: bool,
+    workspace: Option<&str>,
 ) -> Result<()> {
     if notes.is_empty() {
         return err("no comment to send");
+    }
+    if let Some(w) = workspace {
+        if !matches!(way, Way::Test | Way::Experiment) {
+            return err("only a build and test, or an experiment, works in a named workspace");
+        }
+        if !workspace_name_ok(w) {
+            return err(format!("{w:?} is not a name for a workspace"));
+        }
     }
     if whole && way == Way::Test {
         return err("a build and test is not asked of the whole stack");
@@ -1834,6 +1854,7 @@ fn enqueue(
                 effort,
                 model: model.map(String::from),
                 follow,
+                workspace: workspace.map(String::from),
             }),
             failed: None,
             ..n
@@ -1853,6 +1874,7 @@ pub fn batch(
     whole: bool,
     model: Option<Model>,
     effort: Effort,
+    workspace: Option<&str>,
 ) -> Result<()> {
     if notes.is_empty() {
         return err("no comment to batch");
@@ -1877,6 +1899,7 @@ pub fn batch(
                 model.map(Model::id),
                 Some(effort),
                 false,
+                workspace,
             )?;
         }
         Ok(())
@@ -1893,6 +1916,28 @@ pub fn batched(db: &Db, name: &str, way: Way) -> Vec<((String, String), bool)> {
             Some(((n.change.clone(), n.id.clone()), q.stack))
         })
         .collect()
+}
+
+/// The workspace the work run `id` held was asked to work in, if one was.
+fn workspace_of(db: &Db, id: &str) -> Option<String> {
+    info(db.run(id)?)?.workspace
+}
+
+/// The workspace the batched comment `(change, id)` was asked to work in.
+fn own_workspace(db: &Db, (c, i): &(String, String)) -> Option<String> {
+    db.note(c, i)?.queued.as_ref()?.workspace.clone()
+}
+
+/// The workspace stack `name`'s batch of what is asked in `way` was asked
+/// to work in: the first its comments were batched with, if any.
+pub fn batched_workspace(db: &Db, name: &str, way: Way) -> Option<String> {
+    db.stack_notes(name).into_iter().find_map(|n| {
+        n.queued
+            .as_ref()
+            .filter(|q| q.batched() && q.way == way)?
+            .workspace
+            .clone()
+    })
 }
 
 /// The effort stack `name`'s batch of what is asked in `way` was asked at:
@@ -2022,6 +2067,7 @@ pub fn release_batch(
                     with.as_deref(),
                     at_effort,
                     false,
+                    own_workspace(db, at).as_deref(),
                 )?;
             }
         } else {
@@ -2046,6 +2092,7 @@ pub fn release_batch(
                 with.as_deref(),
                 at_effort,
                 false,
+                batched_workspace(db, name, way).as_deref(),
             )?;
         }
         Ok((all.len() - refused.len(), refused))
@@ -2287,7 +2334,8 @@ pub fn launch(db_path: &Path) -> Result<Vec<String>> {
     let mut started = Vec::new();
     let mut rounds = 0;
     loop {
-        let (claimed, lints, pulls, reconciled) = Db::edit(db_path, claim)?;
+        let locked = foreign_locked(db_path);
+        let (claimed, lints, pulls, reconciled) = Db::edit(db_path, |db| claim(db, &locked))?;
         // A reconcile made that adds patches: what each operation needs,
         // worked out with the lock given back, as its checks read the
         // repository.
@@ -2315,6 +2363,90 @@ pub fn launch(db_path: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(started)
+}
+
+/// What names build workspace `workspace` (else the default one) of stack
+/// `name`'s repository: the repository's top and the name, the same for
+/// every stack of the repository.
+fn workspace_key(db: &Db, name: &str, workspace: Option<&str>) -> Option<String> {
+    let (repo, _) = base_of(db.stack(name).ok()?).ok()?;
+    Some(format!(
+        "{}\n{}",
+        repo.display(),
+        workspace.unwrap_or(DEFAULT_BUILD)
+    ))
+}
+
+/// Whether an ask works in build workspace `name` of stack `stack`'s
+/// repository, or it is kept for you: a build and test asked there waits.
+pub fn workspace_in_use(db: &Db, stack: &str, name: &str) -> bool {
+    workspace_key(db, stack, Some(name)).is_some_and(|k| workspace_held(db, &k))
+}
+
+/// Whether an ask works in the workspace `key` names (`workspace_key`), or
+/// kept it for you, its lock cached in the database.
+fn workspace_held(db: &Db, key: &str) -> bool {
+    let Some((repo, name)) = key.split_once('\n') else {
+        return false;
+    };
+    db.runs().into_iter().any(|r| {
+        info(r).is_some_and(|i| {
+            matches!(i.way, Way::Test | Way::Experiment)
+                && i.repo == repo
+                && i.workspace.as_deref().unwrap_or(DEFAULT_BUILD) == name
+                && (busy(r) || db.git_worktree_locked_cache_of(&r.id).is_some())
+        })
+    })
+}
+
+/// The workspaces (`workspace_key`) that comments waiting to be asked name
+/// and git has locked: by a job of another database's, an editor's edit, or
+/// anyone; a stale lock of stacked's is not held: the take gives it up.
+/// Read before the database is locked, as git is asked.
+fn foreign_locked(db_path: &Path) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let Ok(db) = Db::load(db_path) else {
+        return out;
+    };
+    let mut asked: Vec<(String, Option<String>)> = Vec::new();
+    for s in db.stacks() {
+        for n in db.stack_notes(&s.name) {
+            let Some(q) = n.queued.as_ref().filter(|q| !q.batched()) else {
+                continue;
+            };
+            if matches!(q.way, Way::Test | Way::Experiment)
+                && !asked.contains(&(s.name.clone(), q.workspace.clone()))
+            {
+                asked.push((s.name.clone(), q.workspace.clone()));
+            }
+        }
+    }
+    for (name, workspace) in asked {
+        let (Some(key), Ok(s)) = (
+            workspace_key(&db, &name, workspace.as_deref()),
+            db.stack(&name),
+        ) else {
+            continue;
+        };
+        let Ok((repo, _)) = base_of(s) else { continue };
+        let (cfg, _) = crate::config::of(&repo);
+        let Ok(dir) = pool_in(&repo, BUILDS, cfg.agent.worktrees.as_deref()) else {
+            continue;
+        };
+        let Ok(listed) = crate::worktree_lock::list(&repo) else {
+            continue;
+        };
+        let at = dir.join(workspace.as_deref().unwrap_or(DEFAULT_BUILD));
+        // A stale lock of stacked's is the take's to give up, and to say;
+        // not this look's.
+        let held = listed
+            .lock(&at)
+            .is_some_and(|l| !(matches!(l, crate::worktree_lock::Lock::Job { .. }) && l.stale()));
+        if held {
+            out.insert(key);
+        }
+    }
+    out
 }
 
 /// What `claim` goes through, in their turn: a batch of comments, by its
@@ -2348,7 +2480,7 @@ type Claimed = (
 /// a pull from Phabricator, made once the lock is given back, the changes
 /// after it waiting until it is made. Their run ids: the asks', the lint
 /// job's, and the pulls'.
-fn claim(db: &mut Db) -> Result<Claimed> {
+fn claim(db: &mut Db, locked: &HashSet<String>) -> Result<Claimed> {
     // The ready batches: stack, way, scope, comments, the landed work a
     // round sent back starts from, the run asked before it, the effort they
     // were sent at (the highest, should they differ), whether they are a
@@ -2364,6 +2496,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
         Option<String>,
         Option<Effort>,
         bool,
+        Option<String>,
         Option<String>,
     );
     let mut batches: HashMap<String, Batch> = HashMap::new();
@@ -2408,6 +2541,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
                     q.effort,
                     q.follow && q.on.is_some(),
                     q.model.clone(),
+                    q.workspace.clone(),
                 )
             });
             entry.3.push(n.clone());
@@ -2460,6 +2594,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
     // waits for its review; and, chained, what the next goes on from. Of
     // every stack: whether a build and test is going, and a lint job.
     let mut state: HashMap<String, Going> = HashMap::new();
+    let mut taken: HashSet<String> = HashSet::new();
     let mut test = testing(db).is_some();
     let mut linting = crate::lint::running(db);
     let going_of = |db: &Db, name: &str| {
@@ -2563,7 +2698,15 @@ fn claim(db: &mut Db) -> Result<Claimed> {
             #[cfg(not(feature = "moz-phab"))]
             Turn::Pull(..) => continue,
         };
-        let (name, way, scope, notes, on, was, effort, follow, model) = batches[b].clone();
+        let (name, way, scope, notes, on, was, effort, follow, model, workspace) =
+            batches[b].clone();
+        // A build and test, or an experiment, waits for its workspace, one
+        // of the repository's, shared by its stacks, while another ask works
+        // in it, it is kept for you, or git has it locked.
+        let workspace_free = !matches!(way, Way::Test | Way::Experiment)
+            || workspace_key(db, &name, workspace.as_deref()).is_none_or(|k| {
+                !locked.contains(&k) && !taken.contains(&k) && !workspace_held(db, &k)
+            });
         let st = state
             .entry(name.clone())
             .or_insert_with(|| going_of(db, &name));
@@ -2574,7 +2717,8 @@ fn claim(db: &mut Db) -> Result<Claimed> {
             // for what runs holds back the answers behind it, so it goes next.
             // Not before a lint job asked before it.
             Way::Change | Way::Experiment => {
-                if !st.change
+                if workspace_free
+                    && !st.change
                     && !st.lint
                     && !st.reconciling
                     && !st.pulling
@@ -2617,7 +2761,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
             // A build and test, while no change runs on its stack, and no
             // other build and test anywhere: of the stack as it is.
             Way::Test => {
-                let go = !st.change && !test;
+                let go = workspace_free && !st.change && !test;
                 if go {
                     test = true;
                 }
@@ -2626,6 +2770,11 @@ fn claim(db: &mut Db) -> Result<Claimed> {
         };
         if !go {
             continue;
+        }
+        if matches!(way, Way::Test | Way::Experiment)
+            && let Some(k) = workspace_key(db, &name, workspace.as_deref())
+        {
+            taken.insert(k);
         }
         // Chained, a change goes on from the work under review.
         let after = if st.chain && on.is_none() && way.changes() {
@@ -2661,6 +2810,7 @@ fn claim(db: &mut Db) -> Result<Claimed> {
             notes: shown,
             base: String::new(),
             repo: String::new(),
+            workspace,
             worktree: None,
             kept: false,
             patch: None,
@@ -4125,10 +4275,16 @@ pub const AGENT: &str = "agent";
 pub const ANSWERING: &str = "answer-only-agent";
 pub const BUILD: &str = "build";
 
-/// Where stack `name`'s agents' worktrees are: `.stacked/NAME` in its
-/// repository, else under `under` (the settings' `agent.worktrees`), in a
+/// The pools of workspaces, shared by every stack of a repository: the
+/// asks that build nothing take any free one of `WORKSPACES`; a build and
+/// test, and an experiment, work in a named one of `BUILDS`.
+pub const WORKSPACES: &str = "workspaces";
+pub const BUILDS: &str = "builds";
+
+/// Where the repository's workspaces of pool `pool` are: `.stacked/POOL` in
+/// its checkout, else under `under` (the settings' `agent.worktrees`), in a
 /// folder of the repository's own.
-pub(crate) fn agents_dir(repo: &Path, name: &str, under: Option<&Path>) -> Result<PathBuf> {
+pub(crate) fn pool_in(repo: &Path, pool: &str, under: Option<&Path>) -> Result<PathBuf> {
     match under {
         Some(d) => {
             let top = git::toplevel(repo)?;
@@ -4136,10 +4292,46 @@ pub(crate) fn agents_dir(repo: &Path, name: &str, under: Option<&Path>) -> Resul
             let short = Path::new(&top)
                 .file_name()
                 .map_or(String::new(), |n| n.to_string_lossy().into_owned());
-            Ok(d.join(format!("{short}-{}", &tag[..8])).join(name))
+            Ok(d.join(format!("{short}-{}", &tag[..8])).join(pool))
         }
-        None => git::stack_dir(repo, name),
+        None => git::pool_dir(repo, pool),
     }
+}
+
+/// Where the workspaces of the asks that build nothing are, shared by every
+/// stack of the repository.
+pub(crate) fn agents_dir(repo: &Path, under: Option<&Path>) -> Result<PathBuf> {
+    pool_in(repo, WORKSPACES, under)
+}
+
+/// The name a build workspace has when none is picked.
+pub const DEFAULT_BUILD: &str = "build";
+
+/// Whether `name` may name a build workspace: a folder's name, as it is.
+pub fn workspace_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with(['.', '-'])
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The build workspaces the repository has, by name: those made, which any
+/// stack's build and test or experiment may be asked to work in.
+pub fn build_workspaces(repo: &Path, under: Option<&Path>) -> Vec<String> {
+    let Ok(dir) = pool_in(repo, BUILDS, under) else {
+        return vec![];
+    };
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().join(".git").exists())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
 }
 
 /// `kind`'s worktrees in `dir`, as named: KIND, then KIND-2, KIND-3…
@@ -4166,10 +4358,9 @@ pub(crate) fn for_take(db_path: &Path, repo: &Path, say: &dyn Fn(String)) -> Res
 /// The first of `kind`'s worktrees in `dir` that git does not report as
 /// locked, whoever locked it (a stale lock of stacked's given up, said to
 /// `say`), that no other running ask is in, and that holds nothing an agent
-/// left unfinished, taken for run `id` of stack `stack`: locked first, as
-/// git's lock is what no other process, of any database, takes it past
-/// (one not there yet is made locked, `git::add_locked`), then written as
-/// its worktree in the database. `repo`, the stack's checkout, whose
+/// left unfinished, taken for run `id`: locked first (`lock_slot`, as
+/// git's lock is what no other process, of any database, takes it past),
+/// then written as its worktree in the database. `repo`, the stack's checkout, whose
 /// repository's worktrees git lists once (`for_take`). `git::ready` puts
 /// it where the ask needs it, the caller's next step.
 fn take_slot(
@@ -4178,87 +4369,139 @@ fn take_slot(
     repo: &Path,
     dir: &Path,
     kind: &str,
-    stack: &str,
-    base: &str,
-    step: &dyn Fn(String),
+    lock: &dyn Fn(&Path) -> Result<bool>,
     say: &dyn Fn(String),
 ) -> Result<PathBuf> {
-    // What an agent left unfinished stays as it is, to look at; what a
-    // build made, untracked, is the next build's to build on.
-    let left = |at: &Path| {
-        if kind == BUILD {
-            git::unfinished_tracked(at)
-        } else {
-            git::unfinished(at)
-        }
-    };
     let listed = for_take(db_path, repo, say)?;
     let mut k = 1;
     loop {
         let at = slot(dir, kind, k);
         k += 1;
-        // Locked, by a job, for you, or by anyone: passed over.
-        if !crate::worktree_lock::free(&listed, repo, &at, say) {
-            continue;
-        }
-        if at.join(".git").exists() && left(&at).unwrap_or(true) && !scrub_dropped(db_path, &at) {
-            continue;
-        }
-        // Locked now, before anything is done in it: git's lock fails
-        // when another process, of another database's, locked it since
-        // `listed` was read, and then the next slot is looked at. One not
-        // there yet is made locked.
-        let reason = crate::worktree_lock::job_reason(id, stack, std::process::id());
-        let locked = if at.join(".git").exists() {
-            crate::worktree_lock::lock(repo, &at, &reason).map_err(|e| e.0)
-        } else {
-            step(format!(
-                "git worktree add --detach {} {}",
-                at.display(),
-                &base[..12.min(base.len())]
-            ));
-            git::add_locked(repo, &at, base, &reason).map_err(|e| e.0)
-        };
-        if let Err(e) = locked {
-            // Taken by another since, or what is wrong with git.
-            let taken = crate::worktree_lock::list(repo)
-                .map(|l| l.locked(&at).is_some() || at.join(".git").exists())
-                .unwrap_or(false);
-            if taken {
-                continue;
-            }
-            return Err(Error(e));
-        }
-        let path = at.to_string_lossy().into_owned();
-        let taken = Db::edit(db_path, |db| {
-            // An ask a stacked of before started holds no lock of git's.
-            let busy = db
-                .live_runs()
-                .iter()
-                .filter(|r| r.state == RunState::Started && r.id != id)
-                .any(|r| info(r).and_then(|i| i.worktree).as_deref() == Some(path.as_str()));
-            if busy {
-                return Ok(false);
-            }
-            let run = db
-                .run(id)
-                .cloned()
-                .ok_or_else(|| Error(format!("no run {id}")))?;
-            let mut i = info(&run).ok_or_else(|| Error(format!("run {id} is not an ask")))?;
-            i.worktree = Some(path.clone());
-            i.kept = true;
-            db.add_run(Run {
-                ask: Some(serde_json::to_value(&i).unwrap()),
-                ..run
-            })?;
-            Ok(true)
-        })?;
-        if taken {
+        if take_if_free(db_path, id, repo, &listed, &at, kind == BUILD, lock, say)? {
             return Ok(at);
         }
         // Held by an ask of a stacked before, which has no lock of git's.
         crate::worktree_lock::release(repo, &at, id);
     }
+}
+
+/// Build workspace `name` in `dir`, taken for run `id` as a slot is, or
+/// why it is not free: another stack's ask works in it, git has it locked,
+/// or it holds what an agent left unfinished.
+fn take_named(
+    db_path: &Path,
+    id: &str,
+    repo: &Path,
+    dir: &Path,
+    name: &str,
+    lock: &dyn Fn(&Path) -> Result<bool>,
+    say: &dyn Fn(String),
+) -> Result<PathBuf> {
+    let listed = for_take(db_path, repo, say)?;
+    let at = dir.join(name);
+    if take_if_free(db_path, id, repo, &listed, &at, true, lock, say)? {
+        Ok(at)
+    } else {
+        err(format!(
+            "the workspace {name} is not free: another ask works in it, it is kept for you, or it holds work an agent left unfinished"
+        ))
+    }
+}
+
+/// Takes `at` for run `id` if it is free (see `take_slot`); whether it did.
+/// With `builds`, what a build made, untracked, is the next build's to
+/// build on, and only what is tracked counts as unfinished.
+fn take_if_free(
+    db_path: &Path,
+    id: &str,
+    repo: &Path,
+    listed: &Listed,
+    at: &Path,
+    builds: bool,
+    lock: &dyn Fn(&Path) -> Result<bool>,
+    say: &dyn Fn(String),
+) -> Result<bool> {
+    // What an agent left unfinished stays as it is, to look at; what a
+    // build made, untracked, is the next build's to build on.
+    let left = |at: &Path| {
+        if builds {
+            git::unfinished_tracked(at)
+        } else {
+            git::unfinished(at)
+        }
+    };
+    // Locked, by a job, for you, or by anyone: passed over.
+    if !crate::worktree_lock::free(listed, repo, at, say) {
+        return Ok(false);
+    }
+    if at.join(".git").exists() && left(at).unwrap_or(true) && !scrub_dropped(db_path, at) {
+        return Ok(false);
+    }
+    // Locked now, before anything is done in it: another process, of
+    // another database's, may have locked it since `listed` was read.
+    if !lock(at)? {
+        return Ok(false);
+    }
+    let path = at.to_string_lossy().into_owned();
+    let taken = Db::edit(db_path, |db| {
+        // An ask a stacked of before started holds no lock of git's.
+        let busy = db
+            .live_runs()
+            .iter()
+            .filter(|r| r.state == RunState::Started && r.id != id)
+            .any(|r| info(r).and_then(|i| i.worktree).as_deref() == Some(path.as_str()));
+        if busy {
+            return Ok(false);
+        }
+        let run = db
+            .run(id)
+            .cloned()
+            .ok_or_else(|| Error(format!("no run {id}")))?;
+        let mut i = info(&run).ok_or_else(|| Error(format!("run {id} is not an ask")))?;
+        i.worktree = Some(path.clone());
+        i.kept = true;
+        db.add_run(Run {
+            ask: Some(serde_json::to_value(&i).unwrap()),
+            ..run
+        })?;
+        Ok(true)
+    })?;
+    if !taken {
+        // Held by an ask of a stacked before, which has no lock of git's.
+        crate::worktree_lock::release(repo, at, id);
+    }
+    Ok(taken)
+}
+
+/// `at` locked for run `id` of stack `stack`, as it is taken: one that is
+/// there is locked, one not there yet is made locked at `base`
+/// (`git::add_locked`), so that no other process finds it unlocked.
+/// False if another took it first; an error if git fails otherwise.
+fn lock_slot(
+    repo: &Path,
+    at: &Path,
+    id: &str,
+    stack: &str,
+    base: &str,
+    step: &dyn Fn(String),
+) -> Result<bool> {
+    let reason = crate::worktree_lock::job_reason(id, stack, std::process::id());
+    let locked = if at.join(".git").exists() {
+        crate::worktree_lock::lock(repo, at, &reason).map_err(|e| e.0)
+    } else {
+        step(format!(
+            "git worktree add --detach {} {}",
+            at.display(),
+            &base[..12.min(base.len())]
+        ));
+        git::add_locked(repo, at, base, &reason).map_err(|e| e.0)
+    };
+    let Err(e) = locked else { return Ok(true) };
+    // Taken by another since, or what is wrong with git.
+    let taken = crate::worktree_lock::list(repo)
+        .map(|l| l.locked(at).is_some() || at.join(".git").exists())
+        .unwrap_or(false);
+    if taken { Ok(false) } else { Err(Error(e)) }
 }
 
 /// Where an ask worked, read from its run without the rest, as it is read
@@ -4563,7 +4806,7 @@ pub fn precreate(
     let db = Db::load(db_path)?;
     let s = db.stack(name)?;
     let (repo, base) = base_of(s)?;
-    let dir = agents_dir(&repo, name, under)?;
+    let dir = agents_dir(&repo, under)?;
     let patches: Vec<&Patch> = s.patches.iter().map(|p| db.patch(p)).collect();
     let mbox = format_mbox(&patches);
     // One git lists as locked, whoever locked it, is not made again: its
@@ -4909,28 +5152,33 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     let patches: Vec<&Patch> = s.patches[..upto].iter().map(|p| db.patch(p)).collect();
     let mbox = format_mbox(&patches);
     let kind = match i.way {
-        Way::Change | Way::Experiment => AGENT,
+        Way::Change => AGENT,
         Way::Answer => ANSWERING,
-        Way::Test => BUILD,
+        Way::Test | Way::Experiment => BUILD,
         #[cfg(feature = "try-push")]
         Way::Try => ANSWERING,
         #[cfg(feature = "moz-phab")]
         Way::Bug => ANSWERING,
     };
-    let dir = agents_dir(&repo, &s.name, agent.worktrees.as_deref())?;
-    // Locked as taken (`take_slot`), by this process until its agent's
+    let say = |text: String| say_in(db_path, id, &text);
+    // Locked as taken (`lock_slot`), by this process until its agent's
     // wrapper holds it.
-    let cwd = take_slot(
-        db_path,
-        id,
-        &repo,
-        &dir,
-        kind,
-        &s.name,
-        &base,
-        &step,
-        &|text| say_in(db_path, id, &text),
-    )?;
+    let lock = |at: &Path| lock_slot(&repo, at, id, &s.name, &base, &step);
+    let cwd = match i.way {
+        // Named by whoever asked, shared by every stack of the repository.
+        Way::Test | Way::Experiment => {
+            let name = i.workspace.clone().unwrap_or_else(|| DEFAULT_BUILD.into());
+            if !workspace_name_ok(&name) {
+                return err(format!("{name:?} is not a name for a workspace"));
+            }
+            let dir = pool_in(&repo, BUILDS, agent.worktrees.as_deref())?;
+            take_named(db_path, id, &repo, &dir, &name, &lock, &say)?
+        }
+        _ => {
+            let dir = agents_dir(&repo, agent.worktrees.as_deref())?;
+            take_slot(db_path, id, &repo, &dir, kind, &lock, &say)?
+        }
+    };
     held_at_start(id);
     git::ready(&repo, &cwd, &base, &mbox, upto, &step)?;
     i.worktree = Some(cwd.to_string_lossy().into_owned());
@@ -6799,6 +7047,99 @@ fn gone_within(pid: u32, within: std::time::Duration) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The workspaces are the repository's, not a stack's: two stacks take
+    /// from the same pool, and a build workspace is held by the first ask
+    /// that takes it, whichever stack asks, until another may be named.
+    #[test]
+    fn the_workspaces_are_shared_by_every_stack_of_the_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .env("GIT_AUTHOR_NAME", "A")
+                .env("GIT_AUTHOR_EMAIL", "a@example.com")
+                .env("GIT_COMMITTER_NAME", "C")
+                .env("GIT_COMMITTER_EMAIL", "c@example.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "base",
+        ]);
+        let base = git(&["rev-parse", "HEAD"]);
+        let db_path = tmp.path().join("db.jsonl");
+        Db::edit(&db_path, |d| {
+            d.new_stack("a", &base, &dir.to_string_lossy())?;
+            d.new_stack("b", &base, &dir.to_string_lossy()).map(|_| ())
+        })
+        .unwrap();
+        let top = dir.canonicalize().unwrap();
+        // One pool for both stacks.
+        let pool = agents_dir(&dir, None).unwrap();
+        assert_eq!(pool, top.join(".stacked").join(WORKSPACES));
+        let builds = pool_in(&dir, BUILDS, None).unwrap();
+        assert_eq!(builds, top.join(".stacked").join(BUILDS));
+        assert!(build_workspaces(&dir, None).is_empty());
+        // A run of stack `stack` that works in a build, as an ask does.
+        let run = |id: &str, stack: &str| {
+            let info = serde_json::json!({
+                "way": "test", "scope": "stack", "from": 0, "notes": [],
+                "workspace": "ff", "repo": dir.to_string_lossy(),
+            });
+            Db::edit(&db_path, |d| {
+                d.add_run(Run {
+                    id: id.into(),
+                    what: "test".into(),
+                    stack: stack.into(),
+                    state: RunState::Started,
+                    ask: Some(info),
+                    starter: Some(std::process::id()),
+                    ..Default::default()
+                })
+                .map(|_| ())
+            })
+            .unwrap();
+        };
+        run("r1", "a");
+        run("r2", "b");
+        let say = |_: String| {};
+        let lock = |id: &'static str, stack: &'static str| {
+            let (dir, base) = (dir.clone(), base.clone());
+            move |at: &Path| lock_slot(&dir, at, id, stack, &base, &|_| {})
+        };
+        // Stack a's ask takes it, made, and locked as it is; stack b's asked for the same one
+        // finds it taken, though the stack is another's.
+        let at = take_named(&db_path, "r1", &dir, &builds, "ff", &lock("r1", "a"), &say).unwrap();
+        assert_eq!(at, builds.join("ff"));
+        crate::git::ready(&dir, &at, &base, "", 0, &|_| {}).unwrap();
+        assert_eq!(build_workspaces(&dir, None), ["ff"]);
+        let wait =
+            take_named(&db_path, "r2", &dir, &builds, "ff", &lock("r2", "b"), &say).unwrap_err();
+        assert!(wait.0.contains("not free"), "{}", wait.0);
+        // The queue's view of it, as `claim` reads it.
+        let db = Db::load(&db_path).unwrap();
+        let key = workspace_key(&db, "b", Some("ff")).unwrap();
+        assert!(workspace_in_use(&db, "b", "ff"));
+        assert!(workspace_held(&db, &key));
+        assert!(!workspace_in_use(&db, "b", "other"));
+        assert!(workspace_name_ok("ff-debug.2"));
+        for bad in ["", ".x", "-x", "a/b", "a b", "../x"] {
+            assert!(!workspace_name_ok(bad), "{bad:?}");
+        }
+    }
+
     use super::*;
     use crate::db::{Record, VERSION};
     use crate::thread::{append_agent, append_turn};
@@ -7013,7 +7354,7 @@ mod tests {
                 "change",
                 me,
                 RunState::Started,
-                ask(Some("/repo/.stacked/s/agent")),
+                ask(Some("/repo/.stacked/workspaces/agent")),
             ),
             // An answer, in the repository as it is.
             run("r2", "answer", me, RunState::Started, ask(None)),
@@ -7041,7 +7382,7 @@ mod tests {
         assert_eq!(
             still_running(&db),
             [
-                "r1 change s \"why r1?\" works in /repo/.stacked/s/agent",
+                "r1 change s \"why r1?\" works in /repo/.stacked/workspaces/agent",
                 "r2 answer s \"why r2?\" works in /repo",
                 "r5 change s \"why r5?\" is being started, its worktree being made",
             ]

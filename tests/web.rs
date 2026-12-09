@@ -155,7 +155,7 @@ fn made_ahead(tmp: &Path) -> PathBuf {
         "[agent]\nanswer_only_worktree = \"precreate\"\nworktree = \"sometimes\"\n",
     )
     .unwrap();
-    src.join(".stacked/s/answer-only-agent")
+    src.join(".stacked/workspaces/answer-only-agent")
 }
 
 /// What the bar says once the worktree `made_ahead` asks for is made.
@@ -3394,7 +3394,8 @@ fn waiting_their_turn(db: &Path) {
             effort: None,
             model: None,
             follow: false,
-        };
+         workspace: None,
+};
         d.set_note(Note {
             change: first.change.clone(),
             id: "c-loud".into(),

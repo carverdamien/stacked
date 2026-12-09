@@ -241,6 +241,17 @@ pub fn stack_dir(repo: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Where the workspaces of every stack of the repository are, `.stacked/POOL`
+/// at the top of the checkout `repo` (`.stacked/` kept out of git's sight):
+/// `POOL` is `workspaces` for the asks that build nothing, which any stack
+/// takes when it is free, or `builds` for the named ones a build, test or
+/// experiment is asked to work in.
+pub fn pool_dir(repo: &Path, pool: &str) -> Result<PathBuf> {
+    let top = PathBuf::from(toplevel(repo)?);
+    exclude(&top, "/.stacked/")?;
+    Ok(top.join(".stacked").join(pool))
+}
+
 /// Your worktree of stack `name`, `.stacked/NAME/user` at the top of the
 /// checkout `repo`: made at `base` the first time, and kept.
 pub fn kept_worktree(repo: &Path, name: &str, base: &str) -> Result<PathBuf> {
