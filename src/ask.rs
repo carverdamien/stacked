@@ -4166,16 +4166,21 @@ pub(crate) fn for_take(db_path: &Path, repo: &Path, say: &dyn Fn(String)) -> Res
 /// The first of `kind`'s worktrees in `dir` that git does not report as
 /// locked, whoever locked it (a stale lock of stacked's given up, said to
 /// `say`), that no other running ask is in, and that holds nothing an agent
-/// left unfinished, taken for run `id`: written as its worktree in the
-/// database, so that no other takes it. `repo`, the stack's checkout, whose
-/// repository's worktrees git lists once (`for_take`). One not there yet
-/// is made by `git::ready`, then locked by the caller.
+/// left unfinished, taken for run `id` of stack `stack`: locked first, as
+/// git's lock is what no other process, of any database, takes it past
+/// (one not there yet is made locked, `git::add_locked`), then written as
+/// its worktree in the database. `repo`, the stack's checkout, whose
+/// repository's worktrees git lists once (`for_take`). `git::ready` puts
+/// it where the ask needs it, the caller's next step.
 fn take_slot(
     db_path: &Path,
     id: &str,
     repo: &Path,
     dir: &Path,
     kind: &str,
+    stack: &str,
+    base: &str,
+    step: &dyn Fn(String),
     say: &dyn Fn(String),
 ) -> Result<PathBuf> {
     // What an agent left unfinished stays as it is, to look at; what a
@@ -4198,6 +4203,31 @@ fn take_slot(
         }
         if at.join(".git").exists() && left(&at).unwrap_or(true) && !scrub_dropped(db_path, &at) {
             continue;
+        }
+        // Locked now, before anything is done in it: git's lock fails
+        // when another process, of another database's, locked it since
+        // `listed` was read, and then the next slot is looked at. One not
+        // there yet is made locked.
+        let reason = crate::worktree_lock::job_reason(id, stack, std::process::id());
+        let locked = if at.join(".git").exists() {
+            crate::worktree_lock::lock(repo, &at, &reason).map_err(|e| e.0)
+        } else {
+            step(format!(
+                "git worktree add --detach {} {}",
+                at.display(),
+                &base[..12.min(base.len())]
+            ));
+            git::add_locked(repo, &at, base, &reason).map_err(|e| e.0)
+        };
+        if let Err(e) = locked {
+            // Taken by another since, or what is wrong with git.
+            let taken = crate::worktree_lock::list(repo)
+                .map(|l| l.locked(&at).is_some() || at.join(".git").exists())
+                .unwrap_or(false);
+            if taken {
+                continue;
+            }
+            return Err(Error(e));
         }
         let path = at.to_string_lossy().into_owned();
         let taken = Db::edit(db_path, |db| {
@@ -4226,6 +4256,8 @@ fn take_slot(
         if taken {
             return Ok(at);
         }
+        // Held by an ask of a stacked before, which has no lock of git's.
+        crate::worktree_lock::release(repo, &at, id);
     }
 }
 
@@ -4886,13 +4918,21 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
         Way::Bug => ANSWERING,
     };
     let dir = agents_dir(&repo, &s.name, agent.worktrees.as_deref())?;
-    let cwd = take_slot(db_path, id, &repo, &dir, kind, &|text| {
-        say_in(db_path, id, &text)
-    })?;
+    // Locked as taken (`take_slot`), by this process until its agent's
+    // wrapper holds it.
+    let cwd = take_slot(
+        db_path,
+        id,
+        &repo,
+        &dir,
+        kind,
+        &s.name,
+        &base,
+        &step,
+        &|text| say_in(db_path, id, &text),
+    )?;
     held_at_start(id);
     git::ready(&repo, &cwd, &base, &mbox, upto, &step)?;
-    // Locked as taken, by this process until its agent's wrapper holds it.
-    crate::worktree_lock::hold(&repo, &cwd, id, &s.name, std::process::id())?;
     i.worktree = Some(cwd.to_string_lossy().into_owned());
     i.kept = true;
     if i.way.changes() {

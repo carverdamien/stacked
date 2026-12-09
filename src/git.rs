@@ -274,6 +274,32 @@ pub fn scrub(at: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A worktree made at `at`, at `base`, and locked with `reason` in the
+/// same git command, so that no other process finds it there unlocked.
+/// `ready` then applies the patches. It fails if `at` is there already, as
+/// when another process made it first.
+pub fn add_locked(repo: &Path, at: &Path, base: &str, reason: &str) -> Result<()> {
+    let _ = git(repo, &["worktree", "prune"]);
+    if let Some(parent) = at.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| Error(format!("{}: {e}", parent.display())))?;
+    }
+    git(
+        repo,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            "--lock",
+            "--reason",
+            reason,
+            &at.to_string_lossy(),
+            base,
+        ],
+    )?;
+    Ok(())
+}
+
 /// The worktree at `at` put at `base` with `mbox` applied, `n` patches: made
 /// if it is not there, else moved there (it holds nothing unfinished, so
 /// nothing is lost, and only what differs is written). Not applied, it is
