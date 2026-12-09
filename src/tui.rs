@@ -234,6 +234,31 @@ fn mark_style(m: crate::markdown::Mark, plain: Style) -> Style {
     }
 }
 
+/// `parts`, the row's, with a line drawn from the end of a file's name to
+/// the end of `width` columns but the last, which a pane keeps blank for
+/// its scroll bar, so that where one file ends and the next begins is
+/// seen; any other row, the message's too, is as it was.
+pub(crate) fn ruled(
+    row: &Row,
+    mut parts: Vec<(String, Style)>,
+    width: usize,
+) -> Vec<(String, Style)> {
+    if row.kind != Kind::File
+        || row.path.is_none()
+        || row.path.as_deref() == Some(crate::view::MSG_PATH)
+    {
+        return parts;
+    }
+    let used: usize = parts.iter().map(|(t, _)| t.chars().count()).sum();
+    if let Some(&(_, st)) = parts.last()
+        && width > used + 2
+    {
+        parts.push((" ".into(), st));
+        parts.push(("─".repeat(width - used - 2), st));
+    }
+    parts
+}
+
 fn row_style(row: &Row) -> Style {
     let mut st = match row.kind {
         Kind::Add => color::add(),
@@ -16458,7 +16483,7 @@ impl App {
                 .collect(),
             false => row_parts(row, selected),
         };
-        put_parts(buf, area, x0, y, tw, &parts);
+        put_parts(buf, area, x0, y, tw, &ruled(row, parts, tw));
         // The search of the middle is the cursor's half's alone.
         if !self.drawing_beside {
             self.paint_found(buf, area, (x0, y, tw), i);

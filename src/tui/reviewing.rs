@@ -4131,7 +4131,11 @@ impl App {
                     margin,
                     y,
                     main_w.saturating_sub(margin),
-                    &row_parts(row, i == cur && !editing),
+                    &ruled(
+                        row,
+                        row_parts(row, i == cur && !editing),
+                        main_w.saturating_sub(margin),
+                    ),
                 );
                 y += 1;
                 if Some(i) == under {
