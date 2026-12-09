@@ -1392,6 +1392,63 @@ echo extra > c.txt && git add c.txt && git -c user.name=C -c user.email=c@x comm
 }
 
 #[test]
+fn an_answer_naming_a_reference_or_a_patch_that_is_not_there_goes_back_to_the_agent_to_be_fixed() {
+    let e = env();
+    e.ok(&["import", "s", "base"]);
+    let calls = e.root.join("calls");
+    let sid = "sess-1";
+    // Its first answer names reference r4, which its comment has not, and
+    // patch 9, which the stack has not; asked again in its session, it
+    // answers as it should.
+    let said = |result: &str| {
+        let result = serde_json::to_string(
+            &serde_json::json!({"type": "result", "session_id": sid, "result": result}),
+        )
+        .unwrap();
+        format!("cat <<'EOF'\n{result}\nEOF\n")
+    };
+    let claude = e.script(
+        "claude-mend.sh",
+        &format!(
+            "echo \"$*\" | tr '\\n' ' ' >> {}\necho >> {}\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"{sid}\"}}'\ncase \"$*\" in\n*--resume\\ {sid}*)\n{}\n;;\n*)\n{}\n;;\nesac\n",
+            calls.display(),
+            calls.display(),
+            said(r#"{"replies": {"c1": "Fixed, see @p1."}}"#),
+            said(r#"{"replies": {"c1": "See @r4 and @p9."}}"#),
+        ),
+    );
+    let id = comment(&e, &["Look."]);
+    let (fine, _, err) = send(&e, &claude, &[&id, "--answer-only"], &[]);
+    assert!(fine, "{err}");
+    let calls = std::fs::read_to_string(&calls).unwrap();
+    let calls: Vec<&str> = calls.lines().collect();
+    assert_eq!(calls.len(), 2, "{} calls", calls.len());
+    assert!(
+        calls[1].contains("@r4 names no reference") && calls[1].contains("@p9 names no patch"),
+        "{}",
+        calls[1]
+    );
+    assert!(!calls[0].contains("--resume"), "{}", calls[0]);
+    let text = e.ok(&["comments", "s"]);
+    assert!(text.contains("Fixed, see @p1."), "{text}");
+    assert!(!text.contains("@p9") && !text.contains("@r4"), "{text}");
+    let runs = e.ok(&["runs"]);
+    let run = runs
+        .lines()
+        .last()
+        .unwrap()
+        .split('\t')
+        .next()
+        .unwrap()
+        .to_string();
+    let transcript = e.ok(&["transcript", &run]);
+    assert!(
+        transcript.contains("↩ stacked cannot take your answer"),
+        "{transcript}"
+    );
+}
+
+#[test]
 fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
     let e = env();
     e.ok(&["import", "s", "base"]);
@@ -10161,7 +10218,7 @@ fn a_word_that_is_no_command_is_not_taken_for_a_database() {
     let opens = |word: &str| {
         let (ok, out, err) = first(&[word, "--help"]);
         assert!(
-            ok && out.starts_with("Open the editor"),
+            ok && out.contains("Usage: stacked [OPTIONS] [COMMAND]"),
             "{word}: {out}{err}"
         );
     };

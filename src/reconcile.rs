@@ -48,6 +48,10 @@ pub struct Job {
     pub takes: Vec<Take>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adds: Vec<Add>,
+    /// HEAD forking from the stack (`restacks`): the stack as HEAD has it,
+    /// bottom first, in the place of `takes` and `adds`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restack: Vec<Slot>,
     pub checkout: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
@@ -82,6 +86,34 @@ pub struct Add {
     pub date: Option<String>,
     pub message: String,
     pub diff: String,
+}
+
+/// A patch of the stack as HEAD has it (`restack`): the change of the
+/// patch it is a version of, as the stack diff to HEAD reads it
+/// (`head::as_stack`), `own` when no patch of the stack is it; the commit,
+/// and its parent; and the patch as the commit gives it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Slot {
+    pub change: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    pub commit: String,
+    pub parent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    pub message: String,
+    pub diff: String,
+}
+
+/// Whether HEAD `on`, against a stack of `n` patches, forks from it, with
+/// commits of its own after only some of its patches: Reconcile with HEAD
+/// then takes the stack as HEAD has it, as the stack diff to HEAD reads
+/// it, its patches that HEAD does not have dropped, the commits it alone
+/// has added, in their places.
+pub fn restacks(on: &OnStack, n: usize) -> bool {
+    !on.above.is_empty() && on.commits.len() < n
 }
 
 /// What Reconcile with HEAD would take of `on`, HEAD against a stack of
@@ -210,6 +242,9 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
         return err(nothing(None, s.patches.len()));
     };
     let (marked, n_adds) = offered(on, s.patches.len());
+    if restacks(on, s.patches.len()) {
+        return ask_restack(db_path, &db, &s, &h, on);
+    }
     if marked.is_empty() && n_adds == 0 {
         return err(nothing(Some(on), s.patches.len()));
     }
@@ -254,6 +289,7 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
             reconcile: Some(Box::new(Job {
                 takes,
                 adds,
+                restack: vec![],
                 checkout,
                 after: None,
             })),
@@ -261,6 +297,140 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
         })?;
         Ok(id)
     })
+}
+
+/// What taking the stack `s` as HEAD has it (`slots`) does, said: how many
+/// patches it adds, drops, and gives a new version.
+fn restack_counts(db: &Db, s: &Stack, slots: &[Slot]) -> (usize, usize, usize) {
+    let old: Vec<&crate::db::Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
+    let (mut added, mut changed) = (0, 0);
+    for t in slots {
+        match old.iter().find(|p| p.change == t.change && !t.own) {
+            None => added += 1,
+            Some(p) if !(crate::head::same_message(&p.message, &t.message) && p.diff == t.diff) => {
+                changed += 1
+            }
+            Some(_) => {}
+        }
+    }
+    let dropped = old
+        .iter()
+        .filter(|p| !slots.iter().any(|t| !t.own && t.change == p.change))
+        .count();
+    (added, dropped, changed)
+}
+
+/// The counts said: `2 patches added, 1 dropped, 1 with a new version`.
+fn counts_said((added, dropped, changed): (usize, usize, usize)) -> String {
+    let mut out = Vec::new();
+    if added > 0 {
+        out.push(match added {
+            1 => "1 patch added".to_string(),
+            n => format!("{n} patches added"),
+        });
+    }
+    if dropped > 0 {
+        out.push(format!("{dropped} dropped"));
+    }
+    if changed > 0 {
+        out.push(format!("{changed} with a new version"));
+    }
+    if out.is_empty() {
+        out.push("only their order changed".into());
+    }
+    out.join(", ")
+}
+
+/// Reconcile with HEAD asked of stack `s`, HEAD `h` forking from it
+/// (`restacks`): HEAD read as a stack, as the stack diff to HEAD reads it,
+/// is the stack taken, when at least one patch of the stack is in it.
+fn ask_restack(
+    db_path: &Path,
+    db: &Db,
+    s: &Stack,
+    h: &crate::head::Head,
+    on: &OnStack,
+) -> Result<String> {
+    let patches: Vec<&crate::db::Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
+    let recorded = crate::head::Recorded::of(db, &patches);
+    let Some(a) = crate::head::as_stack(
+        h,
+        s.base.as_deref().unwrap_or_default(),
+        &patches,
+        &recorded,
+    )?
+    else {
+        return err("HEAD is not on the stack's base");
+    };
+    if a.left_out > 0 {
+        return err(format!(
+            "HEAD has {} commits more than stacked reads as patches: too many to take",
+            a.left_out
+        ));
+    }
+    if a.commits.len() != on.commits.len() + on.above.len() {
+        return err(
+            "a commit of HEAD's is a merge: stacked cannot take it into the stack as a patch",
+        );
+    }
+    let slots: Vec<Slot> = (0..a.patches.len())
+        .map(|k| {
+            let p = &a.patches[k];
+            let own = !s.patches.iter().any(|id| db.patch(id).change == p.change);
+            // A commit that is its patch, marked: the commit's message.
+            let message = match on.marks.iter().find(|(m, _, _)| *m == k) {
+                Some((_, m, _)) => m.clone(),
+                None => p.message.clone(),
+            };
+            Slot {
+                change: p.change.clone(),
+                own,
+                commit: a.commits[k].clone(),
+                parent: a.parents[k].clone(),
+                author: p.author.clone(),
+                date: p.date.clone(),
+                message,
+                diff: p.diff.clone(),
+            }
+        })
+        .collect();
+    if slots.iter().all(|t| t.own) {
+        return err(format!(
+            "no patch of the stack is in HEAD's commits: {}",
+            nothing_in_common()
+        ));
+    }
+    let request = format!(
+        "the stack as HEAD has it: {}",
+        counts_said(restack_counts(db, s, &slots))
+    );
+    let checkout = h.dir.to_string_lossy().into_owned();
+    Db::edit(db_path, |db| {
+        let name = &s.name;
+        if let Some(why) = not_now(db, name) {
+            return err(why);
+        }
+        let id = crate::db::unique();
+        db.add_run(Run {
+            id: id.clone(),
+            what: WHAT.into(),
+            stack: name.clone(),
+            state: RunState::Started,
+            request,
+            reconcile: Some(Box::new(Job {
+                restack: slots,
+                checkout,
+                ..Default::default()
+            })),
+            ..Default::default()
+        })?;
+        Ok(id)
+    })
+}
+
+/// What is said when HEAD forks from the stack and shares no patch with it.
+fn nothing_in_common() -> &'static str {
+    "HEAD's commits are other than the stack's patches, by commit and by title, so the stack diff to HEAD has nothing of the stack's in it"
 }
 
 /// The commits `above`, bottom first, on `top`, in the checkout at `dir`,
@@ -297,19 +467,10 @@ fn read_adds(dir: &Path, top: &str, above: &[String]) -> Result<Vec<Add>> {
 }
 
 /// Why there is nothing to reconcile, HEAD `on` a stack of `n` patches:
-/// no commit marked, and no commit of HEAD's own on top of the whole
-/// stack, those it has forking from it, if it has some.
-pub fn nothing(on: Option<&OnStack>, n: usize) -> String {
+/// no commit marked, and none of HEAD's own that is taken: neither on top
+/// of the whole stack nor forking from it (`restacks`).
+pub fn nothing(on: Option<&OnStack>, _n: usize) -> String {
     match on {
-        Some(on) if !on.above.is_empty() && on.commits.len() < n => {
-            let after = match on.commits.len() {
-                0 => "at its base".to_string(),
-                k => format!("after patch {k}"),
-            };
-            format!(
-                "no commit of HEAD's is marked, and HEAD's own commits fork from the stack {after}: only commits on top of the whole stack are taken"
-            )
-        }
         Some(_) => NOTHING.into(),
         None => "HEAD is not on the stack: the stack's base is not below it".into(),
     }
@@ -382,6 +543,9 @@ pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<bool>
         Some((s, a)) => (s, Some(a)),
         None => (now_s, None),
     };
+    if !job.restack.is_empty() {
+        return make_restack(db, r, *job, from, after, rev);
+    }
     let mut patches = from.patches.clone();
     let (mut done, mut places) = (Vec::new(), Vec::new());
     for t in &job.takes {
@@ -480,6 +644,151 @@ pub(crate) fn make(db: &mut Db, id: &str, after: Option<String>) -> Result<bool>
     .map(|_| adds)
 }
 
+/// `make` of a reconcile that takes the stack as HEAD has it (`restack`):
+/// each slot is the patch of the stack it is a version of, kept when it is
+/// the same, else a new version with the commit's message and diff, or a new
+/// patch when it is none's; the patches of the stack that no slot is are
+/// dropped. Recorded as each commit, as the messages taken are. Whether a
+/// patch was added or changed in its diff: what its operations need is then
+/// worked out by the caller.
+fn make_restack(
+    db: &mut Db,
+    r: Run,
+    job: Job,
+    from: Stack,
+    after: Option<String>,
+    rev: usize,
+) -> Result<bool> {
+    let (mut patches, mut done, mut places) = (Vec::new(), Vec::new(), Vec::new());
+    let mut checks = false;
+    for (k, t) in job.restack.iter().enumerate() {
+        let old = (!t.own)
+            .then(|| {
+                from.patches
+                    .iter()
+                    .find(|id| db.patch(id).change == t.change)
+                    .map(|id| db.patch(id).clone())
+            })
+            .flatten();
+        match old {
+            Some(old)
+                if crate::head::same_message(&old.message, &t.message) && old.diff == t.diff =>
+            {
+                patches.push(old.id.clone());
+            }
+            Some(old) => {
+                let draft = Draft {
+                    message: t.message.clone(),
+                    diff: t.diff.clone(),
+                    ..Draft::from(&old)
+                };
+                checks |= old.diff != t.diff;
+                let new = db.add_patch(crate::ops::revise(&old, draft))?;
+                db.add_commit(&new, &t.parent, &t.commit)?;
+                done.push(format!("edit {} as {}", &old.id[..8], &new[..8]));
+                patches.push(new);
+                places.push(k);
+            }
+            None => {
+                let draft = Draft {
+                    commit: None,
+                    author: t.author.clone(),
+                    date: t.date.clone(),
+                    message: t.message.clone(),
+                    diff: t.diff.clone(),
+                };
+                let new = db.add_patch(crate::ops::new_patch(draft))?;
+                db.add_commit(&new, &t.parent, &t.commit)?;
+                done.push(format!("add {}", &new[..8]));
+                checks = true;
+                patches.push(new);
+                places.push(k);
+            }
+        }
+    }
+    for id in &from.patches {
+        if !patches.contains(id) {
+            done.push(format!("drop {}", &id[..8.min(id.len())]));
+            places.push(usize::MAX);
+        }
+    }
+    let dropped = places.iter().filter(|k| **k == usize::MAX).count();
+    places.retain(|k| *k != usize::MAX);
+    if patches == from.patches {
+        let summary = "nothing to take from HEAD: the stack is as HEAD has it already".to_string();
+        return db
+            .add_run(Run {
+                state: RunState::Done,
+                summary,
+                ..r
+            })
+            .map(|_| false);
+    }
+    let _ = dropped;
+    places.sort_unstable();
+    let what = format!(
+        "the stack taken as HEAD has it: {}",
+        counts_said(restack_counts_made(db, &from, &patches, &places))
+    );
+    let of = match places.is_empty() {
+        true => "the stack".to_string(),
+        false => patches_said(&places),
+    };
+    let next = Stack {
+        patches: patches.clone(),
+        ..from.clone()
+    };
+    let needs = (!checks).then(|| crate::operations::of(db, &from, &next).needs(db));
+    let held = Held {
+        at: now(),
+        stack: Some(Change {
+            patches,
+            base: from.base.clone(),
+            op: format!("take the stack as HEAD has it: {}", done.join("; ")),
+            of,
+            from: after.is_none().then_some(rev),
+        }),
+        needs,
+        ..Default::default()
+    };
+    db.add_run(Run {
+        state: RunState::Done,
+        summary: format!("{what}, to review"),
+        held: Some(held),
+        reconcile: Some(Box::new(Job { after, ..job })),
+        ..r
+    })
+    .map(|_| checks)
+}
+
+/// What a restack made did, counted: the patches it added or gave a new
+/// version, and those it dropped, from the stack `from` to `patches`.
+fn restack_counts_made(
+    db: &Db,
+    from: &Stack,
+    patches: &[String],
+    places: &[usize],
+) -> (usize, usize, usize) {
+    let dropped = from
+        .patches
+        .iter()
+        .filter(|id| !patches.contains(id))
+        .count();
+    let changes: std::collections::HashSet<&str> = from
+        .patches
+        .iter()
+        .map(|id| db.patch(id).change.as_str())
+        .collect();
+    let (mut added, mut changed) = (0, 0);
+    for k in places {
+        match changes.contains(db.patch(&patches[*k]).change.as_str()) {
+            true => changed += 1,
+            false => added += 1,
+        }
+    }
+    (added, dropped, changed)
+}
+
 /// The reconciles waiting for your review that go on from landed work
 /// `id`, guessing it is accepted.
 pub(crate) fn going_on_from<'a>(db: &'a Db, id: &str) -> Vec<&'a Run> {
@@ -554,6 +863,13 @@ pub(crate) fn dropped(db: &mut Db, id: &str, why: &str) -> Result<usize> {
 /// your checkout's alone.
 pub fn comment(job: &Job) -> Vec<String> {
     let mut out = Vec::new();
+    if !job.restack.is_empty() {
+        out.push(
+            "If you reject this, the stack keeps its patches as they are, and your checkout keeps its commits: HEAD stays forked from the stack, and Move HEAD does not move HEAD away from them while no branch or tag points to HEAD. There is nothing to run."
+                .to_string(),
+        );
+        return out;
+    }
     if !job.takes.is_empty() {
         out.push(
             "If you reject this, the stack keeps its messages and the marks stay. To give your checkout the stack's messages instead, reword these commits there, from the top down, each to its patch's message as the stack has it: the diff shows it."
@@ -630,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn only_commits_on_top_of_the_whole_stack_are_offered() {
+    fn commits_on_top_are_added_and_a_fork_takes_the_stack_as_head_has_it() {
         let on = |commits: usize, above: usize| OnStack {
             commits: (0..commits).map(|k| format!("c{k}")).collect(),
             above: (0..above).map(|k| format!("a{k}")).collect(),
@@ -638,10 +954,10 @@ mod tests {
         };
         assert_eq!(offered(&on(3, 2), 3), (vec![], 2));
         assert_eq!(offered(&on(2, 2), 3), (vec![], 0), "forked after patch 2");
-        assert_eq!(
-            nothing(Some(&on(0, 1)), 3),
-            "no commit of HEAD's is marked, and HEAD's own commits fork from the stack at its base: only commits on top of the whole stack are taken"
-        );
+        assert!(restacks(&on(2, 2), 3), "forked: the stack as HEAD has it");
+        assert!(restacks(&on(0, 1), 3));
+        assert!(!restacks(&on(3, 2), 3), "on top of the whole stack: added");
+        assert!(!restacks(&on(2, 0), 3));
         assert_eq!(nothing(Some(&on(3, 0)), 3), NOTHING);
     }
 

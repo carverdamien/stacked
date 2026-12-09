@@ -3958,7 +3958,7 @@ impl App {
     /// the stack cannot change, or one is under way already.
     fn reconcile_why(&self) -> Option<String> {
         let why = match self.reconcile_offered() {
-            Some((marked, adds)) if !marked.is_empty() || adds > 0 => {
+            Some((marked, adds)) if !marked.is_empty() || adds > 0 || self.reconcile_restacks() => {
                 crate::reconcile::not_now(&self.db, &self.stack)?
             }
             _ => {
@@ -3970,6 +3970,15 @@ impl App {
             }
         };
         Some(format!("Reconcile with HEAD is grayed: {why}."))
+    }
+
+    /// Whether HEAD forks from the stack, so that Reconcile with HEAD takes
+    /// the stack as HEAD has it (`reconcile::restacks`).
+    fn reconcile_restacks(&self) -> bool {
+        match self.head_here().map(|h| &h.at) {
+            Some(crate::head::At::Stack(on)) => crate::reconcile::restacks(on, self.patch_count()),
+            _ => false,
+        }
     }
 
     /// What Reconcile with HEAD would take now (`reconcile::offered`): the
@@ -3985,6 +3994,9 @@ impl App {
     /// What Reconcile with HEAD does now, as `?` and the bar say it: the
     /// messages it gives, the commits it takes as patches, or both.
     fn reconcile_about(&self) -> String {
+        if self.reconcile_restacks() {
+            return "give the stack the patches HEAD's commits are, as the stack diff to HEAD in the middle reads them: a commit that is a version of a patch gives it that version, a commit that is none's is a new patch, and a patch of the stack that no commit is, is dropped, as long as one patch of the stack is in HEAD; one edit, made by stacked with no agent, which joins the queue as an edit does and waits for your review in turn; the edits asked after it wait until you have reviewed it".into();
+        }
         let (marked, adds) = self.reconcile_offered().unwrap_or_default();
         let rest = "one edit, made by stacked with no agent, which joins the queue as an edit does and waits for your review in turn; the edits asked after it wait until you have reviewed it";
         let n = self.patch_count();
@@ -4010,6 +4022,11 @@ impl App {
     /// as asks are started: what it does, said.
     fn reconcile(&mut self) {
         match crate::reconcile::ask(&self.path, &self.stack, &self.checkout) {
+            Ok(_) if self.reconcile_restacks() => {
+                self.status = "Reconcile with HEAD asked: at its turn, stacked takes the stack as HEAD has it, as the stack diff to HEAD reads it, in one edit that then waits for your review".into();
+                self.reload();
+                self.launch();
+            }
             Ok(_) => {
                 self.status = match self.reconcile_offered().unwrap_or_default() {
                     (_, 0) => "Reconcile with HEAD asked: at its turn, stacked gives each patch marked its commit's message, in one edit that then waits for your review".into(),
@@ -4184,6 +4201,7 @@ impl App {
             out.push("Move HEAD…, in HEAD's menu, shows why Move HEAD does not move HEAD, and what you can do about it in your checkout.".into());
         }
         match self.reconcile_offered().unwrap_or_default() {
+            _ if self.reconcile_restacks() => out.push("Reconcile with HEAD, in HEAD's menu, takes the stack as HEAD has it, as the interdiff reads it, in one edit for your review: the patches HEAD does not have are dropped, its commits that are none's are added, accepted, HEAD is on the stack.".into()),
             (m, 0) if m.is_empty() => {}
             (_, 0) => out.push("Reconcile with HEAD, in HEAD's menu, gives each patch marked its commit's message, in one edit for your review: accepted, the marks are gone.".into()),
             (m, _) if m.is_empty() => out.push("Reconcile with HEAD, in HEAD's menu, takes HEAD's commits on top of the stack into it, as new patches, in one edit for your review: accepted, HEAD is on the stack.".into()),
@@ -8582,17 +8600,21 @@ impl App {
                     .is_some_and(|rv| rv.in_main && rv.in_patch)
                     && self.review_patch().is_some()
                 {
-                    out.push("This is the patch as the work leaves it. Press ↑↓ for a line, and Enter to write a comment on it, or on the comment under it; ← to go back to the stack diff.".into());
-                    out.push(match self.reading {
+                    if self.review_dropped() {
+                        out.push("This is a patch the work drops, as the stack has it now: there is no line of it to comment on or to read. Press ↑↓ for a line; ← to go back to the stack diff.".into());
+                    } else {
+                        out.push("This is the patch as the work leaves it. Press ↑↓ for a line, and Enter to write a comment on it, or on the comment under it; ← to go back to the stack diff.".into());
+                        out.push(match self.reading {
                         true => format!("Reading: Space marks the {} at the cursor read and goes on to the next line not read, and Delete takes back the latest mark you made in this review there, as in the middle. What you mark here is held with the review, saved with your marks: it is marked read once the review closes only if the stack it leaves holds this version of the patch, its operation accepted, or the patch left as it was; else it is dropped with the patch. Press 2 to {}.", if self.by_line { "line" } else { "block" }, self.read_key_help()),
                         false => "Press 2 to read rather than comment: Space then marks a block of the patch read (2 once more, a line), held until the review closes, and marked read then if the patch is accepted.".into(),
                     });
+                    }
                 } else if self.reviewing.as_ref().is_some_and(|rv| rv.in_main)
                     && self.review_on_diff()
                 {
-                    out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there.".into());
+                    out.push("This is the stack diff of the change, each new version's interdiff under it. Press ↑↓ for a line, and Enter to go to that line in its patch as the work leaves it, to write a comment there; on a patch the work drops, to the patch as the stack has it, to read.".into());
                 } else {
-                    out.push("Press Enter to accept the part the cursor is on, or, accepted, to put it back to review; Delete to reject it; Space for its menu, to reject it too, or to reply to the agent's reply or to a comment it opened; → to scroll what it looks like, → again to see it wide, the list out of sight, and ← to come back. On the stack operations, → goes into the stack diff, where Enter on a line goes to it in its patch as the work leaves it, to comment on it.".into());
+                    out.push("Press Enter to accept the part the cursor is on, or, accepted, to put it back to review; Delete to reject it; Space for its menu, to reject it too, or to reply to the agent's reply or to a comment it opened; → to scroll what it looks like, → again to see it wide, the list out of sight, and ← to come back. On the stack operations, → goes into the stack diff, where Enter on a line goes to it in its patch as the work leaves it, to comment on it, or, a patch the work drops, as the stack has it.".into());
                 }
                 out.extend(self.inter_help());
                 out.extend(self.delete_help());
