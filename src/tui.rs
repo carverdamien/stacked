@@ -1331,6 +1331,18 @@ pub enum Mode {
     Find(Box<Find>),
 }
 
+/// What an ask of a build and test, or an experiment, is, until the
+/// workspace it works in is picked.
+#[derive(Debug, Clone)]
+pub struct AskedIn {
+    pub notes: Vec<(String, String)>,
+    pub way: Way,
+    pub whole: bool,
+    pub model: Model,
+    pub effort: Effort,
+    pub later: bool,
+}
+
 /// A line being typed, for what `asking` asks: what it gives, said, and
 /// whether Enter takes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -1356,6 +1368,9 @@ pub enum Asking {
     /// The value of a setting, in a file, on the Configure screen: which,
     /// its screen says (`Configuring::typing`).
     Setting,
+    /// The name of a new build workspace, for a build and test or an
+    /// experiment to work in.
+    Workspace,
 }
 
 impl Asking {
@@ -1363,6 +1378,9 @@ impl Asking {
     fn title(self) -> &'static str {
         match self {
             Asking::Setting => "the value of a setting",
+            Asking::Workspace => {
+                "the name of a new workspace to build in, or one made: it is shared by every stack"
+            }
             Asking::Range => {
                 "a range of the workspace, to import: main..HEAD, or main for main..HEAD"
             }
@@ -1384,6 +1402,7 @@ impl Asking {
             #[cfg(feature = "moz-phab")]
             Asking::Revision => "pull it, with the revisions it stacks on and those stacked on it",
             Asking::Setting => "write it in the file",
+            Asking::Workspace => "ask there: it waits its turn if another ask works in it",
         }
     }
 }
@@ -1645,6 +1664,9 @@ pub enum Action {
     ImportRange(String),
     /// The import seen, made.
     ImportIt,
+    /// The build workspace the ask waiting for one works in: this one, or,
+    /// none, a new one to name.
+    BuildIn(Option<String>),
     /// The stack the import makes, named otherwise.
     NameImport,
     /// A stack for the agent to make: named, made empty, then said in a
@@ -2008,6 +2030,8 @@ fn about(action: &Action) -> String {
         Action::ImportWith(false) => "take the unstaged changes too, as a patch on top, when what is imported ends at HEAD".into(),
         Action::ImportRange(r) => format!("see the stack {r} makes, before it is imported"),
         Action::ImportIt => "import it: the stack is made, and shown".into(),
+        Action::BuildIn(Some(w)) => format!("ask in the workspace {w}, shared by every stack of the repository: the ask waits its turn if another works in it"),
+        Action::BuildIn(None) => "type the name of a new workspace, or of one made, and ask there".into(),
         Action::NameImport => "give the stack it makes another name".into(),
         Action::AgentStack => "make a stack, empty, on HEAD of the workspace, then say in a comment on it what the agent should make of it, to ask the agent".into(),
         #[cfg(feature = "moz-phab")]
@@ -2893,6 +2917,9 @@ pub struct App {
     /// A comment written and not yet saved, while what to do with it is
     /// asked.
     pending: Option<Edit>,
+    /// An ask of a build and test, or an experiment, waiting for you to pick
+    /// the workspace it works in.
+    asked_in: Option<AskedIn>,
     /// The references the last save detached, as nothing named them any
     /// more: said once what the save led to is.
     detached: Vec<usize>,
@@ -3594,6 +3621,7 @@ impl App {
             text: None,
             show,
             pending: None,
+            asked_in: None,
             detached: vec![],
             refused: None,
             refused_work: None,
@@ -7614,8 +7642,12 @@ impl App {
             false => "↑↓, pgup and pgdn",
         };
         Some(match self.anchored {
-            true => format!("The cursor is anchored on its line of the screen: {keys} move the code under it, as far as the code goes. Press 0 to free it."),
-            false => format!("Press 0 to anchor the cursor on its line of the screen: {keys} then move the code under it rather than the cursor down the screen."),
+            true => format!(
+                "The cursor is anchored on its line of the screen: {keys} move the code under it, as far as the code goes. Press 0 to free it."
+            ),
+            false => format!(
+                "Press 0 to anchor the cursor on its line of the screen: {keys} then move the code under it rather than the cursor down the screen."
+            ),
         })
     }
 
@@ -10652,6 +10684,8 @@ impl App {
             }
             Action::ImportRange(spec) => self.plan_range(&spec),
             Action::ImportIt => self.import_planned(),
+            Action::BuildIn(Some(w)) => self.ask_in(w),
+            Action::BuildIn(None) => self.prompt(Asking::Workspace, ""),
             Action::NameImport => {
                 let name = self.planned.as_ref().map(|p| p.name.clone()).unwrap_or_default();
                 self.prompt(Asking::ImportName, &name);
@@ -11035,7 +11069,14 @@ impl App {
                 {
                     let effort = self.at_effort.or(q.effort).unwrap_or_default();
                     let model = self.at_model.or(q.model.as_deref().and_then(Model::parse));
-                    self.send(vec![(c.change, c.id)], q.way, q.stack, model, effort);
+                    self.send(
+                        vec![(c.change, c.id)],
+                        q.way,
+                        q.stack,
+                        model,
+                        effort,
+                        q.workspace.clone(),
+                    );
                 }
             }
             Action::Unbatch => {
@@ -12305,6 +12346,13 @@ impl App {
     fn prompt_said(&self, asking: Asking, text: &str) -> (String, bool) {
         match asking {
             Asking::Range => crate::import::check_range(&self.checkout, text),
+            Asking::Workspace => match ask::workspace_name_ok(text.trim()) {
+                true => (format!("the workspace {}", text.trim()), true),
+                false => (
+                    "a name of letters, digits, . _ and -, not starting with . or -".into(),
+                    false,
+                ),
+            },
             Asking::ImportName | Asking::AgentName => {
                 match crate::import::name_wrong(&self.db, text) {
                     Some(why) => (why, false),
@@ -12335,6 +12383,7 @@ impl App {
                 Asking::Range => self.mode = self.workspace_menu().map_or(Mode::Normal, Mode::Menu),
                 Asking::ImportName => self.mode = Mode::Menu(self.preview_menu()),
                 Asking::AgentName => self.mode = Mode::Normal,
+                Asking::Workspace => self.mode = Mode::Normal,
                 #[cfg(feature = "moz-phab")]
                 Asking::Revision => self.mode = Mode::Normal,
                 Asking::Setting => self.setting_untyped(),
@@ -12355,6 +12404,7 @@ impl App {
                         self.mode = Mode::Menu(self.preview_menu());
                     }
                     Asking::AgentName => self.agent_stack(&text),
+                    Asking::Workspace => self.ask_in(text),
                     #[cfg(feature = "moz-phab")]
                     Asking::Revision => {
                         self.mode = Mode::Normal;
@@ -12808,8 +12858,18 @@ impl App {
         whole: bool,
         model: Option<Model>,
         effort: Effort,
+        workspace: Option<String>,
     ) {
-        let done = ask::batch(&self.path, &self.stack, &notes, way, whole, model, effort);
+        let done = ask::batch(
+            &self.path,
+            &self.stack,
+            &notes,
+            way,
+            whole,
+            model,
+            effort,
+            workspace.as_deref(),
+        );
         self.reload();
         if let Err(e) = done {
             self.status = e.0;
@@ -12912,7 +12972,17 @@ impl App {
                 let model = last
                     .and_then(|q| q.model.as_deref().and_then(Model::parse))
                     .or(self.cfg.agent.ask_model);
-                ask::batch(&self.path, &self.stack, &at, way, whole, model, effort)
+                let workspace = last.and_then(|q| q.workspace.clone());
+                ask::batch(
+                    &self.path,
+                    &self.stack,
+                    &at,
+                    way,
+                    whole,
+                    model,
+                    effort,
+                    workspace.as_deref(),
+                )
             }
         };
         self.reload();
@@ -12967,9 +13037,20 @@ impl App {
         whole: bool,
         model: Option<Model>,
         effort: Effort,
+        workspace: Option<String>,
     ) {
         let n = notes.len();
-        if let Err(e) = ask::queue(&self.path, &self.stack, &notes, way, whole, model, effort) {
+        let queued = ask::queue(
+            &self.path,
+            &self.stack,
+            &notes,
+            way,
+            whole,
+            model,
+            effort,
+            workspace.as_deref(),
+        );
+        if let Err(e) = queued {
             self.status = e.0;
             self.reload();
             return;

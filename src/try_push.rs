@@ -968,7 +968,7 @@ fn prepared(
     let (cfg, _) = crate::config::of(&repo);
     let at = {
         let _launching = crate::ask::launch_lock(db_path)?;
-        let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref())?;
+        let dir = crate::ask::agents_dir(&repo, cfg.agent.worktrees.as_deref())?;
         let at = take_worktree(db_path, id, &repo, &dir, &|text| {
             crate::ask::say_in(db_path, id, &text)
         })?;
@@ -3307,10 +3307,10 @@ mod tests {
             )
         };
         let mut p = push(&["a"], None, false);
-        p.worktree = Some("/repo/.stacked/s/try".into());
+        p.worktree = Some("/repo/.stacked/workspaces/try".into());
         assert_eq!(
             holds(&run(Some(p.clone()), None, RunState::Started)).as_deref(),
-            Some("/repo/.stacked/s/try")
+            Some("/repo/.stacked/workspaces/try")
         );
         p.step = Step::Pushed;
         assert_eq!(
@@ -3321,11 +3321,11 @@ mod tests {
         assert_eq!(
             holds(&run(
                 None,
-                asked(Some("/repo/.stacked/s/try-2")),
+                asked(Some("/repo/.stacked/workspaces/try-2")),
                 RunState::Started
             ))
             .as_deref(),
-            Some("/repo/.stacked/s/try-2")
+            Some("/repo/.stacked/workspaces/try-2")
         );
         assert_eq!(
             holds(&run(None, asked(None), RunState::Started)),
@@ -3335,7 +3335,7 @@ mod tests {
         assert_eq!(
             holds(&run(
                 None,
-                asked(Some("/repo/.stacked/s/try-2")),
+                asked(Some("/repo/.stacked/workspaces/try-2")),
                 RunState::Failed
             )),
             None,

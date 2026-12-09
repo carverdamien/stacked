@@ -793,8 +793,7 @@ fn the_wheel_scrolls_the_comments_pane_which_keeps_the_comment_picked_until_a_ke
 }
 
 #[test]
-fn _0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it()
-{
+fn _0_anchors_the_middle_s_cursor_on_its_line_the_code_moving_under_it_and_frees_it() {
     let (_tmp, db, _src) = setup();
     let mut app = open(&db).unwrap();
     app.terminal = true;
@@ -11072,6 +11071,7 @@ fn what_you_said_last_may_be_written_again() {
                     effort: None,
                     model: None,
                     follow: false,
+                    workspace: None,
                 }),
                 ..n
             })
@@ -15259,6 +15259,7 @@ fn rejected_a_reconcile_changes_nothing_and_its_comment_says_what_to_run_from_th
         false,
         None,
         stacked::db::Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -15376,6 +15377,7 @@ fn reconcile_with_head_waits_its_turn_as_an_edit_and_the_edits_after_it_wait_for
         false,
         None,
         Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -15384,7 +15386,17 @@ fn reconcile_with_head_waits_its_turn_as_an_edit_and_the_edits_after_it_wait_for
     );
     let answer = stack_note(&db, "s-c3", "What does it do?");
     assert_eq!(
-        stacked::ask::send(&db, "s", &[answer], Way::Answer, false, None, Effort::High).unwrap(),
+        stacked::ask::send(
+            &db,
+            "s",
+            &[answer],
+            Way::Answer,
+            false,
+            None,
+            Effort::High,
+            None
+        )
+        .unwrap(),
         None
     );
     let asked = |db: &Path, id: &str| {
@@ -15548,6 +15560,7 @@ fn a_reconcile_waiting_its_turn_is_dropped_once_asked_from_its_banner_line_head_
         false,
         None,
         Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -25244,6 +25257,7 @@ fn an_ask_that_waits_goes_with_the_model_and_at_the_effort_it_was_sent_with() {
                     effort,
                     model: model.map(String::from),
                     follow: false,
+                    workspace: None,
                 }),
                 ..n.clone()
             })
@@ -25701,7 +25715,7 @@ fn the_agents_worktrees_are_made_ahead_as_the_stack_s_checkout_says() {
     )
     .unwrap();
     let mut app = open(&db).unwrap();
-    let made = src.join(".stacked/s/answer-only-agent");
+    let made = src.join(".stacked/workspaces/answer-only-agent");
     until(
         &mut app,
         |app| (made.join(".git").exists() && !app.status.is_empty()).then_some(()),
@@ -25709,7 +25723,7 @@ fn the_agents_worktrees_are_made_ahead_as_the_stack_s_checkout_says() {
     );
     assert!(made.join(".git").exists(), "made ahead");
     assert!(
-        !src.join(".stacked/s/agent").exists(),
+        !src.join(".stacked/workspaces/agent").exists(),
         "a change's is made when one is asked"
     );
     assert!(
@@ -31640,6 +31654,7 @@ fn the_banner_tracks_the_open_comments_and_esc_goes_there_and_back() {
                 effort: None,
                 model: None,
                 follow: false,
+                workspace: None,
             }),
             ..n
         })
@@ -32800,6 +32815,7 @@ fn delete_takes_a_comment_back_from_the_queue_once_asked_its_comment_open_or_out
             effort: None,
             model: None,
             follow: false,
+            workspace: None,
         };
         Db::edit(&db, |d| {
             d.set_note(Note {
@@ -32905,8 +32921,17 @@ fn an_edit_ask_waiting_its_turn_is_taken_back_once_asked_from_its_banner_line_an
         .iter()
         .map(|n| (n.change.clone(), n.id.clone()))
         .collect();
-    let waits =
-        stacked::ask::send(&db, "s", &both, Way::Change, false, None, Effort::High).unwrap();
+    let waits = stacked::ask::send(
+        &db,
+        "s",
+        &both,
+        Way::Change,
+        false,
+        None,
+        Effort::High,
+        None,
+    )
+    .unwrap();
     assert_eq!(
         waits.as_deref(),
         Some("once the agent's change on the stack lands")
@@ -49403,6 +49428,12 @@ fn configure_is_at_the_end_of_every_menu_but_its_own_screen_s() {
 /// worktree is given up (`unlocked`), its run, and the worktree it worked
 /// in.
 fn built(app: &mut App, db: &Path, text: &str) -> (String, String) {
+    built_in(app, db, text, None)
+}
+
+/// As `built`, in build workspace `workspace` when given, else the one the
+/// prompt offers.
+fn built_in(app: &mut App, db: &Path, text: &str, workspace: Option<&str>) -> (String, String) {
     app.focus = Focus::Diff;
     keys(app, &[KeyCode::Left, KeyCode::Home]);
     let screen = draw(app);
@@ -49417,6 +49448,20 @@ fn built(app: &mut App, db: &Path, text: &str) -> (String, String) {
     typed(app, text);
     keys(app, &[KeyCode::Esc]);
     ask_now(app, "Ask agent…", "build and test");
+    // The workspace to build in is the ask's last step.
+    if let Some(name) = workspace {
+        if matches!(app.mode, Mode::Menu(_)) {
+            choose(app, "New workspace…");
+        }
+        // What the prompt offers cleared, the name typed.
+        for _ in 0..32 {
+            key(app, KeyCode::Backspace);
+        }
+        typed(app, name);
+    } else if matches!(app.mode, Mode::Menu(_)) {
+        choose(app, "build");
+    }
+    keys(app, &[KeyCode::Enter]);
     waiting(app, db, 1);
     let (run, w) = worked_in(app);
     unlocked(app, Path::new(&w), &w);
@@ -49500,7 +49545,7 @@ fn a_workspace_kept_for_you_from_the_review_is_taken_by_no_ask_its_comment_locke
     // A build and test lands, in the stack's build worktree, which git no
     // longer has locked once it landed.
     let (first, w) = built(&mut app, &db, "Build and test it.");
-    assert!(w.ends_with("/.stacked/s/build"), "{w}");
+    assert!(w.ends_with("/.stacked/builds/build"), "{w}");
     assert_eq!(lock_of(&src, &w), None);
     // A lock of its own job's left there is replaced.
     let me = std::process::id();
@@ -49593,8 +49638,8 @@ fn a_workspace_kept_for_you_from_the_review_is_taken_by_no_ask_its_comment_locke
     );
     // The next build and test takes the next worktree, the kept one as the
     // agent left it.
-    let (second, w2) = built(&mut app, &db, "Build again.");
-    assert!(w2.ends_with("/.stacked/s/build-2"), "{w2}");
+    let (second, w2) = built_in(&mut app, &db, "Build again.", Some("build-2"));
+    assert!(w2.ends_with("/.stacked/builds/build-2"), "{w2}");
     in_review_menu(&mut app, &second, "Accept all remaining and Close");
     choose(&mut app, "Accept them and close");
     // On the comment: locked, not to write on nor to ask about; Enter says
@@ -49645,6 +49690,8 @@ fn a_workspace_kept_for_you_from_the_review_is_taken_by_no_ask_its_comment_locke
     typed(&mut app, "Once more.");
     keys(&mut app, &[KeyCode::Esc]);
     ask_now(&mut app, "Ask agent…", "build and test");
+    // The first workspace of those it offers, `build`.
+    keys(&mut app, &[KeyCode::Enter]);
     waiting(&mut app, &db, 1);
     let (third, w3) = worked_in(&app);
     unlocked(&mut app, &src, &w3);
@@ -49739,6 +49786,7 @@ fn an_ask_locks_the_worktree_it_takes_with_git_its_wrapper_s_pid_in_the_reason_u
     typed(&mut app, "Build and test it.");
     keys(&mut app, &[KeyCode::Esc]);
     ask_now(&mut app, "Ask agent…", "build and test");
+    keys(&mut app, &[KeyCode::Enter]);
     // Taken and started: locked for the run, by its wrapper, the process
     // group's leader stored as its pid, as it started.
     let (id, w, pid) = until(
@@ -49791,10 +49839,11 @@ fn a_take_passes_over_a_worktree_locked_by_anyone_and_takes_one_whose_stacked_lo
     let (first, w) = built(&mut app, &db, "Build and test it.");
     in_review_menu(&mut app, &first, "Accept all remaining and Close");
     choose(&mut app, "Accept them and close");
-    // Locked by hand: passed over, its lock left as it is.
+    // Locked by hand: the ask works in another workspace, its lock left as
+    // it is (one asked there would wait for it).
     lock_by_hand(&src, &w, "mine");
-    let (second, w2) = built(&mut app, &db, "Build again.");
-    assert!(w2.ends_with("/.stacked/s/build-2"), "{w2}");
+    let (second, w2) = built_in(&mut app, &db, "Build again.", Some("build-2"));
+    assert!(w2.ends_with("/.stacked/builds/build-2"), "{w2}");
     assert_eq!(lock_of(&src, &w).as_deref(), Some("mine"));
     in_review_menu(&mut app, &second, "Accept all remaining and Close");
     choose(&mut app, "Accept them and close");

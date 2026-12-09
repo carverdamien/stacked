@@ -700,8 +700,7 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     // is; not while the linter runs.
     let (at, program, args) = {
         let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
-        let dir = crate::ask::agents_dir(&repo, &s.name, cfg.agent.worktrees.as_deref())
-            .map_err(|e| e.0)?;
+        let dir = crate::ask::agents_dir(&repo, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
         let at = take_worktree(db_path, id, &repo, &dir, &|text| {
             crate::ask::say_in(db_path, id, &text)
         })

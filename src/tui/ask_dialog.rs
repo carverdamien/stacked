@@ -1231,9 +1231,60 @@ impl App {
         effort: Effort,
         later: bool,
     ) {
+        // A build and test, or an experiment, works in a workspace you pick,
+        // one of the repository's, shared by its stacks.
+        if matches!(way, Way::Test | Way::Experiment) {
+            let asked = AskedIn {
+                notes,
+                way,
+                whole,
+                model,
+                effort,
+                later,
+            };
+            return self.pick_workspace(asked);
+        }
         match later {
-            true => self.batch(notes, way, whole, Some(model), effort),
-            false => self.send(notes, way, whole, Some(model), effort),
+            true => self.batch(notes, way, whole, Some(model), effort, None),
+            false => self.send(notes, way, whole, Some(model), effort, None),
+        }
+    }
+
+    /// The build workspaces to pick from, each with whether an ask works in
+    /// it, and "New workspace…": the picking is the ask's last step.
+    fn pick_workspace(&mut self, asked: AskedIn) {
+        let names = ask::build_workspaces(&self.checkout, self.cfg.agent.worktrees.as_deref());
+        self.asked_in = Some(asked);
+        if names.is_empty() {
+            return self.prompt(Asking::Workspace, ask::DEFAULT_BUILD);
+        }
+        let mut items: Vec<Item> = names
+            .iter()
+            .map(|n| {
+                let label = match ask::workspace_in_use(&self.db, &self.stack, n) {
+                    true => format!("{n}   (in use: the ask waits for it)"),
+                    false => n.clone(),
+                };
+                Item::new(label, Action::BuildIn(Some(n.clone())))
+            })
+            .collect();
+        items.push(Item::line());
+        items.push(Item::new("New workspace…", Action::BuildIn(None)));
+        items.push(Item::new("Cancel", Action::Cancel));
+        let note = "Workspaces are the repository's, shared by every stack. The ask waits, in the queue, while another ask works in the one you pick.".to_string();
+        self.mode = Mode::Menu(Menu::new("the workspace to build in", items, Some(note)));
+    }
+
+    /// The ask that waited for its workspace, asked in `workspace`.
+    pub(super) fn ask_in(&mut self, workspace: String) {
+        let Some(a) = self.asked_in.take() else {
+            return;
+        };
+        self.mode = Mode::Normal;
+        let workspace = Some(workspace.trim().to_string());
+        match a.later {
+            true => self.batch(a.notes, a.way, a.whole, Some(a.model), a.effort, workspace),
+            false => self.send(a.notes, a.way, a.whole, Some(a.model), a.effort, workspace),
         }
     }
 

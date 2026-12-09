@@ -1118,6 +1118,12 @@ pub struct Queued {
     /// review, rather than landing in its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow: bool,
+    /// For a build and test, or an experiment: the repository's build
+    /// workspace it works in, by its name, as picked when the comment was
+    /// put on the queue or in the batch. None: the one every stack has by
+    /// default (`ask::DEFAULT_BUILD`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 impl Queued {

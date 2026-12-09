@@ -1368,7 +1368,7 @@ echo extra > c.txt && git add c.txt && git -c user.name=C -c user.email=c@x comm
     assert_eq!(git(&e.src, &["rev-parse", "HEAD"]), user_head);
     let list = git(&e.src, &["worktree", "list"]);
     assert!(
-        list.lines().count() == 2 && list.contains("/.stacked/s/agent "),
+        list.lines().count() == 2 && list.contains("/.stacked/workspaces/agent "),
         "{list}"
     );
     // All of it is in the database: the run and what claude wrote.
@@ -1420,7 +1420,7 @@ fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
             .to_string();
         e.ok(&["transcript", &run])
     };
-    let agent = e.src.join(".stacked/s/agent");
+    let agent = e.src.join(".stacked/workspaces/agent");
     // A change works in the stack's own worktree, made the first time.
     let id = comment(&e, &["Look."]);
     let (fine, _, err) = send(&e, &claude, &[&id], &[]);
@@ -1465,7 +1465,10 @@ fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
     assert!(send(&e, &claude, &[&id], &[]).0);
     assert_eq!(
         pwd(),
-        e.src.join(".stacked/s/agent-2").display().to_string()
+        e.src
+            .join(".stacked/workspaces/agent-2")
+            .display()
+            .to_string()
     );
 
     // An answer works in the stack's own worktree for answers, as a change
@@ -1503,7 +1506,7 @@ fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
     assert_eq!(
         pwd(),
         e.src
-            .join(".stacked/s/answer-only-agent")
+            .join(".stacked/workspaces/answer-only-agent")
             .display()
             .to_string()
     );
@@ -1553,7 +1556,7 @@ fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
     assert_eq!(
         pwd(),
         e.src
-            .join(".stacked/s/answer-only-agent")
+            .join(".stacked/workspaces/answer-only-agent")
             .display()
             .to_string()
     );
@@ -1563,7 +1566,10 @@ fn the_agents_work_in_worktrees_of_the_stack_s_own_reused_while_clean() {
     assert!(fine, "{err}");
     assert_eq!(
         pwd(),
-        e.src.join(".stacked/s/agent-2").display().to_string()
+        e.src
+            .join(".stacked/workspaces/agent-2")
+            .display()
+            .to_string()
     );
     assert_eq!(std::fs::read_to_string(&during).unwrap(), yours);
     assert_eq!(yours_now(), yours);
@@ -1580,7 +1586,7 @@ fn the_agents_worktrees_are_made_ahead_and_removed_away_from_the_editor() {
     e.ok(&["import", "s", "base"]);
     // Made ahead, the whole stack applied in each.
     let (repo, dir) = precreate(&e.db, "s", &[AGENT, ANSWERING], None).unwrap();
-    assert_eq!(dir, e.src.join(".stacked/s"));
+    assert_eq!(dir, e.src.join(".stacked/workspaces"));
     let (agent, answering) = (dir.join("agent"), dir.join("answer-only-agent"));
     assert!(git(&agent, &["log", "--format=%s", "-1"]).starts_with("Bug 3 - café"));
     assert!(answering.join(".git").exists());
@@ -2253,6 +2259,7 @@ echo log > log.txt && git add log.txt && git -c user.name=C -c user.email=c@x co
         false,
         None,
         stacked::db::Effort::High,
+        None,
     )
     .unwrap();
     let (fine, out, err) = stacked_in(
@@ -3374,7 +3381,7 @@ fn one_build_and_test_goes_at_a_time_of_every_stack() {
         let w = stacked::ask::info(r)
             .and_then(|i| i.worktree)
             .unwrap_or_default();
-        assert!(w.ends_with(&format!("/.stacked/{name}/build")), "{w}");
+        assert!(w.ends_with("/.stacked/builds/build"), "{w}");
     }
 }
 
@@ -4873,7 +4880,7 @@ fn the_agent_rebases_reviews_and_tests() {
     let review = fake_claude(
         &e,
         "claude-review.sh",
-        r#"case "$PWD" in */.stacked/s/answer-only-agent) ;; *) exit 3;; esac; test "$PWD" != "$STACKED_SRC" || exit 4; test "$(git rev-list --count HEAD ^upstream)" = 3 || exit 5"#,
+        r#"case "$PWD" in */.stacked/workspaces/answer-only-agent) ;; *) exit 3;; esac; test "$PWD" != "$STACKED_SRC" || exit 4; test "$(git rev-list --count HEAD ^upstream)" = 3 || exit 5"#,
         r#"{"replies": {"c1": "Two things."}, "comments": [{"patch": 2, "file": "b.txt", "side": "+", "line": "new", "text": "Say what b is for."},
             {"patch": 1, "file": "nowhere", "side": "+", "line": "?", "text": "On the whole patch."}]}"#,
     );
@@ -4890,7 +4897,7 @@ fn the_agent_rebases_reviews_and_tests() {
     assert!(
         info.worktree
             .as_deref()
-            .is_some_and(|w| w.ends_with("/.stacked/s/answer-only-agent")),
+            .is_some_and(|w| w.ends_with("/.stacked/workspaces/answer-only-agent")),
         "{:?}",
         info.worktree
     );
@@ -4930,7 +4937,7 @@ fn the_agent_rebases_reviews_and_tests() {
     let test = fake_claude(
         &e,
         "claude-test.sh",
-        r#"case "$PWD" in */.stacked/s/build) ;; *) exit 3;; esac; test "$(git rev-list --count HEAD ^upstream)" = 3 || exit 4; echo o > built.o"#,
+        r#"case "$PWD" in */.stacked/builds/build) ;; *) exit 3;; esac; test "$(git rev-list --count HEAD ^upstream)" = 3 || exit 4; echo o > built.o"#,
         r#"{"replies": {"c1": "Built them."}, "patches": {"1": "builds; 3 tests pass", "3": "fails: a.txt"}}"#,
     );
     let id = comment(&e, &["Build", "and", "test."]);
@@ -4958,7 +4965,7 @@ fn the_agent_rebases_reviews_and_tests() {
     assert!(
         info.worktree
             .as_deref()
-            .is_some_and(|w| w.ends_with("/.stacked/s/build")),
+            .is_some_and(|w| w.ends_with("/.stacked/builds/build")),
         "{:?}",
         info.worktree
     );
@@ -4973,7 +4980,7 @@ fn the_agent_rebases_reviews_and_tests() {
     let again = fake_claude(
         &e,
         "claude-test-again.sh",
-        r#"case "$PWD" in */.stacked/s/build) ;; *) exit 3;; esac; test -e built.o || exit 5"#,
+        r#"case "$PWD" in */.stacked/builds/build) ;; *) exit 3;; esac; test -e built.o || exit 5"#,
         r#"{"replies": {"c1": "Built again."}}"#,
     );
     let id = comment(&e, &["Build", "again."]);

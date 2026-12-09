@@ -690,7 +690,7 @@ fn each_fix_is_folded_into_the_earliest_patch_it_shows_in_away_from_the_checkout
     assert_eq!(r.state, RunState::Done, "{}", r.summary);
     // Each patch linted at its place, on its files, in the stack's lint
     // worktree, reading nothing.
-    let at = src.canonicalize().unwrap().join(".stacked/s/lint");
+    let at = src.canonicalize().unwrap().join(".stacked/workspaces/lint");
     let calls = lint_calls(&db);
     let want = format!(
         "args: --fix a.txt\ncwd: {w}\nstdin: closed\nargs: --fix a.txt b.txt\ncwd: {w}\nstdin: closed\n",
@@ -1047,6 +1047,7 @@ fn an_edit_asked_while_the_linter_runs_waits_for_it_then_goes_on_from_what_it_ma
         false,
         None,
         stacked::db::Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -1083,7 +1084,8 @@ fn an_edit_asked_while_the_linter_runs_waits_for_it_then_goes_on_from_what_it_ma
             stacked::db::Way::Answer,
             false,
             None,
-            stacked::db::Effort::High
+            stacked::db::Effort::High,
+            None
         )
         .unwrap(),
         None
@@ -1299,6 +1301,7 @@ fn a_linter_that_hangs_is_stopped_from_the_banner_nothing_landing_and_the_edit_t
         false,
         None,
         stacked::db::Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -1478,7 +1481,7 @@ fn a_waiting_lint_job_is_dropped_from_the_banner_a_hanging_one_stopped_by_stacke
     assert_eq!(linted_meanwhile(&db), "", "the linter went on");
     // What a linter left in t's worktree, a file changed and one new, is
     // thrown away as the next job starts: it lints the stack as it is.
-    let at = src.canonicalize().unwrap().join(".stacked/t/lint");
+    let at = src.canonicalize().unwrap().join(".stacked/workspaces/lint");
     std::fs::write(at.join("b.txt"), "left behind  \n").unwrap();
     std::fs::write(at.join("stray.txt"), "left behind\n").unwrap();
     stacked::lint::ask(&db, "t").unwrap();
@@ -1553,6 +1556,7 @@ fn a_waiting_lint_job_is_dropped_once_asked_by_delete_on_its_line_or_from_the_st
         false,
         None,
         stacked::db::Effort::High,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -1670,7 +1674,7 @@ fn a_lint_job_locks_its_worktree_with_git_while_it_lints_and_gives_the_lock_up_o
     let r = wait_lint(&mut app, &db, |r| {
         r.pid.is_some() && r.lint.as_deref().is_some_and(|j| j.at == 1)
     });
-    let at = src.canonicalize().unwrap().join(".stacked/s/lint");
+    let at = src.canonicalize().unwrap().join(".stacked/workspaces/lint");
     let lock = || {
         stacked::worktree_lock::list(&src)
             .unwrap()

@@ -1440,7 +1440,7 @@ fn a_try_push_ask_works_in_a_worktree_of_its_own_your_checkout_as_it_was_while_i
     let wt = src
         .canonicalize()
         .unwrap()
-        .join(".stacked/s/answer-only-agent");
+        .join(".stacked/workspaces/answer-only-agent");
     let d = Db::load(&db).unwrap();
     let i = stacked::ask::info(d.run(&going[0].0).unwrap()).unwrap();
     assert_eq!(i.worktree.as_deref(), Some(wt.to_str().unwrap()));
@@ -1577,7 +1577,10 @@ fn a_try_push_ask_waits_for_the_tasks_mach_can_push_its_prompt_naming_their_list
     // started yet.
     let run = listing_run(&mut app, &db);
     let at = listing_in(&mut app, &run);
-    assert_eq!(at, src.canonicalize().unwrap().join(".stacked/s/try"));
+    assert_eq!(
+        at,
+        src.canonicalize().unwrap().join(".stacked/workspaces/try")
+    );
     to_comment(&mut app, &id);
     let screen = draw(&mut app);
     assert!(
@@ -1833,7 +1836,12 @@ fn a_try_push_ask_lists_in_a_worktree_for_pushes_no_push_is_made_from_and_no_pus
  {
     let (_tmp, db, src) = setup();
     let mut app = open(&db);
-    let wt = |name: &str| src.canonicalize().unwrap().join(".stacked/s").join(name);
+    let wt = |name: &str| {
+        src.canonicalize()
+            .unwrap()
+            .join(".stacked/workspaces")
+            .join(name)
+    };
     // Work that selected a task, its list made in `try`.
     tasks_answer(&db, &[("build-linux64/debug", "A build.")], "One task.");
     ask_try(&mut app, "Build it.");
@@ -1966,6 +1974,7 @@ fn queued_as_try(db: &Path, id: &str, stage: stacked::db::Stage) {
         effort: None,
         model: None,
         follow: false,
+        workspace: None,
     };
     Db::edit(db, |d| {
         d.set_note(Note {
