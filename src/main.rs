@@ -29,6 +29,13 @@ struct Cli {
     /// ./stacked.jsonl.
     #[arg(short, long, global = true)]
     file: Option<PathBuf>,
+    /// The repository a stack's patches are checked to apply to, a commit
+    /// of it their base: any directory in a checkout of it. Required of a
+    /// command that makes or changes a stack, or runs git on it. The
+    /// editors, the terminal one, the browser's and the window, are given
+    /// the checkout they are run in, else.
+    #[arg(long, global = true)]
+    repo: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -155,7 +162,7 @@ enum Cmd {
     Plan { plan: PathBuf, todo: PathBuf },
     /// The stacks: name, patches, the stack it is on.
     Stacks,
-    /// Make an empty stack, on a commit of the repository here.
+    /// Make an empty stack, on a commit of the repository `--repo` names.
     New {
         name: String,
         /// The commit its patches will apply to; else HEAD.
@@ -163,7 +170,7 @@ enum Cmd {
         base: Option<String>,
     },
     /// Put commits on top of a stack, making it if need be: RANGE's
-    /// (`main..HEAD`, or `main` for that) from the repository here, else
+    /// (`main..HEAD`, or `main` for that) from the repository `--repo` names, else
     /// the mail on stdin (`git format-patch --stdout`). Only if they apply.
     Import {
         name: String,
@@ -180,7 +187,7 @@ enum Cmd {
         #[arg(long)]
         base: Option<String>,
     },
-    /// Set the commit a stack applies to, in the repository here: only if
+    /// Set the commit a stack applies to, in the repository `--repo` names: only if
     /// its patches apply there.
     Base { name: String, rev: String },
     /// Put one patch on a stack, making it if need be: a mail, or a diff on
@@ -607,6 +614,20 @@ enum Cmd {
 /// Whether `cmd` is one that stacked runs itself, never you: an ask's
 /// (`prompt`, `record`, `land`, `fits`), git's (`__plan`), the shell's
 /// completion, a try push's, and a lint job's.
+/// Whether `cmd` opens an editor a person uses: the browser's, the window.
+#[allow(unused_variables)]
+fn is_front(cmd: &Cmd) -> bool {
+    #[cfg(feature = "web")]
+    if matches!(cmd, Cmd::Web { .. }) {
+        return true;
+    }
+    #[cfg(feature = "app")]
+    if matches!(cmd, Cmd::App { .. }) {
+        return true;
+    }
+    false
+}
+
 fn internal(cmd: &Option<Cmd>) -> bool {
     #[cfg(feature = "try-push")]
     if matches!(cmd, Some(Cmd::TryPush { .. })) {
@@ -649,7 +670,7 @@ enum MozPhabWhat {
     /// its link) with the revisions it stacks on, down to the first that is
     /// not open, and those stacked on it while one is open; none that a
     /// stack holds already. The stack is made empty, on the commit the
-    /// bottom one's diff is on, which the repository here must have, and
+    /// bottom one's diff is on, which the repository `--repo` names must have, and
     /// the pull lands into it for your review, a patch of each revision's
     /// latest diff, with its commit's message as uploaded while the
     /// revision's title and summary are what that message says, else
@@ -849,16 +870,36 @@ fn here() -> PathBuf {
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// `rev` (else HEAD) of the repository here, and where that repository is:
-/// what a new stack is checked against.
-fn commit_here(rev: Option<&str>) -> Result<(String, String)> {
-    let repo = git::toplevel(&here()).map_err(|_| {
+/// The repository the database at `path` is checked against: the one
+/// `--repo` gave (`bind_repo`).
+fn repo_of(path: &Path) -> Result<PathBuf> {
+    stacked::db::bound(path).ok_or_else(|| {
         Error(
-            "not in a git repository: a stack's patches are checked to apply to a commit of one"
+            "no repository: a stack's patches are checked to apply to a commit of one, which `--repo PATH` names"
                 .into(),
         )
-    })?;
-    Ok((git::rev_parse(&here(), rev.unwrap_or("HEAD"))?, repo))
+    })
+}
+
+/// `rev` (else HEAD) of the repository `repo`: what a new stack is checked
+/// against.
+fn commit_in(repo: &Path, rev: Option<&str>) -> Result<String> {
+    git::rev_parse(repo, rev.unwrap_or("HEAD"))
+}
+
+/// Binds the database at `path` to the repository it is checked against, as
+/// the process starts: `--repo`, the checkout it names; else, for the
+/// editors, which a person runs in a checkout, the one they are run in.
+/// Every read of the database, a job's too, has it then (`db::bind`).
+fn bind_repo(path: &Path, repo: Option<&Path>, in_checkout: bool) {
+    match repo {
+        Some(r) => {
+            let r = git::toplevel(r).map_or_else(|_| r.to_path_buf(), PathBuf::from);
+            stacked::db::bind(path, &r);
+        }
+        None if in_checkout => stacked::db::bind_in(path, &here()),
+        None => {}
+    }
 }
 
 /// The patch of stack `name` that `spec` names.
@@ -1166,8 +1207,8 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             }
         }
         Cmd::New { name, base } => {
-            let (base, repo) = commit_here(base.as_deref())?;
-            Db::edit(path, |db| db.new_stack(&name, &base, &repo))?;
+            let base = commit_in(&repo_of(path)?, base.as_deref())?;
+            Db::edit(path, |db| db.new_stack(&name, &base))?;
         }
         Cmd::Import {
             name,
@@ -1177,13 +1218,13 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         } => {
             let (mail, base) = match (&range, base) {
                 (Some(r), _) => {
-                    let (mail, base) = git::format_patch(&here(), r)?;
+                    let (mail, base) = git::format_patch(&repo_of(path)?, r)?;
                     (mail, Some(base))
                 }
                 (None, given) => {
                     let mail = stdin()?;
                     let base = match given {
-                        Some(rev) => Some(commit_here(Some(&rev))?.0),
+                        Some(rev) => Some(commit_in(&repo_of(path)?, Some(&rev))?),
                         None => base_commit(&mail),
                     };
                     (mail, base)
@@ -1198,10 +1239,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
                     "the mail does not say what it applies to: give --base REV, or make it with `git format-patch --base=REV`",
                 );
             }
-            let on = match base {
-                Some(b) => Some((b, git::toplevel(&here())?)),
-                None => None,
-            };
+            let on = base;
             edit_asking(path, |db| {
                 if db.head(&name).is_some() {
                     ops::by_hand(db, &name)?;
@@ -1210,19 +1248,12 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             })?;
         }
         Cmd::Base { name, rev } => {
-            let base = git::rev_parse(&here(), &rev)?;
-            let repo = git::toplevel(&here())?;
+            let base = git::rev_parse(&repo_of(path)?, &rev)?;
             edit_asking(path, |db| {
                 ops::by_hand(db, &name)?;
                 let s = db.stack(&name)?.clone();
                 let op = format!("base {}", &base[..12]);
-                db.set_stack_on(
-                    &name,
-                    s.patches,
-                    Some(base.clone()),
-                    Some(repo.clone()),
-                    &op,
-                )
+                db.set_stack_on(&name, s.patches, Some(base.clone()), &op)
             })?;
         }
         Cmd::Add {
@@ -1242,13 +1273,13 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             };
             let new = match Db::load(path)?.head(&name) {
                 Some(_) => None,
-                None => Some(commit_here(base.as_deref())?),
+                None => Some(commit_in(&repo_of(path)?, base.as_deref())?),
             };
             edit_asking(path, |db| {
-                if let Some((base, repo)) = &new
+                if let Some(base) = &new
                     && db.head(&name).is_none()
                 {
-                    db.new_stack(&name, base, repo)?;
+                    db.new_stack(&name, base)?;
                 }
                 ops::by_hand(db, &name)?;
                 ops::add(db, &name, draft.clone(), at.map(|n| n.saturating_sub(1)))
@@ -2616,7 +2647,10 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
             what: SetupWhat::Agent { name, tui, global },
         } => {
             let dir = match name {
-                Some(n) => ops::base_of(Db::load(path)?.stack(&n)?)?.0,
+                Some(n) => {
+                    let db = Db::load(path)?;
+                    ops::base_of(&db, db.stack(&n)?)?.0
+                }
                 None => here(),
             };
             // Where what you let it is written: refused before the agent is
@@ -2758,7 +2792,7 @@ fn run(path: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Head { name, to: None } => {
             let db = Db::load(path)?;
             let s = db.stack(&name)?;
-            ops::base_of(s)?;
+            ops::base_of(&db, s)?;
             let Some((h, moves)) = stacked::head::moves_of(&db, &name, &here())? else {
                 return err(format!(
                     "{} is not a checkout of {name}'s repository",
@@ -2873,7 +2907,7 @@ fn workspace_picked(db: &Db, name: &str) -> Result<String> {
     if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
         return Ok(default());
     }
-    let Ok((repo, _)) = stacked::ops::base_of(db.stack(name)?) else {
+    let Ok((repo, _)) = stacked::ops::base_of(db, db.stack(name)?) else {
         return Ok(default());
     };
     let (cfg, _) = stacked::config::of(&repo);
@@ -2936,7 +2970,7 @@ fn main() {
         .collect();
     let mut i = 1;
     while i < argv.len() && argv[i].starts_with('-') {
-        i += if argv[i] == "-f" || argv[i] == "--file" {
+        i += if argv[i] == "-f" || argv[i] == "--file" || argv[i] == "--repo" {
             2
         } else {
             1
@@ -2963,6 +2997,10 @@ fn main() {
         .or_else(|| std::env::var_os("STACKED_FILE").map(PathBuf::from))
         .or_else(|| stacked::config::get().file.clone())
         .unwrap_or_else(|| PathBuf::from("stacked.jsonl"));
+    // The editors are run in a checkout; a command is told the repository.
+    let editor = matches!(cli.cmd, Some(Cmd::Open { .. }) | None)
+        || matches!(&cli.cmd, Some(c) if is_front(c));
+    bind_repo(&path, cli.repo.as_deref(), editor);
     // What is wrong with the settings is said: by the editor in its bar,
     // here for the commands, but those asks run by themselves.
     let quiet =

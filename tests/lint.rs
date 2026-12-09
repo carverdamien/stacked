@@ -55,6 +55,8 @@ fn stacked(dir: &Path, db: &Path, args: &[&str]) -> (bool, String, String) {
         .current_dir(dir)
         .arg("-f")
         .arg(db)
+        .arg("--repo")
+        .arg(dir)
         .args(args)
         .env("STACKED_HOME", home)
         .env("TMPDIR", tmp)
@@ -138,6 +140,8 @@ fn setup(
         args.extend(words);
         ok(&src, &db, &args);
     }
+    // What `--repo` gives the editor the tests open in this process.
+    stacked::db::bind(&db, &src);
     (tmp, db, src)
 }
 

@@ -38,21 +38,30 @@ fn key(repo: &Path, base: &str, patches: &[&Patch]) -> String {
 /// each on the ones before it. A stack with no base, or whose repository or
 /// base is not there, cannot be checked, and so cannot change: it is
 /// read-only, comments aside.
-pub fn stack(s: &crate::db::Stack, patches: &[&Patch]) -> Result<()> {
-    let (repo, base) = can_check(s)?;
-    applies(Path::new(repo), base, patches).map_err(|e| Error(format!("{}; nothing changed", e.0)))
+pub fn stack(repo: Option<&Path>, s: &crate::db::Stack, patches: &[&Patch]) -> Result<()> {
+    let (repo, base) = can_check(repo, s)?;
+    applies(repo, base, patches).map_err(|e| Error(format!("{}; nothing changed", e.0)))
 }
 
-/// The repository and base `s` is checked against, if they are there.
-pub fn can_check(s: &crate::db::Stack) -> Result<(&str, &str)> {
-    let (Some(repo), Some(base)) = (&s.repo, &s.base) else {
+/// The repository, the one the database is bound to (`db::bind`), and the
+/// base `s` is checked against, if they are there.
+pub fn can_check<'a>(
+    repo: Option<&'a Path>,
+    s: &'a crate::db::Stack,
+) -> Result<(&'a Path, &'a str)> {
+    let Some(base) = &s.base else {
         return err(format!(
             "{} is read-only: it has no base commit to check its patches against (`stacked base {} REV` gives it one)",
             s.name, s.name
         ));
     };
-    reachable(Path::new(repo), base)
-        .map_err(|e| Error(format!("{} is read-only: {}", s.name, e.0)))?;
+    let Some(repo) = repo else {
+        return err(format!(
+            "{} is read-only: it has no repository to check its patches against (`--repo PATH` gives it one)",
+            s.name
+        ));
+    };
+    reachable(repo, base).map_err(|e| Error(format!("{} is read-only: {}", s.name, e.0)))?;
     Ok((repo, base))
 }
 
@@ -1069,6 +1078,41 @@ mod tests {
             "{}",
             e.0
         );
+    }
+
+    #[test]
+    fn a_stack_is_checked_in_the_repository_it_is_given_and_is_read_only_without_one() {
+        let (_tmp, r, base, p) = repo();
+        let stack = |base: Option<&str>| crate::db::Stack {
+            name: "s".into(),
+            patches: vec![],
+            base: base.map(String::from),
+            parent: None,
+            op: String::new(),
+            time: 0,
+        };
+        let s = stack(Some(&base));
+        assert_eq!(
+            can_check(Some(&r), &s).unwrap(),
+            (r.as_path(), base.as_str())
+        );
+        assert!(super::stack(Some(&r), &s, &[&p]).is_ok());
+        // No repository: read-only, and how to give one is said.
+        let e = can_check(None, &s).unwrap_err().0;
+        assert!(
+            e.contains("s is read-only: it has no repository") && e.contains("--repo PATH"),
+            "{e}"
+        );
+        // One that is not there, or has no such base.
+        let e = can_check(Some(Path::new("/nowhere")), &s).unwrap_err().0;
+        assert!(e.contains("its repository, /nowhere, is not there"), "{e}");
+        let other = tempfile::tempdir().unwrap();
+        git_ok(other.path(), &["init", "-q"]);
+        let e = can_check(Some(other.path()), &s).unwrap_err().0;
+        assert!(e.contains("is not a commit of"), "{e}");
+        // No base, whatever the repository.
+        let e = can_check(Some(&r), &stack(None)).unwrap_err().0;
+        assert!(e.contains("it has no base commit"), "{e}");
     }
 
     #[test]

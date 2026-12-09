@@ -1015,9 +1015,15 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
     if let Some(why) = held_elsewhere(&db, &rev, &link) {
         return err(why);
     }
-    let (Ok(repo), Ok(head)) = (crate::git::toplevel(at), crate::git::rev_parse(at, "HEAD")) else {
-        return err("not in a git repository: a stack is pulled into the checkout stacked runs in");
+    let Some(repo) = db.repo.clone() else {
+        return err(
+            "no repository: a stack is pulled into the repository it is given (`--repo PATH`)",
+        );
     };
+    let Ok(head) = crate::git::rev_parse(&repo, "HEAD") else {
+        return err(format!("{} is not a git repository", repo.display()));
+    };
+    let repo = repo.to_string_lossy().into_owned();
     drop(db);
     let id = format!("pull-{}", crate::db::unique());
     let asked = Asked::New(rev.clone());
@@ -1040,7 +1046,7 @@ pub fn ask_new(db_path: &Path, at: &Path, text: &str, name: Option<&str>) -> Res
         if let Some(why) = held_elsewhere(db, &rev, &link) {
             return err(why);
         }
-        db.new_stack(&name, &head, &repo)?;
+        db.new_stack(&name, &head)?;
         db.add_run(Run {
             id: id.clone(),
             what: WHAT.into(),
@@ -1150,7 +1156,7 @@ fn read_and_store(db_path: &Path, asked: &Reading, say: &mut dyn FnMut(Pulling))
                 "pull from Phabricator: base {} ({d})",
                 &base[..12.min(base.len())]
             );
-            db.set_stack_on(&asked.stack, s.patches, Some(base.clone()), s.repo, &op)?;
+            db.set_stack_on(&asked.stack, s.patches, Some(base.clone()), &op)?;
         }
         phab::store_read(db, &read)?;
         let pull = r.pull.as_deref().cloned().map(|j| {
@@ -1484,7 +1490,7 @@ fn filed_on(
     rev: usize,
     after: Option<&str>,
 ) -> Option<(usize, Option<String>)> {
-    let same = |s: &Stack| s.patches == from.patches && s.base == from.base && s.repo == from.repo;
+    let same = |s: &Stack| s.patches == from.patches && s.base == from.base;
     let (now, s) = db.head(name)?;
     match after {
         Some(a) if db.run(a).is_some_and(|w| crate::held::waiting(db, w)) => {
@@ -1700,9 +1706,9 @@ fn plan(db: &mut Db, from: &Stack, job: &Job) -> Result<Planned> {
     let trailer = crate::config::get().reviews.trailer.clone();
     let olds: Vec<Patch> = from.patches.iter().map(|id| db.patch(id).clone()).collect();
     let read_at = |link: &str| job.read.iter().position(|r| r.link == link);
-    let pad = crate::check::can_check(from)
+    let pad = crate::check::can_check(db.repo.as_deref(), from)
         .ok()
-        .map(|(r, b)| (r.to_string(), b.to_string()));
+        .map(|(r, b)| (r.to_string_lossy().into_owned(), b.to_string()));
     let mut not_taken: Vec<usize> = Vec::new();
     let mut undone: Vec<String> = Vec::new();
     let (slots, skipped) = loop {

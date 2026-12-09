@@ -1304,11 +1304,10 @@ fn why_not(e: &str) -> String {
 /// cannot: outside a checkout, or git tracking that file.
 pub fn local_of(db: &Db, r: &Run) -> std::result::Result<PathBuf, String> {
     let repo = db
-        .stack(&r.stack)
-        .ok()
-        .and_then(|s| s.repo.clone())
+        .repo
+        .clone()
         .ok_or_else(|| format!("{} has no checkout", r.stack))?;
-    crate::config::local_to_write(Path::new(&repo)).map_err(|e| why_not(&e))
+    crate::config::local_to_write(&repo).map_err(|e| why_not(&e))
 }
 
 /// What a review saved of what it allows from now on, once its work is
@@ -1365,8 +1364,8 @@ pub fn settle(db: &Db, r: &Run, marks: &mut BTreeMap<String, bool>, instead: boo
     else {
         return Settled::default();
     };
-    let to = match db.stack(&r.stack).ok().and_then(|s| s.repo.clone()) {
-        Some(repo) => save(Path::new(&repo), way, &always),
+    let to = match db.repo.clone() {
+        Some(repo) => save(&repo, way, &always),
         None => Err(format!("{} has no checkout", r.stack)),
     };
     match to {
@@ -2306,20 +2305,23 @@ mod tests {
             stack: stack.into(),
             ..Default::default()
         };
+        crate::db::bind(&db_path, &plain);
         Db::edit(&db_path, |d| {
-            d.new_stack("plain", &base, &plain.display().to_string())?;
+            d.new_stack("plain", &base)?;
             d.add_run(run("plain"))?;
             d.add_run(run("gone"))
         })
         .unwrap();
         std::fs::remove_dir_all(plain.join(".git")).unwrap();
         let d = Db::load(&db_path).unwrap();
-        // Of a repository that is no checkout, or of a stack there is not:
-        // why said, nothing saved.
+        // Of a repository that is no checkout, or of a database bound to
+        // none: why said, nothing saved.
         let e = local_of(&d, d.run("r-plain").unwrap()).unwrap_err();
         assert!(e.contains("is not in a git checkout"), "{e}");
+        let mut unbound = Db::load(&db_path).unwrap();
+        unbound.repo = None;
         assert_eq!(
-            local_of(&d, d.run("r-gone").unwrap()),
+            local_of(&unbound, unbound.run("r-gone").unwrap()),
             Err("gone has no checkout".to_string())
         );
         let e = save(&plain, Way::Answer, &strings(&["WebFetch"])).unwrap_err();

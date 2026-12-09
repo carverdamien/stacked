@@ -1433,14 +1433,13 @@ impl Asking {
 }
 
 /// An import read, to see before it is made: what it is from, said; its
-/// drafts, bottom first, the commit they go on and its repository; and the
-/// name of the stack it makes.
+/// drafts, bottom first, the commit they go on; and the name of the stack it
+/// makes.
 #[derive(Debug, Clone)]
 pub struct Planned {
     pub from: String,
     pub drafts: Vec<crate::mbox::Draft>,
     pub base: String,
-    pub repo: String,
     pub name: String,
 }
 
@@ -3534,6 +3533,9 @@ impl App {
     /// The editor on the database at `path`, with settings `cfg`, what was
     /// wrong with them `wrong`, run in `dir`.
     fn open(path: &Path, cfg: crate::config::Config, wrong: &[String], dir: &Path) -> Result<App> {
+        // Its stacks are checked against the repository of the checkout it
+        // runs in, unless `--repo` named another.
+        crate::db::bind_in(path, dir);
         let db = Db::load(path)?;
         let stack = db
             .stacks()
@@ -3712,7 +3714,7 @@ impl App {
         if self.bg.precreating.contains(&self.stack) {
             return;
         }
-        let Some(repo) = self.db.stack(&self.stack).ok().and_then(|s| s.repo.clone()) else {
+        let Some(repo) = self.db.repo_str() else {
             return;
         };
         self.bg.precreating.push(self.stack.clone());
@@ -3812,8 +3814,9 @@ impl App {
             .iter()
             .map(|id| self.db.patch(id).clone())
             .collect();
+        let repo = self.db.repo.clone();
         let check = move || {
-            crate::check::stack(&s, &patches.iter().collect::<Vec<_>>())
+            crate::check::stack(repo.as_deref(), &s, &patches.iter().collect::<Vec<_>>())
                 .err()
                 .map(why_not)
         };
@@ -3898,6 +3901,7 @@ impl App {
         // The commits recorded as them, from the database in memory.
         let recorded = crate::head::Recorded::of(&self.db, &patches.iter().collect::<Vec<_>>());
         let (name, here) = (self.stack.clone(), self.checkout.clone());
+        let repo = self.db.repo.clone();
         // In a review, whether the checkout is clean too: HEAD in sync with
         // the stack may follow it as the review closes.
         let (review, n) = (self.reviewing.is_some(), s.patches.len());
@@ -3912,7 +3916,7 @@ impl App {
         self.bg.heading = true;
         self.spawn(move || {
             let refs: Vec<&Patch> = patches.iter().collect();
-            let head = crate::head::of_stack(&s, &refs, &recorded, &here)
+            let head = crate::head::of_stack(repo.as_deref(), &s, &refs, &recorded, &here)
                 .ok()
                 .flatten();
             // Not known to be clean, it is not.
@@ -4921,7 +4925,7 @@ impl App {
         after: &Stack,
         code: bool,
     ) -> std::rc::Rc<Vec<crate::history::Diffed>> {
-        let side = |s: &Stack| (s.patches.clone(), s.base.clone(), s.repo.clone());
+        let side = |s: &Stack| (s.patches.clone(), s.base.clone());
         let key = (side(before), side(after), code);
         let mut memo = self.stacks_memo.borrow_mut();
         if let Some(i) = memo.iter().position(|(k, _)| *k == key) {
@@ -7577,20 +7581,22 @@ impl App {
         let starting = !self.wholes.known(&key);
         let s = self.current()?.clone();
         let (sel, db) = (self.sel, &self.db);
-        let got = self.wholes.get(&key, || match (&s.repo, &s.base) {
-            (Some(repo), Some(base)) => Ok((
-                PathBuf::from(repo),
-                base.clone(),
-                s.patches[..=sel]
-                    .iter()
-                    .map(|id| db.patch(id).clone())
-                    .collect(),
-            )),
-            _ => Err(format!(
-                "the stack {} has no base commit to read them on",
-                s.name
-            )),
-        });
+        let got = self
+            .wholes
+            .get(&key, || match (&self.db.repo_str(), &s.base) {
+                (Some(repo), Some(base)) => Ok((
+                    PathBuf::from(repo),
+                    base.clone(),
+                    s.patches[..=sel]
+                        .iter()
+                        .map(|id| db.patch(id).clone())
+                        .collect(),
+                )),
+                _ => Err(format!(
+                    "the stack {} has no base commit to read them on",
+                    s.name
+                )),
+            });
         // Said of the half of the middle the cursor is in alone.
         if got.is_none() && starting && !self.drawing_beside {
             self.status = READING_WHOLE.into();
@@ -7621,20 +7627,21 @@ impl App {
         }
         let s = self.current()?.clone();
         let (sel, db) = (self.sel, &self.db);
-        self.wholes.get(&key, || match (&s.repo, &s.base) {
-            (Some(repo), Some(base)) => Ok((
-                PathBuf::from(repo),
-                base.clone(),
-                s.patches[..=sel]
-                    .iter()
-                    .map(|id| db.patch(id).clone())
-                    .collect(),
-            )),
-            _ => Err(format!(
-                "the stack {} has no base commit to read them on",
-                s.name
-            )),
-        })
+        self.wholes
+            .get(&key, || match (&self.db.repo_str(), &s.base) {
+                (Some(repo), Some(base)) => Ok((
+                    PathBuf::from(repo),
+                    base.clone(),
+                    s.patches[..=sel]
+                        .iter()
+                        .map(|id| db.patch(id).clone())
+                        .collect(),
+                )),
+                _ => Err(format!(
+                    "the stack {} has no base commit to read them on",
+                    s.name
+                )),
+            })
     }
 
     /// `0`: the middle's cursor anchored on its line of the
@@ -7824,7 +7831,7 @@ impl App {
         if let Some(b) = self.finder.peek(&key) {
             return Some(b);
         }
-        let job = match (&s.repo, &s.base) {
+        let job = match (&self.db.repo_str(), &s.base) {
             (Some(repo), Some(base)) => Some((
                 PathBuf::from(repo),
                 base.clone(),
@@ -12186,14 +12193,16 @@ impl App {
     /// for the agent to make: shown, and a comment on it opened, to say
     /// what it should hold and ask the agent.
     fn agent_stack(&mut self, name: &str) {
-        let at = self.checkout.clone();
-        let Ok((base, repo)) =
-            crate::git::rev_parse(&at, "HEAD").and_then(|b| Ok((b, crate::git::toplevel(&at)?)))
-        else {
+        let at = self
+            .db
+            .repo
+            .clone()
+            .unwrap_or_else(|| self.checkout.clone());
+        let Ok(base) = crate::git::rev_parse(&at, "HEAD") else {
             self.status = "not in a git repository: the agent's stack goes on HEAD of the checkout stacked runs in".into();
             return;
         };
-        if self.edit(|db| db.new_stack(name, &base, &repo)).is_none() {
+        if self.edit(|db| db.new_stack(name, &base)).is_none() {
             return;
         }
         self.switch_stack(name);
@@ -12287,7 +12296,11 @@ impl App {
     /// checkout's HEAD; the stack it makes named after the branch it ends
     /// at, as no stack is.
     fn plan_range(&mut self, spec: &str) {
-        let at = self.checkout.clone();
+        let at = self
+            .db
+            .repo
+            .clone()
+            .unwrap_or_else(|| self.checkout.clone());
         let (_, tip) = crate::import::ends(spec);
         let head = crate::git::rev_parse(&at, "HEAD").ok();
         let at_head = head.is_some() && crate::git::rev_parse(&at, &tip).ok() == head;
@@ -12296,9 +12309,8 @@ impl App {
         } else {
             (false, false)
         };
-        let read = crate::import::read_range(&at, spec, staged, unstaged)
-            .and_then(|r| Ok((r, crate::git::toplevel(&at)?)));
-        let (read, repo) = match read {
+        let read = crate::import::read_range(&at, spec, staged, unstaged);
+        let read = match read {
             Ok(r) => r,
             Err(e) => {
                 self.status = e.0;
@@ -12319,7 +12331,6 @@ impl App {
             name: crate::import::free_name(&self.db, want.as_deref().unwrap_or("stack")),
             drafts: read.drafts,
             base: read.base,
-            repo,
         });
         self.mode = Mode::Menu(self.preview_menu());
     }
@@ -12364,7 +12375,7 @@ impl App {
             if let Some(why) = crate::import::name_wrong(db, &p.name) {
                 return crate::db::err(why);
             }
-            crate::ops::import(db, &p.name, p.drafts, false, Some((p.base, p.repo)))
+            crate::ops::import(db, &p.name, p.drafts, false, Some(p.base))
         });
         if made.is_some() {
             self.planned = None;
@@ -13548,7 +13559,7 @@ impl App {
                 ops::file_at(&self.db, s, s.patches.len() - 1, &r.file)
             }
             _ => {
-                let (repo, base) = ops::base_of(s)?;
+                let (repo, base) = ops::base_of(&self.db, s)?;
                 Ok(crate::git::git(&repo, &["show", &format!("{base}:{}", r.file)]).ok())
             }
         }
@@ -17872,8 +17883,8 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
 /// What a stack diff is made of, of either stack (`App::stacks_diff`): its
 /// patches, its base and its repository; and whether with the code.
 type StacksKey = (
-    (Vec<String>, Option<String>, Option<String>),
-    (Vec<String>, Option<String>, Option<String>),
+    (Vec<String>, Option<String>),
+    (Vec<String>, Option<String>),
     bool,
 );
 

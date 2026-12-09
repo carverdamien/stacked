@@ -374,11 +374,8 @@ mod tests {
         let d = tmp.path();
         let path = d.join("db.jsonl");
         let base = git(d, &["rev-parse", "main"]).unwrap();
-        Db::edit(&path, |db| {
-            db.new_stack("feature", base.trim(), &d.to_string_lossy())
-                .map(|_| ())
-        })
-        .unwrap();
+        crate::db::bind(&path, d);
+        Db::edit(&path, |db| db.new_stack("feature", base.trim()).map(|_| ())).unwrap();
         let db = Db::load(&path).unwrap();
         assert_eq!(free_name(&db, "feature"), "feature-2");
         assert_eq!(free_name(&db, "bug/1 two"), "bug-1-two");

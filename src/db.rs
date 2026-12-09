@@ -69,6 +69,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -729,6 +730,54 @@ impl Patch {
     }
 }
 
+/// The repository each database in this process is checked against, by the
+/// database's path: set once, when the app starts (`bind`), and what every
+/// read of the database takes (`Db::repo`), jobs and the editor alike.
+static BOUND: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+/// `path` made absolute, and its symbolic links followed as far as it is
+/// there: so that a job, started with the database's full path, finds the
+/// repository the database was bound to by the path it was given.
+fn key(path: &Path) -> PathBuf {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Ok(real) = abs.canonicalize() {
+        return real;
+    }
+    match (
+        abs.parent().and_then(|d| d.canonicalize().ok()),
+        abs.file_name(),
+    ) {
+        (Some(dir), Some(name)) => dir.join(name),
+        _ => abs,
+    }
+}
+
+/// Binds the database at `path` to `repo`, the repository its stacks are
+/// checked against: a database read after that has it as its `repo`.
+pub fn bind(path: &Path, repo: &Path) {
+    // As git says it, with no link in it: what is worked out of the stacks
+    // there (`operations::Needs`) is known by it, from any process.
+    let repo = repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf());
+    BOUND.lock().unwrap().insert(key(path), repo);
+}
+
+/// Binds the database at `path` to the repository `checkout`, the checkout
+/// an editor of it runs in, is of, unless it is bound already (`--repo` is
+/// what binds it first) or `checkout` is no checkout.
+pub fn bind_in(path: &Path, checkout: &Path) {
+    if bound(path).is_some() {
+        return;
+    }
+    if let Ok(top) = crate::git::toplevel(checkout) {
+        bind(path, Path::new(&top));
+    }
+}
+
+/// The repository the database at `path` is bound to (`bind`), if it is.
+pub fn bound(path: &Path) -> Option<PathBuf> {
+    BOUND.lock().unwrap().get(&key(path)).cloned()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Stack {
     pub name: String,
@@ -737,9 +786,6 @@ pub struct Stack {
     /// The commit the bottom patch applies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
-    /// The repository `base` is in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repo: Option<String>,
     /// The stack this one was edited from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<usize>,
@@ -1344,6 +1390,10 @@ pub fn new_change(seed: &str) -> String {
 
 pub struct Db {
     pub path: PathBuf,
+    /// The repository its stacks are checked against, the one the database
+    /// was bound to (`bind`) when this was read: none if it was bound to
+    /// none, and then every stack is read-only.
+    pub repo: Option<PathBuf>,
     /// `records[i]` is rev `i + 1`.
     records: Vec<Record>,
     patches: HashMap<String, usize>,
@@ -2142,6 +2192,7 @@ impl Db {
     fn empty(path: &Path) -> Db {
         Db {
             path: path.to_path_buf(),
+            repo: bound(path),
             records: Vec::new(),
             patches: HashMap::new(),
             latest: HashMap::new(),
@@ -3424,14 +3475,12 @@ impl Db {
         name: &str,
         patches: Vec<String>,
         base: Option<String>,
-        repo: Option<String>,
         op: &str,
     ) -> Result<usize> {
         let parent = self.head(name);
         if let Some((rev, s)) = parent
             && s.patches == patches
             && s.base == base
-            && s.repo == repo
         {
             return Ok(rev);
         }
@@ -3440,11 +3489,15 @@ impl Db {
             name: name.into(),
             patches,
             base,
-            repo,
             parent: parent.map(|(rev, _)| rev),
             op: op.into(),
             time: now(),
         })
+    }
+
+    /// The repository it is bound to, as text.
+    pub fn repo_str(&self) -> Option<String> {
+        self.repo.as_ref().map(|r| r.to_string_lossy().into_owned())
     }
 
     /// Whether `s` may go in the database, or be the stack its name is on:
@@ -3453,13 +3506,13 @@ impl Db {
     /// checked, and so cannot change: it is read-only, comments aside.
     pub fn verify(&self, s: &Stack) -> Result<()> {
         let patches: Vec<&Patch> = s.patches.iter().map(|id| self.patch(id)).collect();
-        crate::check::stack(s, &patches)
+        crate::check::stack(self.repo.as_deref(), s, &patches)
     }
 
     /// Whether the stack `name` is on can be checked, and so changed: its
     /// repository and base are there.
     pub fn writable(&self, name: &str) -> Result<()> {
-        crate::check::can_check(self.stack(name)?).map(|_| ())
+        crate::check::can_check(self.repo.as_deref(), self.stack(name)?).map(|_| ())
     }
 
     /// Appends `s`, once it is seen to apply, and to change no patch that
@@ -3508,15 +3561,13 @@ impl Db {
 
     /// As `set_stack_on`, the base kept.
     pub fn set_stack(&mut self, name: &str, patches: Vec<String>, op: &str) -> Result<usize> {
-        let (base, repo) = match self.head(name) {
-            Some((_, s)) => (s.base.clone(), s.repo.clone()),
-            None => (None, None),
-        };
-        self.set_stack_on(name, patches, base, repo, op)
+        let base = self.head(name).and_then(|(_, s)| s.base.clone());
+        self.set_stack_on(name, patches, base, op)
     }
 
-    /// Makes an empty stack on `base`, a commit of the repository `repo`.
-    pub fn new_stack(&mut self, name: &str, base: &str, repo: &str) -> Result<usize> {
+    /// Makes an empty stack on `base`, a commit of the repository the
+    /// database is bound to (`bind`).
+    pub fn new_stack(&mut self, name: &str, base: &str) -> Result<usize> {
         if self.head(name).is_some() {
             return err(format!("stack {name} already exists"));
         }
@@ -3525,7 +3576,6 @@ impl Db {
             name: name.into(),
             patches: vec![],
             base: Some(base.into()),
-            repo: Some(repo.into()),
             parent: None,
             op: "new".into(),
             time: now(),
@@ -4705,6 +4755,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_database_has_the_repository_it_was_bound_to_by_whatever_path_names_it_and_none_before() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let path = dir.join("db.jsonl");
+        assert_eq!(Db::load(&path).unwrap().repo, None);
+        bind(&path, Path::new("/some/repo"));
+        // As it is read, made, and found again by another way to name it.
+        assert_eq!(
+            Db::load(&path).unwrap().repo,
+            Some(PathBuf::from("/some/repo"))
+        );
+        Db::create(&path).unwrap();
+        let by_dots = dir.join("x").join("..").join("db.jsonl");
+        std::fs::create_dir(dir.join("x")).unwrap();
+        assert_eq!(bound(&by_dots), Some(PathBuf::from("/some/repo")));
+        // Another database, none.
+        assert_eq!(Db::load(&dir.join("other.jsonl")).unwrap().repo, None);
+    }
+
+    #[test]
     fn a_comment_queued_before_models_were_picked_loads_with_none_and_one_of_a_model_keeps_its_id()
     {
         // Written before: no model, read as none, and written so again.
@@ -5106,7 +5176,6 @@ mod tests {
                 name: "s".into(),
                 patches: vec![p.id.clone()],
                 base: None,
-                repo: None,
                 parent,
                 op: op.into(),
                 time: 1,
@@ -5255,7 +5324,6 @@ mod tests {
                 name: "s".into(),
                 patches: vec![p.id.clone()],
                 base: None,
-                repo: None,
                 parent,
                 op: "edit".into(),
                 time: 1,
@@ -6344,14 +6412,9 @@ mod tests {
         git(&r, &["commit", "-qam", messages[2]]);
         let path = tmp.path().join("db.jsonl");
         let read = crate::import::read_range(&r, "HEAD~3..HEAD", false, false).unwrap();
+        crate::db::bind(&path, &r);
         Db::edit(&path, |d| {
-            crate::ops::import(
-                d,
-                "s",
-                read.drafts,
-                false,
-                Some((read.base, r.display().to_string())),
-            )
+            crate::ops::import(d, "s", read.drafts, false, Some(read.base))
         })
         .unwrap();
         (tmp, path)

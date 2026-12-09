@@ -1160,7 +1160,7 @@ pub(crate) fn known(db: &Db, s: &Stack, at: usize, raw: &str) -> Option<Known> {
         .iter()
         .map(|id| db.patch(id).diff.as_str())
         .collect();
-    let pad = s.repo.as_deref().zip(s.base.as_deref());
+    let pad = db.repo.as_deref().zip(s.base.as_deref());
     let files = |c: &[(usize, &Patch)]| -> Option<usize> {
         let (repo, base) = pad?;
         let diffs: Vec<&str> = c.iter().map(|(_, v)| v.diff.as_str()).collect();
@@ -1366,7 +1366,7 @@ pub fn lacking(db: &Db, s: &Stack, at: usize) -> Vec<(String, String)> {
 /// none differs. None of it when either does not apply there, or the files
 /// cannot be read.
 fn code_diff(db: &Db, s: &Stack, at: usize, theirs: &str, mine: &str) -> Option<Option<String>> {
-    let (repo, base) = (Path::new(s.repo.as_deref()?), s.base.as_deref()?);
+    let (repo, base) = (db.repo.as_deref()?, s.base.as_deref()?);
     let below: Vec<&str> = s.patches[..at]
         .iter()
         .map(|id| db.patch(id).diff.as_str())
@@ -1488,7 +1488,7 @@ fn code_in_part(
     theirs: &str,
     mine: &str,
 ) -> Option<(String, LeftOut)> {
-    let (repo, base) = (Path::new(s.repo.as_deref()?), s.base.as_deref()?);
+    let (repo, base) = (db.repo.as_deref()?, s.base.as_deref()?);
     let below: Vec<&str> = s.patches[..at]
         .iter()
         .map(|id| db.patch(id).diff.as_str())
@@ -1610,7 +1610,7 @@ fn prepare_with(
             let Some(cs) = &arc.callsign else {
                 return Err(format!(
                     "Patch {n} has no revision yet, and the checkout {} has no .arcconfig that names its repository on Phabricator (repository.callsign), so nothing was sent.",
-                    s.repo.as_deref().unwrap_or_default()
+                    db.repo.as_deref().unwrap_or(Path::new("")).display()
                 ));
             };
             let repository = repository_for(db, None, arc, read).map_err(|e| format!("The repository {cs} could not be read from Phabricator, so nothing was sent: {e}"))?;
@@ -1688,7 +1688,8 @@ pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
         .get(at)
         .map(|id| db.patch(id).clone())
         .ok_or(format!("{name} has no patch {}", at + 1))?;
-    crate::check::can_check(&s).map_err(|e| format!("{}, so nothing was sent.", e.0))?;
+    crate::check::can_check(db.repo.as_deref(), &s)
+        .map_err(|e| format!("{}, so nothing was sent.", e.0))?;
     let named = crate::phab::revision_of(&p.message);
     // A new revision is made of a diff; one there already is read first,
     // as one not in work takes none.
@@ -1703,7 +1704,7 @@ pub fn prepare(path: &Path, name: &str, at: usize) -> Result<Prepared, String> {
             at + 1
         ));
     }
-    let arc = arcconfig(Path::new(s.repo.as_deref().unwrap_or_default()));
+    let arc = arcconfig(db.repo.as_deref().unwrap_or(Path::new("")));
     let from = named
         .as_ref()
         .map(|(_, l)| l.clone())
@@ -2094,7 +2095,7 @@ struct Made {
 /// and the patch leave on the base, written in a check's index of the
 /// whole base (`check::tree_of`). Why not, when the tree cannot be had.
 fn made(db: &Db, s: &Stack, at: usize, here: Option<&Path>) -> Result<Made, String> {
-    let (repo, base) = crate::ops::base_of(s).map_err(|e| e.0)?;
+    let (repo, base) = crate::ops::base_of(db, s).map_err(|e| e.0)?;
     let head = here.and_then(|h| crate::head::find(db, &s.name, h).ok().flatten());
     if let Some(h) = &head
         && let crate::head::At::Stack(on) = &h.at
@@ -2280,7 +2281,12 @@ fn sent(path: &Path, p: &Prepared, here: Option<&Path>, call: &mut Call) -> Stri
         Some(r) => format!("so {} was left as it was", r.id),
         None => "so no revision was made of it".to_string(),
     };
-    let repo = s.repo.clone().unwrap_or_default();
+    let repo = db
+        .repo
+        .as_deref()
+        .unwrap_or(Path::new(""))
+        .to_string_lossy()
+        .into_owned();
     // The diff, with its commit: on the commit below it, as moz-phab says
     // one is, each of its files of that commit.
     let diff = match p.new_diff {
@@ -2736,14 +2742,9 @@ mod tests {
         git_ok(&r, &["commit", "-qam", messages[2]]);
         let db = tmp.path().join("db.jsonl");
         let read = crate::import::read_range(&r, "HEAD~3..HEAD", false, false).unwrap();
+        crate::db::bind(&db, &r);
         Db::edit(&db, |d| {
-            crate::ops::import(
-                d,
-                "s",
-                read.drafts,
-                false,
-                Some((read.base, r.display().to_string())),
-            )
+            crate::ops::import(d, "s", read.drafts, false, Some(read.base))
         })
         .unwrap();
         (tmp, db, r)
@@ -3109,7 +3110,7 @@ mod tests {
     fn prepared(db: &Path, at: usize, fake: &mut Fake) -> Result<Prepared, String> {
         let d = Db::load(db).unwrap();
         let s = d.stack("s").unwrap().clone();
-        let arc = arcconfig(Path::new(s.repo.as_deref().unwrap()));
+        let arc = arcconfig(d.repo.as_deref().unwrap());
         prepare_over(db, &d, &s, at, URL, &arc, &mut |m, v| fake.call(m, v))
     }
 
@@ -3678,7 +3679,7 @@ mod tests {
         // so, as such.
         let d = Db::load(&db).unwrap();
         let s = d.stack("s").unwrap().clone();
-        let arc = arcconfig(Path::new(s.repo.as_deref().unwrap()));
+        let arc = arcconfig(d.repo.as_deref().unwrap());
         let mut away = |_: &str, _: Value| -> Result<Value, String> {
             Err(crate::phab::Error::TurnedAway.into())
         };
@@ -3796,14 +3797,9 @@ mod tests {
         git_ok(r, &["checkout", "-q", "main"]);
         git_ok(r, &["rebase", "-q", "upstream"]);
         let read = crate::import::read_range(r, "upstream..main", false, false).unwrap();
+        crate::db::bind(db, r);
         Db::edit(db, |d| {
-            crate::ops::import(
-                d,
-                "s",
-                read.drafts,
-                true,
-                Some((read.base, r.display().to_string())),
-            )
+            crate::ops::import(d, "s", read.drafts, true, Some(read.base))
         })
         .unwrap();
         git_ok(r, &["rev-parse", "upstream"]).trim().to_string()

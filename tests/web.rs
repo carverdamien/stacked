@@ -65,7 +65,15 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
     let db = tmp.path().join("db.jsonl");
     let out = stacked(&tmp.path().join("home"))
         .current_dir(&src)
-        .args(["-f", db.to_str().unwrap(), "import", "s", "HEAD~2"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "--repo",
+            src.to_str().unwrap(),
+            "import",
+            "s",
+            "HEAD~2",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -73,6 +81,8 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // What `--repo` gives the server the tests start in this process.
+    stacked::db::bind(&db, &src);
     (tmp, db)
 }
 
@@ -211,6 +221,8 @@ fn web(
     settings_of(&tmp.join("home"), IN_THE_TERMINAL);
     let mut child = stacked(&tmp.join("home"))
         .args(["-f", db.to_str().unwrap(), "web", "--no-open"])
+        .arg("--repo")
+        .arg(db.with_file_name("src"))
         .env("VISUAL", &editor)
         .env("EDITOR", &editor)
         .current_dir(tmp)
@@ -2048,6 +2060,8 @@ fn the_database_the_editor_opens_is_on_the_list_stacked_s_open_recent_reads() {
     let serve = |name: &str| {
         let mut child = stacked(&home)
             .args(["-f", name, "web", "--no-open"])
+            .arg("--repo")
+            .arg(Path::new(name).with_file_name("src"))
             .current_dir(tmp.path())
             .stdin(Stdio::null())
             .stderr(Stdio::piped())
@@ -2090,6 +2104,8 @@ fn the_database_the_editor_opens_is_on_the_list_stacked_s_open_recent_reads() {
 fn web_in(home: &Path, dir: &Path, db: &Path, args: &[&str]) -> Command {
     let mut cmd = stacked(home);
     cmd.args(["-f", db.to_str().unwrap(), "web", "--no-open"])
+        .arg("--repo")
+        .arg(db.with_file_name("src"))
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -2583,6 +2599,8 @@ fn opener_in(dir: &Path) -> (PathBuf, PathBuf) {
 fn web_opening(home: &Path, dir: &Path, db: &Path, opener: &Path) -> Command {
     let mut cmd = stacked(home);
     cmd.args(["-f", db.to_str().unwrap(), "web"])
+        .arg("--repo")
+        .arg(db.with_file_name("src"))
         .env("STACKED_OPEN", opener)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -4436,7 +4454,15 @@ fn what_lands_for_review_or_fails_on_any_stack_is_a_notice_and_a_click_on_one_op
     // Stack t too, made last: the one the editor shows.
     let out = stacked(&tmp.path().join("home"))
         .current_dir(tmp.path().join("src"))
-        .args(["-f", db.to_str().unwrap(), "import", "t", "HEAD~1"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "--repo",
+            tmp.path().join("src").to_str().unwrap(),
+            "import",
+            "t",
+            "HEAD~1",
+        ])
         .output()
         .unwrap();
     assert!(

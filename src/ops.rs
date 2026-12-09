@@ -307,17 +307,17 @@ pub fn import(
     name: &str,
     drafts: Vec<Draft>,
     replace: bool,
-    base: Option<(String, String)>,
+    base: Option<String>,
 ) -> Result<usize> {
     let (mut patches, mut on) = match db.head(name) {
-        Some((_, s)) => (s.patches.clone(), s.base.clone().zip(s.repo.clone())),
+        Some((_, s)) => (s.patches.clone(), s.base.clone()),
         None => (vec![], None),
     };
     let n = drafts.len();
     // The commits the drafts were read from, each on the one before, the
     // first on the base the mail was made on.
     let commits: Vec<Option<String>> = drafts.iter().map(|d| d.commit.clone()).collect();
-    let mut parent = base.as_ref().map(|(b, _)| b.clone()).unwrap_or_default();
+    let mut parent = base.clone().unwrap_or_default();
     let olds: Vec<Patch> = if replace {
         std::mem::take(&mut patches)
             .iter()
@@ -330,10 +330,12 @@ pub fn import(
         on = base.or(on);
     }
     // Replacing the stack, the drafts apply to its base.
+    let repo = db.repo.clone();
     let at = on
         .as_ref()
         .filter(|_| replace)
-        .map(|(b, r)| (std::path::Path::new(r.as_str()), b.as_str()));
+        .zip(repo.as_deref())
+        .map(|(b, r)| (r, b.as_str()));
     let made = match_drafts(db, &olds, drafts, &Written::default(), at)?;
     // Each commit is the patch it was imported as: recorded so, HEAD has
     // it as that patch (`head`).
@@ -348,8 +350,7 @@ pub fn import(
     } else {
         format!("import {n} patches")
     };
-    let (base, repo) = on.unzip();
-    db.set_stack_on(name, patches, base, repo, &op)
+    db.set_stack_on(name, patches, on, &op)
 }
 
 /// That stack `name` may be edited by hand now: not while the agent
@@ -1279,7 +1280,7 @@ pub fn previous<'a>(db: &'a Db, p: &Patch) -> Option<&'a Patch> {
 /// stack changes it or not: read from an index of the check's own, no
 /// checkout made. Its text; None where it is not there, or is not text.
 pub fn file_at(db: &Db, s: &Stack, at: usize, path: &str) -> Result<Option<String>> {
-    let (repo, base) = base_of(s)?;
+    let (repo, base) = base_of(db, s)?;
     let diffs: Vec<&str> = s.patches[..=at]
         .iter()
         .map(|id| db.patch(id).diff.as_str())
@@ -1296,12 +1297,22 @@ pub fn file_at(db: &Db, s: &Stack, at: usize, path: &str) -> Result<Option<Strin
 }
 
 /// The repository and base a stack applies to, or why it has none.
-pub fn base_of(s: &Stack) -> Result<(std::path::PathBuf, String)> {
-    match (&s.repo, &s.base) {
-        (Some(r), Some(b)) => Ok((r.into(), b.clone())),
-        _ => err(format!(
+pub fn base_of(db: &Db, s: &Stack) -> Result<(std::path::PathBuf, String)> {
+    base_in(db.repo.as_deref(), s)
+}
+
+/// As `base_of`, of the repository `repo`, the one the database is bound
+/// to (`db::bind`).
+pub fn base_in(repo: Option<&std::path::Path>, s: &Stack) -> Result<(std::path::PathBuf, String)> {
+    match (repo, &s.base) {
+        (Some(r), Some(b)) => Ok((r.to_path_buf(), b.clone())),
+        (_, None) => err(format!(
             "{} has no base commit: import it from a range (`stacked import {} main..HEAD`) or set one (`stacked base {} REV`)",
             s.name, s.name, s.name
+        )),
+        (None, _) => err(format!(
+            "{} has no repository: `--repo PATH` gives it one",
+            s.name
         )),
     }
 }
@@ -1403,7 +1414,7 @@ pub fn edit_stack(
                     None => db.patch(id).clone(),
                 })
                 .collect();
-            crate::check::stack(&s, &patches.iter().collect::<Vec<_>>())?;
+            crate::check::stack(db.repo.as_deref(), &s, &patches.iter().collect::<Vec<_>>())?;
             Ok((lines, drafts))
         };
         match plan() {
@@ -1531,7 +1542,7 @@ pub fn edit_patch(
             let new = revise(&old, d.clone());
             let mut patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
             patches[at] = &new;
-            crate::check::stack(&s, &patches).map(|_| d)
+            crate::check::stack(db.repo.as_deref(), &s, &patches).map(|_| d)
         });
         match tried {
             Ok(d) => break d,
@@ -1606,7 +1617,7 @@ pub fn drop_file(path: &std::path::Path, name: &str, at: usize, file: &str) -> R
     let new = revise(&old, draft.clone());
     let mut all: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     all[at] = &new;
-    crate::check::stack(&s, &all)?;
+    crate::check::stack(db.repo.as_deref(), &s, &all)?;
     let said = format!("dropped the changes to {file} from {}", old.title());
     filed(
         path,
@@ -1839,7 +1850,7 @@ fn edit_copy(
     db.writable(name)?;
     may_edit(&db, name, work)?;
     let s = edited_from(&db, name, work)?;
-    let (repo, base) = base_of(&s)?;
+    let (repo, base) = base_of(&db, &s)?;
     let Some(old) = s.patches.get(at).map(|id| db.patch(id).clone()) else {
         return err(format!("{name} has {} patches", s.patches.len()));
     };
@@ -1880,7 +1891,7 @@ fn edit_copy(
     let said = format!("edited {file} in {}", old.title());
     let mut all: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     all[at] = &new;
-    if let Err(e) = crate::check::stack(&s, &all) {
+    if let Err(e) = crate::check::stack(db.repo.as_deref(), &s, &all) {
         return Ok(Edited::Refused {
             why: e.0.trim_end_matches("; nothing changed").to_string(),
             kept: Kept::Text(edited),
@@ -1944,7 +1955,7 @@ fn edit_in(
     db.writable(name)?;
     may_edit(&db, name, work)?;
     let s = edited_from(&db, name, work)?;
-    let (repo, base) = base_of(&s)?;
+    let (repo, base) = base_of(&db, &s)?;
     let Some(old) = s.patches.get(at).map(|id| db.patch(id).clone()) else {
         return err(format!("{name} has {} patches", s.patches.len()));
     };
@@ -2243,7 +2254,7 @@ fn take_edit(
     let said = format!("edited {} in {}", said_files(&changed), old.title());
     let mut all: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     all[at] = &new;
-    if let Err(e) = crate::check::stack(s, &all) {
+    if let Err(e) = crate::check::stack(db.repo.as_deref(), s, &all) {
         return Ok(Taken::Refused {
             why: e.0.trim_end_matches("; nothing changed").to_string(),
             commit,
@@ -2333,7 +2344,7 @@ fn conflict_of(
     said: &str,
 ) -> Option<Box<Conflict>> {
     use crate::check::Pad;
-    let (repo, base) = base_of(s).ok()?;
+    let (repo, base) = base_of(db, s).ok()?;
     let olds: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let news = with_edits(&olds, &edits);
     let diffs: Vec<&str> = olds
@@ -2602,7 +2613,7 @@ pub fn resolve(
             "{name} changed while it was being edited; nothing changed"
         ));
     }
-    let (repo, _) = base_of(&s)?;
+    let (repo, _) = base_of(&db, &s)?;
     let olds: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let patch = with_edits(&olds, &c.edits).swap_remove(c.at);
     let line = c
@@ -2654,7 +2665,7 @@ pub fn resolve(
         None => edits.push((c.at, draft)),
     }
     let news = with_edits(&olds, &edits);
-    if let Err(e) = crate::check::stack(&s, &news.iter().collect::<Vec<_>>()) {
+    if let Err(e) = crate::check::stack(db.repo.as_deref(), &s, &news.iter().collect::<Vec<_>>()) {
         return Ok(Edited::Refused {
             why: e.0.trim_end_matches("; nothing changed").to_string(),
             kept: kept.clone(),

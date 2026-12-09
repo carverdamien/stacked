@@ -204,8 +204,8 @@ impl Drop for Worktree {
 pub fn take(db_path: &Path, stack: &str) -> Result<Worktree, String> {
     let db = Db::load(db_path).map_err(|e| e.0)?;
     let s = db.stack(stack).map_err(|e| e.0)?.clone();
+    let (repo, base) = crate::ops::base_of(&db, &s).map_err(|e| e.0)?;
     drop(db);
-    let (repo, base) = crate::ops::base_of(&s).map_err(|e| e.0)?;
     let (cfg, _) = crate::config::of(&repo);
     let dir = crate::ask::agents_dir(&repo, cfg.agent.worktrees.as_deref()).map_err(|e| e.0)?;
     let _launching = crate::ask::launch_lock(db_path).map_err(|e| e.0)?;
@@ -455,10 +455,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let base = repo(&dir);
         let db = tmp.path().join("db.jsonl");
-        Db::edit(&db, |d| {
-            d.new_stack("s", &base, &dir.to_string_lossy()).map(|_| ())
-        })
-        .unwrap();
+        crate::db::bind(&db, &dir);
+        Db::edit(&db, |d| d.new_stack("s", &base).map(|_| ())).unwrap();
         use crate::worktree_lock::Lock;
         let held = |at: &Path| crate::worktree_lock::list(&dir).unwrap().lock(at);
         let ours = |l: Option<Lock>| matches!(l, Some(Lock::Job { run, stack, pid, .. }) if run == HOLDER && stack == "s" && pid == std::process::id());

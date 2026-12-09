@@ -334,7 +334,6 @@ mod tests {
             name: name.into(),
             patches: patches.iter().map(|p| p.id.clone()).collect(),
             base: None,
-            repo: None,
             parent: None,
             op: "import".into(),
             time,

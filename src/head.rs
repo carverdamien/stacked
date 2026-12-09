@@ -483,18 +483,25 @@ pub fn patches_said(places: &[usize]) -> String {
 pub fn find(db: &Db, name: &str, here: &Path) -> Result<Option<Head>> {
     let s = db.stack(name)?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
-    of_stack(s, &patches, &Recorded::of(db, &patches), here)
+    of_stack(
+        db.repo.as_deref(),
+        s,
+        &patches,
+        &Recorded::of(db, &patches),
+        here,
+    )
 }
 
 /// As `find`, of stack `s` of `patches`, the commits recorded as them
 /// `recorded`.
 pub fn of_stack(
+    repo: Option<&Path>,
     s: &Stack,
     patches: &[&Patch],
     recorded: &Recorded,
     here: &Path,
 ) -> Result<Option<Head>> {
-    let Ok((repo, base)) = ops::base_of(s) else {
+    let Ok((repo, base)) = ops::base_in(repo, s) else {
         return Ok(None);
     };
     let Ok(dir) = git::checkout_of(&repo, here) else {
@@ -1314,8 +1321,8 @@ pub(crate) fn trailer(line: &str) -> bool {
 /// The checkout at `here`, a checkout of stack `s`'s repository, made sure
 /// of before HEAD is moved: nothing of yours uncommitted to carry along. No
 /// agent works there: every ask works in a worktree of its own.
-fn ready(s: &Stack, here: &Path, nothing: &str) -> Result<(PathBuf, String)> {
-    let (repo, base) = ops::base_of(s)?;
+fn ready(repo: Option<&Path>, s: &Stack, here: &Path, nothing: &str) -> Result<(PathBuf, String)> {
+    let (repo, base) = ops::base_in(repo, s)?;
     let dir = git::checkout_of(&repo, here)?;
     if git::unfinished_tracked(&dir)? {
         return err(format!(
@@ -1340,7 +1347,7 @@ pub fn move_to(path: &Path, name: &str, here: &Path, n: usize) -> Result<String>
     if n > s.patches.len() {
         return err(format!("{name} has {} patches", s.patches.len()));
     }
-    let (dir, base) = ready(&s, here, "HEAD did not move")?;
+    let (dir, base) = ready(db.repo.as_deref(), &s, here, "HEAD did not move")?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let head = locate(&dir, &base, &patches, &Recorded::of(&db, &patches))?;
     let moves = head.moves(db.moved(name, &dir));
@@ -1364,7 +1371,7 @@ pub fn move_to(path: &Path, name: &str, here: &Path, n: usize) -> Result<String>
 pub fn follow(path: &Path, name: &str, here: &Path, seen: &str) -> Result<String> {
     let db = Db::load(path)?;
     let s = db.stack(name)?.clone();
-    let (dir, base) = ready(&s, here, "HEAD did not move")?;
+    let (dir, base) = ready(db.repo.as_deref(), &s, here, "HEAD did not move")?;
     let patches: Vec<&Patch> = s.patches.iter().map(|id| db.patch(id)).collect();
     let head = locate(&dir, &base, &patches, &Recorded::of(&db, &patches))?;
     if head.commit != seen {

@@ -228,6 +228,7 @@ impl Session {
         let waker: Waker = Arc::default();
         let wake = waker.clone();
         let (path, dir) = (path.to_path_buf(), dir.to_path_buf());
+        crate::db::bind_in(&path, &dir);
         let thread = std::thread::Builder::new()
             .name("stacked app".into())
             .spawn(move || {

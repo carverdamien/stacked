@@ -181,7 +181,7 @@ impl App {
         let Some(s) = self.current() else {
             return HashMap::new();
         };
-        let Some(repo) = s.repo.clone() else {
+        let Some(repo) = self.db.repo_str() else {
             return HashMap::new();
         };
         let patches: Vec<&Patch> = s.patches.iter().map(|id| self.db.patch(id)).collect();

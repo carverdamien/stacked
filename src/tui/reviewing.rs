@@ -1180,7 +1180,7 @@ impl App {
     fn review_diff(&self, w: usize) -> Option<std::rc::Rc<DiffView>> {
         let rv = self.reviewing.as_ref()?;
         let (now, next) = self.review_stacks()?;
-        let side = |s: &Stack| format!("{:?}\0{:?}\0{:?}", s.patches, s.base, s.repo);
+        let side = |s: &Stack| format!("{:?}\0{:?}", s.patches, s.base);
         let key = format!(
             "{}\0{}\0{}\0{:?}\0{}\0{}\0{w}\0{}\0{}",
             rv.run,
@@ -6561,7 +6561,7 @@ impl App {
     #[cfg(feature = "try-push")]
     pub(super) fn push_base_problem(&self) -> Option<String> {
         let s = self.current()?;
-        let (repo, base) = crate::ops::base_of(s).ok()?;
+        let (repo, base) = crate::ops::base_of(&self.db, s).ok()?;
         crate::try_push::base_problem(&repo, &base)
     }
 

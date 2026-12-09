@@ -249,7 +249,7 @@ pub fn ask(db_path: &Path, name: &str, here: &Path) -> Result<String> {
         return err(nothing(Some(on), s.patches.len()));
     }
     // The parent of the bottom commit: the stack's base.
-    let base = crate::ops::base_of(&s)
+    let base = crate::ops::base_of(&db, &s)
         .and_then(|(_, b)| crate::git::rev_parse(&h.dir, &b))
         .unwrap_or_default();
     let takes: Vec<Take> = on

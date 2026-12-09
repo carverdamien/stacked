@@ -718,11 +718,7 @@ impl App {
                 .iter()
                 .map(|id| self.db.patch(id).diff.clone())
                 .collect(),
-            pad: s
-                .repo
-                .clone()
-                .zip(s.base.clone())
-                .map(|(repo, base)| (PathBuf::from(repo), base)),
+            pad: self.db.repo.clone().zip(s.base.clone()),
             at,
         })
     }
@@ -1202,9 +1198,9 @@ impl App {
         let s = self
             .current()
             .ok_or_else(|| "no stack is shown".to_string())?;
-        let repo = s
-            .repo
-            .clone()
+        let repo = self
+            .db
+            .repo_str()
             .ok_or_else(|| format!("the stack has no repository to read the files of {name} in"))?;
         let below = s.patches.get(..at).unwrap_or_default().to_vec();
         let state = self

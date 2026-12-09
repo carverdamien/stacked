@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -219,6 +220,7 @@ fn env() -> Env {
         ],
     );
     let db = root.join("db.jsonl");
+    stacked::db::bind(&db, &src);
     Env {
         _tmp: tmp,
         root,
@@ -280,10 +282,16 @@ fn as_yours(home: &Path) -> [(&'static str, &Path); 2] {
 /// stacked to run in `dir` on the database `db`, as `stacked_in` runs it.
 fn stacked_command(dir: &Path, db: &Path, args: &[&str], env: &[(&str, &Path)]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_stacked"));
+    let repo = [OsStr::new("--repo"), dir.as_os_str()];
     kept_in(&mut cmd, &db.with_file_name("home"))
         .current_dir(dir)
         .arg("-f")
         .arg(db)
+        .args(if args.contains(&"--repo") {
+            &repo[..0]
+        } else {
+            &repo[..]
+        })
         .args(args)
         .env_remove("VISUAL")
         .env("EDITOR", "false")
@@ -654,9 +662,9 @@ fn reimport_makes_a_new_version_of_a_patch_whose_hunk_moved_to_lines_like_its_ow
 #[test]
 fn a_broken_line_is_passed_over_never_cut() {
     let (tmp, repo, base) = tiny();
-    let repo = repo.to_str().unwrap();
     let path = tmp.path().join("db.jsonl");
-    Db::edit(&path, |db| db.new_stack("s", &base, repo)).unwrap();
+    stacked::db::bind(&path, &repo);
+    Db::edit(&path, |db| db.new_stack("s", &base)).unwrap();
     let good = std::fs::read_to_string(&path).unwrap();
     // A write cut short by a crash.
     let torn = format!("{good}{{\"t\":\"stack\",\"na");
@@ -664,7 +672,7 @@ fn a_broken_line_is_passed_over_never_cut() {
     let db = Db::load(&path).unwrap();
     assert_eq!(db.stacks().len(), 1);
     assert_eq!(db.warnings.len(), 1, "{:?}", db.warnings);
-    let rev = Db::edit(&path, |db| db.new_stack("t", &base, repo)).unwrap();
+    let rev = Db::edit(&path, |db| db.new_stack("t", &base)).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     // After the header, which a checkpoint's pointer is written over.
     assert!(
@@ -698,7 +706,8 @@ fn a_broken_line_is_passed_over_never_cut() {
 fn a_reader_reads_only_what_was_appended() {
     let (tmp, repo, base) = tiny();
     let path = tmp.path().join("db.jsonl");
-    Db::edit(&path, |db| db.new_stack("s", &base, repo.to_str().unwrap())).unwrap();
+    stacked::db::bind(&path, &repo);
+    Db::edit(&path, |db| db.new_stack("s", &base)).unwrap();
     let mut reader = Db::load(&path).unwrap();
     assert!(!reader.catch_up().unwrap());
     // Another process is half way through writing a line.
@@ -747,13 +756,14 @@ fn a_reader_reads_only_what_was_appended() {
 fn records_only_ever_append() {
     let (tmp, repo, base) = tiny();
     let path = tmp.path().join("db.jsonl");
+    stacked::db::bind(&path, &repo);
     let d = |m: &str| Draft {
         message: m.into(),
         diff: new_file(&format!("{m}.txt"), m),
         author: Some("A <a@b>".into()),
         ..Default::default()
     };
-    Db::edit(&path, |db| db.new_stack("s", &base, repo.to_str().unwrap())).unwrap();
+    Db::edit(&path, |db| db.new_stack("s", &base)).unwrap();
     for m in ["one", "two", "three"] {
         let before = std::fs::read(&path).unwrap();
         Db::edit(&path, |db| ops::add(db, "s", d(m), None)).unwrap();
@@ -958,7 +968,7 @@ fi
 
 /// Appends a stack as a stacked before the check might have: no base, or
 /// one somewhere else, or patches that do not apply.
-fn old_stack(e: &Env, drafts: &[(&str, &str)], base: Option<&str>, repo: Option<&str>) {
+fn old_stack(e: &Env, drafts: &[(&str, &str)], base: Option<&str>) {
     let mut recs = Vec::new();
     let mut ids = Vec::new();
     for (title, diff) in drafts {
@@ -975,7 +985,6 @@ fn old_stack(e: &Env, drafts: &[(&str, &str)], base: Option<&str>, repo: Option<
         name: "s".into(),
         patches: ids,
         base: base.map(String::from),
-        repo: repo.map(String::from),
         parent: None,
         op: "from before".into(),
         time: 0,
@@ -988,12 +997,7 @@ fn a_stack_that_cannot_be_checked_takes_only_comments() {
     let e = env();
     let one = new_file("one.txt", "one");
     let two = new_file("two.txt", "two");
-    old_stack(
-        &e,
-        &[("Bug 1 - one", &one), ("Bug 2 - two", &two)],
-        None,
-        None,
-    );
+    old_stack(&e, &[("Bug 1 - one", &one), ("Bug 2 - two", &two)], None);
     let before = std::fs::read(&e.db).unwrap();
     for args in [
         &["move", "s", "2", "1"][..],
@@ -1053,8 +1057,8 @@ fn a_stack_that_cannot_be_checked_takes_only_comments() {
     // Nor can one whose repository is not there.
     let e = env();
     let base = git(&e.src, &["rev-parse", "base"]).trim().to_string();
-    old_stack(&e, &[("Bug 1 - one", &one)], Some(&base), Some("/nowhere"));
-    let (fine, _, err) = e.run(&["drop", "s", "1"]);
+    old_stack(&e, &[("Bug 1 - one", &one)], Some(&base));
+    let (fine, _, err) = e.run(&["--repo", "/nowhere", "drop", "s", "1"]);
     assert!(
         !fine && err.contains("its repository, /nowhere, is not there"),
         "{err}"
@@ -1066,7 +1070,6 @@ fn a_stack_that_cannot_be_checked_takes_only_comments() {
 fn a_stack_from_before_the_check_is_not_gone_back_to() {
     let e = env();
     let base = git(&e.src, &["rev-parse", "base"]).trim().to_string();
-    let src = e.src.to_str().unwrap();
     // On a.txt as it is not: it does not apply.
     let bad = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-uno\n+one\n";
     old_stack(
@@ -1076,7 +1079,6 @@ fn a_stack_from_before_the_check_is_not_gone_back_to() {
             ("Bug 2 - two", &new_file("two.txt", "two")),
         ],
         Some(&base),
-        Some(src),
     );
     let check = e.ok(&["check"]);
     assert!(
@@ -5681,12 +5683,7 @@ fn unfinished_work_is_kept_and_a_stack_that_does_not_apply_takes_no_ask() {
     let db = Db::load(&e.db).unwrap();
     let p = db.patch(&db.stack("s").unwrap().patches[0]).clone();
     drop(db);
-    old_stack(
-        &e,
-        &[(p.title(), &p.diff)],
-        Some(&other),
-        Some(e.src.to_str().unwrap()),
-    );
+    old_stack(&e, &[(p.title(), &p.diff)], Some(&other));
     let id = comment(&e, &["Anything."]);
     let (fine, _, err) = stacked_in(
         &e.src,
@@ -7973,12 +7970,24 @@ fn a_checkout_s_own_settings_override_the_others_there() {
     let (fine, _, err) = stacked_in(
         &e.root,
         &e.db,
-        &["send", "s", &id, "--answer-only", "--wait", "--accept"],
+        &[
+            "--repo",
+            e.src.to_str().unwrap(),
+            "send",
+            "s",
+            &id,
+            "--answer-only",
+            "--wait",
+            "--accept",
+        ],
         "",
         &[("STACKED_CLAUDE", &claude), ("STACKED_CONFIG", &settings)],
     );
     assert!(fine, "{err}");
     let said = std::fs::read_to_string(&args).unwrap();
+    // Stacked's own commands, `stacked -f DB --repo REPO fits *`, are among
+    // the tools: it is its flags that end the list.
+    let said = said.replace(" --repo ", " ");
     let tools = said
         .split("--allowedTools ")
         .nth(1)
@@ -10837,4 +10846,102 @@ fn work_dropped_to_be_asked_again_saves_what_its_review_allowed_from_now_on() {
         "{}",
         last_given(&tools)
     );
+}
+
+/// stacked run in `dir` on `db`, told no repository.
+fn without_repo(dir: &Path, db: &Path, args: &[&str]) -> (bool, String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_stacked"));
+    let out = kept_in(&mut cmd, &db.with_file_name("home"))
+        .current_dir(dir)
+        .arg("-f")
+        .arg(db)
+        .args(args)
+        .env_remove("VISUAL")
+        .env("EDITOR", "false")
+        .env("STACKED_CLAUDE", "/usr/bin/false")
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn a_command_that_makes_or_changes_a_stack_needs_the_repository_named_not_the_directory_it_runs_in()
+{
+    let e = env();
+    // Run in the checkout itself: the directory is not what names it.
+    let (fine, _, err) = without_repo(&e.src, &e.db, &["new", "s"]);
+    assert!(
+        !fine && err.contains("no repository") && err.contains("--repo PATH"),
+        "{err}"
+    );
+    let (fine, _, err) = without_repo(&e.src, &e.db, &["import", "s", "base"]);
+    assert!(!fine && err.contains("--repo PATH"), "{err}");
+    assert!(!e.db.exists(), "nothing was written");
+    // Named, any directory of the checkout is: its top is the repository.
+    let deep = e.src.join("deep");
+    std::fs::create_dir(&deep).unwrap();
+    e.ok(&["--repo", deep.to_str().unwrap(), "new", "s"]);
+    // What does not touch git needs none; what changes the stack is read-only
+    // until it is named.
+    let (fine, out, _) = without_repo(&e.src, &e.db, &["stacks"]);
+    assert!(fine && out.starts_with("s\t0 patches"), "{out}");
+    let patch = new_file("one.txt", "one");
+    let (fine, _, err) = stacked_in(
+        &e.src,
+        &e.db,
+        &[
+            "--repo",
+            e.src.to_str().unwrap(),
+            "add",
+            "s",
+            "-m",
+            "Bug 1 - one",
+        ],
+        &patch,
+        &[],
+    );
+    assert!(fine, "{err}");
+    let before = std::fs::read(&e.db).unwrap();
+    let (fine, _, err) = without_repo(&e.src, &e.db, &["drop", "s", "1"]);
+    assert!(
+        !fine
+            && err.contains("s is read-only: it has no repository")
+            && err.contains("--repo PATH"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&e.db).unwrap(), before, "nothing written");
+}
+
+#[test]
+fn the_repository_is_the_one_named_each_time_and_a_stack_remembers_none() {
+    let e = env();
+    let base = git(&e.src, &["rev-parse", "base"]).trim().to_string();
+    let one = new_file("one.txt", "one");
+    old_stack(&e, &[("Bug 1 - one", &one)], Some(&base));
+    // A stack of before kept the repository it was made in: ignored. The
+    // one named is the one it is checked against.
+    let text = std::fs::read_to_string(&e.db).unwrap();
+    let said = text.replacen("\"name\":\"s\"", "\"name\":\"s\",\"repo\":\"/nowhere\"", 1);
+    assert_ne!(said, text, "the record names its repository");
+    std::fs::write(&e.db, said).unwrap();
+    e.ok(&["check"]);
+    // Another repository, without that base: read-only there, and says why.
+    let (_t, other, _) = tiny();
+    let (fine, _, err) = e.run(&["--repo", other.to_str().unwrap(), "drop", "s", "1"]);
+    assert!(
+        !fine && err.contains("its base, ") && err.contains("is not a commit of"),
+        "{err}"
+    );
+    // Nor one that is not there.
+    let (fine, _, err) = e.run(&["--repo", "/nowhere", "drop", "s", "1"]);
+    assert!(
+        !fine && err.contains("its repository, /nowhere, is not there"),
+        "{err}"
+    );
+    // Named right, it changes.
+    e.ok(&["drop", "s", "1"]);
 }

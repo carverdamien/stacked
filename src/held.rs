@@ -2727,7 +2727,7 @@ pub fn close_with(
             let own = crate::protected::from_phabricator(db, &s.patches, &patches);
             db.confirm(own);
         }
-        rev = Some(db.set_stack_on(&r.stack, patches.clone(), base, s.repo.clone(), &op)?);
+        rev = Some(db.set_stack_on(&r.stack, patches.clone(), base, &op)?);
         crate::ask::follow_lines(db, &olds, &patches)?;
     }
     // The lines marked read in the review: on each version of a patch the
@@ -3748,7 +3748,6 @@ mod tests {
             name: "s".into(),
             patches: vec![],
             base: None,
-            repo: None,
             parent: None,
             op: "new".into(),
             time: 0,
@@ -3800,7 +3799,6 @@ mod tests {
                 name: "s".into(),
                 patches,
                 base: None,
-                repo: None,
                 parent,
                 op: "edit".into(),
                 time: 0,

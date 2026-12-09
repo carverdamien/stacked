@@ -40,10 +40,14 @@ fn git(dir: &Path, args: &[&str]) {
 fn stacked_run(dir: &Path, db: &Path, args: &[&str]) -> std::process::Output {
     let tmp = db.with_file_name("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
+    // What `--repo` gives the editors the tests open in this process.
+    stacked::db::bind_in(db, dir);
     Command::new(env!("CARGO_BIN_EXE_stacked"))
         .current_dir(dir)
         .arg("-f")
         .arg(db)
+        .arg("--repo")
+        .arg(dir)
         .args(args)
         .env("STACKED_HOME", db.with_file_name("home"))
         .env("TMPDIR", tmp)
@@ -6773,7 +6777,6 @@ fn up_on_a_patch_under_one_with_no_file_to_list_goes_to_that_patch_itself() {
         name: "s".into(),
         patches: patches.iter().map(|p| p.id.clone()).collect(),
         base: None,
-        repo: None,
         parent: None,
         op: "from before".into(),
         time: 0,
@@ -12458,6 +12461,7 @@ fn heads_line_stays_in_sight_when_the_stack_is_too_long_for_the_pane() {
     }
     let db = tmp.path().join("db.jsonl");
     stacked(&src, &db, &["import", "s", "HEAD~12"]);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     app.look_at_head();
@@ -23086,7 +23090,6 @@ fn a_stack_that_cannot_be_checked_is_read_only() {
         name: "s".into(),
         patches: patches.iter().map(|p| p.id.clone()).collect(),
         base: None,
-        repo: None,
         parent: None,
         op: "from before".into(),
         time: 0,
@@ -23240,6 +23243,9 @@ fn the_agent_is_asked_to_make_a_stack_from_a_comment_on_it_empty() {
     std::fs::create_dir(&src).unwrap();
     workspace(&src);
     let db = tmp.path().join("db.jsonl");
+    // The repository of the checkout the editor is moved to just below.
+    stacked::db::bind(&db, &src);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     // Named after the branch, as no stack is; made empty, on HEAD.
@@ -23303,6 +23309,9 @@ fn a_stack_is_imported_from_the_workspace_seen_first() {
     std::fs::create_dir(&src).unwrap();
     workspace(&src);
     let db = tmp.path().join("db.jsonl");
+    // The repository of the checkout the editor is moved to just below.
+    stacked::db::bind(&db, &src);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     let labels = |app: &App| items(app).into_iter().map(|(l, _)| l).collect::<Vec<_>>();
@@ -25701,6 +25710,7 @@ fn a_search_from_the_comments_finds_those_in_sight_first_and_goes_there() {
 #[test]
 fn what_is_read_away_from_the_screen_mid_search_leaves_the_search_and_the_way_back_as_they_were() {
     let (_tmp, db, src) = setup();
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     keys(&mut app, &[KeyCode::Right]);
@@ -26890,6 +26900,7 @@ fn reviewing_with_head(
 ) -> (tempfile::TempDir, PathBuf, PathBuf, Editor) {
     let (tmp, db, src) = setup();
     prepare(&src);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     app.look_at_head();
@@ -34123,7 +34134,6 @@ fn a_read_only_stack_s_messages_are_not_wrapped_and_the_menu_says_why() {
         name: "s".into(),
         patches: vec![p.id.clone()],
         base: None,
-        repo: None,
         parent: None,
         op: "from before".into(),
         time: 0,
@@ -41136,7 +41146,6 @@ fn a_patch_s_phabricator_menu_opens_its_revision_in_your_browser_first_read_only
         name: "s".into(),
         patches: patches.iter().map(|p| p.id.clone()).collect(),
         base: None,
-        repo: None,
         parent: None,
         op: "from before".into(),
         time: 0,
@@ -45409,6 +45418,7 @@ fn a_new_stack_is_pulled_from_a_revision_its_parent_and_the_one_stacked_on_it_it
     // D13's summary written otherwise on Phabricator since it was uploaded.
     phab.lock().unwrap().revisions.get_mut(&13).unwrap().summary = "Said on Phabricator.".into();
     statuses_from(&db, &phab);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     // The revision, typed: said as it is, taken once it names one.
@@ -45626,6 +45636,7 @@ fn a_new_stack_pulled_waits_in_the_banner_over_a_menu_a_search_and_another_stack
         );
     let phab = std::sync::Arc::new(std::sync::Mutex::new(p));
     statuses_from(&db, &phab);
+    stacked::db::bind(&db, &src);
     let mut app = open(&db).unwrap();
     app.checkout = src.clone();
     let pull = |app: &mut App, d: u64, first: bool| {
@@ -49167,6 +49178,8 @@ fn to_setting(app: &mut App, key: &str, column: stacked::tui::Column) {
 /// a click opens. The editor, the global file and the local file.
 fn configuring(global: &str, local: &str) -> (tempfile::TempDir, Editor, PathBuf, PathBuf) {
     let (tmp, db, src) = setup();
+    // As git, and so the editor, says where it is.
+    let src = src.canonicalize().unwrap();
     let home = tmp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (g, l) = (home.join("config.toml"), src.join(".stacked/local.toml"));

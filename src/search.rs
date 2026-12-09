@@ -173,7 +173,7 @@ impl Search<'_> {
                 }
                 self.patch(&patches, k);
             }
-            self.files(s, &patches, here);
+            self.files(db.repo.as_deref(), s, &patches, here);
         }
         if history {
             self.history(db, &q.stack);
@@ -291,11 +291,17 @@ impl Search<'_> {
     /// The files patch `here` touches, all of them, as it leaves them (the
     /// whole stack's, as the stack leaves them, when no patch is shown): the
     /// lines its diff does not show.
-    fn files(&mut self, s: &crate::db::Stack, patches: &[&Patch], here: Option<usize>) {
+    fn files(
+        &mut self,
+        repo: Option<&std::path::Path>,
+        s: &crate::db::Stack,
+        patches: &[&Patch],
+        here: Option<usize>,
+    ) {
         let Some(top) = here.or(patches.len().checked_sub(1)) else {
             return;
         };
-        let Ok((repo, base)) = crate::ops::base_of(s) else {
+        let Ok((repo, base)) = crate::ops::base_in(repo, s) else {
             return;
         };
         let below = &patches[..=top];

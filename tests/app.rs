@@ -94,7 +94,15 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
     let db = tmp.path().join("db.jsonl");
     let out = stacked(&tmp.path().join("home"))
         .current_dir(&src)
-        .args(["-f", db.to_str().unwrap(), "import", "s", "HEAD~2"])
+        .args([
+            "-f",
+            db.to_str().unwrap(),
+            "--repo",
+            src.to_str().unwrap(),
+            "import",
+            "s",
+            "HEAD~2",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -102,6 +110,8 @@ fn setup_with(first: &str) -> (tempfile::TempDir, PathBuf) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // What `--repo` gives the window's editor, whatever folder it is in.
+    stacked::db::bind(&db, &src);
     (tmp, db)
 }
 

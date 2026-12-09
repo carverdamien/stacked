@@ -608,7 +608,7 @@ impl App {
         at: usize,
         name: &str,
     ) -> std::result::Result<On, String> {
-        let (Some(repo), Some(base)) = (&s.repo, &s.base) else {
+        let (Some(repo), Some(base)) = (&self.db.repo_str(), &s.base) else {
             return Err(format!("{name} has no base commit to read its files on"));
         };
         let base = self.commit_named(repo, base, name)?;
@@ -778,7 +778,7 @@ impl App {
     pub(super) fn stacks_why(&self, stacks: &[(Option<&Stack>, &str)]) -> Option<String> {
         stacks.iter().find_map(|(s, name)| {
             let s = (*s)?;
-            match (&s.repo, &s.base) {
+            match (&self.db.repo_str(), &s.base) {
                 (Some(repo), Some(base)) => self.commit_named(repo, base, name).err(),
                 _ => Some(format!("{name} has no base commit to read its files on")),
             }

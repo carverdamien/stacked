@@ -73,6 +73,8 @@ fn stacked_out(
         .current_dir(dir)
         .arg("-f")
         .arg(db)
+        .arg("--repo")
+        .arg(dir)
         .args(args)
         .env("STACKED_HOME", db.with_file_name("home"))
         .env("TMPDIR", tmp)
@@ -122,6 +124,8 @@ fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
     git(&src, &["commit", "-qm", "Bug 2 - add b"]);
     let db = tmp.path().join("db.jsonl");
     stacked(&src, &db, &["import", "s", "HEAD~2"]);
+    // What `--repo` gives the editor the tests open in this process.
+    stacked::db::bind(&db, &src);
     (tmp, db, src)
 }
 

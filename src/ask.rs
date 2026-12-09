@@ -925,11 +925,8 @@ fn waits_for(db: &Db, name: &str, way: Way, mine: Option<&str>) -> Option<String
 /// The agent's settings for stack `name`: its repository's checkout's, as
 /// an ask of it starts with.
 fn agent_of(db: &Db, name: &str) -> crate::config::Agent {
-    let dir = db
-        .stack(name)
-        .ok()
-        .and_then(|s| s.repo.clone())
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let _ = name;
+    let dir = db.repo.clone().unwrap_or_else(|| PathBuf::from("."));
     crate::config::of(&dir).0.agent
 }
 
@@ -2369,7 +2366,7 @@ pub fn launch(db_path: &Path) -> Result<Vec<String>> {
 /// `name`'s repository: the repository's top and the name, the same for
 /// every stack of the repository.
 fn workspace_key(db: &Db, name: &str, workspace: Option<&str>) -> Option<String> {
-    let (repo, _) = base_of(db.stack(name).ok()?).ok()?;
+    let (repo, _) = base_of(db, db.stack(name).ok()?).ok()?;
     Some(format!(
         "{}\n{}",
         repo.display(),
@@ -2428,7 +2425,9 @@ fn foreign_locked(db_path: &Path) -> HashSet<String> {
         ) else {
             continue;
         };
-        let Ok((repo, _)) = base_of(s) else { continue };
+        let Ok((repo, _)) = base_of(&db, s) else {
+            continue;
+        };
         let (cfg, _) = crate::config::of(&repo);
         let Ok(dir) = pool_in(&repo, BUILDS, cfg.agent.worktrees.as_deref()) else {
             continue;
@@ -2961,8 +2960,7 @@ fn around_part(db: &Db, s: &Stack, n: &Note) -> String {
             .position(|id| db.patch(id).change == n.change)?;
         let patches: Vec<&Patch> = s.patches[..=at].iter().map(|id| db.patch(id)).collect();
         let files =
-            crate::check::versions(Path::new(s.repo.as_deref()?), s.base.as_deref()?, &patches)
-                .ok()?;
+            crate::check::versions(db.repo.as_deref()?, s.base.as_deref()?, &patches).ok()?;
         let sides = files.get(path)?;
         let fd = crate::diff::parse_diff(&patches[at].diff, m)
             .into_iter()
@@ -3483,7 +3481,7 @@ fn lines_text(db: &Db, s: &Stack, r: &crate::refs::Ref) -> Option<String> {
                 .flatten()
         }
         _ => {
-            let (repo, base) = crate::ops::base_of(s).ok()?;
+            let (repo, base) = crate::ops::base_of(db, s).ok()?;
             git::git(&repo, &["show", &format!("{base}:{}", r.file)]).ok()
         }
     }
@@ -4174,21 +4172,21 @@ fn unsigned(c: &mut Command) {
 /// `stacked mend` has it answer again; then `stacked land` files what it
 /// did.
 const WRAPPER: &str = r#"trap '' HUP INT
-id="$1"; cwd="$2"; exe="$3"; db="$4"; shift 4
+id="$1"; cwd="$2"; exe="$3"; db="$4"; repo="$5"; shift 5
 cd "$cwd" || exit 1
-{ "${STACKED_CLAUDE:-claude}" -p "$("$exe" -f "$db" prompt "$id")" "$@" < /dev/null 2>&1
-  echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" record "$id"
+{ "${STACKED_CLAUDE:-claude}" -p "$("$exe" -f "$db" --repo "$repo" prompt "$id")" "$@" < /dev/null 2>&1
+  echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" --repo "$repo" record "$id"
 # An answer that names what is not there (`mend`) goes back to the agent, in
 # its own session, to answer again: twice at most.
 for _ in 1 2; do
-  fix=$("$exe" -f "$db" mend "$id" 2>/dev/null) || break
+  fix=$("$exe" -f "$db" --repo "$repo" mend "$id" 2>/dev/null) || break
   [ -n "$fix" ] || break
   sid=$(printf '%s\n' "$fix" | head -n 1)
   msg=$(printf '%s\n' "$fix" | tail -n +2)
   { "${STACKED_CLAUDE:-claude}" -p "$msg" --resume "$sid" "$@" < /dev/null 2>&1
-    echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" record "$id"
+    echo "{\"type\":\"exit\",\"code\":$?}"; } | "$exe" -f "$db" --repo "$repo" record "$id"
 done
-"$exe" -f "$db" land "$id" > /dev/null 2>&1
+"$exe" -f "$db" --repo "$repo" land "$id" > /dev/null 2>&1
 "#;
 
 /// What the agent has, as it says when it starts in `dir`, run as `cfg`
@@ -4805,7 +4803,7 @@ pub fn precreate(
     let _launching = launch_lock(db_path)?;
     let db = Db::load(db_path)?;
     let s = db.stack(name)?;
-    let (repo, base) = base_of(s)?;
+    let (repo, base) = base_of(&db, s)?;
     let dir = agents_dir(&repo, under)?;
     let patches: Vec<&Patch> = s.patches.iter().map(|p| db.patch(p)).collect();
     let mbox = format_mbox(&patches);
@@ -5103,7 +5101,7 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     }
     let mut i = info(&run).ok_or_else(|| Error(format!("run {id} is not an ask")))?;
     let s = started_from(&db, &i)?;
-    let (repo, base) = base_of(&s)?;
+    let (repo, base) = base_of(&db, &s)?;
     i.base = base.clone();
     i.repo = repo.to_string_lossy().into_owned();
     // Each command it runs to start, in its stream as it goes: what the
@@ -5202,7 +5200,12 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
     }
     let exe = stacked_exe()?;
     let db_abs = db_path.canonicalize().map_err(|e| Error(e.to_string()))?;
-    let cmd = format!("{} -f {}", exe.display(), db_abs.display());
+    let cmd = format!(
+        "{} -f {} --repo {}",
+        exe.display(),
+        db_abs.display(),
+        repo.display()
+    );
     // A change may run the linter of the stack's checkout, as the
     // checkout's settings have it now, on the files it changes; no other
     // kind of ask is given it.
@@ -5281,7 +5284,8 @@ fn start(db_path: &Path, id: &str) -> Result<()> {
         .arg(id)
         .arg(&cwd)
         .arg(&exe)
-        .arg(&db_abs);
+        .arg(&db_abs)
+        .arg(&repo);
     c.args(["--output-format", "stream-json", "--verbose"]);
     c.args(["--permission-mode", permission, "--allowedTools", &tools]);
     // The plan checked (one that runs a command is refused), then copied in
@@ -6426,7 +6430,11 @@ fn land_stack(
         time: now(),
         ..from.clone()
     };
-    crate::check::stack(&next, &planned.iter().collect::<Vec<_>>())?;
+    crate::check::stack(
+        db.repo.as_deref(),
+        &next,
+        &planned.iter().collect::<Vec<_>>(),
+    )?;
     for p in &planned {
         db.add_patch(p.clone())?;
     }
@@ -6500,14 +6508,19 @@ pub(crate) fn follow_lines(db: &mut Db, olds: &[Patch], now: &[String]) -> Resul
 /// below applied; a line whose text the file has once or more, the first.
 /// None for a file the patch does not change, one too long to show whole
 /// (`whole::MOST_LINES`), and a line in none of its lines in no hunk.
-fn outside_key(s: &Stack, patches: &[&Patch], file: &str, text: &str) -> Option<String> {
+fn outside_key(
+    repo: Option<&Path>,
+    s: &Stack,
+    patches: &[&Patch],
+    file: &str,
+    text: &str,
+) -> Option<String> {
     let p = patches.last()?;
     let m = mode(&p.change);
     let fd = crate::diff::parse_diff(&p.diff, &m)
         .into_iter()
         .find(|f| f.path == file)?;
-    let files =
-        crate::check::versions(Path::new(s.repo.as_deref()?), s.base.as_deref()?, patches).ok()?;
+    let files = crate::check::versions(repo?, s.base.as_deref()?, patches).ok()?;
     let sides = files.get(file)?;
     let new = sides.new.as_ref()?;
     if new.len().max(sides.old.as_ref().map_or(0, Vec::len)) > crate::whole::MOST_LINES {
@@ -6567,6 +6580,7 @@ fn opened_notes(db: &Db, run: &Run, i: &Info, result: &str) -> Result<Vec<Note>>
         let found = find_line(&note_lines(&p), &file, side, &text).or_else(|| {
             let at = from.patches.iter().position(|x| x == id)?;
             outside_key(
+                db.repo.as_deref(),
                 &from,
                 &from.patches[..=at]
                     .iter()
@@ -6681,14 +6695,18 @@ pub fn fits(db_path: &Path, id: &str) -> Result<String> {
         .collect();
     patches.extend(pieces);
     patches.extend(from.patches[k + 1..].iter().map(|p| db.patch(p).clone()));
-    crate::check::stack(&from, &patches.iter().collect::<Vec<_>>())
-        .map(|_| "fits: the patches above still apply on this change".into())
-        .map_err(|e| {
-            Error(format!(
-                "does not fit: {}",
-                e.0.trim_end_matches("; nothing changed")
-            ))
-        })
+    crate::check::stack(
+        db.repo.as_deref(),
+        &from,
+        &patches.iter().collect::<Vec<_>>(),
+    )
+    .map(|_| "fits: the patches above still apply on this change".into())
+    .map_err(|e| {
+        Error(format!(
+            "does not fit: {}",
+            e.0.trim_end_matches("; nothing changed")
+        ))
+    })
 }
 
 /// Lands every ask whose claude is gone without its wrapper landing it (it
@@ -7080,9 +7098,10 @@ mod tests {
         ]);
         let base = git(&["rev-parse", "HEAD"]);
         let db_path = tmp.path().join("db.jsonl");
+        crate::db::bind(&db_path, &dir);
         Db::edit(&db_path, |d| {
-            d.new_stack("a", &base, &dir.to_string_lossy())?;
-            d.new_stack("b", &base, &dir.to_string_lossy()).map(|_| ())
+            d.new_stack("a", &base)?;
+            d.new_stack("b", &base).map(|_| ())
         })
         .unwrap();
         let top = dir.canonicalize().unwrap();
@@ -7096,7 +7115,7 @@ mod tests {
         let run = |id: &str, stack: &str| {
             let info = serde_json::json!({
                 "way": "test", "scope": "stack", "from": 0, "notes": [],
-                "workspace": "ff", "repo": dir.to_string_lossy(),
+                "workspace": "ff", "repo": top.to_string_lossy(),
             });
             Db::edit(&db_path, |d| {
                 d.add_run(Run {
@@ -7179,7 +7198,6 @@ mod tests {
             name: "s".into(),
             patches: vec!["p1".into(), "p2".into()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,
@@ -7260,7 +7278,6 @@ mod tests {
             name: "s".into(),
             patches: vec!["p1".into()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,
@@ -7618,7 +7635,6 @@ mod tests {
             name: "s".into(),
             patches: vec!["p1".into()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,

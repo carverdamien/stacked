@@ -340,8 +340,9 @@ pub fn waiting(db: &Db) -> Vec<(String, String)> {
 
 /// The linter of stack `name`'s checkout, as `Linter::of` reads it.
 pub fn linter_of(db: &Db, name: &str) -> Linter {
-    match db.stack(name).ok().and_then(|s| s.repo.as_deref()) {
-        Some(repo) => Linter::of(Path::new(repo)),
+    let _ = name;
+    match db.repo.as_deref() {
+        Some(repo) => Linter::of(repo),
         None => Linter::None,
     }
 }
@@ -452,7 +453,11 @@ pub fn start(db_path: &Path, id: &str) -> Result<()> {
         .canonicalize()
         .map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
     let mut c = Command::new(&exe);
-    c.arg("-f").arg(&db_abs).arg("lint-job").arg(id);
+    c.arg("-f").arg(&db_abs);
+    if let Some(repo) = crate::db::bound(db_path) {
+        c.arg("--repo").arg(repo);
+    }
+    c.arg("lint-job").arg(id);
     c.current_dir(db_abs.parent().unwrap_or(Path::new("/")));
     c.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -691,7 +696,7 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     let db = Db::load(db_path).map_err(|e| e.0)?;
     let rev = job.rev.ok_or("the lint job has no stack to lint")?;
     let s = db.node(rev).map_err(|e| e.0)?.clone();
-    let (repo, base) = crate::ops::base_of(&s).map_err(|e| e.0)?;
+    let (repo, base) = crate::ops::base_of(&db, &s).map_err(|e| e.0)?;
     let patches: Vec<Patch> = s.patches.iter().map(|p| db.patch(p).clone()).collect();
     let words = words(&job.command)?;
     let (cfg, _) = crate::config::of(&repo);
@@ -737,7 +742,7 @@ fn linting(db_path: &Path, r: &Run) -> std::result::Result<Linted, String> {
     )?;
     // The stack it makes applies, as any stack must.
     let all: Vec<&Patch> = linted.patches.iter().collect();
-    crate::check::stack(&s, &all).map_err(|e| {
+    crate::check::stack(db.repo.as_deref(), &s, &all).map_err(|e| {
         format!(
             "the stack with the linter's fixes does not apply: {}",
             e.0.trim_end_matches("; nothing changed")

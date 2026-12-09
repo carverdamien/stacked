@@ -32,7 +32,7 @@
 //! for: `of_review`, `whole_why`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -149,11 +149,19 @@ pub struct Placed {
 pub trait Patches {
     /// Patch `id`.
     fn get(&self, id: &str) -> &Patch;
+    /// The repository its stacks are checked against: none, but for a
+    /// database bound to one (`db::bind`).
+    fn repo(&self) -> Option<&Path> {
+        None
+    }
 }
 
 impl Patches for Db {
     fn get(&self, id: &str) -> &Patch {
         self.patch(id)
+    }
+    fn repo(&self) -> Option<&Path> {
+        self.repo.as_deref()
     }
 }
 
@@ -174,7 +182,7 @@ pub struct Ops {
     bases: (Option<String>, Option<String>),
     /// The stack's name and repository, to check the stacks they leave.
     name: String,
-    repo: Option<String>,
+    repo: Option<PathBuf>,
     /// Whether the change is marked as one, though it has operations to
     /// mark: nothing is stored of what each needs (`as_one`).
     one: bool,
@@ -201,10 +209,6 @@ pub fn of<P: Patches + ?Sized>(db: &P, before: &Stack, after: &Stack) -> Ops {
         };
     if before.base != after.base {
         op(&mut list, &mut entry, Kind::Base, BASE.into(), 0, false);
-    }
-    // A line of its own, for no operation: a review's stacks share theirs.
-    if before.repo != after.repo {
-        entry += 1;
     }
     let old: Vec<&Patch> = before.patches.iter().map(|id| db.get(id)).collect();
     let new: Vec<&Patch> = after.patches.iter().map(|id| db.get(id)).collect();
@@ -276,7 +280,7 @@ pub fn of<P: Patches + ?Sized>(db: &P, before: &Stack, after: &Stack) -> Ops {
         }
     }
     // Nothing changed: the stack diff says so first, on a line of its own.
-    if before.repo == after.repo && list.iter().all(|o| o.kind == Kind::Noop) {
+    if list.iter().all(|o| o.kind == Kind::Noop) {
         for o in &mut list {
             o.entry += 1;
         }
@@ -286,7 +290,7 @@ pub fn of<P: Patches + ?Sized>(db: &P, before: &Stack, after: &Stack) -> Ops {
         slots,
         bases: (before.base.clone(), after.base.clone()),
         name: before.name.clone(),
-        repo: before.repo.clone(),
+        repo: db.repo().map(Path::to_path_buf),
         one: false,
     }
 }
@@ -662,16 +666,15 @@ impl Ops {
                 name: self.name.clone(),
                 patches: vec![],
                 base: base.clone(),
-                repo: self.repo.clone(),
                 parent: None,
                 op: String::new(),
                 time: 0,
             };
-            crate::check::can_check(&s)?;
+            crate::check::can_check(self.repo.as_deref(), &s)?;
             return Ok(None);
         };
         let patches: Vec<&Patch> = left.iter().map(|p| db.get(&p.id)).collect();
-        crate::check::first_failure(Path::new(repo), base, &patches)
+        crate::check::first_failure(repo, base, &patches)
     }
 
     /// Whether the stack the operations `stands` leave applies: if not, the
@@ -1062,7 +1065,7 @@ impl Ops {
         };
         let patches: Vec<&Patch> = left.iter().map(|p| db.get(&p.id)).collect();
         let git = match (&self.repo, &base) {
-            (Some(repo), Some(base)) => crate::check::applies(Path::new(repo), base, &patches)
+            (Some(repo), Some(base)) => crate::check::applies(repo, base, &patches)
                 .err()
                 .map(|e| e.0),
             _ => None,
@@ -1485,23 +1488,23 @@ mod tests {
             .collect()
     }
 
-    fn db_with(patches: &[Patch]) -> (tempfile::TempDir, Db) {
+    fn db_with(repo: &str, patches: &[Patch]) -> (tempfile::TempDir, Db) {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("db.jsonl");
         Db::create(&path).unwrap();
         let mut db = Db::load(&path).unwrap();
+        db.repo = Some(PathBuf::from(repo));
         for p in patches {
             db.add_patch(p.clone()).unwrap();
         }
         (tmp, db)
     }
 
-    fn stack(repo: &str, base: &str, ids: &[&Patch]) -> Stack {
+    fn stack(_repo: &str, base: &str, ids: &[&Patch]) -> Stack {
         Stack {
             name: "s".into(),
             patches: ids.iter().map(|p| p.id.clone()).collect(),
             base: Some(base.into()),
-            repo: Some(repo.into()),
             parent: None,
             op: String::new(),
             time: 0,
@@ -1542,7 +1545,10 @@ mod tests {
             "four",
             f(&[(2, "a"), (10, "B"), (12, "d")], &[(2, "a"), (10, "B")]),
         );
-        let (_t, db) = db_with(&[p1.clone(), p2.clone(), p3.clone(), p2b.clone(), p4.clone()]);
+        let (_t, db) = db_with(
+            &repo,
+            &[p1.clone(), p2.clone(), p3.clone(), p2b.clone(), p4.clone()],
+        );
         let before = stack(&repo, &base, &[&p1, &p2, &p3]);
         let after = stack(&repo, &base, &[&p1, &p2b, &p4]);
         let ops = of(&db, &before, &after);
@@ -1649,7 +1655,7 @@ mod tests {
             "two",
             f(&[(1, "a"), (4, "x"), (5, "b")], &[(1, "a"), (4, "x")]),
         );
-        let (_t, db) = db_with(&[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
+        let (_t, db) = db_with(&repo, &[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
         let ops = of(
             &db,
             &stack(&repo, &base, &[&p1, &p2]),
@@ -1767,7 +1773,7 @@ mod tests {
         let (_r, repo, base) = repo(&[("f.txt", "a\n"), ("g.txt", "b\n")]);
         let x = patch("kkkkkkkkkkkk", "x", diff("f.txt", "a\n", "A\n"));
         let y = patch("llllllllllll", "y", diff("g.txt", "b\n", "B\n"));
-        let (_t, db) = db_with(&[x.clone(), y.clone()]);
+        let (_t, db) = db_with(&repo, &[x.clone(), y.clone()]);
         let (before, after) = (
             stack(&repo, &base, &[&x, &y]),
             stack(&repo, &base, &[&y, &x]),
@@ -1819,7 +1825,7 @@ mod tests {
                 &text(9, &[(3, "z"), (5, "a")]),
             ),
         );
-        let (_t, db) = db_with(&[old.clone(), new.clone()]);
+        let (_t, db) = db_with(&repo, &[old.clone(), new.clone()]);
         let (before, after) = (stack(&repo, &base, &[&old]), stack(&repo, &on, &[&new]));
         let ops = of(&db, &before, &after);
         let needs = ops.needs(&db);
@@ -1888,7 +1894,7 @@ mod tests {
                 .collect()
         };
         let (old, new) = (made("a"), made("N"));
-        let (t, db) = db_with(&old.iter().chain(&new).cloned().collect::<Vec<_>>());
+        let (t, db) = db_with(&repo, &old.iter().chain(&new).cloned().collect::<Vec<_>>());
         let ops = of(
             &db,
             &stack(&repo, &base, &old.iter().collect::<Vec<_>>()),
@@ -1969,10 +1975,10 @@ mod tests {
     fn a_stack_that_cannot_be_checked_marks_none_of_its_operations_alone() {
         let p1 = patch("kkkkkkkkkkkk", "one", diff("f.txt", "a\n", "b\n"));
         let p1b = patch("kkkkkkkkkkkk", "one", diff("f.txt", "a\n", "c\n"));
-        let (_t, db) = db_with(&[p1.clone(), p1b.clone()]);
+        let (_t, mut db) = db_with("", &[p1.clone(), p1b.clone()]);
+        db.repo = None;
         let before = Stack {
             base: None,
-            repo: None,
             ..stack("/nowhere", "x", &[&p1])
         };
         let after = Stack {
@@ -2003,7 +2009,7 @@ mod tests {
             "two",
             f(&[(1, "a"), (4, "x"), (5, "b")], &[(1, "a"), (4, "x")]),
         );
-        let (_t, db) = db_with(&[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
+        let (_t, db) = db_with(&repo, &[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
         let ops = of(
             &db,
             &stack(&repo, &base, &[&p1, &p2]),
@@ -2084,7 +2090,7 @@ mod tests {
             reworded(&p1, "one, said better"),
             reworded(&p2, "two, said better"),
         );
-        let (_t, db) = db_with(&[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
+        let (_t, db) = db_with(&repo, &[p1.clone(), p2.clone(), p1b.clone(), p2b.clone()]);
         let ops = of(
             &db,
             &stack(&repo, &base, &[&p1, &p2]),
@@ -2204,14 +2210,17 @@ mod tests {
                 &lettered(&r_old, &[10, 20], "Y").replace("A20\nX\nY\n", "A20\nX\nY5\n"),
             ),
         );
-        let (_t, db) = db_with(&[
-            p1.clone(),
-            p2.clone(),
-            p3.clone(),
-            p1b.clone(),
-            p2b.clone(),
-            p3b.clone(),
-        ]);
+        let (_t, db) = db_with(
+            &repo,
+            &[
+                p1.clone(),
+                p2.clone(),
+                p3.clone(),
+                p1b.clone(),
+                p2b.clone(),
+                p3b.clone(),
+            ],
+        );
         let ops = of(
             &db,
             &stack(&repo, &base, &[&p1, &p2, &p3]),

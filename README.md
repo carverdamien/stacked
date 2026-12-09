@@ -89,9 +89,17 @@ In a git checkout, make a stack of the commits on top of main, and open
 the editor:
 
 ```sh
-stacked import bug123 main..HEAD
+stacked import --repo . bug123 main..HEAD
 stacked
 ```
+
+A stack's patches are checked to apply to a commit of a repository, which
+the editors, the terminal one, the browser's (`stacked web`) and the window
+(`stacked app`), take to be the checkout they are run in. A command, which
+runs where you like, is told it: `--repo PATH`, any directory of the
+checkout, is required by one that makes or changes a stack or runs git on
+it; without it the stack is read-only. `--repo` given to an editor wins over
+the checkout it runs in.
 
 The stacks live in a database file, `./stacked.jsonl` unless you name
 another (`stacked FILE`, `-f FILE`, `$STACKED_FILE`, or the `file`

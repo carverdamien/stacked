@@ -723,7 +723,11 @@ pub fn launch(db_path: &Path, id: &str) -> Result<()> {
         .canonicalize()
         .map_err(|e| Error(format!("{}: {e}", db_path.display())))?;
     let mut c = Command::new(&exe);
-    c.arg("-f").arg(&db_abs).arg("try-push").arg(id);
+    c.arg("-f").arg(&db_abs);
+    if let Some(repo) = crate::db::bound(db_path) {
+        c.arg("--repo").arg(repo);
+    }
+    c.arg("try-push").arg(id);
     c.current_dir(db_abs.parent().unwrap_or(Path::new("/")));
     c.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -962,7 +966,7 @@ fn prepared(
     n: usize,
     step: &dyn Fn(String),
 ) -> std::result::Result<PathBuf, Failure> {
-    let (repo, base) = crate::ops::base_of(s)?;
+    let (repo, base) = crate::ops::base_of(db, s)?;
     let patches: Vec<&crate::db::Patch> = s.patches.iter().take(n).map(|id| db.patch(id)).collect();
     let mbox = crate::mbox::format_mbox(&patches);
     let (cfg, _) = crate::config::of(&repo);

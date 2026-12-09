@@ -75,9 +75,9 @@ pub fn replied_said(text: &str) -> String {
 
 /// What stack `rev` holds, as far as a change of it goes; none for no
 /// stack.
-fn held(db: &Db, rev: Option<usize>) -> Option<(&[String], Option<&str>, Option<&str>)> {
+fn held(db: &Db, rev: Option<usize>) -> Option<(&[String], Option<&str>)> {
     let s = db.node(rev?).ok()?;
-    Some((&s.patches, s.base.as_deref(), s.repo.as_deref()))
+    Some((&s.patches, s.base.as_deref()))
 }
 
 /// The records that changed stack `name`, oldest first: its edits, and the
@@ -339,13 +339,6 @@ fn whole_diff(before: Option<&Stack>, after: Option<&Stack>) -> Vec<Diffed> {
                     what: "base",
                     was: say(&b.base, 12),
                     is: say(&a.base, 12),
-                });
-            }
-            if b.repo != a.repo {
-                out.push(Diffed::Base {
-                    what: "repository",
-                    was: say(&b.repo, usize::MAX),
-                    is: say(&a.repo, usize::MAX),
                 });
             }
         }
@@ -636,7 +629,6 @@ mod tests {
             name: "s".into(),
             patches: patches.iter().map(|p| p.id.clone()).collect(),
             base: Some("base".into()),
-            repo: Some("repo".into()),
             parent,
             op: op.into(),
             time: 0,
@@ -716,7 +708,6 @@ mod tests {
             name: "s".into(),
             patches: vec![p.id.clone()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,
@@ -759,7 +750,6 @@ mod tests {
             name: "s".into(),
             patches: vec![p.id.clone()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,
@@ -854,7 +844,6 @@ mod tests {
             name: "s".into(),
             patches: vec![p.id.clone()],
             base: None,
-            repo: None,
             parent: None,
             op: String::new(),
             time: 0,
